@@ -36,7 +36,7 @@ impl Chat {
             "model": self.endpoint.model, "instructions": self.messages[0]["content"], "input": question,
             "tools": [tool], "max_tool_calls": 1, "max_output_tokens": ANSWER, "store": false
         });
-        if self.endpoint.takes_effort && !dislikers().contains(&(self.endpoint.base.clone(), self.endpoint.model.clone())) {
+        if self.endpoint.effort.is_some() && !dislikers().contains(&(self.endpoint.base.clone(), self.endpoint.model.clone())) {
             body["reasoning"] = json!({ "effort": "low" });
         }
         // The model reads the question twice, the second time with its tool call and the results.
@@ -312,7 +312,7 @@ mod tests {
     const QUESTION: &str = "Yarın maç saat kaçta?";
 
     fn searcher_with(base: &str, provider: Provider, model: &str, purse: &Purse) -> Searcher {
-        let endpoint = Endpoint { base: base.to_owned(), key: Some(Secret::new(KEY)), model: model.to_owned(), takes_effort: true };
+        let endpoint = Endpoint { base: base.to_owned(), key: Some(Secret::new(KEY)), model: model.to_owned(), effort: Some(crate::core::provider::Effort::Low) };
         Searcher::new(&Thinker::Metered(endpoint, purse.clone(), provider)).expect("a searcher")
     }
 

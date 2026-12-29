@@ -31,12 +31,12 @@ enum SetupSamples {
     private static let claude = KeyHouse(id: "claude_key", name: "Claude", company: "Anthropic", toCompany: "Anthropic'e", console: "Claude Console", isClaude: true)
     private static let sonnet = BrainModel(id: "claude-sonnet-5-6", name: "Sonnet 5.6")
 
-    private static let missingKey = OwnKeyState(houses: [claude], house: claude, model: nil, hasKey: false, isBusy: false, trouble: nil, usedToday: 0, requestLimit: 50, dayLimit: 500)
-    private static let busyKey = OwnKeyState(houses: [claude], house: claude, model: sonnet, hasKey: false, isBusy: true, trouble: nil, usedToday: 0, requestLimit: 50, dayLimit: 500)
-    private static let noModelKey = OwnKeyState(houses: [claude], house: claude, model: nil, hasKey: true, isBusy: false, trouble: nil, usedToday: 0, requestLimit: 50, dayLimit: 500)
-    private static let noCreditKey = OwnKeyState(houses: [claude], house: claude, model: sonnet, hasKey: true, isBusy: false, trouble: .noCredit, usedToday: 130, requestLimit: 50, dayLimit: 500)
-    private static let offlineKey = OwnKeyState(houses: [claude], house: claude, model: sonnet, hasKey: true, isBusy: false, trouble: .offline, usedToday: 42, requestLimit: 50, dayLimit: 500)
-    private static let workingKey = OwnKeyState(houses: [claude], house: claude, model: sonnet, hasKey: true, isBusy: false, trouble: nil, usedToday: 42, requestLimit: 50, dayLimit: 500)
+    private static let missingKey = OwnKeyState(houses: [claude], house: claude, model: nil, efforts: [], effort: nil, hasKey: false, isBusy: false, trouble: nil, usedToday: 0, requestLimit: 50, dayLimit: 500)
+    private static let busyKey = OwnKeyState(houses: [claude], house: claude, model: sonnet, efforts: [], effort: nil, hasKey: false, isBusy: true, trouble: nil, usedToday: 0, requestLimit: 50, dayLimit: 500)
+    private static let noModelKey = OwnKeyState(houses: [claude], house: claude, model: nil, efforts: [], effort: nil, hasKey: true, isBusy: false, trouble: nil, usedToday: 0, requestLimit: 50, dayLimit: 500)
+    private static let noCreditKey = OwnKeyState(houses: [claude], house: claude, model: sonnet, efforts: [], effort: nil, hasKey: true, isBusy: false, trouble: .noCredit, usedToday: 130, requestLimit: 50, dayLimit: 500)
+    private static let offlineKey = OwnKeyState(houses: [claude], house: claude, model: sonnet, efforts: [], effort: nil, hasKey: true, isBusy: false, trouble: .offline, usedToday: 42, requestLimit: 50, dayLimit: 500)
+    private static let workingKey = OwnKeyState(houses: [claude], house: claude, model: sonnet, efforts: [], effort: nil, hasKey: true, isBusy: false, trouble: nil, usedToday: 42, requestLimit: 50, dayLimit: 500)
 
     private static func sample(_ name: String, _ state: SetupState) -> PageSample {
         PageSample(name, bar: .back) { SetupScreen(state: state, actions: .none) }

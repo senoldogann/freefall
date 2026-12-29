@@ -31,6 +31,7 @@ use crate::core::narrate::Doing;
 use crate::core::inquiry::Inquiry;
 use crate::core::job::{self, End, Gate, Job, Need};
 use crate::core::order::{self, Order};
+use crate::core::precedent;
 use crate::core::prompt;
 use crate::core::provider::Trouble;
 use crate::core::screen::Screen;
@@ -69,6 +70,9 @@ pub struct Shelf<'a> {
     pub planning: Planning<'a>,
     pub habits: &'a [Habit],
     pub facts: &'a [Fact],
+    /// How long requests were done another day, and what is known of the pages of his apps. Whoever thinks needs fewer thoughts with them.
+    pub ways: &'a [Habit],
+    pub atlas: &'a Atlas,
     pub memory: Option<&'a mut dyn Remembering>,
 }
 
@@ -135,6 +139,8 @@ pub struct Finished {
     pub report: Report,
     pub pattern: Option<String>,
     pub broken: Option<Habit>,
+    /// The request of another day whose way was told.
+    pub way: Option<Habit>,
     pub is_heard: bool,
     pub is_called: bool,
     pub when: DateTime,
@@ -192,7 +198,7 @@ fn is_free(line: &str, mode: Mode) -> bool {
 /// job (`Minds`); where there is nobody yet, that is `Brain::Nobody`. `clock` has to go on while the phone sleeps, as the timers here do not: an open question ends
 /// by it, and it may count from any moment.
 pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, catalog: &'a Catalog, mut minds: Minds<'m, 'j, M>, shelf: Shelf<'a>, line: Line<'a>, clock: &'a dyn Fn() -> Duration) -> Carried {
-    let (Shelf { jobs, lasting, planning: Planning { plans, task }, habits, facts, mut memory }, Line { incoming, outgoing }) = (shelf, line);
+    let (Shelf { jobs, lasting, planning: Planning { plans, task }, habits, facts, ways, atlas, mut memory }, Line { incoming, outgoing }) = (shelf, line);
     let request = task.unwrap_or(wish.words);
     let begun = (clock::now(), clock());
     // the app asks again for what it has not heard the end of. An answer is for a job that rests
@@ -275,7 +281,7 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
         id: standing.clone().unwrap_or_else(|| wish.id.to_owned()), request_id: wish.id, words, earlier: wish.before.as_ref().filter(|_| task.is_none()).map(|(words, answer)| prompt::before(words, answer)).unwrap_or_default(), is_following: wish.is_following && task.is_none(), has_thought: false, mode, catalog, minds, page, jobs, lasting, plans,
         incoming, outgoing, clock, begun, sender, pump, stop, stopped,
         is_heard: true, mind: None, last_app: String::new(), was_told_locked: false, terminal: None, result: None, pending: VecDeque::new(),
-        facts, facts_are_kept, report: None, used_pattern: None, approved: Vec::new(),
+        facts, facts_are_kept, atlas, way: None, report: None, used_pattern: None, approved: Vec::new(),
     };
     if standing.is_some() {
         return Carried { last: app.run_job().await, finished: None };
@@ -286,6 +292,8 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
     let known_now = if wish.is_called { known_with(habits, request, effective, catalog, before) } else { None };
     let first_lines = known_now.as_ref().map(|known| known.lines.clone()).unwrap_or_default();
     app.used_pattern = known_now.and_then(|known| known.pattern);
+    // whoever says "hayır, o değil" is not to get the same once more
+    app.way = if first_lines.is_empty() && wish.is_called && task.is_none() && !habit::is_correction(wish.words) { precedent::most_like(ways, wish.words, catalog) } else { None };
     let outcome = app.do_agent(request, wish.is_called, wish.by_phrase, first_lines, Scope::Plain, None).await;
     // where only he can go on it becomes a job of one part, as on the Mac: he may be done in a minute or in an hour
     if lasting == Lasting::Kept
@@ -314,7 +322,7 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
             let pattern = app.used_pattern.take();
             let broken = pattern.as_deref().and_then(|pattern| habits.iter().find(|habit| habit.pattern == pattern).cloned());
             let turn = memory::turn(wish.words, &last, &report.way, app.approved.clone());
-            Finished { said: wish.words.to_owned(), report, pattern, broken, is_heard: app.is_heard, is_called: wish.is_called, when: app.time(), turn, before: wish.before.clone() }
+            Finished { said: wish.words.to_owned(), report, pattern, broken, way: app.way.cloned(), is_heard: app.is_heard, is_called: wish.is_called, when: app.time(), turn, before: wish.before.clone() }
         })
     } else {
         None
@@ -481,7 +489,7 @@ fn told(outcome: Result<Outcome, AgentError>) -> ToApp {
         Ok(Outcome::Needs(gate)) => ToApp::Failed { text: format!("Buradan sonrası sende: {}. Onu yapınca yeniden söyle.", gate.card.content.trim_end_matches('.')) },
         Err(AgentError::Brain(error)) => {
             warn!(%error, "whoever thinks failed");
-            ToApp::Failed { text: silent(&error).into() }
+            ToApp::Failed { text: silent(&error) }
         }
         Err(error) => {
             warn!(%error, "a request broke off");
@@ -490,20 +498,23 @@ fn told(outcome: Result<Outcome, AgentError>) -> ToApp {
     }
 }
 
-fn silent(error: &BrainError) -> &'static str {
-    match error.trouble() {
+fn silent(error: &BrainError) -> String {
+    let words = match error.trouble() {
         Trouble::Absent => "Bunun için düşünmem gerekiyor. Ayarlar'da Beyin sayfasından anahtarına bak.",
         #[cfg(feature = "direct")]
         Trouble::Spent(span) => crate::core::provider::spent(span),
         #[cfg(feature = "direct")]
         Trouble::NotKept => crate::core::provider::NOT_KEPT,
         Trouble::Status(401 | 403) => "Anahtarın kabul edilmedi. Ayarlar'da Beyin sayfasından anahtarına bak.",
-        Trouble::Status(404) => "Seçtiğin modeli sağlayıcı artık vermiyor. Ayarlar'da Beyin sayfasından başka bir model seç.",
+        Trouble::Status(404) => "Sağlayıcı bu modeli burada kullandırmıyor. Ayarlar'da Beyin sayfasından başka bir model seç.",
         Trouble::NoCredit => "Hesabında kullanılabilir bakiye yok, düşünemiyorum. Sağlayıcının sayfasından bakiyene bak.",
         Trouble::Limit { .. } => "Hesabının limiti dolmuş, düşünemiyorum. Ayarlar'da Beyin sayfasından başka birini seç.",
         Trouble::Declined => "Düşünen model kendi güvenlik kuralı yüzünden buna cevap vermedi. Başka sözlerle yeniden söyle.",
-        _ => "Düşünürken yanıt alamadım, işi tamamlayamadım.",
-    }
+        Trouble::Wait { .. } => "Sağlayıcı şu an çok yoğun, işi tamamlayamadım. Biraz sonra yeniden söyle.",
+        Trouble::Status(status) => return format!("Düşünen model hata verdi ({status}), işi tamamlayamadım. Yeniden dene; sürerse Beyin sayfasından başka bir model seç."),
+        _ => "Düşünen modelden yanıt gelmedi ya da yarıda kesildi, işi tamamlayamadım. Bağlantına bakıp yeniden söyle.",
+    };
+    words.to_owned()
 }
 
 /// What the owner sees while it is done.
@@ -595,6 +606,8 @@ struct App<'a, 'm, 'j, M: Mind> {
     facts: &'a [Fact],
     /// Whether the book is open and keeps facts, so the prompt does not say nothing can be remembered.
     facts_are_kept: bool,
+    atlas: &'a Atlas,
+    way: Option<&'a Habit>,
     report: Option<Report>,
     used_pattern: Option<String>,
     /// Whom and what the owner agreed to write to or call in this request.
@@ -675,7 +688,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
         };
         let is_shut = matches!(scope, Scope::Proof(_));
         let today = self.time().date();
-        let App { id, request_id, words, earlier, is_following, has_thought, mode, catalog, jobs, lasting, plans, incoming, outgoing, clock, begun: _, sender, pump, stop, stopped, is_heard, mind, minds, page, pending, report: recorded, facts, facts_are_kept, approved, .. } = self;
+        let App { id, request_id, words, earlier, is_following, has_thought, mode, catalog, jobs, lasting, plans, incoming, outgoing, clock, begun: _, sender, pump, stop, stopped, is_heard, mind, minds, page, pending, report: recorded, facts, facts_are_kept, atlas, way, approved, .. } = self;
         let (id, request_id, words) = (id.as_str(), *request_id, words.as_str());
         let effective = if is_called { *mode } else { Mode::Ask };
         let catalog: &Catalog = catalog;
@@ -699,7 +712,8 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
         let before = format!("{}{}{}{before}", if plain { earlier.as_str() } else { "" }, if *facts_are_kept { "" } else { prompt::NOT_KEPT }, if plans.is_some() { prompt::PLANS_KEPT } else { "" });
         let known_facts: &[Fact] = facts;
         let facts_told: Vec<String> = fact::fitting(known_facts, request, today).into_iter().map(fact::as_told).collect();
-        let his = keeper::facts_as_his(known_facts);
+        // what he says now is his, too, and stays out of the maps
+        let his = keeper::facts_as_his(known_facts).into_iter().chain([words.to_owned()]).collect();
         // one judge and one way to the web for the request; only a fresh mind is asked for again at each part
         let judge = minds.judge.as_deref_mut().filter(|_| is_called);
         let web = minds.web.clone();
@@ -711,7 +725,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
         // only Claude has shown that it can judge, so the owner decides himself; a part asks on the card of the job
         let owner = plain.then_some(ask);
         let task = Task {
-            request, words, plans: plans.as_deref_mut().unwrap_or(&mut nowhere), layouts: &mut layouts, facts: facts_told, is_called, before: before.to_owned(), way: String::new(), atlas: &Atlas::default(), told: &mut heard, his, is_following: plain && *is_following,
+            request, words, plans: plans.as_deref_mut().unwrap_or(&mut nowhere), layouts: &mut layouts, facts: facts_told, is_called, before: before.to_owned(), way: way.filter(|_| plain).map(|way| prompt::way(&way.pattern, &way.lines)).unwrap_or_default(), atlas, told: &mut heard, his, is_following: plain && *is_following,
             known,
             limits: Limits { may_change: proof.is_none(), apps: None },
             consent: Consent { mode: effective, judge, owner },
@@ -939,7 +953,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
             Err(AgentError::Phone(_)) => Err(Broken::Off),
             Err(AgentError::Brain(error)) => {
                 warn!(%error, "whoever thinks failed");
-                self.terminal = Some(ToApp::Failed { text: silent(&error).into() });
+                self.terminal = Some(ToApp::Failed { text: silent(&error) });
                 Err(Broken::PutOff)
             }
         }
@@ -990,7 +1004,7 @@ impl<'m, 'j, M: Mind> Crew for App<'_, 'm, 'j, M> {
             Err(AgentError::Phone(_)) => Err(Broken::Off),
             Err(AgentError::Brain(error)) => {
                 warn!(%error, "whoever thinks failed");
-                self.terminal = Some(ToApp::Failed { text: silent(&error).into() });
+                self.terminal = Some(ToApp::Failed { text: silent(&error) });
                 Err(Broken::PutOff)
             }
         }

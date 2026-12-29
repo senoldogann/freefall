@@ -12,15 +12,18 @@ final class OwnMind {
     struct Choice: Codable, Equatable {
         var provider: Provider
         var model: String?
+        /// How much it is to think. Nil: as little as the work needs.
+        var effort: ThinkingEffort?
         var requestCents: Int
         var dayCents: Int
 
-        static let first = Choice(provider: .claudeKey, model: nil, requestCents: 50, dayCents: 500)
+        static let first = Choice(provider: .claudeKey, model: nil, effort: nil, requestCents: 50, dayCents: 500)
     }
 
     /// What the engine says about a key (`freefall_here_models`).
     enum Answer: Equatable {
-        case models([String])
+        /// With how much each can be told to think. One that is missing there is not told.
+        case models([String], [String: [ThinkingEffort]])
         case refused(OwnKeyState.Trouble)
     }
 
@@ -41,6 +44,7 @@ final class OwnMind {
     struct Wire: Encodable, Equatable {
         let provider: Provider
         let model: String
+        let effort: ThinkingEffort?
         let request_cents: Int
         let day_cents: Int
     }
@@ -54,6 +58,7 @@ final class OwnMind {
     private(set) var trouble: OwnKeyState.Trouble?
     /// What the provider offers this key. Empty until it was asked.
     private(set) var models: [String] = []
+    private var levels: [String: [ThinkingEffort]] = [:]
     private(set) var spentToday: Int?
     /// What the last request that needed a thought ran into.
     private var lastTrouble: OwnKeyState.Trouble?
@@ -105,7 +110,7 @@ final class OwnMind {
             engine.drop()
             return nil
         }
-        return Wire(provider: choice.provider, model: model, request_cents: choice.requestCents, day_cents: choice.dayCents)
+        return Wire(provider: choice.provider, model: model, effort: choice.effort, request_cents: choice.requestCents, day_cents: choice.dayCents)
     }
 
     // MARK: for the page
@@ -118,10 +123,10 @@ final class OwnMind {
         defer { isBusy = false }
         switch await engine.check(provider, key) {
         case let .refused(why): trouble = why
-        case let .models(found):
+        case let .models(found, levels):
             guard shelf.write(provider, key) else { return trouble = .other("Yeni anahtarı kaydedemedim, eskisi duruyorsa o kullanılıyor. Telefonun kilidini açıp bir daha dene.") }
             (hasKey, lastTrouble) = (true, nil)
-            offer(found)
+            offer(found, levels)
         }
         spentToday = engine.spent()
     }
@@ -137,7 +142,7 @@ final class OwnMind {
         // another key may have taken its place meanwhile
         guard choice.provider == provider, !isBusy, shelf.read(provider) == .found(key) else { return }
         switch answer {
-        case let .models(found): (trouble, _) = (nil, offer(found))
+        case let .models(found, levels): (trouble, _) = (nil, offer(found, levels))
         case let .refused(why): trouble = why
         }
     }
@@ -147,23 +152,27 @@ final class OwnMind {
         guard shelf.delete(choice.provider) else { return trouble = .other("Anahtarı silemedim, hâlâ kullanılıyor. Telefonun kilidini açıp bir daha dene.") }
         engine.drop()
         onDrop()
-        (hasKey, trouble, models, choice.model) = (false, nil, [], nil)
+        (hasKey, trouble, models, levels, choice.model, choice.effort) = (false, nil, [], [:], nil, nil)
     }
 
     func choose(_ provider: Provider) {
         guard !isBusy, provider != choice.provider, Self.houses.contains(provider) else { return }
         engine.drop()
-        (choice.provider, choice.model, models, trouble) = (provider, nil, [], nil)
+        (choice.provider, choice.model, choice.effort, models, levels, trouble) = (provider, nil, nil, [], [:], nil)
         look()
     }
 
-    func choose(model: String) { choice.model = model }
+    /// What the chosen model can be told to think. Empty if it cannot be told, or before the provider was asked.
+    var efforts: [ThinkingEffort] { choice.model.flatMap { levels[$0] } ?? [] }
+
+    func choose(model: String) { (choice.model, choice.effort) = (model, choice.effort.flatMap { levels[model]?.contains($0) == true ? $0 : nil }) }
+    func choose(effort: ThinkingEffort?) { choice.effort = effort }
     func limit(request cents: Int) { choice.requestCents = cents }
     func limit(day cents: Int) { choice.dayCents = cents }
 
     /// The one that everything was written and tried with is taken without a question. A model that is not offered any more thinks no more.
-    private func offer(_ found: [String]) {
-        models = found
+    private func offer(_ found: [String], _ levels: [String: [ThinkingEffort]]) {
+        (models, self.levels) = (found, levels)
         if let model = choice.model, found.contains(model) { return }
         choice.model = found.contains(Self.usual) ? Self.usual : found.count == 1 ? found.first : nil
     }

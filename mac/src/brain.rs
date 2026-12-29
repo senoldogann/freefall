@@ -17,9 +17,11 @@ use tracing::warn;
 use crate::core::account::Allowance;
 #[cfg(feature = "direct")]
 use crate::core::provider::Provider;
-use crate::core::provider::{Choice, Secret, Trouble};
+use crate::core::provider::{Choice, Effort, Secret, Trouble};
 
 pub use chat::{Endpoint, models};
+#[cfg(feature = "direct")]
+pub use chat::offered;
 pub use claude::sign_in;
 #[cfg(feature = "direct")]
 pub use direct::Place;
@@ -87,7 +89,7 @@ pub enum Thinker {
     Claude { model: String, key: Option<Secret> },
     /// The same Claude without Claude Code, for a phone that works by itself. It is paid for by use, so nobody asks without a purse.
     #[cfg(feature = "direct")]
-    Direct { model: String, key: Secret, place: Place, purse: Purse },
+    Direct { model: String, key: Secret, place: Place, effort: Effort, purse: Purse },
     Other(Endpoint),
     /// The same out of a purse: by what the provider says that an answer has cost, or by an estimate.
     #[cfg(feature = "direct")]
@@ -103,7 +105,7 @@ impl Thinker {
     pub fn new(choice: &Choice, key: Option<Secret>) -> Self {
         match choice.provider.base() {
             None => Self::Claude { model: choice.model.clone(), key },
-            Some(base) => Self::Other(Endpoint { base: base.to_owned(), key, model: choice.model.clone(), takes_effort: choice.takes_effort }),
+            Some(base) => Self::Other(Endpoint { base: base.to_owned(), key, model: choice.model.clone(), effort: choice.takes_effort.then_some(Effort::Low) }),
         }
     }
 
@@ -113,7 +115,7 @@ impl Thinker {
         match self {
             Self::Claude { key, .. } => Self::Claude { model: model.to_owned(), key: key.clone() },
             #[cfg(feature = "direct")]
-            Self::Direct { key, place, purse, .. } => Self::Direct { model: model.to_owned(), key: key.clone(), place: *place, purse: purse.clone() },
+            Self::Direct { key, place, purse, .. } => Self::Direct { model: model.to_owned(), key: key.clone(), place: *place, effort: Effort::Low, purse: purse.clone() },
             Self::Other(_) => self.clone(),
             #[cfg(feature = "direct")]
             Self::Metered(..) => self.clone(),
@@ -148,7 +150,7 @@ impl Brain {
         Self::or_nobody(match thinker {
             Thinker::Claude { model, key } => claude::ClaudeCode::start(model, key.as_ref(), instructions, &[]).map(Self::Claude),
             #[cfg(feature = "direct")]
-            Thinker::Direct { model, key, place, purse } => direct::Direct::new(*place, model, key, purse, instructions, None).map(|claude| Self::Direct(Box::new(claude))),
+            Thinker::Direct { model, key, place, effort, purse } => direct::Direct::new(*place, model, key, *effort, purse, instructions, None).map(|claude| Self::Direct(Box::new(claude))),
             Thinker::Other(endpoint) => chat::Chat::new(endpoint.clone(), instructions, None).map(Self::Other),
             #[cfg(feature = "direct")]
             Thinker::Metered(endpoint, purse, provider) => chat::Chat::new(endpoint.clone(), instructions, None).map(|chat| Self::Other(chat.out_of(purse, *provider))),
@@ -160,7 +162,7 @@ impl Brain {
         Self::or_nobody(match thinker {
             Thinker::Claude { model, key } => claude::ClaudeCode::start_with("WebSearch", model, key.as_ref(), instructions, &[]).map(Self::Claude),
             #[cfg(feature = "direct")]
-            Thinker::Direct { model, key, place, purse } => direct::Direct::new(*place, model, key, purse, instructions, None).map(|claude| Self::Direct(Box::new(claude))),
+            Thinker::Direct { model, key, place, effort, purse } => direct::Direct::new(*place, model, key, *effort, purse, instructions, None).map(|claude| Self::Direct(Box::new(claude))),
             #[cfg(feature = "direct")]
             Thinker::Metered(..) => return Self::start(thinker, instructions),
             Thinker::Other(_) => Err(BrainError::Refused("no search for this provider on the Mac".into())),
@@ -216,8 +218,8 @@ impl Brain {
                 brain.whole().await
             }
             #[cfg(feature = "direct")]
-            Thinker::Direct { model, key, place, purse } => {
-                let mut claude = direct::Direct::new(*place, model, key, purse, instructions, Some(schema))?;
+            Thinker::Direct { model, key, place, effort, purse } => {
+                let mut claude = direct::Direct::new(*place, model, key, *effort, purse, instructions, Some(schema))?;
                 claude.ask(message, None)?;
                 claude.whole().await
             }

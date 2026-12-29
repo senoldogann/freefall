@@ -19,10 +19,14 @@ use tracing::warn;
 #[cfg(feature = "direct")]
 use super::{price, purse::{Held, Purse}};
 use super::{BrainError, SILENCE, take_line, take_rest};
-use crate::core::provider::{self, Secret, Trouble};
+use crate::core::provider::{self, Effort, Secret, Trouble};
+#[cfg(feature = "direct")]
+use crate::core::provider::{Offered, Provider};
 
 /// In the place of a picture that was sent before.
 const GONE: &str = "[there was a picture here]";
+/// In the place of one that this model cannot see.
+const UNSEEN: &str = "[you cannot see pictures: go on with the names of the list]";
 const TIME_TO_CONNECT: Duration = Duration::from_secs(5);
 /// Until the server begins its answer. Ollama loads a model before that and gives itself five minutes for it (its envconfig/config.go, read 2026-12-28).
 const TIME_TO_BEGIN: Duration = Duration::from_secs(300);
@@ -42,8 +46,8 @@ pub struct Endpoint {
     /// None for one that runs on this Mac.
     pub key: Option<Secret>,
     pub model: String,
-    /// Whether it may be told to think only a little. Models that cannot think refuse such a question.
-    pub takes_effort: bool,
+    /// How much it is told to think. Models that cannot think refuse such a question, and are asked once more without. `None`: it is not told.
+    pub effort: Option<Effort>,
 }
 
 /// Without a purse there is nothing to hold.
@@ -91,6 +95,18 @@ struct Models {
 #[derive(Deserialize)]
 struct Model {
     id: String,
+    /// Only OpenRouter tells these two.
+    #[cfg(feature = "direct")]
+    endpoints: Option<Vec<String>>,
+    #[cfg(feature = "direct")]
+    reasoning: Option<Reasoning>,
+}
+
+#[cfg(feature = "direct")]
+#[derive(Deserialize)]
+struct Reasoning {
+    /// Without any it takes all of them.
+    supported_efforts: Option<Vec<Value>>,
 }
 
 pub struct Chat {
@@ -160,12 +176,22 @@ impl Chat {
         // the last picture goes along with every question after it
         let has_picture = self.messages.iter().any(|message| message["content"][1].is_object());
         let size = self.messages.iter().map(letters).sum::<u64>() + self.form.as_ref().map_or(0, |form| form.to_string().len() as u64) + if has_picture { PICTURE } else { 0 };
-        let held = purse.hold(price::UNKNOWN.question(size), price::UNKNOWN.answer(size), LEAST_ANSWER, LONGEST_ANSWER)?;
+        let held = purse.hold(price::UNKNOWN.question(size), price::UNKNOWN.answer(size), LEAST_ANSWER, self.endpoint.effort.unwrap_or(Effort::Low).room(LONGEST_ANSWER))?;
         body["stream_options"] = json!({ "include_usage": true });
         // OpenAI counts into it what it thinks before the answer (developers.openai.com, api/reference/resources/chat, read 2026-12-28) and refuses the older name with
         // models that think. The others do not say which name they take, so they get the one that all of these interfaces began with
         let longest = if *provider == provider::Provider::OpenAi { "max_completion_tokens" } else { "max_tokens" };
         body[longest] = json!(held.answer);
+        if *provider == Provider::OpenRouter {
+            // the server that begins to answer first, and then always the same one: it still knows the instructions and the talk
+            // (openrouter.ai/docs, provider-selection and prompt-caching, read 2026-12-29)
+            body["provider"] = json!({ "sort": "latency" });
+            body["session_id"] = json!(session());
+            // only Claude has to be told to keep them
+            if self.endpoint.model.contains("anthropic/") {
+                body["cache_control"] = json!({ "type": "ephemeral" });
+            }
+        }
         Ok(Some(held))
     }
 
@@ -186,10 +212,16 @@ impl Chat {
 
     fn question(&mut self, message: &str, picture: Option<&[u8]>) -> Value {
         self.keep_answer();
+        let picture = if is_blind(&self.endpoint) {
+            self.forget_old_pictures(UNSEEN);
+            picture.and(None)
+        } else {
+            picture
+        };
         let content = match picture {
             None => json!(message),
             Some(jpeg) => {
-                self.forget_old_pictures();
+                self.forget_old_pictures(GONE);
                 json!([
                     { "type": "text", "text": message },
                     { "type": "image_url", "image_url": { "url": format!("data:image/jpeg;base64,{}", BASE64.encode(jpeg)) } }
@@ -198,8 +230,8 @@ impl Chat {
         };
         self.messages.push(json!({ "role": "user", "content": content }));
         let mut body = json!({ "model": self.endpoint.model, "messages": self.messages, "stream": true });
-        if self.endpoint.takes_effort && !dislikers().contains(&(self.endpoint.base.clone(), self.endpoint.model.clone())) {
-            body[EFFORT] = json!("low");
+        if let Some(effort) = self.endpoint.effort.filter(|_| !dislikers().contains(&(self.endpoint.base.clone(), self.endpoint.model.clone()))) {
+            body[EFFORT] = json!(effort.name());
         }
         if let Some(form) = &self.form {
             body["response_format"] = form.clone();
@@ -208,12 +240,8 @@ impl Chat {
     }
 
     /// Of an earlier question with a picture only the words go along. A plain text is understood by those, too, that take no list of parts.
-    fn forget_old_pictures(&mut self) {
-        for message in &mut self.messages {
-            if let Some(text) = message["content"][0]["text"].as_str() {
-                message["content"] = json!(format!("{text}\n{GONE}"));
-            }
-        }
+    fn forget_old_pictures(&mut self, instead: &str) {
+        without_pictures(&mut self.messages, instead);
     }
 
     pub async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
@@ -336,6 +364,35 @@ impl Answer {
 
 const EFFORT: &str = "reasoning_effort";
 
+/// Which models cannot see a picture, by where they are asked and their name, for as long as this program runs.
+fn blind() -> MutexGuard<'static, HashSet<(String, String)>> {
+    static KNOWN: LazyLock<Mutex<HashSet<(String, String)>>> = LazyLock::new(Mutex::default);
+    KNOWN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn is_blind(endpoint: &Endpoint) -> bool {
+    blind().contains(&(endpoint.base.clone(), endpoint.model.clone()))
+}
+
+/// Of a question with a picture only the words stay. Whether there was one.
+fn without_pictures(messages: &mut [Value], instead: &str) -> bool {
+    let mut had_one = false;
+    for message in messages {
+        if let Some(text) = message["content"][0]["text"].as_str() {
+            message["content"] = json!(format!("{text}\n{instead}"));
+            had_one = true;
+        }
+    }
+    had_one
+}
+
+/// One name for all talks since this program was started, so that OpenRouter brings each of them to a server that knows the instructions already. It says nothing of him.
+#[cfg(feature = "direct")]
+fn session() -> &'static str {
+    static NAME: LazyLock<String> = LazyLock::new(|| format!("{:032x}", rand::random::<u128>()));
+    &NAME
+}
+
 /// Which models do not take that they are to think only a little, by where they are asked and their name, for as long as this program runs.
 pub(super) fn dislikers() -> MutexGuard<'static, HashSet<(String, String)>> {
     static KNOWN: LazyLock<Mutex<HashSet<(String, String)>>> = LazyLock::new(Mutex::default);
@@ -422,6 +479,13 @@ async fn send(client: Client, endpoint: Endpoint, mut body: Value, held: Option<
                     dislikers().insert((endpoint.base.clone(), endpoint.model.clone()));
                     continue;
                 }
+                // "No endpoints found that support image input" comes with a 404, as if there were no such model
+                if matches!(&error, BrainError::Status { status: 400 | 404 | 422, body, .. } if body.to_lowercase().contains("image"))
+                    && body["messages"].as_array_mut().is_some_and(|messages| without_pictures(messages, UNSEEN))
+                {
+                    blind().insert((endpoint.base.clone(), endpoint.model.clone()));
+                    continue;
+                }
                 let may_pass = error.trouble().may_pass();
                 (error, may_pass, false)
             }
@@ -491,8 +555,30 @@ pub async fn dial(base: &str) -> Result<(), BrainError> {
     client()?.head(base).timeout(SILENCE).send().await.map(drop).map_err(stopped)
 }
 
-/// The names of the models a key may use, which also shows whether the key is right.
+/// What a server offers. With a key this also finds out whether the key is right.
 pub async fn models(base: &str, key: Option<&Secret>) -> Result<Vec<String>, BrainError> {
+    // Gemini lists "models/gemini-3" and calls it "gemini-3" everywhere else
+    Ok(listed(base, key).await?.into_iter().map(|model| model.id.trim_start_matches("models/").to_owned()).collect())
+}
+
+/// Of these the ones that can be talked to, and how much each can be told to think.
+#[cfg(feature = "direct")]
+pub async fn offered(provider: Provider, base: &str, key: &Secret) -> Result<Vec<Offered>, BrainError> {
+    let all = [Effort::Low, Effort::Medium, Effort::High, Effort::Xhigh, Effort::Max];
+    Ok(listed(base, Some(key)).await?.into_iter().filter_map(|model| {
+        let id = model.id.trim_start_matches("models/").to_owned();
+        if provider != Provider::OpenRouter {
+            return provider::is_for_talking(provider, &id).then(|| Offered { efforts: provider::efforts(provider, &id), id });
+        }
+        // OpenRouter says it of each. What ends in ":batch" is answered hours later
+        let is_for_talking = !id.ends_with(":batch") && model.endpoints.as_ref().is_none_or(|ways| ways.iter().any(|way| way.ends_with("/chat/completions")));
+        let mut efforts = model.reasoning.map_or_else(Vec::new, |reasoning| reasoning.supported_efforts.map_or(all.to_vec(), |names| names.into_iter().filter_map(|name| serde_json::from_value(name).ok()).collect()));
+        efforts.sort_unstable();
+        is_for_talking.then_some(Offered { id, efforts })
+    }).collect())
+}
+
+async fn listed(base: &str, key: Option<&Secret>) -> Result<Vec<Model>, BrainError> {
     let client = client()?;
     let get = async |path: &str| {
         let response = signed(client.get(format!("{base}/{path}")).timeout(SILENCE), key).send().await.map_err(stopped)?;
@@ -503,8 +589,7 @@ pub async fn models(base: &str, key: Option<&Secret>) -> Result<Vec<String>, Bra
         get("key").await?;
     }
     let models: Models = get("models").await?.json().await.map_err(|error| BrainError::Refused(format!("no list of models: {}", error.without_url())))?;
-    // Gemini lists "models/gemini-3" and calls it "gemini-3" everywhere else
-    Ok(models.data.into_iter().map(|model| model.id.trim_start_matches("models/").to_owned()).collect())
+    Ok(models.data)
 }
 
 #[cfg(test)]
@@ -557,7 +642,7 @@ mod tests {
 
     #[test]
     fn only_the_last_picture_goes_with_the_talk() {
-        let mut chat = Chat::new(Endpoint { base: "https://example.invalid/v1".into(), key: None, model: "some".into(), takes_effort: false }, "rules", None).expect("a chat");
+        let mut chat = Chat::new(Endpoint { base: "https://example.invalid/v1".into(), key: None, model: "some".into(), effort: None }, "rules", None).expect("a chat");
         chat.question("first", Some(b"one"));
         let second = chat.question("second", Some(b"two"));
         assert_eq!(second["messages"][1]["content"], format!("first\n{GONE}"));
@@ -569,7 +654,7 @@ mod tests {
     #[tokio::test]
     async fn lines_come_whole_and_the_talk_is_remembered() {
         let (base, asked) = server(vec![streamed(&["open \"Say", "at\"\nta", "p \"Alarm\"\n", "done"]), streamed(&["done \"ş\""])]).await;
-        let mut chat = Chat::new(Endpoint { base, key: Some(Secret::new("secret")), model: "some".into(), takes_effort: true }, "rules", None).expect("a chat");
+        let mut chat = Chat::new(Endpoint { base, key: Some(Secret::new("secret")), model: "some".into(), effort: Some(Effort::Low) }, "rules", None).expect("a chat");
         chat.ask("alarm", None);
         assert_eq!(lines(&mut chat).await, ["open \"Sayat\"", "tap \"Alarm\"", "done"]);
         chat.ask("again", Some(b"jpeg"));
@@ -583,12 +668,12 @@ mod tests {
     async fn a_busy_server_is_asked_again_and_a_wrong_key_is_not() {
         let refused = |status: &str| format!("HTTP/1.1 {status}\r\nContent-Length: 4\r\nConnection: close\r\n\r\nnope");
         let (base, asked) = server(vec![refused("503 Service Unavailable"), streamed(&["done"])]).await;
-        let mut chat = Chat::new(Endpoint { base, key: None, model: "some".into(), takes_effort: false }, "rules", None).expect("a chat");
+        let mut chat = Chat::new(Endpoint { base, key: None, model: "some".into(), effort: None }, "rules", None).expect("a chat");
         chat.ask("hi", None);
         assert_eq!(lines(&mut chat).await, ["done"], "the second time");
         assert_eq!(asked.await.expect("asked").len(), 2);
         let (base, asked) = server(vec![refused("401 Unauthorized")]).await;
-        let mut chat = Chat::new(Endpoint { base, key: Some(Secret::new("wrong")), model: "some".into(), takes_effort: true }, "rules", None).expect("a chat");
+        let mut chat = Chat::new(Endpoint { base, key: Some(Secret::new("wrong")), model: "some".into(), effort: Some(Effort::Low) }, "rules", None).expect("a chat");
         chat.ask("hi", None);
         assert!(matches!(chat.next_line().await, Err(BrainError::Status { status: 401, .. })));
         assert!(matches!(chat.next_line().await, Ok(None)), "it is told once");
@@ -600,7 +685,7 @@ mod tests {
         let body = r#"{"error":{"message":"org invented-account reached its monthly limit","code":"organization_spend_limit_exceeded"}}"#;
         let answer = format!("HTTP/1.1 429 Too Many Requests\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
         let (base, asked) = server(vec![answer]).await;
-        let mut chat = Chat::new(Endpoint { base, key: None, model: "some".into(), takes_effort: false }, "rules", None).expect("a chat");
+        let mut chat = Chat::new(Endpoint { base, key: None, model: "some".into(), effort: None }, "rules", None).expect("a chat");
         chat.ask("hi", None);
         let Err(error) = chat.next_line().await else { panic!("a refusal") };
         assert_eq!(asked.await.expect("asked").len(), 1, "asked once");
@@ -618,7 +703,7 @@ mod tests {
             // the rest never comes, and the line stays open
             std::future::pending::<()>().await;
         });
-        let mut chat = Chat::new(Endpoint { base, key: None, model: "some".into(), takes_effort: false }, "rules", None).expect("a chat");
+        let mut chat = Chat::new(Endpoint { base, key: None, model: "some".into(), effort: None }, "rules", None).expect("a chat");
         chat.ask("hi", None);
         let told = tokio::time::timeout(Duration::from_secs(5), chat.next_line()).await.expect("in time");
         assert!(matches!(told, Err(BrainError::Status { status: 401, .. })));
@@ -634,7 +719,7 @@ mod tests {
             while stream.read(&mut buffer).await.is_ok_and(|count| count > 0) {}
             std::future::pending::<()>().await;
         });
-        let mut chat = Chat::new(Endpoint { base, key: None, model: "some".into(), takes_effort: false }, "rules", None).expect("a chat");
+        let mut chat = Chat::new(Endpoint { base, key: None, model: "some".into(), effort: None }, "rules", None).expect("a chat");
         chat.ask("hi", None);
         assert!(tokio::time::timeout(Duration::from_secs(290), chat.next_line()).await.is_err(), "a model that is being loaded is waited for");
         let told = tokio::time::timeout(Duration::from_secs(310), chat.next_line()).await.expect("a limit before the server begins");
@@ -658,11 +743,53 @@ mod tests {
             }
             told.1.notify_one();
         });
-        let mut chat = Chat::new(Endpoint { base, key: None, model: "some".into(), takes_effort: false }, "rules", None).expect("a chat");
+        let mut chat = Chat::new(Endpoint { base, key: None, model: "some".into(), effort: None }, "rules", None).expect("a chat");
         // returns at once, and the question goes out all the same
         chat.ask("hi", None);
         came.notified().await;
         drop(chat);
         tokio::time::timeout(Duration::from_secs(5), hung_up.notified()).await.expect("nobody is left on the line");
+    }
+
+    /// OpenRouter answers so for DeepSeek and others that only read, as if there were no such model.
+    #[tokio::test]
+    async fn a_model_that_cannot_see_goes_on_without_the_picture() {
+        let words = r#"{"error":{"message":"No endpoints found that support image input","code":404}}"#;
+        let refused = format!("HTTP/1.1 404 Not Found\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{words}", words.len());
+        let (base, asked) = server(vec![refused, streamed(&["look"]), streamed(&["done"])]).await;
+        let mut chat = Chat::new(Endpoint { base, key: None, model: "only-reads".into(), effort: Some(Effort::High) }, "rules", None).expect("a chat");
+        for message in ["what is this", "and this"] {
+            chat.ask(message, Some(b"jpeg"));
+            assert!(chat.whole().await.is_ok(), "{message}");
+        }
+        let asked = asked.await.expect("asked");
+        let pictures: Vec<bool> = asked.iter().map(|body| body.contains("image_url")).collect();
+        assert_eq!(pictures, [true, false, false], "it is found out once");
+        assert!(asked[1].contains(UNSEEN) && asked[2].contains(UNSEEN) && asked[0].contains(r#""reasoning_effort":"high""#));
+    }
+
+    /// The form is that of openrouter.ai/api/v1/models, read 2026-12-29.
+    #[cfg(feature = "direct")]
+    #[tokio::test]
+    async fn only_models_that_can_be_talked_to_are_offered_with_what_they_can_be_told() {
+        let chat = json!(["/api/v1/chat/completions", "/api/v1/responses"]);
+        let list = json!({ "data": [
+            { "id": "some/thinks", "endpoints": chat, "reasoning": { "mandatory": false, "supported_efforts": ["max", "high", "low", "none"], "default_effort": "high" } },
+            { "id": "some/thinks:batch", "endpoints": chat },
+            { "id": "some/takes-all", "endpoints": chat, "reasoning": { "supported_efforts": null } },
+            { "id": "some/plain", "endpoints": chat },
+            { "id": "some/draws", "endpoints": ["/api/v1/images"] }
+        ] }).to_string();
+        let answer = || format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{list}", list.len());
+        let (base, _) = server(vec![answer()]).await;
+        let found = offered(Provider::OpenRouter, &base, &Secret::new("invented")).await.expect("a list");
+        assert_eq!(found.iter().map(|model| (model.id.as_str(), model.efforts.len())).collect::<Vec<_>>(), [("some/thinks", 4), ("some/takes-all", 5), ("some/plain", 0)]);
+        assert_eq!(found[0].efforts, [Effort::None, Effort::Low, Effort::High, Effort::Max]);
+        for (provider, model, is_for_talking) in [
+            (Provider::OpenAi, "gpt-6.3-astra", true), (Provider::OpenAi, "gpt-6-codex", false), (Provider::OpenAi, "gpt-6-pro", false), (Provider::OpenAi, "text-embedding-4", false),
+            (Provider::OpenAi, "gpt-realtime-2", false), (Provider::Gemini, "gemini-4-pro", true), (Provider::Gemini, "gemini-3-image", false), (Provider::Xai, "grok-5", true),
+        ] {
+            assert_eq!(provider::is_for_talking(provider, model), is_for_talking, "{model}");
+        }
     }
 }

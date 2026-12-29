@@ -14,6 +14,9 @@ line 3 is one day of his and runs beside it, and line 4 keeps its date, because 
 **Finish, since 2026-12-29 04:36 (the owner): "leave the overengineering and finish the project as fast as possible."** Jobs of several parts, plans with their page, habits and facts on the phone and true sentences where something
 does not work are in `main` (#243, #244); no pull request of before is open. What is left: one installation, and he tries on his phone what no test has seen: his own request with a sign-in at the bank, a plan whose time comes while the
 phone is locked, a question for the internet with his key, "bunu unutma". Everything below that is not in this line waits until he asks for it.
+His own use on 2026-12-29, 06:50: a request ended with "the model was not recognised". OpenRouter answers a picture for a model that only reads with a 404. Such a model goes on without pictures now, and only models that can be talked to are
+offered. Beside the model he chooses how much it thinks. Faster for every model: at OpenRouter the server that answers first and then always the same one, with the instructions kept for Claude; and the ways and maps that the Mac has learned
+are told on the phone, too (on the Mac 56 instead of 123 thoughts, #195). Open: his own words how fast it is.
 
 **First of all, since 2026-12-28 22:55 (the owner): the computer goes.** "The phone does everything faster, so take the computer away and let the agent think over an interface, with whatever
 provider we want." The phone's own hands are three to five times as fast as the Mac's from afar (a tap 0.55 against 2.1 s, the page after a step 0.34 against 1.6; few of the Mac's were counted) and about

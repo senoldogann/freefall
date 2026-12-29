@@ -7,6 +7,23 @@ public enum OwnKeyLimits {
     public static let day = [100, 250, 500, 1_000]
 }
 
+/// How much a model thinks before it answers, as the providers write it.
+public enum ThinkingEffort: String, Codable, Sendable, CaseIterable {
+    case none, minimal, low, medium, high, xhigh, max
+
+    var name: String {
+        switch self {
+        case .none: "Kapalı"
+        case .minimal: "En az"
+        case .low: "Az"
+        case .medium: "Orta"
+        case .high: "Çok"
+        case .xhigh: "Daha çok"
+        case .max: "En çok"
+        }
+    }
+}
+
 /// One whose models the phone can ask with a key of the owner's.
 public struct KeyHouse: Identifiable, Hashable, Sendable {
     public let id: String
@@ -52,6 +69,9 @@ public struct OwnKeyState: Equatable, Sendable {
     let house: KeyHouse
     /// The model that thinks. Nil until one is chosen.
     let model: BrainModel?
+    /// How much it can be told to think, and how much it is told. Nil: as little as the work needs.
+    let efforts: [ThinkingEffort]
+    let effort: ThinkingEffort?
     let hasKey: Bool
     /// Something with the key is in flight: a typed key being checked, or a kept one being removed or checked again. While it is, the page lets nothing else be pressed.
     let isBusy: Bool
@@ -62,10 +82,12 @@ public struct OwnKeyState: Equatable, Sendable {
     let requestLimit: Int
     let dayLimit: Int
 
-    public init(houses: [KeyHouse], house: KeyHouse, model: BrainModel?, hasKey: Bool, isBusy: Bool, trouble: Trouble?, usedToday: Int?, requestLimit: Int, dayLimit: Int) {
+    public init(houses: [KeyHouse], house: KeyHouse, model: BrainModel?, efforts: [ThinkingEffort], effort: ThinkingEffort?, hasKey: Bool, isBusy: Bool, trouble: Trouble?, usedToday: Int?, requestLimit: Int, dayLimit: Int) {
         self.houses = houses
         self.house = house
         self.model = model
+        self.efforts = efforts
+        self.effort = effort
         self.hasKey = hasKey
         self.isBusy = isBusy
         self.trouble = trouble
@@ -79,6 +101,14 @@ public struct OwnKeyState: Equatable, Sendable {
 
     /// What the key is for, in one sentence.
     var promise: String { "Anahtarın olursa Mac olmadan da kendi kendine düşünürüm." }
+
+    /// The first is what Freefall takes by itself.
+    var effortsToChoose: [ThinkingEffort?] { [nil] + efforts }
+
+    static func name(of effort: ThinkingEffort?) -> String { effort?.name ?? "Otomatik" }
+
+    /// Beside the model, once there is something to choose.
+    var effortNote: String? { hasKey && !efforts.isEmpty ? "Az düşününce daha hızlı ve ucuz olur, çok düşününce zor işlerde daha az yanılır. Otomatik, az düşünür." : nil }
 
     /// What it costs.
     var cost: String { "Kullandıkça \(house.company) hesabından ödersin." }
@@ -160,21 +190,23 @@ public struct OwnKeyActions {
     let keepKey: () -> Void
     let dropKey: () -> Void
     let choose: (KeyHouse) -> Void
+    let setEffort: (ThinkingEffort?) -> Void
     /// Opens the page of the provider where a key is made. What exactly opens is the app's to decide.
     let openConsole: () -> Void
     /// The chosen step, in cents.
     let setRequestLimit: (Int) -> Void
     let setDayLimit: (Int) -> Void
 
-    public init(keepKey: @escaping () -> Void, dropKey: @escaping () -> Void, choose: @escaping (KeyHouse) -> Void, openConsole: @escaping () -> Void, setRequestLimit: @escaping (Int) -> Void, setDayLimit: @escaping (Int) -> Void) {
+    public init(keepKey: @escaping () -> Void, dropKey: @escaping () -> Void, choose: @escaping (KeyHouse) -> Void, setEffort: @escaping (ThinkingEffort?) -> Void, openConsole: @escaping () -> Void, setRequestLimit: @escaping (Int) -> Void, setDayLimit: @escaping (Int) -> Void) {
         self.keepKey = keepKey
         self.dropKey = dropKey
         self.choose = choose
+        self.setEffort = setEffort
         self.openConsole = openConsole
         self.setRequestLimit = setRequestLimit
         self.setDayLimit = setDayLimit
     }
 
     /// For a picture, which nobody can press.
-    public static let none = OwnKeyActions(keepKey: {}, dropKey: {}, choose: { _ in }, openConsole: {}, setRequestLimit: { _ in }, setDayLimit: { _ in })
+    public static let none = OwnKeyActions(keepKey: {}, dropKey: {}, choose: { _ in }, setEffort: { _ in }, openConsole: {}, setRequestLimit: { _ in }, setDayLimit: { _ in })
 }

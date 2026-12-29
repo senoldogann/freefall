@@ -32,7 +32,7 @@ use freefall::core::guard::{Limits, Mode};
 use freefall::core::job::{Gate, Job};
 use freefall::core::order::{Order, Receipt};
 use freefall::core::prompt;
-use freefall::core::provider::{SONNET, Secret};
+use freefall::core::provider::{Effort, SONNET, Secret};
 use freefall::core::screen::Screen;
 use freefall::core::precedent;
 use freefall::core::words::fold;
@@ -502,8 +502,8 @@ fn thinker_from(get: impl Fn(&str) -> Option<String>) -> Result<Thinker, String>
     };
     let model = var("MODEL").ok_or("BASE requires MODEL")?;
     let key = var("API_KEY").map(|key| Secret::new(&key));
-    let takes_effort = var("EFFORT").as_deref() != Some("0");
-    Ok(Thinker::Other(Endpoint { base: base.trim_end_matches('/').to_owned(), key, model, takes_effort }))
+    let effort = (var("EFFORT").as_deref() != Some("0")).then_some(Effort::Low);
+    Ok(Thinker::Other(Endpoint { base: base.trim_end_matches('/').to_owned(), key, model, effort }))
 }
 
 /// At most two talks at a time against an OpenAI-compatible server, so a local runner or cloud quota is not flooded.
@@ -581,7 +581,7 @@ async fn examine_here(thinker: &Thinker, case: &Case) -> After {
             let wish = Wish { id: &id, words: said, is_called: true, by_phrase: false, seen: None, before: before.clone(), is_following, answer: answer.take() };
             let work = async {
                 let outgoing = tell;
-                here::carry_out(&wish, Mode::Smart, &catalog, minds, Shelf { jobs: &mut book, lasting: Lasting::Kept, planning: Planning::default(), habits: &[], facts: &[], memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await.last
+                here::carry_out(&wish, Mode::Smart, &catalog, minds, Shelf { jobs: &mut book, lasting: Lasting::Kept, planning: Planning::default(), habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await.last
             };
             let app = async {
                 let (mut phone, mut card) = (world.phone(&Fate::new(&[])), None);
@@ -896,10 +896,10 @@ fn exam_model_is_chosen_by_environment() {
     assert!(thinker_from(env(&[("BASE", "http://127.0.0.1:11434/v1")])).is_err());
     assert_eq!(
         thinker_from(env(&[("BASE", "http://127.0.0.1:11434/v1/"), ("MODEL", "deepseek-v4.1-flash:cloud")])),
-        Ok(Thinker::Other(Endpoint { base: "http://127.0.0.1:11434/v1".into(), key: None, model: "deepseek-v4.1-flash:cloud".into(), takes_effort: true }))
+        Ok(Thinker::Other(Endpoint { base: "http://127.0.0.1:11434/v1".into(), key: None, model: "deepseek-v4.1-flash:cloud".into(), effort: Some(Effort::Low) }))
     );
     assert_eq!(
         thinker_from(env(&[("BASE", "https://example.invalid/v1"), ("MODEL", "m"), ("API_KEY", "k"), ("EFFORT", "0")])),
-        Ok(Thinker::Other(Endpoint { base: "https://example.invalid/v1".into(), key: Some(Secret::new("k")), model: "m".into(), takes_effort: false }))
+        Ok(Thinker::Other(Endpoint { base: "https://example.invalid/v1".into(), key: Some(Secret::new("k")), model: "m".into(), effort: None }))
     );
 }

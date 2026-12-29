@@ -651,6 +651,25 @@ fn openrouter_searches_once_out_of_the_purse_of_the_thought() {
 }
 
 #[test]
+fn openrouter_is_told_how_much_to_think_and_to_be_fast() {
+    let _serial = one_at_a_time();
+    let folder = folder();
+    let server = Server::new(|_| other_says("answer \"Yarın.\"", &json!({ "cost": 0.002 })));
+    assert!(open(&folder) && keep("openrouter", KEY));
+    for (id, model, effort) in [("a", "anthropic/claude-sonnet-5.6", Some("high")), ("b", "some/model", None)] {
+        let mut chosen = thinker("openrouter", model, server.port);
+        chosen["effort"] = json!(effort);
+        assert_eq!(last(done(&request(id, WORDS, chosen))), said("answer", "Yarın."));
+    }
+    let asked = server.asked.lock().expect("the list");
+    let (first, second) = (&asked[0].body, &asked[1].body);
+    assert_eq!((&first["reasoning_effort"], &second["reasoning_effort"]), (&json!("high"), &json!("low")));
+    // the same server each time, so that it still knows the instructions
+    assert!(first["session_id"].as_str().is_some_and(|name| name.len() == 32) && first["session_id"] == second["session_id"]);
+    assert_eq!((&first["provider"]["sort"], &first["cache_control"]["type"], &second["cache_control"]), (&json!("latency"), &json!("ephemeral"), &Value::Null));
+}
+
+#[test]
 fn a_search_that_cannot_be_done_is_explained_without_another_thought() {
     let _serial = one_at_a_time();
     let log = log();

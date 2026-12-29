@@ -52,6 +52,7 @@ extension OwnMind.Answer {
     private struct Line: Decodable {
         let type: String
         let models: [String]?
+        let efforts: [String: [String]]?
         let kind: String?
         let status: Int?
         let text: String?
@@ -60,7 +61,10 @@ extension OwnMind.Answer {
     /// The one line that the engine answers with.
     init(line: String) {
         guard let told = try? JSONDecoder().decode(Line.self, from: Data(line.utf8)) else { self = .refused(.other("Anahtarı kontrol edemedim, bu benden kaynaklanıyor. Biraz sonra yeniden dene.")); return }
-        if told.type == "models", let models = told.models { self = .models(models); return }
+        if told.type == "models", let models = told.models {
+            self = .models(models, (told.efforts ?? [:]).mapValues { $0.compactMap(ThinkingEffort.init) })
+            return
+        }
         self = switch (told.kind, told.status) {
         case ("status", 401), ("status", 403): .refused(.refused)
         case ("no_credit", _): .refused(.noCredit)

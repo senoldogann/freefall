@@ -11,6 +11,7 @@ use freefall::brain::{Brain, BrainError, Endpoint, Thinker};
 use freefall::bridge::{BridgeOp, BridgeReply};
 use freefall::companion::{FromApp, ToApp};
 use freefall::consent::{Inquiry, TIME_TO_ANSWER};
+use freefall::core::atlas::Atlas;
 use freefall::core::catalog::{App, Catalog};
 use freefall::core::guard::Mode;
 use freefall::core::prompt;
@@ -182,7 +183,7 @@ async fn done<M: Mind>(world: &World, request: &Request<'_>, mind: &mut M, book:
         let mut first = Some(mind);
         let mut maker = || first.take();
         let minds = Minds::alone(&mut maker);
-        carry_out(&request.wish, request.mode, &apps(), minds, Shelf { jobs: book, lasting: request.lasting, planning: Planning::default(), habits: &[], facts: &[], memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await.last
+        carry_out(&request.wish, request.mode, &apps(), minds, Shelf { jobs: book, lasting: request.lasting, planning: Planning::default(), habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await.last
     };
     let (last, seen) = tokio::join!(work, attend(world, from, to, request.owner, request.trouble, &slept));
     let last: Value = serde_json::from_str(&serde_json::to_string(&last).expect("written")).expect("read");
@@ -565,7 +566,7 @@ async fn server(answers: Vec<Vec<&'static str>>) -> (String, tokio::task::JoinHa
 #[tokio::test]
 async fn a_model_behind_http_does_a_whole_request() {
     let (base, asked) = server(vec![vec!["open \"Saat\"\ntap \"06", ":41\"\nlook\n"], vec!["done \"06:41 alarmın açık.\""]]).await;
-    let mut mind = Brain::start(&Thinker::Other(Endpoint { base, key: None, model: "rehearsed".into(), takes_effort: false }), &prompt::SYSTEM);
+    let mut mind = Brain::start(&Thinker::Other(Endpoint { base, key: None, model: "rehearsed".into(), effort: None }), &prompt::SYSTEM);
     let world = World::new();
     let end = done(&world, &said("Sabahki alarmımı göster"), &mut mind, &mut Passing::default()).await;
     assert!(end.is("done", "06:41 alarmın açık.") && world.page() == "alarm:06:41", "{end:?}");

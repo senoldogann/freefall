@@ -278,6 +278,74 @@ pub fn spent(span: Span) -> &'static str {
     }
 }
 
+/// How much a model thinks before it answers. Less is faster.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Effort {
+    None,
+    Minimal,
+    Low,
+    Medium,
+    High,
+    Xhigh,
+    Max,
+}
+
+impl Effort {
+    /// Thoughts count as part of the answer, so whoever is to think more gets more room than these tokens.
+    pub fn room(self, usual: u64) -> u64 {
+        match self {
+            Self::None | Self::Minimal | Self::Low => usual,
+            Self::Medium => 2 * usual,
+            Self::High | Self::Xhigh | Self::Max => 4 * usual,
+        }
+    }
+
+    /// As every provider writes it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Minimal => "minimal",
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+            Self::Xhigh => "xhigh",
+            Self::Max => "max",
+        }
+    }
+}
+
+/// A model that can do the work of this program, and how much it can be told to think. Empty: nobody knows of any, and then it is not told.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Offered {
+    pub id: String,
+    pub efforts: Vec<Effort>,
+}
+
+/// What can be chosen where the list of the provider does not say it. Claude: platform.claude.com, Effort, read 2026-12-29. The others share these three; a model that does not
+/// think refuses them and is asked once more without.
+pub fn efforts(provider: Provider, model: &str) -> Vec<Effort> {
+    use Effort::{High, Low, Max, Medium, Xhigh};
+    match provider {
+        Provider::ClaudeKey | Provider::ClaudePlan if model.contains("haiku-4") => Vec::new(),
+        Provider::ClaudeKey | Provider::ClaudePlan if model.contains("4-5") => vec![Low, Medium, High],
+        Provider::ClaudeKey | Provider::ClaudePlan if model.contains("4-6") => vec![Low, Medium, High, Max],
+        Provider::ClaudeKey | Provider::ClaudePlan => vec![Low, Medium, High, Xhigh, Max],
+        _ => vec![Low, Medium, High],
+    }
+}
+
+/// Parts of the names of models that write no text, listen, draw or are asked in another way than the others. Only OpenRouter says of each what it can do.
+const OTHER_WORK: [&str; 18] = [
+    "embedding", "whisper", "tts", "audio", "realtime", "transcribe", "moderation", "dall-e", "image", "imagen", "veo", "sora", "lyria", "video", "-live", "aqa", "babbage", "davinci",
+];
+
+/// Whether a model of this name can be talked to. OpenAI answers for its "codex" and "-pro" models in another interface only.
+pub fn is_for_talking(provider: Provider, model: &str) -> bool {
+    let is_other = OTHER_WORK.iter().any(|part| model.contains(part)) || model.ends_with("-instruct");
+    !is_other && !(provider == Provider::OpenAi && (model.contains("codex") || model.ends_with("-pro") || model.contains("deep-research")))
+}
+
 /// Whom the owner chose.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Choice {
