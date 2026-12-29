@@ -547,7 +547,7 @@ async fn examine_with(thinker: &Thinker, case: &Case, way: String, judge: Option
         if is_job {
             team.note(&format!("== {outcome:?}"));
             // whoever is asked next was not there
-            before = prompt::before(said, match &outcome { Outcome::Done(text) | Outcome::Failed(text) => text, _ => "" });
+            before = prompt::before(&[(said, match &outcome { Outcome::Done(text) | Outcome::Failed(text) => text.as_str(), _ => "" })]);
         }
         outcomes.push(outcome);
     }
@@ -565,7 +565,7 @@ async fn examine_here(thinker: &Thinker, case: &Case) -> After {
     let scene = Scene::read(case.stage);
     let catalog = catalog(&scene);
     let world = World::staged(scene, case.flags, case.open, Pace { answer: Duration::from_millis(12), blank: Duration::from_millis(300) });
-    let (mut before, mut heard): (Option<(String, String)>, Option<Brain>) = (None, None);
+    let (mut before, mut heard): (Vec<(String, String)>, Option<Brain>) = (Vec::new(), None);
     let (mut book, mut outcomes, mut asked, mut log) = (Desk::default(), Vec::new(), Vec::new(), String::new());
     let start = Instant::now();
     let clock = || start.elapsed();
@@ -636,10 +636,9 @@ async fn examine_here(thinker: &Thinker, case: &Case) -> After {
                 ToApp::Failed { text } => Outcome::Failed(text),
                 other => Outcome::Failed(format!("no last line: {other:?}")),
             });
-            before = match outcomes.last() {
-                Some(Outcome::Done(text) | Outcome::Answer(text)) => Some(((*said).to_owned(), text.clone())),
-                _ => None,
-            };
+            if let Some(Outcome::Done(text) | Outcome::Answer(text) | Outcome::Failed(text)) = outcomes.last() {
+                before.push(((*said).to_owned(), text.clone()));
+            }
             break;
         }
     }

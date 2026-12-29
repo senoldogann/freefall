@@ -452,7 +452,7 @@ fn started(folder: &Path, id: &str, port: u16) -> Vec<Value> {
     let due = serde_json::to_value(diary.page(now)).expect("written")["due"][0].clone();
     let mut request: Value = serde_json::from_str(&request_for(id, "", port)).expect("json");
     request["plan"] = json!({ "plan": due["plan"], "at": due["at"] });
-    request["before"] = json!({ "words": "Ayşe kim", "answer": "Kuzenin." });
+    request["before"] = json!([{ "words": "Ayşe kim", "answer": "Kuzenin." }]);
     run(&request.to_string(), |_| {})
 }
 

@@ -264,7 +264,7 @@ async fn the_next_days_forecast_is_considered_before_opening_the_local_forecast(
     let (mut jobs, mut plans, mut layouts) = (Passing::default(), Plans::load_from(&phone::nowhere(), &seal).expect("no plans"), Layouts::load_from(&phone::nowhere(), &seal).expect("no layouts"));
     let (_stop, stopped) = watch::channel(false);
     let task = Task {
-        request: said, words: said, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), before: prompt::before(asked, heard), way: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known: Vec::new(),
+        request: said, words: said, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), before: prompt::before(&[(asked, heard)]), way: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known: Vec::new(),
         limits: Limits { may_change: false, apps: None }, consent: Consent { mode: Mode::Ask, judge: None::<&mut Judge<Voice>>, owner: None }, book: Book::new(&mut jobs, "forecast", said, None), hands: None, web: None, stopped,
     };
     let report = Agent::run(&mut phone, &mut mind, &catalog, task, Start::Blank, &|_| ()).await.expect("simulated report");

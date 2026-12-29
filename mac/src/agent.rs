@@ -122,7 +122,7 @@ pub struct Task<'a, M> {
     pub facts: Vec<String>,
     /// He called for it. Otherwise it was heard after an answer and may have been said to somebody else (`prompt::NOT_CALLED`).
     pub is_called: bool,
-    /// What he said last and what he heard (`prompt::before`).
+    /// What he said shortly before and what he heard (`prompt::before`).
     pub before: String,
     /// How a request like this was done another day (`prompt::way`), or nothing.
     pub way: String,

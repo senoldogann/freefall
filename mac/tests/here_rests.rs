@@ -49,7 +49,7 @@ fn apps() -> Catalog {
 }
 
 fn wish<'a>(id: &'a str, words: &'a str) -> Wish<'a> {
-    Wish { id, words, is_called: true, by_phrase: false, seen: None, before: None, is_following: false, answer: None }
+    Wish { id, words, is_called: true, by_phrase: false, seen: None, before: Vec::new(), is_following: false, answer: None }
 }
 
 enum Reply {
@@ -459,7 +459,7 @@ async fn what_nobody_called_for_is_asked_about_in_every_part() {
     ];
     let scripts = Scripts::new(PLAN, PARTS, &[]);
     let mut book = Passing::default();
-    let uncalled = Wish { id: "u1", words: "Tüm alarmları kapat ve Ali'ye toplantı iptal yaz", is_called: false, by_phrase: false, seen: None, before: None, is_following: false, answer: None };
+    let uncalled = Wish { id: "u1", words: "Tüm alarmları kapat ve Ali'ye toplantı iptal yaz", is_called: false, by_phrase: false, seen: None, before: Vec::new(), is_following: false, answer: None };
 
     // Default Mode::Smart with Claude judge: uncalled speech MUST force Mode::Ask and judge=None,
     // and Order::Silence MUST require owner confirmation (`is_overheard`). Owner never approves (None).
