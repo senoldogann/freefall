@@ -39,7 +39,7 @@ enum Gone {
 
     /// `wasTaken`: the Mac has said something about it, so it is certain that it came there.
     static func text(isJob: Bool, wasSent: Bool, wasTaken: Bool, hasMac: Bool) -> String {
-        if isJob || wasTaken { return "Mac'inle bağlantı koptu, sonucunu bilmiyorum. Bağlanınca söylerim; o zamana kadar yeniden isteme." }
+        if isJob || wasTaken { return "Mac'inle bağlantı koptu. Bağlanınca kaldığım yerden sürdüreceğim." }
         if wasSent { return "Mac'inle bağlantı koptu, yapıldı mı bilmiyorum. Yeniden istemeden önce yapılıp yapılmadığına bakar mısın?" }
         return hasMac ? "Mac'ine ulaşamadım, isteğini göndermedim. Bir daha söyle." : "Bunun için Mac'in gerekiyor. Mac'inde Freefall'ı aç, telefonunu tanısın."
     }

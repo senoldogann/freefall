@@ -420,7 +420,7 @@ struct HereTests {
         func says(_ line: String) throws { assistant.link.onMessage(try JSONDecoder().decode(FromMac.self, from: Data(line.utf8))) }
         try says(#"{"type":"leaving","is_left_behind":true}"#)
         // in a simulator without a Keychain nobody knows whether there is a Mac to call back, and that is what the page tells first
-        #expect(assistant.alone.missing?.contains("Kapatıp yeniden aç") == true && assistant.alone.hasMacHeard)
+        #expect(assistant.alone.missing?.contains("kapatıp yeniden aç") == true && assistant.alone.hasMacHeard)
         try says(#"{"type":"leaving"}"#)
         #expect(assistant.alone.missing == nil && assistant.alone.hasMacHeard)
         // saved by a version from before
