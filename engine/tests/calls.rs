@@ -178,7 +178,7 @@ fn rehearsed_for(id: &str, words: &str, port: u16) -> String {
 fn request_for(id: &str, words: &str, port: u16) -> String {
     json!({
         "id": id, "words": words, "is_called": true, "by_phrase": false, "mode": "smart",
-        "local_time": jiff::Zoned::now().datetime(), "thinker": thinker(port),
+        "local_time": freefall::clock::now(), "thinker": thinker(port),
         "apps": [{ "bundle_id": "com.apple.mobilesafari", "name": "Safari", "schemes": [] }]
     })
     .to_string()
@@ -199,7 +199,7 @@ fn hear(line: &Value) -> bool {
 /// The job that waits for him, or nothing.
 fn waiting() -> Value {
     let (told, lines) = channel::<String>();
-    let now = CString::new(jiff::Zoned::now().datetime().to_string()).expect("no zero");
+    let now = CString::new(freefall::clock::now().to_string()).expect("no zero");
     // SAFETY: both live until this returns, and it tells before that.
     let is_told = unsafe { freefall_here_waiting(now.as_ptr(), tell, std::ptr::from_ref(&told).cast_mut().cast()) };
     assert_eq!(is_told, lines.try_recv().map(|line| told.send(line)).is_ok());
@@ -251,7 +251,7 @@ fn only_last(seen: &[Value]) -> &Value {
 fn seed_standing(folder: &Path, id: &str) {
     let seal = Seal::new(&SEAL);
     let mut book = Jobs::load_from(folder, &seal).expect("a new book");
-    let now = jiff::Zoned::now().datetime();
+    let now = freefall::clock::now();
     let lines = PLAN.iter().map(|line| (*line).to_owned()).collect::<Vec<_>>();
     let parts = job::read(&lines, &|name| name == "Safari").expect("two parts");
     let mut job = Job::new(id, WORDS, false, parts, now).proven(1);
@@ -446,7 +446,7 @@ const PLANNED: &str = "Her sabah sekizde hava durumunu söyle";
 
 /// He starts a plan that came due five minutes ago, and what he hears of it.
 fn started(folder: &Path, id: &str, port: u16) -> Vec<Value> {
-    let now = jiff::Zoned::now().datetime();
+    let now = freefall::clock::now();
     let mut diary = Diary::load_from(folder, &Seal::new(&SEAL)).expect("the plans");
     diary.plans.add(When::Once { at: now - jiff::Span::new().minutes(5) }, TASK, PLANNED, now - jiff::Span::new().hours(1)).expect("written");
     let due = serde_json::to_value(diary.page(now)).expect("written")["due"][0].clone();

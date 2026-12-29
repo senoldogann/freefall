@@ -121,11 +121,12 @@ async fn run_here_request<M: Mind>(
         Mode::Smart,
         &here_catalog(),
         Minds { mind: &mut maker, judge: judge.as_mut(), listener: None, web: None, heard: None },
-        Shelf { jobs: book, lasting: Lasting::Kept, planning: Planning::default() },
+        Shelf { jobs: book, lasting: Lasting::Kept, planning: Planning::default(), habits: &[], facts: &[], memory: None },
         Line { incoming: &mut incoming, outgoing: &tell },
         &clock,
     )
-    .await;
+    .await
+    .last;
     drop(tell);
     let inquiries = app.await.expect("the app");
     (last, inquiries)

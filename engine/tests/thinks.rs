@@ -217,7 +217,7 @@ fn claude(port: u16) -> Value {
 }
 
 fn request(id: &str, words: &str, thinker: Value) -> String {
-    json!({ "id": id, "words": words, "is_called": true, "by_phrase": false, "mode": "smart", "local_time": jiff::Zoned::now().datetime(), "thinker": thinker,
+    json!({ "id": id, "words": words, "is_called": true, "by_phrase": false, "mode": "smart", "local_time": freefall::clock::now(), "thinker": thinker,
         "apps": [{ "bundle_id": "com.apple.mobilesafari", "name": "Safari", "schemes": [] }] }).to_string()
 }
 

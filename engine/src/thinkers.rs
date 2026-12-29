@@ -302,6 +302,11 @@ impl Thinkers {
         self.watched(Brain::start(&self.thinker, &prompt::SYSTEM))
     }
 
+    /// The same thinker and purse, for what the request leaves to teach.
+    pub fn thinker(&self) -> Thinker {
+        self.thinker.clone()
+    }
+
     fn watched(&self, brain: Brain) -> Watched {
         Watched { brain, whose: Some(self.whose.clone()) }
     }

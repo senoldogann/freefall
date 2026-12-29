@@ -16,7 +16,7 @@ use crate::core::atlas::{self, Atlas, Said};
 use crate::core::catalog::Catalog;
 use crate::core::fact::{self, Fact, Memory, New, Traces};
 use crate::core::forget::{self, Command};
-use crate::core::habit;
+use crate::core::habit::{self, Habit};
 use crate::core::precedent;
 use crate::core::page::{self, Correction, Forgotten, Page, Thing};
 use crate::core::usage::{self, Diary, Own};
@@ -201,43 +201,20 @@ impl Keeper {
             Found::Meaning(id, new) => return self.change(fact::understood(self.facts.now(), *id, new, today), habits, today).map(|()| None),
         };
         info!(new = lesson.new.len(), over = lesson.over.len(), unwanted = lesson.unwanted.len(), refused = ?lesson.refused, "conversation looked through");
-        let (before, forgotten) = (self.facts.now().last_id, self.words_of(&lesson.unwanted, today));
-        // two may have looked through the same words, each with a sentence of its own for them
-        let is_learned = |new: &&New| self.facts.now().facts.iter().any(|fact| self.fresh.contains(&fact.id) && fact::is_one_sentence(&fact.quote, &new.quote));
-        let lesson = Lesson { new: lesson.new.iter().filter(|new| !is_learned(new)).cloned().collect(), ..lesson.clone() };
-        let memory = memory::after(self.facts.now(), &lesson, today);
+        let taken = lesson_taken(self.facts.now(), &self.fresh, lesson, today);
         if !lesson.unwanted.is_empty() {
             self.copies.owe_joining()?;
         }
-        self.fresh.extend(memory.facts.iter().map(|fact| fact.id).filter(|id| *id > before));
-        self.change(memory, habits, today)?;
-        Ok((!lesson.unwanted.is_empty()).then_some(forgotten))
-    }
-
-    /// By which the traces of these facts are found on the phone.
-    fn words_of(&self, ids: &[u32], today: Date) -> Forgotten {
-        let gone = self.facts.now().facts.iter().filter(|fact| ids.contains(&fact.id));
-        let words = |fact: &Fact| {
-            let name = fact.name.clone().map(|name| (name.said, name.means)).unzip();
-            // of somebody who is called otherwise now he may still speak
-            let said = name.0.filter(|_| fact::is_live(fact, today));
-            [said, name.1, Some(fact.quote.clone()), Some(fact.text.clone())].into_iter().flatten()
-        };
-        Forgotten { words: gone.flat_map(words).filter(|words| !words.is_empty()).collect(), is_everything: false }
+        self.fresh.extend(taken.added);
+        self.change(taken.memory, habits, today)?;
+        Ok(taken.forgotten)
     }
 
     /// Takes over the memory as it is now. Habits that rest on what is not known any more go with it, and so do those that
     /// do not go by what is new.
     fn change(&mut self, memory: Memory, habits: &mut Habits, today: Date) -> Result<(), StoreError> {
-        let before = self.facts.now();
-        let is_new = |fact: &&Fact| fact::is_live(fact, today) && !before.facts.iter().any(|old| old.id == fact.id && old.text == fact.text);
-        let lost = fact::lost(before, &memory, today);
-        let left = habit::untouched(habits.all(), &lost);
-        // a page may be called like something that he wants forgotten
-        let is_gone = |fact: &&Fact| fact::is_live(fact, today) && !memory.facts.iter().any(|new| new.id == fact.id && new.text == fact.text && fact::is_live(new, today));
-        let texts: Vec<&str> = before.facts.iter().filter(is_gone).flat_map(|fact| [fact.text.as_str(), fact.quote.as_str()]).collect();
-        let maps = unmarked(self.maps.now(), &lost, &texts);
-        habits.keep(memory.facts.iter().filter(is_new).fold(left, |habits, new| habit::up_to_date(&habits, new)))?;
+        let Changed { lost, habits: kept, maps } = changed(self.facts.now(), &memory, habits.all(), self.maps.now(), today);
+        habits.keep(kept)?;
         self.maps.forget_if_changed(maps)?;
         self.ways.keep(precedent::without(self.ways.all(), &lost))?;
         self.facts.change(memory)
@@ -289,9 +266,8 @@ impl Keeper {
 
     /// Whatever is known to be his: all that is remembered, and what was said, written and agreed to in this conversation.
     pub fn his(&self) -> Vec<String> {
-        let of_fact = |fact: &Fact| [Some(fact.text.clone()), fact.name.as_ref().map(|name| name.said.clone()), fact.name.as_ref().map(|name| name.means.clone())];
         let of_turn = |turn: &Turn| [vec![turn.said.clone()], turn.written.clone(), turn.approved.clone()].concat();
-        self.facts.now().facts.iter().flat_map(of_fact).flatten().chain(self.talk.iter().flat_map(of_turn)).collect()
+        facts_as_his(&self.facts.now().facts).into_iter().chain(self.talk.iter().flat_map(of_turn)).collect()
     }
 
     // Seeing which apps he uses
@@ -416,7 +392,7 @@ impl Keeper {
     /// Forgets these facts and the conversation at hand.
     pub fn forget(&mut self, ids: &[u32], habits: &mut Habits, today: Date) -> Result<Forgotten, StoreError> {
         self.copies.owe_joining()?;
-        let mut forgotten = self.words_of(ids, today);
+        let mut forgotten = words_of(&self.facts.now().facts, ids, today);
         if ids.is_empty()
             && let Some(Turn { said, written, .. }) = self.talk.last()
         {
@@ -455,6 +431,71 @@ impl Keeper {
         self.told_before.clear();
         self.found = mpsc::unbounded_channel();
     }
+}
+
+/// What a changed memory does to habits and maps, the same on the Mac and in the app.
+pub struct Changed {
+    pub lost: Traces,
+    pub habits: Vec<Habit>,
+    pub maps: Atlas,
+}
+
+/// Habits that rest on what is not known any more go with it, and so do those that do not go by what is new. A page may be
+/// called like something that he wants forgotten.
+pub fn changed(before: &Memory, after: &Memory, habits: &[Habit], atlas: &Atlas, today: Date) -> Changed {
+    let is_new = |fact: &&Fact| fact::is_live(fact, today) && !before.facts.iter().any(|old| old.id == fact.id && old.text == fact.text);
+    let lost = fact::lost(before, after, today);
+    let left = habit::untouched(habits, &lost);
+    let is_gone = |fact: &&Fact| fact::is_live(fact, today) && !after.facts.iter().any(|new| new.id == fact.id && new.text == fact.text && fact::is_live(new, today));
+    let texts: Vec<&str> = before.facts.iter().filter(is_gone).flat_map(|fact| [fact.text.as_str(), fact.quote.as_str()]).collect();
+    let maps = unmarked(atlas, &lost, &texts);
+    let habits = after.facts.iter().filter(is_new).fold(left, |habits, new| habit::up_to_date(&habits, new));
+    Changed { lost, habits, maps }
+}
+
+/// Takes over the memory in the stores of the app, where only habits, facts and maps are kept.
+pub fn change_stores(facts: &mut Facts, habits: &mut Habits, maps: &mut Maps, memory: Memory, today: Date) -> Result<(), StoreError> {
+    let Changed { habits: kept, maps: changed_maps, .. } = changed(facts.now(), &memory, habits.all(), maps.now(), today);
+    habits.keep(kept)?;
+    maps.forget_if_changed(changed_maps)?;
+    facts.change(memory)
+}
+
+/// By which the traces of these facts are found on the phone.
+pub fn words_of(facts: &[Fact], ids: &[u32], today: Date) -> Forgotten {
+    let gone = facts.iter().filter(|fact| ids.contains(&fact.id));
+    let words = |fact: &Fact| {
+        let name = fact.name.clone().map(|name| (name.said, name.means)).unzip();
+        // of somebody who is called otherwise now he may still speak
+        let said = name.0.filter(|_| fact::is_live(fact, today));
+        [said, name.1, Some(fact.quote.clone()), Some(fact.text.clone())].into_iter().flatten()
+    };
+    Forgotten { words: gone.flat_map(words).filter(|words| !words.is_empty()).collect(), is_everything: false }
+}
+
+/// Whatever is known to be his, from the facts alone.
+pub fn facts_as_his(facts: &[Fact]) -> Vec<String> {
+    let of_fact = |fact: &Fact| [Some(fact.text.clone()), fact.name.as_ref().map(|name| name.said.clone()), fact.name.as_ref().map(|name| name.means.clone())];
+    facts.iter().flat_map(of_fact).flatten().collect()
+}
+
+/// What a lesson changes in the memory, and what he wanted forgotten in the same breath.
+pub struct LessonTaken {
+    pub memory: Memory,
+    /// The facts that were learned just now, for "bunu unut".
+    pub added: Vec<u32>,
+    pub forgotten: Option<Forgotten>,
+}
+
+pub fn lesson_taken(facts: &Memory, fresh: &[u32], lesson: &Lesson, today: Date) -> LessonTaken {
+    let before = facts.last_id;
+    let forgotten = (!lesson.unwanted.is_empty()).then(|| words_of(&facts.facts, &lesson.unwanted, today));
+    // two may have looked through the same words, each with a sentence of its own for them
+    let is_learned = |new: &&New| facts.facts.iter().any(|fact| fresh.contains(&fact.id) && fact::is_one_sentence(&fact.quote, &new.quote));
+    let lesson = Lesson { new: lesson.new.iter().filter(|new| !is_learned(new)).cloned().collect(), ..lesson.clone() };
+    let memory = memory::after(facts, &lesson, today);
+    let added: Vec<u32> = memory.facts.iter().map(|fact| fact.id).filter(|id| *id > before).collect();
+    LessonTaken { memory, added, forgotten }
 }
 
 /// The maps without what is called like something that is not known any more.
