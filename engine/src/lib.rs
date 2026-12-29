@@ -69,8 +69,9 @@ struct Request {
     seen_ms: Option<u64>,
     /// The plan that he has started. What it asks for and what he said then are in the diary, and `words` do not count.
     plan: Option<Occurrence>,
-    /// What he said last and what he heard, if that was just now.
-    before: Option<Before>,
+    /// What he said shortly before and what he heard, the last at the end.
+    #[serde(default)]
+    before: Vec<Before>,
     /// He answers the card of a job that rests; `id` and `words` are those of the job then.
     answer: Option<Given>,
     attachment: Option<Attachment>,
@@ -270,7 +271,7 @@ fn mind(request: &Request, task: &str, catalog: &Catalog, habits: &[Habit]) -> O
         }
         Some(_) => (None, None),
         None => {
-            let before = request.before.as_ref().filter(|_| request.plan.is_none()).map(|before| (before.words.as_str(), before.answer.as_str()));
+            let before = request.before.last().filter(|_| request.plan.is_none()).map(|before| (before.words.as_str(), before.answer.as_str()));
             let known = request.is_called && request.attachment.is_none() && here::known_with(habits, task, request.mode, catalog, before).is_some();
             (known.then(|| Brain::Nobody { why: "nobody thinks on the phone yet".into() }), None)
         }
@@ -758,7 +759,7 @@ fn begin(request: Request, listener: Listener) -> bool {
                 let started = plans.started.as_ref().map(|(_, started)| started);
                 let words = started.map_or(request.words.as_str(), |started| &started.words);
                 let planning = Planning { plans: plans.diary.as_mut().map(|diary| &mut diary.plans), task: started.map(|started| started.task.as_str()) };
-                let wish = Wish { id: &request.id, words, is_called: request.is_called, by_phrase: request.by_phrase, seen: seen(request.seen, request.seen_ms), before: request.before.map(|before| (before.words, before.answer)), is_following, answer: request.answer.map(|given| (given.about, given.is_given)), attachment: attachment.as_deref() };
+                let wish = Wish { id: &request.id, words, is_called: request.is_called, by_phrase: request.by_phrase, seen: seen(request.seen, request.seen_ms), before: request.before.into_iter().map(|before| (before.words, before.answer)).collect(), is_following, answer: request.answer.map(|given| (given.about, given.is_given)), attachment: attachment.as_deref() };
                 let mut app_book = if is_kept { place.as_ref().map(|(folder, seal)| AppBook { folder: folder.clone(), seal: seal.clone(), forgotten: None }) } else { None };
                 let mut passing = Passing::default();
                 let habits = habits.as_deref().unwrap_or(&[]);

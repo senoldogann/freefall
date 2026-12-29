@@ -648,7 +648,7 @@ async fn inside_the_phone_what_has_a_time_is_planned() {
 #[tokio::test]
 #[ignore = "asks the real Claude"]
 async fn what_he_has_just_heard_is_what_he_speaks_of() {
-    let heard = prompt::before("en yakın eczane nerede", "En yakını Yliopiston Apteekki, 60 metre, Mannerheimintie. Diğerleri: Apteekki CityCenter, 180 metre; Töölön Apteekki, 1,2 kilometre.");
+    let heard = prompt::before(&[("anneme yoldayım yaz", "Annene yazdım."), ("en yakın eczane nerede", "En yakını Yliopiston Apteekki, 60 metre, Mannerheimintie. Diğerleri: Apteekki CityCenter, 180 metre; Töölön Apteekki, 1,2 kilometre.")]);
     // which of these has to stand in a line, and which must not
     let cases: [(&str, &str, &str); 12] = [
         ("haritada göster", "Yliopiston", "CityCenter"),
@@ -724,7 +724,7 @@ async fn a_phrase_that_ios_misheard_is_no_call() {
 async fn overheard(cases: &str, told_before: &'static str) -> (usize, usize) {
     let heard: Overheard = serde_json::from_str(cases).expect("the cases can be read");
     let ask = |case: Heard| async move {
-        let before = if case.asked.is_empty() { String::new() } else { prompt::before(&case.asked, &case.answered) } + told_before;
+        let before = if case.asked.is_empty() { String::new() } else { prompt::before(&[(case.asked.as_str(), case.answered.as_str())]) } + told_before;
         let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], before: &before, maps: "", view: View::Screen(HOME) };
         let catalog = full_catalog();
         let mut claude = claude().await;
@@ -789,7 +789,7 @@ async fn his_words_are_looked_up_as_they_are_only_if_they_are_the_whole_question
     for part in cases.chunks(8) {
         let answers = futures_util::future::join_all(part.iter().map(|case| async {
             let facts: Vec<String> = [case.fact].into_iter().filter(|fact| !fact.is_empty()).map(str::to_owned).collect();
-            let before = if case.before.0.is_empty() { String::new() } else { prompt::before(case.before.0, case.before.1) };
+            let before = if case.before.0.is_empty() { String::new() } else { prompt::before(&[case.before]) };
             let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &facts, before: &before, maps: "", view: View::Screen(case.page) };
             let mut claude = claude().await;
             let start = Instant::now();
