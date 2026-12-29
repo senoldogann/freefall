@@ -734,11 +734,25 @@ final class Assistant {
         guard phase == .asking else { return }
         mouth.hush()
         if deciding != nil { return settle(isGiven) }
+        if goOn(isGiven) { return }
         if let inquiry { send(.consent(isGiven, to: inquiry.id), about: askedBy) }
         agreedTo = isGiven ? inquiry?.id : nil
         inquiry = nil
         show(.working, isGiven ? "Tamam, yapıyorum" : "Peki, yapmıyorum")
     }
+
+    /// A job of the agent in this app rests while it waits for him, and nobody listens to his answer: it begins the next request, which goes on
+    /// with the job. False if this is no answer to such a job.
+    private func goOn(_ isGiven: Bool) -> Bool {
+        guard askedBy == nil, let job, let inquiry, job.need == inquiry, isRestingHere, let errand = Errand(job, .init(about: inquiry.id, is_given: isGiven)) else { return false }
+        self.inquiry = nil
+        heard = job.request
+        begin(errand, saying: isGiven ? "Tamam, devam ediyorum" : "Peki, bırakıyorum")
+        return true
+    }
+
+    /// Whether the job that is shown is one of the agent in this app, and stands still.
+    private var isRestingHere: Bool { job?.need != nil && here.request == nil && (alone.isOn || here.isAlone()) }
 
     /// A Mac opens the app at a link to introduce itself, but so can every page and every other app: the owner decides.
     func meet(_ key: Key) {
@@ -781,6 +795,8 @@ final class Assistant {
         Task { await ear.finish() }
         // he only takes back what he was saying
         if phase == .listening, returnToJob() { return }
+        // the engine has to hear it, or it would go on with it when he says "devam"
+        if phase == .asking, shownJob != nil, goOn(false) { return }
         if phase == .working || phase == .asking, let id = shownJob?.id ?? errand?.id.uuidString {
             // no Mac has to hear of what this phone does alone
             if id != here.request { stopped = id }
@@ -999,10 +1015,13 @@ final class Assistant {
     /// Has the Mac do it.
     private func passOn() {
         waiting?.cancel()
-        let errand = Errand(text: heard, isCalled: followUps == 0, byPhrase: byPhrase)
+        begin(Errand(text: heard, isCalled: followUps == 0, byPhrase: byPhrase), saying: heard)
+    }
+
+    private func begin(_ errand: Errand, saying status: String) {
         (self.errand, wasSent, wasTaken, lostAt) = (errand, false, false, nil)
         mouth.holdBreath()
-        show(.working, heard)
+        show(.working, status)
         if alone.isOn || here.isAlone() { doHere(errand) } else if link.isConnected { hand(errand) } else { waitForMac() }
     }
 
@@ -1339,7 +1358,15 @@ final class Assistant {
             // planned work comes without a request, whatever the app is doing
             guard phase == .working || message.task == nil || message.task == job?.id else { return }
             if let id = message.id { carryOut(message.order, id: id, for: message.task) }
-        case .job: look(at: message.job)
+        case .job:
+            // what he has just said may go on with a job that has a number of its own
+            if let task = message.task, task == here.request, task == errand?.id.uuidString { goesOn = task }
+            look(at: message.job)
+        case .rests:
+            // it stands in the book now, with the card that he sees, and he may want anything else meanwhile
+            errand = nil
+            waiting?.cancel()
+            if shownJob == nil, !phase.isBusy || phase == .working { _ = returnToJob() }
         // whoever thinks takes it for something that was not said to him
         case .failed where text.isEmpty && followUps > 0 && phase == .working && job == nil:
             errand = nil
@@ -1356,7 +1383,7 @@ final class Assistant {
             let result: Phase = message.type == .failed ? .failed : .landed
             // what was read off a page is told, but not kept
             let kept = message.type == .answer ? "Cevapladım." : text
-            if let job, message.task == job.id { close(job, result, text) } else if text.isEmpty { finishSilently() } else { finish(result, text, kept: kept) }
+            if let job, let task = message.task, task == job.id || task == goesOn { close(job, result, text) } else if text.isEmpty { finishSilently() } else { finish(result, text, kept: kept) }
         case .report:
             // something that was planned; if the owner is talking to us right now, it waits in the list
             let kept = message.hasWorked == true ? "Yapıldı." : text
@@ -1459,12 +1486,15 @@ final class Assistant {
         return order == .undo && job != nil && !words.localizedLowercase.contains("geri") ? nil : order
     }
 
+    /// The request that goes on with the job in the agent of this app, or that has begun it.
+    @ObservationIgnored private var goesOn: String?
+
     /// The job, as long as it is what the app is about.
     var shownJob: Job? { (phase == .working || phase == .asking) && heard == job?.request ? job : nil }
 
     /// Whether the owner is talking to us, waits for something else or is being told something.
     private func isBusy(besides job: Job) -> Bool {
-        phase == .listening || isListeningOn || telling != nil || reading != nil || (errand != nil && errand?.id.uuidString != job.id)
+        phase == .listening || isListeningOn || telling != nil || reading != nil || (errand.map { ![job.id, goesOn].contains($0.id.uuidString) } ?? false)
     }
 
     /// How far a job is now, and what the owner has to do for it to go on. Nil: there is none any more.
@@ -1477,7 +1507,7 @@ final class Assistant {
         ear.release()
         // it was stopped while the Mac could not hear it
         if news.id == left?.id.uuidString { left = nil }
-        guard news.id != stopped else {
+        guard news.id != stopped || goesOn != nil && goesOn == errand?.id.uuidString else {
             // while the Mac does what he asked for since, a stop would end that. It tells of the job once more afterwards
             if errand == nil { link.send(.stop(news.id)) }
             return

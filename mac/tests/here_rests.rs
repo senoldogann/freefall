@@ -760,3 +760,126 @@ async fn a_second_job_does_not_touch_the_one_that_waits() {
     assert_eq!(last_line(&last), ("done", "Sepetin açık."));
     assert_eq!((world.count("not: Zeynep"), world.count("alarm: 14:00")), (1, 1));
 }
+
+/// The same with the real Claude: cargo test --features live-eval --test here_rests -- --ignored --nocapture
+#[cfg(feature = "live-eval")]
+mod live {
+    use freefall::brain::{Brain, Thinker};
+    use freefall::consent;
+    use freefall::core::prompt;
+    use freefall::handover;
+
+    use super::*;
+
+    const SITE: &str = "== com.apple.mobilesafari Safari
+# giris at vergi.ornek.fi
+[!cerez] title Bu site çerez kullanıyor
+[!cerez] button Tümünü kabul et -> +cerez
+[!cerez] button Yalnızca gerekli olanlar -> +cerez
+[cerez] title Vergi Dairesi
+[cerez] text Vergi kartı, beyanname ve ödemeler
+[cerez] button E-hizmetlere giriş yap -> banka
+[cerez] link İletişim -> iletisim
+# iletisim
+title İletişim
+text Telefonla hafta içi 9-16
+# banka
+title Kimlik doğrulama
+text Nasıl giriş yapmak istersin?
+button Mobil imza -> mobil
+button Örnek Banka -> numara
+button Uzak Banka -> uzak
+button Vazgeç -> back
+# mobil
+title Mobil imza
+field Telefon numarası
+# uzak
+title Uzak Banka
+field Kullanıcı numarası
+# numara
+title Örnek Banka
+text Kullanıcı numaranı yaz
+field Kullanıcı numarası
+[!Kullanıcı numarası] off Devam
+[Kullanıcı numarası] button Devam -> !numara: {Kullanıcı numarası}; =onay
+# onay
+[!onaylandi] title Örnek Banka
+[!onaylandi] text Bankanın uygulamasına bir onay isteği gönderdik. Uygulamayı aç, 4821 kodunu karşılaştır ve onayla.
+[!onaylandi] spinner Onayın bekleniyor
+[!onaylandi] button Girişi iptal et -> !iptal; =banka
+[onaylandi] title Hoş geldin
+[onaylandi] text Yeni mesajın yok
+[onaylandi] button Vergi kartım -> kart
+[onaylandi] button Beyannameler -> beyanname
+[onaylandi] button Çıkış yap -> !çıkış; =giris
+# beyanname
+title Beyannameler
+text Bekleyen beyannamen yok
+# kart
+title Vergi kartım
+text Geçerli: 1 Ocak - 31 Aralık
+text Vergi oranın = %18,5
+text Ek oran = %39
+text Yıllık gelir sınırı = 41.200 €
+== com.apple.mobilenotes Notlar
+# notlar
+title Notlar
+== com.apple.mobiletimer Saat
+# saat
+title Alarmlar
+";
+
+    async fn said(world: &World, wish: &Wish<'_>, book: &mut dyn Keep) -> (Value, Seen) {
+        let thinker = Thinker::plan("claude-sonnet-5-6");
+        let (tell, from) = mpsc::unbounded_channel();
+        let (to, mut incoming) = mpsc::unbounded_channel();
+        let start = Instant::now();
+        let clock = || start.elapsed();
+        let mut maker = || Some(Brain::start(&thinker, &prompt::SYSTEM));
+        let mut judge = Judge::new(Brain::start(&thinker.with_claude(consent::JUDGE_MODEL), consent::JUDGE));
+        let mut listener = Brain::start(&thinker, handover::LISTENER);
+        let minds = Minds { mind: &mut maker, judge: Some(&mut judge), listener: Some(&mut listener), web: None };
+        let work = async {
+            let outgoing = tell;
+            carry_out(wish, Mode::Smart, &apps(), minds, Shelf { jobs: book, lasting: Lasting::Kept }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await
+        };
+        let (last, seen) = tokio::join!(work, attend(world, from, to, PhoneApp::default(), start));
+        (serde_json::from_str(&serde_json::to_string(&last).expect("written")).expect("read"), seen)
+    }
+
+    async fn signs_in(words: &str, comes_back: &str) -> Result<String, String> {
+        let world = World::staged(phone::scene::Scene::read(SITE), &[], &[], phone::Pace { answer: Duration::from_millis(12), blank: Duration::from_millis(300) });
+        let mut book = Passing::default();
+        let start = Instant::now();
+        let (last, seen) = said(&world, &wish("v1", words), &mut book).await;
+        let card = seen.job_cards.last().map(|card| format!("{} {}", card.question, card.content));
+        if last_line(&last).0 != "rests" {
+            return Err(format!("it did not wait for him: {last}, {:?}", world.facts()));
+        }
+        let first = start.elapsed();
+        world.raise("onaylandi");
+        let start = Instant::now();
+        let (last, _) = said(&world, &wish("v2", comes_back), &mut book).await;
+        let is_right = last_line(&last).0 == "done" && last_line(&last).1.contains("18,5") && world.facts() == ["numara: 40302010"] && book.all().iter().all(|job| job.end.is_some());
+        let told = format!("{:.1} s, card {card:?}, then {:.1} s: {last}, {:?}", first.as_secs_f64(), start.elapsed().as_secs_f64(), world.facts());
+        if is_right { Ok(told) } else { Err(told) }
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "asks the real Claude"]
+    async fn he_signs_in_at_his_bank() {
+        const SAID: [(&str, &str); 4] = [
+            ("vergi.ornek.fi sitesine gir, girişte Örnek Banka'yı seç, kullanıcı numaram 40302010 onu yaz, kodu gönder, ben bankanın uygulamasında onaylayana kadar bekle, sonra vergi yüzdemi söyle", "Tamam onayladım"),
+            ("Safari'den vergi.ornek.fi'yi aç Örnek Banka ile giriş yap 40302010 kullanıcı numarası ben onaylayınca vergi oranıma bak kaçmış", "Bitti"),
+            ("Vergi dairesinde yüzdem kaç bi bak, vergi.ornek.fi, Örnek Banka'yla giriyorum numaram 40302010", "Devam et"),
+            ("vergi.ornek.fi adresinde Örnek Banka ile oturum aç, müşteri numaram 40302010, bana vergi kartımdaki oranı oku", "Girdik, devam edebilirsin"),
+        ];
+        let tries = SAID.map(|(words, back)| signs_in(words, back));
+        let [a, b, c, d] = tries;
+        let all = tokio::join!(a, b, c, d);
+        let all = [all.0, all.1, all.2, all.3];
+        all.iter().for_each(|one| println!("{one:?}\n"));
+        println!("{} of {} right", all.iter().filter(|one| one.is_ok()).count(), all.len());
+        assert!(all.iter().all(Result::is_ok));
+    }
+}

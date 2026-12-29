@@ -124,12 +124,31 @@ enum ToMac: Encodable {
 
 /// One thing to do. The Mac does it once, however often it is told, so it can be told again after a broken connection.
 struct Errand: Equatable {
-    let id = UUID()
+    /// What the owner answers to the card of a job that rests.
+    struct Given: Equatable, Encodable {
+        let about: String
+        let is_given: Bool
+    }
+
+    /// Whoever goes on with a job has its number.
+    let id: UUID
     let text: String
     /// Whether he called for it, or just went on speaking after an answer.
     let isCalled: Bool
     /// Whether he called with a phrase. iOS hears it in other talk, too, so whoever thinks looks first whether this was meant for us.
     let byPhrase: Bool
+    let answer: Given?
+
+    /// What he has just said.
+    init(text: String, isCalled: Bool, byPhrase: Bool) {
+        (id, self.text, self.isCalled, self.byPhrase, answer) = (UUID(), text, isCalled, byPhrase, nil)
+    }
+
+    /// His answer to what this job waits for. Nil if no app has given it its number.
+    init?(_ job: Job, _ given: Given) {
+        guard let id = UUID(uuidString: job.id) else { return nil }
+        (self.id, text, isCalled, byPhrase, answer) = (id, job.request, true, false, given)
+    }
 }
 
 /// Work for later, as the Mac keeps it.
@@ -150,7 +169,7 @@ struct FromMac: Decodable {
     }
 
     enum Kind: String, Decodable {
-        case hello, ready, pong, known, working, look, ask, expired, leaving, order, done, answer, failed, report, plans, memory, brains, notices, job, bell, introduction
+        case hello, ready, pong, known, working, look, ask, expired, leaving, order, done, answer, failed, rests, report, plans, memory, brains, notices, job, bell, introduction
         #if DEBUG
         case rehearse
         #endif
