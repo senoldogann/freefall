@@ -42,6 +42,8 @@ pub enum BrainError {
     /// Whoever searches has said so.
     #[error("this is about somebody the owner knows or about his own things, and nobody looks that up")]
     PrivateQuestion,
+    #[error("the model cannot see the attachment")]
+    Unseen,
     /// It answered, and was not done when it had said as much as it may.
     #[error("the answer was cut off")]
     CutOff,
@@ -71,7 +73,7 @@ impl BrainError {
             Self::Status { trouble, .. } => trouble.clone(),
             Self::Costs(_) => Trouble::Costs,
             Self::Start(_) => Trouble::Absent,
-            Self::PrivateQuestion => Trouble::Declined,
+            Self::PrivateQuestion | Self::Unseen => Trouble::Declined,
             #[cfg(feature = "direct")]
             Self::Spent(span) => Trouble::Spent(*span),
             #[cfg(feature = "direct")]
@@ -235,6 +237,21 @@ impl Brain {
                 chat.whole().await
             }
         }
+    }
+
+    /// A single answer. This talk is dropped even if the answer never arrives.
+    #[cfg(feature = "direct")]
+    pub async fn inspect(mut self, message: &str, pictures: Vec<String>) -> Result<String, BrainError> {
+        match &mut self {
+            Self::Direct(claude) => {
+                let blocks = pictures.into_iter().map(direct::photo).collect();
+                claude.ask_with(message, blocks)?;
+            }
+            Self::Other(chat) => chat.inspect(message, pictures)?,
+            Self::Nobody { why } => return Err(BrainError::Start(std::io::Error::other(why.clone()))),
+            Self::Claude(_) => return Err(BrainError::Unseen),
+        }
+        self.whole().await
     }
 
     /// Sends a message, with a JPEG if there is one. The answer comes line by line from `next_line`. What was still coming

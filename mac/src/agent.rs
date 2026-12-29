@@ -502,8 +502,8 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 screen => screen?,
             },
         };
-        // he looks at what he names, so nobody is asked where it is
-        if !is_asked && task.is_called && task.known.is_empty() && task.request == task.words {
+        // he looks at what he names, so nobody is asked where it is; unless he has added something, which he speaks of then
+        if !is_asked && task.is_called && !task.before.contains(prompt::ATTACHMENT) && task.known.is_empty() && task.request == task.words {
             task.known = abilities::at_hand(task.words, &now).unwrap_or_default();
         }
         Self::new(phone, catalog, task, now, notify).solve(brain, is_asked).await

@@ -74,7 +74,7 @@ public enum PhoneButton: CaseIterable, Identifiable, Sendable {
         switch self {
         case .action: "Telefon kilitliyken de dinler, uygulama açılmaz."
         case .controlCenter, .lockScreen: nil
-        case .camera: "Freefall bir an görünür, sonra önceki uygulamana dönersin. Kamerayı hiç açmam."
+        case .camera: "Freefall bir an görünür, sonra önceki uygulamana dönersin. Düğmeye bastığında kamera açılmaz."
         case .phrase: "Telefon başka konuşmaları da bu söz sanabilir. Bana söylenmediyse sessiz kalırım. “Ses” sayfasında kapatabilirsin."
         case .backTap: "İstersen bana “arkaya dokunmayı ayarla” de, ben yaparım."
         }

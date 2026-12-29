@@ -86,6 +86,14 @@ final class Here {
         let before: [Before]
         let answer: Errand.Given?
         let vault: [Vault.Wire]
+        let attachment: Attachment?
+
+        /// Pictures take a while, and nothing on the screen waits for them.
+        @concurrent func encoded() async throws -> String {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .withoutEscapingSlashes
+            return String(decoding: try encoder.encode(self), as: UTF8.self)
+        }
     }
 
     /// The engine wants this field filled from the vault. It has only the names.
@@ -134,18 +142,19 @@ final class Here {
         guard isReady(), let apps = await apps() else { return .notReady }
         // the page that is just being read, or the app that is just being opened, is the one he speaks about
         await hands?.value
-        // all of it may have changed meanwhile
         guard request == id else { return .takenBack }
-        guard isAlone() else { return .notAlone }
-        guard isReady() else { return .notReady }
         let wish = Request(
             id: id, words: errand.text, is_called: errand.isCalled, by_phrase: errand.byPhrase, mode: mode,
             local_time: WireSettings.local(.now), rehearsed_model: rehearsedModel,
             // a made-up model answers for nothing, and then no key is touched
             thinker: rehearsedModel == nil ? thinker() : nil,
-            plan: errand.plan, before: wasPlan ? [] : justNow(), answer: errand.answer, vault: vault()
+            plan: errand.plan, before: wasPlan ? [] : justNow(), answer: errand.answer, vault: vault(), attachment: errand.attachment
         )
-        guard let head = (try? JSONEncoder().encode(wish)).map({ String(decoding: $0, as: UTF8.self) }), head.hasSuffix("}") else { return .beyondIt }
+        guard let head = try? await wish.encoded(), head.hasSuffix("}") else { return .beyondIt }
+        // all of it may have changed meanwhile
+        guard request == id else { return .takenBack }
+        guard isAlone() else { return .notAlone }
+        guard isReady() else { return .notReady }
         openBook()
         let seen = seenPage
         let (lines, told) = AsyncStream<String>.makeStream()

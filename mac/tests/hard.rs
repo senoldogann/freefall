@@ -582,7 +582,7 @@ async fn examine_here(thinker: &Thinker, case: &Case) -> After {
             let mut maker = || first.take().or_else(|| Some(Brain::start(thinker, &prompt::SYSTEM)));
             let mut judge = thinker.is_claude().then(|| Judge::giving_way_to_the_owner(Brain::start(&thinker.with_claude(consent::JUDGE_MODEL), consent::JUDGE)));
             let minds = Minds { mind: &mut maker, judge: judge.as_mut(), listener: None, web: None, vault: &[], heard: Some(&mut left) };
-            let wish = Wish { id: &id, words: said, is_called: true, by_phrase: false, seen: None, before: before.clone(), is_following, answer: answer.take() };
+            let wish = Wish { id: &id, words: said, is_called: true, by_phrase: false, seen: None, before: before.clone(), is_following, answer: answer.take(), attachment: None };
             let work = async {
                 let outgoing = tell;
                 here::carry_out(&wish, Mode::Smart, &catalog, minds, Shelf { jobs: &mut book, lasting: Lasting::Kept, planning: Planning::default(), habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await.last

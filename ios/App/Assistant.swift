@@ -614,7 +614,11 @@ final class Assistant {
         begin(Errand(text: task, plan: time), saying: task)
     }
 
-    func ask(_ request: String) {
+    static let needsPhone = "Ekler yalnızca Mac olmadan çalışırken kullanılabilir."
+
+    func ask(_ request: String) { ask(request, with: nil) }
+
+    func ask(_ request: String, with attachment: Attachment?) {
         let request = request.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !request.isEmpty, !phase.isBusy else { return }
         turnToOwner()
@@ -622,7 +626,17 @@ final class Assistant {
         ear.release()
         mouth.holdBreath()
         heard = request
-        hearing = Task { handOver() }
+        guard let attachment else {
+            hearing = Task { handOver() }
+            return
+        }
+        // what was added only somebody who thinks can use
+        steps = 0
+        hands.people.hear([request])
+        hands.beginRequest()
+        var question = Errand(text: request, isCalled: true, byPhrase: false)
+        question.attachment = attachment
+        begin(question, saying: request)
     }
 
     /// Lets a voice say who it is, for whoever is choosing one, and returns when it is silent again.
@@ -1166,7 +1180,10 @@ final class Assistant {
         (self.errand, wasSent, wasTaken, lostAt) = (errand, false, false, nil)
         mouth.holdBreath()
         show(.working, status)
-        if alone.isOn || here.isAlone() { doHere(errand) } else if link.isConnected { hand(errand) } else { waitForMac() }
+        if alone.isOn || here.isAlone() { doHere(errand) }
+        else if errand.attachment != nil { finish(.failed, Self.needsPhone) }
+        else if link.isConnected { hand(errand) }
+        else { waitForMac() }
     }
 
     /// Longer than anything the hands do (`OwnWay.patience`).
@@ -1204,6 +1221,7 @@ final class Assistant {
     /// Why a request was not begun here. A Mac may have it if there is one.
     private func sayWhyNot(_ beginning: Here.Beginning, _ errand: Errand) {
         switch beginning {
+        case .notAlone where errand.attachment != nil: finish(.failed, Self.needsPhone)
         case .notAlone where alone.isOn: finish(.failed, Alone.Lack.macStillThere.text)
         // a Mac was paired in this moment. Nothing was done yet, so it may have it
         case .notAlone: if link.isConnected { hand(errand) } else { waitForMac() }
@@ -1382,7 +1400,7 @@ final class Assistant {
             if phase == .listening { link.send(.listening) }
         }
         // no request waits for one that is not wanted
-        if alone.isOn { return }
+        if alone.isOn || errand?.attachment != nil { return }
         job?.need = nil
         // what the phone does or asks by itself has no need of the Mac, even while a job of the Mac is under way
         guard here.request == nil, phase == .working || phase == .asking, errand != nil || shownJob != nil else { return }

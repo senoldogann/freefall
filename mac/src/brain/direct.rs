@@ -82,6 +82,10 @@ pub struct Direct {
     pending: String,
 }
 
+pub(super) fn photo(jpeg: String) -> ContentBlockParam {
+    ImageBlockParam::from_base64(jpeg, Base64ImageSourceMediaType::Jpeg).into()
+}
+
 impl Direct {
     fn at(place: Place, key: &Secret) -> Result<Client, BrainError> {
         match place {
@@ -147,14 +151,18 @@ impl Direct {
 
     /// Only sends the question off; what goes wrong after that is told by `next_line`. What was still coming of the last answer is dropped.
     pub fn ask(&mut self, message: &str, picture: Option<&[u8]>) -> Result<(), BrainError> {
+        let blocks = picture.into_iter().map(|jpeg| ContentBlockParam::from(ImageBlockParam::from_bytes(jpeg, Base64ImageSourceMediaType::Jpeg))).collect();
+        self.ask_with(message, blocks)
+    }
+
+    pub(super) fn ask_with(&mut self, message: &str, pictures: Vec<ContentBlockParam>) -> Result<(), BrainError> {
         self.catch_up();
         self.break_off();
         self.pending.clear();
-        let size = self.size + ADDED + most(message) + if picture.is_some() { PICTURE } else { 0 };
+        let size = self.size + ADDED + most(message) + PICTURE * pictures.len() as u64;
         let held = self.purse.hold(self.prices.question(size), self.prices.answer(size), LEAST_ANSWER, self.longest)?;
         let before = (self.talk.len(), std::mem::replace(&mut self.size, size));
-        let picture = picture.map(|jpeg| ContentBlockParam::from(ImageBlockParam::from_bytes(jpeg, Base64ImageSourceMediaType::Jpeg)));
-        self.talk.push(MessageParam::user([ContentBlockParam::text(message)].into_iter().chain(picture).collect::<Vec<_>>()));
+        self.talk.push(MessageParam::user([ContentBlockParam::text(message)].into_iter().chain(pictures).collect::<Vec<_>>()));
         // the second mark, which the server sets at the end of the talk each time
         let params = self.params(self.talk.clone(), held.answer).cache_control(CacheControl::ephemeral());
         let longest = (held.answer, held.span);
@@ -678,6 +686,18 @@ mod tests {
         let (first, second) = asked.await.expect("asked twice");
         assert!(!first.head.contains("authorization") && !first.head.contains(KEY) && first.body.is_empty(), "{}", first.head);
         assert!(second.head.contains(KEY) && second.body.contains("Sayfa"));
+    }
+
+    #[tokio::test]
+    async fn each_attached_picture_counts() {
+        let (client, asked) = server(vec![says("OK")]).await;
+        let purse = plenty();
+        let mut claude = talk(client, &purse);
+        claude.ask_with("read", vec![photo("/9gB".into()), photo("/9gC".into())]).expect("asked");
+        assert_eq!(purse.used(), price_of("read") + 2 * PICTURE * 2_500 + LONGEST);
+        assert_eq!(lines(&mut claude).await, ["OK"]);
+        let content = &asked.await.expect("asked")[0].json()["messages"][0]["content"];
+        assert!(content[1]["source"]["data"] == "/9gB" && content[2]["source"]["data"] == "/9gC");
     }
 
     #[tokio::test]
