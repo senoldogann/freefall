@@ -249,7 +249,7 @@ mod tests {
 
     /// Whoever would be asked after the first one has a key that cannot be sent, so that no test reaches the real server.
     fn searcher(client: anthropic::Client, purse: &Purse) -> Searcher {
-        let thinker = Thinker::Direct { model: SONNET.into(), key: Secret::new("no\nkey"), place: crate::brain::Place::Anthropic, purse: purse.clone() };
+        let thinker = Thinker::Direct { model: SONNET.into(), key: Secret::new("no\nkey"), place: crate::brain::Place::Anthropic, effort: crate::core::provider::Effort::Low, purse: purse.clone() };
         Searcher::with(Brain::Direct(Box::new(talk(client, purse))), thinker)
     }
 

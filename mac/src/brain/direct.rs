@@ -21,7 +21,7 @@ use super::chat::PAUSES;
 use super::price::{Prices, length, searches};
 use super::purse::{Held, Purse};
 use super::{BrainError, SILENCE, take_line, take_rest};
-use crate::core::provider::{self, Secret, Span, Trouble};
+use crate::core::provider::{self, Effort, Secret, Span, Trouble};
 
 /// The only place the key and the owner's words go to. No setting, message or variable of the system changes it.
 const ADDRESS: &str = "https://api.anthropic.com";
@@ -71,6 +71,8 @@ pub struct Direct {
     prices: Prices,
     system: TextBlockParam,
     output: OutputConfig,
+    /// So many tokens an answer may have, with what is thought before it.
+    longest: u64,
     purse: Purse,
     talk: Vec<MessageParam>,
     /// The instructions and the talk have at most so many tokens.
@@ -89,8 +91,8 @@ impl Direct {
     }
 
     /// With `schema` every answer is JSON as it describes it.
-    pub fn new(place: Place, model: &str, key: &Secret, purse: &Purse, instructions: &str, schema: Option<&str>) -> Result<Self, BrainError> {
-        Self::with(Self::at(place, key)?, model, purse, instructions, schema)
+    pub fn new(place: Place, model: &str, key: &Secret, effort: Effort, purse: &Purse, instructions: &str, schema: Option<&str>) -> Result<Self, BrainError> {
+        Self::with(Self::at(place, key)?, model, effort, purse, instructions, schema)
     }
 
     /// The models that this key may use and whose price is known. Asking costs nothing, and shows whether the key is right.
@@ -110,9 +112,16 @@ impl Direct {
         Ok(names)
     }
 
-    fn with(client: Client, model: &str, purse: &Purse, instructions: &str, schema: Option<&str>) -> Result<Self, BrainError> {
+    fn with(client: Client, model: &str, effort: Effort, purse: &Purse, instructions: &str, schema: Option<&str>) -> Result<Self, BrainError> {
         let prices = Prices::of(model).ok_or_else(|| BrainError::Refused("what this Claude costs is not known".into()))?;
-        let output = OutputConfig::new().effort(EffortLevel::Low);
+        let output = OutputConfig::new().effort(match effort {
+            // there is nothing below it
+            Effort::None | Effort::Minimal | Effort::Low => EffortLevel::Low,
+            Effort::Medium => EffortLevel::Medium,
+            Effort::High => EffortLevel::High,
+            Effort::Xhigh => EffortLevel::XHigh,
+            Effort::Max => EffortLevel::Max,
+        });
         let output = match schema {
             Some(schema) => {
                 let schema = serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(schema).map_err(|error| BrainError::Refused(format!("no schema: {error}")))?;
@@ -127,6 +136,7 @@ impl Direct {
             // the next request of the owner begins with the same instructions, whatever is said after them
             system: TextBlockParam::new(instructions).cache_control(CacheControl::ephemeral()),
             output,
+            longest: effort.room(LONGEST_ANSWER),
             purse: purse.clone(),
             talk: Vec::new(),
             size: most(instructions) + schema.map_or(0, most),
@@ -141,7 +151,7 @@ impl Direct {
         self.break_off();
         self.pending.clear();
         let size = self.size + ADDED + most(message) + if picture.is_some() { PICTURE } else { 0 };
-        let held = self.purse.hold(self.prices.question(size), self.prices.answer(size), LEAST_ANSWER, LONGEST_ANSWER)?;
+        let held = self.purse.hold(self.prices.question(size), self.prices.answer(size), LEAST_ANSWER, self.longest)?;
         let before = (self.talk.len(), std::mem::replace(&mut self.size, size));
         let picture = picture.map(|jpeg| ContentBlockParam::from(ImageBlockParam::from_bytes(jpeg, Base64ImageSourceMediaType::Jpeg)));
         self.talk.push(MessageParam::user([ContentBlockParam::text(message)].into_iter().chain(picture).collect::<Vec<_>>()));
@@ -242,7 +252,7 @@ impl Direct {
         if matches!(message.stop_reason, Some(StopReason::Refusal | StopReason::SchemaEnforcementFailed)) {
             answer.said.clear();
         }
-        finished(&message, answer.longest, LONGEST_ANSWER)?;
+        finished(&message, answer.longest, self.longest)?;
         self.size = length(&message.usage);
         // the server takes no text back that is empty, and the whole talk would be refused for it from then on
         if message.content.iter().any(|block| matches!(block, ContentBlock::Text(block) if block.text.trim().is_empty())) {
@@ -616,7 +626,7 @@ mod tests {
     }
 
     pub(super) fn talk(client: Client, purse: &Purse) -> Direct {
-        Direct::with(client, SONNET, purse, RULES, None).expect("a talk")
+        Direct::with(client, SONNET, Effort::Low, purse, RULES, None).expect("a talk")
     }
 
     /// What a line of the log says about this.
@@ -892,7 +902,7 @@ mod tests {
     #[tokio::test]
     async fn a_claude_without_a_price_is_not_asked() {
         let (client, asked) = server(Vec::new()).await;
-        let error = Direct::with(client, "claude-sonnet-9", &plenty(), RULES, None).err().expect("nobody knows what it costs");
+        let error = Direct::with(client, "claude-sonnet-9", Effort::Low, &plenty(), RULES, None).err().expect("nobody knows what it costs");
         assert!(matches!(error, BrainError::Refused(_)), "{error}");
         assert!(asked.await.expect("nobody came").is_empty());
     }
@@ -1027,7 +1037,7 @@ mod tests {
         const FORM: &str = r#"{"type":"object","additionalProperties":false,"required":["over"],"properties":{"over":{"type":"integer"}}}"#;
         let (client, asked) = server(vec![says("{\"over\":\n 1}"), ended("a", &["{\"ov"], "schema_enforcement_failed", 2)]).await;
         for is_right in [true, false] {
-            let mut claude = Direct::with(client.clone(), SONNET, &plenty(), RULES, Some(FORM)).expect("a talk");
+            let mut claude = Direct::with(client.clone(), SONNET, Effort::Low, &plenty(), RULES, Some(FORM)).expect("a talk");
             claude.ask("ne bitti?", None).expect("asked");
             let form = claude.whole().await;
             assert!(if is_right { matches!(form.as_deref(), Ok("{\"over\":\n1}")) } else { matches!(form, Err(BrainError::Refused(_))) }, "{form:?}");

@@ -38,6 +38,7 @@ struct OwnKeyPage: View {
                 key = ""
                 mind.choose(provider)
             },
+            setEffort: { mind.choose(effort: $0) },
             openConsole: { if let keys = mind.choice.provider.keys { openURL(keys) } },
             setRequestLimit: { mind.limit(request: $0) },
             setDayLimit: { mind.limit(day: $0) }
@@ -49,7 +50,7 @@ extension OwnKeyState {
     @MainActor
     init(_ mind: OwnMind) {
         self.init(
-            houses: OwnMind.houses.map(\.house), house: mind.choice.provider.house, model: mind.choice.model.map(BrainModel.init), hasKey: mind.hasKey, isBusy: mind.isBusy,
+            houses: OwnMind.houses.map(\.house), house: mind.choice.provider.house, model: mind.choice.model.map(BrainModel.init), efforts: mind.efforts, effort: mind.choice.effort, hasKey: mind.hasKey, isBusy: mind.isBusy,
             trouble: mind.shownTrouble, usedToday: mind.spentToday, requestLimit: mind.choice.requestCents, dayLimit: mind.choice.dayCents
         )
     }

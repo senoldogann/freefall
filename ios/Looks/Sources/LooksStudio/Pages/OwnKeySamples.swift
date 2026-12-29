@@ -29,6 +29,6 @@ enum OwnKeySamples {
     }
 
     private static func state(hasKey: Bool, isBusy: Bool = false, trouble: OwnKeyState.Trouble? = nil, usedToday: Int = 0, house: KeyHouse = claude, model: BrainModel? = BrainModel(id: "claude-sonnet-5-6", name: "Sonnet 5.6")) -> OwnKeyState {
-        OwnKeyState(houses: [claude, other], house: house, model: model, hasKey: hasKey, isBusy: isBusy, trouble: trouble, usedToday: usedToday, requestLimit: 50, dayLimit: 500)
+        OwnKeyState(houses: [claude, other], house: house, model: model, efforts: [], effort: nil, hasKey: hasKey, isBusy: isBusy, trouble: trouble, usedToday: usedToday, requestLimit: 50, dayLimit: 500)
     }
 }

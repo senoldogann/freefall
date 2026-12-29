@@ -7,7 +7,7 @@ struct OwnKeyTests {
     private static let xai = KeyHouse(id: "xai", name: "xAI", company: "xAI", toCompany: "xAI'ye", console: "xAI Console", isClaude: false)
 
     private func state(hasKey: Bool = true, isBusy: Bool = false, trouble: OwnKeyState.Trouble? = nil, usedToday: Int? = 42, house: KeyHouse = Self.anthropic, model: String? = "claude-sonnet-5-6") -> OwnKeyState {
-        OwnKeyState(houses: [Self.anthropic, Self.xai], house: house, model: model.map { BrainModel(id: $0, name: $0) }, hasKey: hasKey, isBusy: isBusy, trouble: trouble, usedToday: usedToday, requestLimit: 25, dayLimit: 250)
+        OwnKeyState(houses: [Self.anthropic, Self.xai], house: house, model: model.map { BrainModel(id: $0, name: $0) }, efforts: [], effort: nil, hasKey: hasKey, isBusy: isBusy, trouble: trouble, usedToday: usedToday, requestLimit: 25, dayLimit: 250)
     }
 
     @Test("money is whole cents, shown with a comma", arguments: [

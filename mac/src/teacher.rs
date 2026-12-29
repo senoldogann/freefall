@@ -6,7 +6,9 @@ use crate::core::action::{self, Action, Aim};
 use crate::core::fact::{self, Fact, Name};
 use crate::core::habit::{self, Habit};
 use crate::core::lesson::{self, Nothing};
-use crate::core::{links, prompt};
+use crate::core::{links, precedent, prompt};
+use crate::core::catalog::Catalog;
+use crate::memory;
 use crate::core::rephrase;
 use crate::core::words::fold;
 
@@ -78,6 +80,30 @@ pub fn ready(said: &str, report: &Report, is_telling: bool, is_elsewhere: bool) 
     }
     let lesson::Stretch { lines: way, is_cut } = lesson::stretch(&report.way, report.gap)?;
     Ok(Ready { way, is_cut, result, page: report.page.clone() })
+}
+
+/// `None`: how it ended says nothing about the way. He may have wanted something else in the middle of it.
+pub fn has_helped(outcome: &Outcome, thoughts: usize) -> Option<bool> {
+    match outcome {
+        Outcome::Done(_) => Some(thoughts < precedent::LONG),
+        Outcome::Failed(_) => Some(false),
+        Outcome::Answer(_) | Outcome::Stopped | Outcome::Parts(_) | Outcome::Needs(_) => None,
+    }
+}
+
+/// The lines of a long request that ended well, for one like it, or in one word why they are not kept. `None`: it was not one of these. `approved`: whom he agreed
+/// to write to, `heard`: what he had heard just before.
+pub fn way_to_keep(said: &str, report: &Report, approved: &[String], heard: Option<&str>, catalog: &Catalog) -> Option<Result<Vec<String>, &'static str>> {
+    if !matches!(report.outcome, Outcome::Done(_)) || report.thoughts < precedent::LONG {
+        return None;
+    }
+    let is_about_before = lesson::is_to_an_unsaid_place(&report.way, said) || heard.is_some_and(|heard| lesson::is_about(&report.way, heard, said));
+    Some(match () {
+        () if !approved.is_empty() => Err("to somebody"),
+        () if report.gap.is_some() => Err("nobody saw all of it"),
+        () if memory::is_telling(said) || is_about_before => Err("about something else"),
+        () => precedent::kept(said, &report.way, catalog),
+    })
 }
 
 /// What is known about a finished task.
@@ -215,6 +241,12 @@ fn does_the_same(pattern: &str, lines: &[String], task: &Finished) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_way_helped_if_little_had_to_be_thought() {
+        let done = || Outcome::Done(String::new());
+        assert_eq!((has_helped(&done(), 5), has_helped(&done(), 6), has_helped(&Outcome::Failed(String::new()), 1), has_helped(&Outcome::Stopped, 1)), (Some(true), Some(false), Some(false), None));
+    }
 
     #[test]
     fn only_sound_habits_are_taken() {

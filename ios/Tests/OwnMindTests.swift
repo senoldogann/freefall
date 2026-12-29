@@ -11,7 +11,7 @@ struct OwnMindTests {
     /// Remembers what it was given.
     @MainActor
     private final class Bench {
-        var answer = OwnMind.Answer.models(["claude-haiku-5-5", "claude-sonnet-5-6"])
+        var answer = OwnMind.Answer.models(["claude-haiku-5-5", "claude-sonnet-5-6"], ["claude-sonnet-5-6": [.low, .high]])
         var kept: [Provider: Data] = [:]
         var isShut = false
         var lastRequest: OwnKeyState.Trouble?
@@ -57,12 +57,19 @@ struct OwnMindTests {
         #expect(!mind.canThink && mind.prepare() == nil)
         await mind.keep(typed: "  invented-1\n")
         #expect(bench.kept == [.claudeKey: Data("invented-1".utf8)] && mind.canThink && mind.trouble == nil)
-        #expect(mind.prepare() == OwnMind.Wire(provider: .claudeKey, model: "claude-sonnet-5-6", request_cents: 50, day_cents: 500))
+        #expect(mind.prepare() == OwnMind.Wire(provider: .claudeKey, model: "claude-sonnet-5-6", effort: nil, request_cents: 50, day_cents: 500))
         #expect(bench.inEngine?.1 == Data("invented-1".utf8))
         // the next start finds it, and nothing of the key is among the settings
         #expect(bench.mind().canThink)
         let settings = bench.defaults.dictionaryRepresentation().values.compactMap { $0 as? Data }.map { String(decoding: $0, as: UTF8.self) }
         #expect(!settings.contains { $0.contains("invented-1") })
+    }
+
+    @Test("the engine tells how much each model can be told to think")
+    func levels() {
+        let line = #"{"type":"models","models":["a","b"],"efforts":{"a":["none","low","of tomorrow"]}}"#
+        #expect(OwnMind.Answer(line: line) == .models(["a", "b"], ["a": [.none, .low]]))
+        #expect(OwnMind.Answer(line: #"{"type":"models","models":["a"]}"#) == .models(["a"], [:]))
     }
 
     @Test("a key that is refused is not kept, and the page says why", arguments: [
@@ -82,13 +89,18 @@ struct OwnMindTests {
     func providers() async throws {
         let bench = try Bench(), mind = bench.mind()
         await mind.keep(typed: "invented-claude")
-        bench.answer = .models(["grok-a", "grok-b"])
+        bench.answer = .models(["grok-a", "grok-b"], ["grok-a": [.low, .high], "grok-b": [.low]])
         mind.choose(.xai)
         #expect(!mind.hasKey && bench.inEngine == nil && mind.prepare() == nil)
         await mind.keep(typed: "invented-xai")
         // nobody chose yet which of several is to think
         #expect(mind.hasKey && !mind.canThink && mind.prepare() == nil)
+        mind.choose(model: "grok-a")
+        mind.choose(effort: .high)
+        #expect(mind.efforts == [.low, .high] && mind.prepare()?.effort == .high)
+        // the next one cannot think so much
         mind.choose(model: "grok-b")
+        #expect(mind.prepare()?.effort == nil)
         #expect(mind.prepare()?.model == "grok-b" && bench.inEngine?.0 == .xai && bench.inEngine?.1 == Data("invented-xai".utf8))
         #expect(bench.asked.allSatisfy { $0.1 == Data(($0.0 == .xai ? "invented-xai" : "invented-claude").utf8) })
         mind.choose(.claudeKey)
@@ -114,7 +126,7 @@ struct OwnMindTests {
         bench.meanwhile = {
             // while the old one is asked about he takes another
             bench.meanwhile = {}
-            bench.answer = .models(["claude-sonnet-5-6"])
+            bench.answer = .models(["claude-sonnet-5-6"], [:])
             mind.dropKey()
             await mind.keep(typed: "invented-new")
         }

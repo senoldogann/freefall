@@ -8,6 +8,7 @@ use std::time::Duration;
 use freefall::brain::BrainError;
 use freefall::bridge::{BridgeOp, BridgeReply};
 use freefall::companion::{FromApp, ToApp};
+use freefall::core::atlas::Atlas;
 use freefall::core::catalog::{App, Catalog};
 use freefall::core::guard::Mode;
 use freefall::here::{Line, Minds, Planning, Shelf, Wish, carry_out};
@@ -103,7 +104,7 @@ async fn done<M: Mind>(world: &World, request: &Request<'_>, mind: &mut M, book:
         let mut first = Some(mind);
         let mut maker = || first.take();
         let minds = Minds::alone(&mut maker);
-        carry_out(&request.wish, request.mode, &apps(), minds, Shelf { jobs: book, lasting: request.lasting, planning: Planning::default(), habits: &[], facts: &[], memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await.last
+        carry_out(&request.wish, request.mode, &apps(), minds, Shelf { jobs: book, lasting: request.lasting, planning: Planning::default(), habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await.last
     };
     let (last, seen) = tokio::join!(work, attend(world, from, to, request.trouble));
     let last: Value = serde_json::from_str(&serde_json::to_string(&last).expect("written")).expect("read");

@@ -219,7 +219,7 @@ struct Thinking {
 /// The made-up model of a test.
 fn rehearsed(address: &str) -> Option<Brain> {
     is_here(address).then(|| {
-        let endpoint = Endpoint { base: address.to_owned(), key: None, model: "rehearsed".into(), takes_effort: false };
+        let endpoint = Endpoint { base: address.to_owned(), key: None, model: "rehearsed".into(), effort: None };
         Brain::start(&Thinker::Other(endpoint), &prompt::SYSTEM)
     })
 }
@@ -244,7 +244,7 @@ fn mind(request: &Request, task: &str, catalog: &Catalog, habits: &[Habit]) -> O
     }
     let (brain, teacher) = match &request.rehearsed_model {
         Some(address) if is_here(address) => {
-            let endpoint = Endpoint { base: address.clone(), key: None, model: "rehearsed".into(), takes_effort: false };
+            let endpoint = Endpoint { base: address.clone(), key: None, model: "rehearsed".into(), effort: None };
             let thinker = Thinker::Other(endpoint);
             (Some(Brain::start(&thinker, &prompt::SYSTEM)), Some(thinker))
         }
@@ -451,9 +451,40 @@ impl Remembering for AppBook {
     }
 }
 
+/// What was seen of his apps, and how a long request was done. Nobody is asked for it.
+fn learn_the_way(folder: &Path, seal: &Seal, finished: &here::Finished, catalog: &Catalog, today: Date) {
+    let _book = book();
+    let learned = || -> Result<(), StoreError> {
+        let mut maps = Maps::load_from(folder, seal)?;
+        maps.learn(keeper::mapped(maps.now(), &finished.report, today));
+        maps.write_down()?;
+        let mut ways = Habits::ways(folder, seal)?;
+        if let Some((told, has_helped)) = finished.way.as_ref().zip(teacher::has_helped(&finished.report.outcome, finished.report.thoughts)) {
+            info!(has_helped, thoughts = finished.report.thoughts, "a way was told");
+            ways.use_one(&told.pattern, has_helped, finished.when)?;
+        }
+        if !(finished.is_called && finished.is_heard) {
+            return Ok(());
+        }
+        let heard = finished.before.as_ref().map(|(_, heard)| heard.as_str());
+        match teacher::way_to_keep(&finished.said, &finished.report, &finished.turn.approved, heard, catalog) {
+            Some(Ok(lines)) => ways.learn(&finished.said, lines, finished.when),
+            Some(Err(why)) => {
+                info!(why, "no way is kept");
+                Ok(())
+            }
+            None => Ok(()),
+        }
+    };
+    if let Err(error) = learned() {
+        warn!(reason = reason(&error), "what was seen on the way is not kept");
+    }
+}
+
 /// Teaches what a finished request leaves behind, after its last line, in the mind and purse that did it. It holds no lock while it asks.
-async fn learn_after(folder: PathBuf, seal: Seal, finished: here::Finished, thinker: Option<Thinker>) {
+async fn learn_after(folder: PathBuf, seal: Seal, finished: here::Finished, thinker: Option<Thinker>, catalog: Catalog) {
     let today = freefall::clock::now().date();
+    learn_the_way(&folder, &seal, &finished, &catalog, today);
     // facts are learned after the last line, and only from what he said to the phone
     if finished.is_called && (memory::is_telling(&finished.said) || memory::is_forgetting(&finished.said)) && let Some(thinker) = thinker.as_ref() {
         let known = {
@@ -593,7 +624,7 @@ fn begin(request: Request, listener: Listener) -> bool {
     let catalog = Catalog::new(request.apps.clone());
     let task = planned.as_ref().map_or(request.words.as_str(), |Started { task, .. }| task);
     let (say, mut incoming) = mpsc::unbounded_channel();
-    let (held, habits, facts, thinking, place, is_kept) = {
+    let (held, habits, facts, ways, atlas, thinking, place, is_kept) = {
         let mut open = open();
         // its receiver is gone as soon as the last request is over
         if open.as_ref().is_some_and(|open| !open.is_closed()) {
@@ -625,6 +656,13 @@ fn begin(request: Request, listener: Listener) -> bool {
             }).unwrap_or_default(),
             Slot::Empty | Slot::Held => Vec::new(),
         };
+        let (ways, atlas) = place.as_ref().filter(|_| matches!(&*slot, Slot::Loaded(_))).map(|(folder, seal)| {
+            let kept = Habits::ways(folder, seal).and_then(|ways| Ok((ways.all().to_vec(), Maps::load_from(folder, seal)?.now().clone())));
+            kept.unwrap_or_else(|error| {
+                warn!(reason = reason(&error), "ways and maps did not open");
+                Default::default()
+            })
+        }).unwrap_or_default();
         let Some(thinking) = mind(&request, task, &catalog, habits.as_deref().unwrap_or(&[])) else { return false };
         let held = match std::mem::replace(&mut *slot, Slot::Held) {
             Slot::Loaded(jobs) => Some(jobs),
@@ -633,7 +671,7 @@ fn begin(request: Request, listener: Listener) -> bool {
         };
         let is_kept = held.is_some();
         *open = Some(say);
-        (held, habits, facts, thinking, place, is_kept)
+        (held, habits, facts, ways, atlas, thinking, place, is_kept)
     };
     if held.is_none() {
         warn!(reason = "not_open", "the book is not open");
@@ -664,9 +702,9 @@ fn begin(request: Request, listener: Listener) -> bool {
                 let facts: &[Fact] = &facts;
                 let memory = app_book.as_mut().map(|book| book as &mut dyn Remembering);
                 let shelf = match held.0.as_mut() {
-                    Some(jobs) => Shelf { jobs: jobs as &mut dyn Keep, lasting: Lasting::Kept, planning, habits, facts, memory },
+                    Some(jobs) => Shelf { jobs: jobs as &mut dyn Keep, lasting: Lasting::Kept, planning, habits, facts, ways: &ways, atlas: &atlas, memory },
                     // what is not in a book that lasts is not planned either
-                    None => Shelf { jobs: &mut passing, lasting: Lasting::Lost, planning: Planning::default(), habits, facts, memory },
+                    None => Shelf { jobs: &mut passing, lasting: Lasting::Lost, planning: Planning::default(), habits, facts, ways: &ways, atlas: &atlas, memory },
                 };
                 // the first mind was made before we answered true; each part after it gets a fresh one, out of the same purse and the same till
                 let another = || match &request.rehearsed_model {
@@ -710,7 +748,7 @@ fn begin(request: Request, listener: Listener) -> bool {
             && let Some(finished) = carried.and_then(|carried| carried.finished)
             && let Some(runtime) = thinkers::runtime()
         {
-            runtime.spawn(learn_after(folder, seal, finished, teacher));
+            runtime.spawn(learn_after(folder, seal, finished, teacher, catalog));
         }
         drop(brain);
     });

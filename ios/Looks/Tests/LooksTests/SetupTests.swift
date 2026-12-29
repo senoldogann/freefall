@@ -64,7 +64,7 @@ struct SetupTests {
     ]
 
     private static func key(hasKey: Bool, isBusy: Bool, trouble: OwnKeyState.Trouble?, usedToday: Int?, model: BrainModel?) -> OwnKeyState {
-        OwnKeyState(houses: [claude], house: claude, model: model, hasKey: hasKey, isBusy: isBusy, trouble: trouble, usedToday: usedToday, requestLimit: 50, dayLimit: 500)
+        OwnKeyState(houses: [claude], house: claude, model: model, efforts: [], effort: nil, hasKey: hasKey, isBusy: isBusy, trouble: trouble, usedToday: usedToday, requestLimit: 50, dayLimit: 500)
     }
 
     @Test("a later step is never offered before an earlier one is done, across every combination")

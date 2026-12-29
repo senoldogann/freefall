@@ -1,6 +1,7 @@
 //! Whoever thinks for the agent inside the app, whoever judges his steps and whoever looks things up, made from the provider, the model and the key of the owner.
 //! What they cost comes out of one purse for the request and one till for the day, which lasts on the disk (`freefall::store::Spent`).
 
+use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
@@ -9,7 +10,7 @@ use std::time::{Duration, Instant};
 use freefall::brain::{self, Brain, BrainError, DOLLAR, Endpoint, Limits, Place, Purse, Thinker, Till};
 use freefall::consent::{self, Judge};
 use freefall::core::prompt;
-use freefall::core::provider::{Provider, Secret, Trouble, explain_on_the_phone};
+use freefall::core::provider::{self, Effort, Offered, Provider, Secret, Trouble, explain_on_the_phone};
 use freefall::handover;
 use freefall::ports::Mind;
 use freefall::seal::Seal;
@@ -35,6 +36,8 @@ pub fn runtime() -> Option<&'static Runtime> {
 pub struct Choice {
     provider: Provider,
     model: String,
+    /// How much it is to think. `None`: a little.
+    effort: Option<Effort>,
     request_cents: u32,
     day_cents: u32,
     /// Where a made-up server of a test listens on this very device, in place of the provider. Only an invented key is ever sent there.
@@ -104,7 +107,12 @@ pub fn spent_cents() -> Option<u64> {
 #[derive(Debug, PartialEq, serde::Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Checked {
-    Models { models: Vec<String> },
+    Models {
+        models: Vec<String>,
+        /// How much each can be told to think. One that is not in here is not told.
+        #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+        efforts: BTreeMap<String, Vec<Effort>>,
+    },
     Refused { kind: &'static str, status: Option<u16>, text: String },
 }
 
@@ -117,14 +125,17 @@ pub fn check_key(provider: &str, key: Option<&str>, port: Option<u16>, tell: imp
         let ask = async move {
             let key = key.ok_or(Trouble::Status(401))?;
             let models = match (provider, provider.base()) {
-                (Provider::ClaudeKey, _) => Brain::claudes(port.map_or(Place::Anthropic, Place::Here), &key).await,
-                (_, base) => brain::models(&port.map_or_else(|| base.unwrap_or_default().to_owned(), |port| format!("http://127.0.0.1:{port}/v1")), Some(&key)).await,
+                (Provider::ClaudeKey, _) => Brain::claudes(port.map_or(Place::Anthropic, Place::Here), &key).await.map(|names| names.into_iter().map(|id| Offered { efforts: provider::efforts(provider, &id), id }).collect()),
+                (_, base) => brain::offered(provider, &port.map_or_else(|| base.unwrap_or_default().to_owned(), |port| format!("http://127.0.0.1:{port}/v1")), &key).await,
             };
             models.map_err(|error| error.trouble())
         };
         let checked = catch_unwind(AssertUnwindSafe(|| runtime().map_or(Err(Trouble::Unreachable), |runtime| runtime.block_on(ask)))).unwrap_or(Err(Trouble::Unreachable));
         let line = match checked {
-            Ok(models) => Checked::Models { models },
+            Ok(offered) => Checked::Models {
+                models: offered.iter().map(|model| model.id.clone()).collect(),
+                efforts: offered.into_iter().filter(|model| !model.efforts.is_empty()).map(|model| (model.id, model.efforts)).collect(),
+            },
             Err(trouble) => Checked::Refused { kind: trouble.kind(), status: if let Trouble::Status(status) = trouble { Some(status) } else { None }, text: explain_on_the_phone(provider, trouble) },
         };
         tell(&serde_json::to_string(&line).unwrap_or_else(|_| r#"{"type":"refused","kind":"unreachable","status":null,"text":""}"#.into()));
@@ -270,10 +281,10 @@ impl Thinkers {
         let purse = Purse::of(limits, &locked(&TILL).as_ref().map_or_else(Till::shut, |(_, till)| till.clone()));
         let (model, whose) = (choice.model.clone(), (choice.provider, key.clone()));
         let thinker = match choice.provider {
-            Provider::ClaudeKey => Thinker::Direct { model, key, place: choice.rehearsed_port.map_or(Place::Anthropic, Place::Here), purse: purse.clone() },
+            Provider::ClaudeKey => Thinker::Direct { model, key, place: choice.rehearsed_port.map_or(Place::Anthropic, Place::Here), effort: choice.effort.unwrap_or(Effort::Low), purse: purse.clone() },
             provider => {
                 let base = choice.rehearsed_port.map_or_else(|| provider.base().map(str::to_owned), |port| Some(format!("http://127.0.0.1:{port}/v1")))?;
-                Thinker::Metered(Endpoint { base, key: Some(key), model, takes_effort: true }, purse.clone(), provider)
+                Thinker::Metered(Endpoint { base, key: Some(key), model, effort: Some(choice.effort.unwrap_or(Effort::Low)) }, purse.clone(), provider)
             }
         };
         Some(Self { choice: choice.clone(), purse, thinker, whose })
@@ -400,11 +411,11 @@ mod tests {
         let of_claude = |id: &str| json!({ "type": "model", "id": id, "display_name": "Claude", "created_at": "2026-12-01T00:00:00Z", "deprecated_at": null, "retires_at": null, "line": null, "capabilities": null, "max_input_tokens": null, "max_tokens": null });
         let list = json!({ "data": [of_claude("claude-opus-5-6"), of_claude("claude-haiku-5-5-20261001"), of_claude("claude-sonnet-5-5")], "has_more": false, "first_id": null, "last_id": null });
         let (port, asked) = server("200 OK", list);
-        assert_eq!(checked("claude_key", KEY, port), json!({ "type": "models", "models": ["claude-opus-5-6", "claude-haiku-5-5"] }));
+        assert_eq!(checked("claude_key", KEY, port), json!({ "type": "models", "models": ["claude-opus-5-6", "claude-haiku-5-5"], "efforts": { "claude-opus-5-6": ["low", "medium", "high", "xhigh", "max"], "claude-haiku-5-5": ["low", "medium", "high", "xhigh", "max"] } }));
         let asked = asked.join().expect("one question");
         assert!(asked.starts_with("get /v1/models") && asked.contains(&format!("authorization: bearer {KEY}")), "{asked}");
-        let (port, asked) = server("200 OK", json!({ "data": [{ "id": "models/gemini-3" }, { "id": "gemini-4" }] }));
-        assert_eq!(checked("gemini", KEY, port), json!({ "type": "models", "models": ["gemini-3", "gemini-4"] }));
+        let (port, asked) = server("200 OK", json!({ "data": [{ "id": "models/gemini-3" }, { "id": "gemini-4" }, { "id": "models/gemini-embedding-2" }, { "id": "gemini-3-image" }] }));
+        assert_eq!(checked("gemini", KEY, port), json!({ "type": "models", "models": ["gemini-3", "gemini-4"], "efforts": { "gemini-3": ["low", "medium", "high"], "gemini-4": ["low", "medium", "high"] } }));
         assert!(asked.join().expect("one question").contains(&format!("authorization: bearer {KEY}")));
         assert!(locked(&super::KEY).is_none(), "it is only looked at");
     }

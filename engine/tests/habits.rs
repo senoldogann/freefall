@@ -295,3 +295,20 @@ fn an_unreadable_habits_file_is_left_as_it_was_and_teaches_nothing() {
     assert_eq!(server.count(), 1, "nothing is taught over a file that did not open: {:?}", server.asked());
     let _ = std::fs::remove_dir_all(&folder);
 }
+
+/// What a Mac has learned of a long request comes along, and spares whoever thinks here half of his thoughts.
+#[test]
+fn the_way_of_another_day_is_told_to_whoever_thinks() {
+    let _serial = one_at_a_time();
+    let folder = folder();
+    let server = Server::new(vec![says("answer \"Bakıyorum.\"")]);
+    let mut ways = Habits::ways(&folder, &Seal::new(&SEAL)).expect("ways");
+    let now = freefall::clock::now();
+    ways.learn("Safari'de haftalık bülten sayfasındaki eski kayıtları göster", ["open \"Safari\"", "tap \"Eski Kayıtlar\"", "done"].map(str::to_owned).to_vec(), now).expect("written");
+    assert!(open(&folder) && keep_key());
+    let seen = run(&request("like", "Safari'de haftalık bülten sayfasındaki yeni kayıtları göster", server.port));
+    assert_eq!(only_last(&seen)["type"], "answer", "{seen:?}");
+    let asked = server.asked();
+    assert!(asked[0].contains("<way>") && asked[0].contains("Eski Kayıtlar"), "{}", asked[0].split("\"role\":\"user\"").last().unwrap_or_default());
+    let _ = std::fs::remove_dir_all(&folder);
+}

@@ -10,6 +10,7 @@ use freefall::brain::BrainError;
 use freefall::bridge::{BridgeOp, BridgeReply};
 use freefall::companion::{FromApp, ToApp};
 use freefall::consent::{Inquiry, Judge};
+use freefall::core::atlas::Atlas;
 use freefall::core::catalog::{App, Catalog};
 use freefall::core::guard::Mode;
 use freefall::core::ledger::State;
@@ -121,7 +122,7 @@ async fn run_here_request<M: Mind>(
         Mode::Smart,
         &here_catalog(),
         Minds { mind: &mut maker, judge: judge.as_mut(), listener: None, web: None, heard: None },
-        Shelf { jobs: book, lasting: Lasting::Kept, planning: Planning::default(), habits: &[], facts: &[], memory: None },
+        Shelf { jobs: book, lasting: Lasting::Kept, planning: Planning::default(), habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None },
         Line { incoming: &mut incoming, outgoing: &tell },
         &clock,
     )

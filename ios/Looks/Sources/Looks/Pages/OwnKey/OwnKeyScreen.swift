@@ -36,9 +36,12 @@ public struct OwnKeyScreen: View {
     }
 
     private var who: some View {
-        PageGroup("Kim düşünsün") {
+        PageGroup("Kim düşünsün", note: state.effortNote) {
             PickRow("Sağlayıcı", options: state.houses, choice: Binding { state.house } set: { actions.choose($0) }) { $0.name }
             if state.hasKey { LinkRow(RowLabel("Model").value(state.model?.name ?? "Seç"), to: ModelsPlace()) }
+            if state.hasKey, !state.efforts.isEmpty {
+                PickRow("Düşünme", options: state.effortsToChoose, choice: Binding { state.effort } set: { actions.setEffort($0) }) { OwnKeyState.name(of: $0) }
+            }
         }
         .disabled(state.isBusy)
     }
