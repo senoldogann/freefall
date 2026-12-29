@@ -218,11 +218,16 @@ pub struct Lines([Socket; 2]);
 impl Lines {
     /// Nothing goes over them any more by itself.
     pub fn fall_silent(&self) -> std::io::Result<()> {
-        self.0.iter().try_for_each(|line| knock(line, BETWEEN_KNOCKS_AT_REST))
+        self.knock(BETWEEN_KNOCKS_AT_REST)
     }
 
     pub fn wake(&self) -> std::io::Result<()> {
-        self.0.iter().try_for_each(|line| knock(line, BETWEEN_KNOCKS))
+        self.knock(BETWEEN_KNOCKS)
+    }
+
+    /// The tunnel goes on when the phone has closed the conversation before it, so each line is told, whatever became of the other.
+    fn knock(&self, every: Duration) -> std::io::Result<()> {
+        self.0.iter().map(|line| knock(line, every)).fold(Ok(()), std::io::Result::and)
     }
 }
 
@@ -465,5 +470,24 @@ mod tests {
     #[tokio::test]
     async fn nobody_is_tried_if_there_are_no_online_owned_phones_and_no_known_peer() {
         assert!(!is_phone(None, "phone"));
+    }
+
+    #[test]
+    fn a_line_that_was_reset_does_not_keep_the_other_one_knocking() {
+        let line = || {
+            let door = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).expect("bound");
+            let here = std::net::TcpStream::connect(door.local_addr().expect("bound")).expect("connected");
+            (Socket::from(here), Socket::from(door.accept().expect("accepted").0))
+        };
+        let ((reset, gone), (open, _phone)) = (line(), line());
+        gone.set_linger(Some(Duration::ZERO)).expect("set");
+        drop(gone);
+        assert!(std::io::Read::read(&mut &reset, &mut [0]).is_err(), "it was not reset");
+        let lines = Lines([reset, open]);
+        let every = || lines.0[1].tcp_keepalive_time().expect("told");
+        assert!(lines.fall_silent().is_err());
+        assert_eq!(every(), BETWEEN_KNOCKS_AT_REST);
+        assert!(lines.wake().is_err());
+        assert_eq!(every(), BETWEEN_KNOCKS);
     }
 }
