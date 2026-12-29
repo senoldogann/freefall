@@ -24,7 +24,7 @@ use freefall::core::screen::Screen;
 use freefall::jobs;
 use freefall::seal::Seal;
 use freefall::store::{Jobs, Keep};
-use freefall_engine::{freefall_here_begin, freefall_here_hear, freefall_here_key, freefall_here_open};
+use freefall_engine::{freefall_here_begin, freefall_here_hear, freefall_here_waiting, freefall_here_key, freefall_here_open};
 use serde_json::{Value, json};
 
 const KEY: &str = "invented-key-for-the-last-line";
@@ -192,6 +192,16 @@ fn hear(line: &Value) -> bool {
     let line = CString::new(line.to_string()).expect("no zero");
     // SAFETY: it lives until this returns.
     unsafe { freefall_here_hear(line.as_ptr()) }
+}
+
+/// The job that waits for him, or nothing.
+fn waiting() -> Value {
+    let (told, lines) = channel::<String>();
+    let now = CString::new(jiff::Zoned::now().datetime().to_string()).expect("no zero");
+    // SAFETY: both live until this returns, and it tells before that.
+    let is_told = unsafe { freefall_here_waiting(now.as_ptr(), tell, std::ptr::from_ref(&told).cast_mut().cast()) };
+    assert_eq!(is_told, lines.try_recv().map(|line| told.send(line)).is_ok());
+    if is_told { serde_json::from_str(&lines.recv().expect("a line")).expect("json") } else { Value::Null }
 }
 
 fn is_last(line: &Value) -> bool {
@@ -378,12 +388,16 @@ fn a_gate_question_answered_then_the_job_finishes_with_one_last_line() {
     ]);
     assert!(open(&folder) && keep_key());
     let card = card(&run(&request("gate", server.port), |_| {}));
+    // iOS has ended the app meanwhile, and it asks what waits
+    assert!(open(&folder));
+    assert_eq!(waiting()["job"]["need"], serde_json::to_value(&card).expect("written"));
     let seen = run(&answer("gate", server.port, &card, true), |line| assert!(line["type"] != "job" || line["job"]["need"].is_null(), "asked once: {line}"));
     let last = only_last(&seen);
     assert_eq!(last["type"], "done", "{last}");
     let text = last["text"].as_str().unwrap_or_default();
     assert!(text.contains(FIRST) && text.contains(SECOND), "{last}");
     assert_eq!(server.count(), 4, "{:?}", server.asked);
+    assert_eq!(waiting(), Value::Null, "nothing waits any more");
     let _ = std::fs::remove_dir_all(&folder);
 }
 

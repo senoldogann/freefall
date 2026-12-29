@@ -232,6 +232,14 @@ final class Here {
         }
     }
 
+    /// The job that waits for him in the book, after iOS has ended this app meanwhile.
+    func waiting() -> Job? {
+        guard request == nil else { return nil }
+        openBook()
+        let line = Self.told { tell, context in freefall_here_waiting(WireSettings.local(.now), tell, context) }
+        return line.flatMap { try? JSONDecoder().decode(FromMac.self, from: Data($0.utf8)) }?.job
+    }
+
     /// Has the engine do what a Mac says about what it has learned, and tells what to answer. Nil if it was no such line. Beside the main thread, because it writes to the
     /// disk, and one line after the other: an old piece must not come after a new one.
     func learned(_ line: String) async -> String? {
