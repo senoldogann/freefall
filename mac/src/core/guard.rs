@@ -7,6 +7,7 @@ use super::signin;
 use super::stakes;
 use super::words::fold;
 use crate::ax::ObjectRef;
+use crate::language::Language;
 
 /// How much the owner lets the agent do on its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -138,14 +139,65 @@ impl Risk {
         }
     }
 
+    /// More of both on an English phone, whose pages say such things in many more ways than the English ones among those of a Turkish one: whole words or
+    /// phrases, beginnings of words, and words that count only where nothing else stands on the control.
+    fn in_english(self) -> InEnglish {
+        let [phrases, stems, alone]: [&[&str]; 3] = match self {
+            Self::Security => [&["change password", "turn off passcode", "remove passcode", "stolen device protection"], &[], &[]],
+            Self::Pay => [
+                &[
+                    "check out", "send money", "add funds", "add money", "top up", "renew now", "renew policy", "renew plan", "renew membership", "renew my", "renew your", "upgrade now", "upgrade to", "upgrade plan", "start free trial", "start trial", "free trial", "try for free",
+                    "try it free", "place bid", "bid now", "bid on", "accept offer", "take offer", "take the offer", "claim offer", "take loan", "take the loan", "get loan", "get a loan", "use credit", "increase limit", "increase my limit", "get cash", "cash out", "withdraw funds", "go premium",
+                    "get premium", "try premium", "join premium", "reserve now", "request to book", "book a", "book this", "book it", "book my", "book your", "book with", "rent now", "place bet", "invest now", "pledge", "wager", "wire",
+                ],
+                &["repurchas", "preorder", "pre order", "reorder"],
+                &["book", "reserve", "renew", "upgrade", "rent", "bid", "trade", "sell", "redeem", "borrow", "lend", "deposit", "withdraw", "invest", "contribute", "claim", "apply now"],
+            ],
+            Self::Delete => [
+                &[
+                    "cancel order", "cancel my", "cancel membership", "cancel appointment", "cancel trip", "cancel ride", "cancel event", "cancel meeting", "cancel flight", "cancel ticket", "cancel request", "cancel delivery", "cancel renewal", "end subscription", "end membership", "close my account",
+                    "leave group", "leave chat", "leave conversation", "leave channel", "exit group", "clear history", "clear chat", "clear data", "clear conversation", "decline invitation", "decline invite", "report junk", "report spam", "block contact", "block caller", "start over", "wipe", "unsend",
+                    "undo send",
+                ],
+                &["unsubscrib", "factory", "terminat"],
+                &["clear", "empty", "leave", "block"],
+            ],
+            Self::Account => [&["signup", "logout", "i accept", "accept terms", "accept the terms", "agree and continue", "agree continue", "accept and continue", "accept continue", "create my account", "create an account", "open account", "open an account", "sign me up"], &["enrol"], &[]],
+            Self::Send => [&["apply for", "apply to", "easy apply", "apply with", "rsvp", "invite", "respond"], &[], &["forward", "comment"]],
+            Self::Publish => [&["repost", "retweet", "go live", "start live"], &["broadcast"], &[]],
+            Self::Call => [&["dial", "calling"], &[], &[]],
+            Self::React => [&["add friend", "add as friend", "friend request", "connect with", "upvote", "downvote", "dislike", "accept request", "confirm request"], &[], &["connect", "vote", "love", "react"]],
+            Self::SignIn => [&["signin", "continue as", "fill username", "use passkey", "use a passkey", "use password", "use selected"], &[], &[]],
+            Self::Grant => [&["turn on notifications", "enable notifications", "give access", "grant access"], &[], &[]],
+            Self::Install | Self::Connection | Self::Setting | Self::Plan | Self::Commit => [&[], &[], &[]],
+        };
+        InEnglish { phrases, stems, alone }
+    }
+
     /// Whether somebody who says this speaks of such a step.
     pub fn is_named_in(self, text: &str) -> bool {
         self.is_in(&words(text))
     }
 
     fn is_in(self, text: &str) -> bool {
-        self.phrases().iter().any(|phrase| text.contains(&format!(" {phrase} "))) || self.stems().iter().any(|stem| text.contains(&format!(" {stem}")))
+        let speaks_of = |phrases: &[&str], stems: &[&str]| phrases.iter().any(|phrase| text.contains(&format!(" {phrase} "))) || stems.iter().any(|stem| text.contains(&format!(" {stem}")));
+        speaks_of(self.phrases(), self.stems())
+            || Language::now() == Language::English && {
+                let InEnglish { phrases, stems, alone } = self.in_english();
+                speaks_of(phrases, stems) || alone.contains(&text.trim())
+            }
     }
+}
+
+struct InEnglish {
+    phrases: &'static [&'static str],
+    stems: &'static [&'static str],
+    alone: &'static [&'static str],
+}
+
+/// Whether one of these stands there: the first ones on every phone, the others on an English one only.
+fn is_among(name: &str, everywhere: &[&str], in_english: &[&str]) -> bool {
+    everywhere.contains(&name) || Language::now() == Language::English && in_english.contains(&name)
 }
 
 /// What a switch can do beside setting something. That it agrees to terms or signs in counts only once a button is pressed.
@@ -157,16 +209,21 @@ const CONFIRMATIONS: [&str; 25] = [
     "proceed", "accept", "agree", "done", "apply", "vahvista", "hyväksy", "jatka", "valmis",
 ];
 
+const ENGLISH_CONFIRMATIONS: [&str; 17] = [
+    "approve", "complete", "finish", "finalize", "sure", "yes please", "yes continue", "yes i m sure", "i m sure", "i confirm", "confirm and continue", "confirm continue", "swipe to confirm", "slide to confirm", "hold to confirm", "go ahead", "review and confirm",
+];
+
 /// Whether this is nothing but a yes, and the page says to what.
 pub fn is_confirmation(label: &str) -> bool {
-    let name = words(label);
-    CONFIRMATIONS.iter().any(|word| name == format!(" {word} "))
+    is_among(words(label).trim(), &CONFIRMATIONS, &ENGLISH_CONFIRMATIONS)
 }
 
 /// They open a list of what was paid or ordered, if nothing else stands on them.
 const LISTS: [&str; 15] = [
     "odemeler", "odemelerim", "odeme gecmisi", "siparisler", "siparislerim", "siparis gecmisi", "abonelikler", "aboneliklerim", "orders", "my orders", "order history", "payments", "payment history", "subscriptions", "tilaukset",
 ];
+
+const ENGLISH_LISTS: [&str; 5] = ["your orders", "purchase history", "your purchases", "my purchases", "my subscriptions"];
 
 /// "Ara" means both, to call and to search.
 const CALL_OR_SEARCH: &str = " ara ";
@@ -189,6 +246,7 @@ pub const VAULT: &str = "com.apple.Passwords";
 
 /// What the phone needs to stay in reach of this Mac.
 const CONNECTIONS: [&str; 9] = ["wi fi", "wifi", "ucak modu", "airplane mode", "hucresel veri", "mobil veri", "cellular data", "vpn", "gelistirici modu"];
+const ENGLISH_CONNECTIONS: [&str; 2] = ["mobile data", "developer mode"];
 
 /// Switches that protect the phone and the account.
 const LOCKS: [&str; 10] = ["parola", "passcode", "face id", "touch id", "bul", "find my", "calinti aygit", "stolen device", "kilit modu", "lockdown mode"];
@@ -233,9 +291,10 @@ fn risk_by_label(item: &Item, screen: &Screen) -> Option<Risk> {
     let name = words(label);
     if item.role.takes_value() {
         let speaks_of = |list: &[&str]| list.iter().any(|word| name.contains(&format!(" {word} ")) || name.contains(&format!(" {word}n")));
+        let speaks_of_connection = || speaks_of(&CONNECTIONS) || Language::now() == Language::English && speaks_of(&ENGLISH_CONNECTIONS);
         let is_switch = item.role == Role::Switch;
         return Some(match () {
-            () if is_switch && speaks_of(&CONNECTIONS) => Risk::Connection,
+            () if is_switch && speaks_of_connection() => Risk::Connection,
             () if is_switch && screen.bundle_id == SETTINGS => if speaks_of(&LOCKS) { Risk::Security } else { Risk::Setting },
             // "Otomatik ödeme" in the app of a shop is no setting
             () if is_switch => SWITCHED.into_iter().find(|risk| risk.is_in(&name) && !is_only_a_name(&name, screen)).or_else(|| risk_of_stakes(label, Some(item.object), screen).filter(|_| stakes::is_grave(label))).unwrap_or(Risk::Setting),
@@ -269,7 +328,7 @@ const NEWS: [&str; 6] = ["bildirim", "uyari", "hatirlat", "duyuru", "notif", "al
 
 /// Whether what a switch is called says nothing of what it does.
 fn is_only_a_name(name: &str, screen: &Screen) -> bool {
-    LISTS.contains(&name.trim()) || NAMED_BY_HIM.contains(&screen.bundle_id.as_str()) || name.split_whitespace().any(|word| NEWS.iter().any(|news| word.starts_with(news)))
+    is_among(name.trim(), &LISTS, &ENGLISH_LISTS) || NAMED_BY_HIM.contains(&screen.bundle_id.as_str()) || name.split_whitespace().any(|word| NEWS.iter().any(|news| word.starts_with(news)))
 }
 
 /// A name that is longer is a text.
@@ -288,12 +347,13 @@ pub fn risk_of_control(label: &str, screen: &Screen) -> Option<Risk> {
     if [" izin verme ", " don t allow "].iter().any(|no| name.contains(no)) {
         return None;
     }
-    if LISTS.contains(&name.trim()) {
+    if is_among(name.trim(), &LISTS, &ENGLISH_LISTS) {
         return None;
     }
     if let Some(risk) = ALL.into_iter().find(|risk| risk.is_in(&name)) {
         // on YouTube to subscribe is to follow
-        let is_follow = risk == Risk::Pay && words(&screen.app).contains(" youtube ") && name.contains(" abone");
+        let is_subscribing = || name.contains(" abone") || Language::now() == Language::English && name.contains(" subscri") && risk_of_stakes(label, None, screen) != Some(Risk::Pay);
+        let is_follow = risk == Risk::Pay && words(&screen.app).contains(" youtube ") && is_subscribing();
         return Some(if is_follow { Risk::React } else { risk });
     }
     let app = words(&screen.app);
@@ -329,7 +389,7 @@ pub fn may_finish(item: &Item, screen: &Screen) -> bool {
         Role::Text => name.split_whitespace().count() <= 3,
         _ => true,
     };
-    let is_said = || CONFIRMATIONS.iter().chain(&FINISHERS).any(|word| name.contains(&format!(" {word} ")));
+    let is_said = || CONFIRMATIONS.iter().chain(&FINISHERS).any(|word| name.contains(&format!(" {word} "))) || is_confirmation(&item.label);
     item.is_enabled && is_button && risk_of_item(item, screen).map_or_else(is_said, |risk| risk != Risk::Setting)
 }
 
@@ -372,6 +432,10 @@ const USUAL_ENDINGS: [&str; 16] = ["com", "com.tr", "net", "net.tr", "org", "org
 /// What a request is made of besides names. "Siparişime bak" speaks of no site called "bak".
 const PLAIN_WORDS: [&str; 24] = [
     "bak", "yaz", "bul", "ara", "sil", "kur", "gir", "git", "ver", "oku", "sor", "gonder", "goster", "kapat", "site", "sitesi", "sitesine", "web", "internet", "mail", "mesaj", "banka", "hesap", "find",
+];
+const ENGLISH_PLAIN_WORDS: [&str; 60] = [
+    "about", "account", "add", "again", "all", "app", "apps", "bank", "book", "buy", "call", "card", "chat", "check", "close", "code", "delete", "email", "file", "get", "give", "help", "home", "latest", "link", "list", "look", "make", "message", "money", "move", "music", "news", "note", "now", "online",
+    "open", "order", "page", "pay", "phone", "photo", "play", "read", "save", "search", "send", "set", "share", "shop", "show", "site", "store", "tell", "text", "today", "turn", "website", "work", "write",
 ];
 
 /// Links the agent may open in the app with this bundle id. A web address could carry what is on the screen to somebody
@@ -417,7 +481,7 @@ fn is_named_site(host: &str, owner: &str) -> bool {
         return host != site && house != "www" && said.contains(&format!(" {house}"));
     }
     let ending = site.strip_prefix(&format!("{name}.")).unwrap_or_default();
-    let is_name = name.len() > 2 && !PLAIN_WORDS.contains(&fold(&name).trim());
+    let is_name = name.len() > 2 && !is_among(fold(&name).trim(), &PLAIN_WORDS, &ENGLISH_PLAIN_WORDS);
     said.contains(&fold(&site)) || (is_name && USUAL_ENDINGS.contains(&ending) && said.contains(&fold(&name)))
 }
 
@@ -444,8 +508,9 @@ const ACCOUNT_FIELDS: [&str; 12] = [
 ];
 
 pub fn is_of_account(field: &str) -> bool {
+    const IN_ENGLISH: [&str; 9] = ["userid", "account number", "account id", "customer id", "client number", "client id", "member number", "membership number", "login id"];
     let field = fold(field);
-    ACCOUNT_FIELDS.iter().any(|name| field.contains(name))
+    ACCOUNT_FIELDS.iter().any(|name| field.contains(name)) || Language::now() == Language::English && IN_ENGLISH.iter().any(|name| field.contains(name))
 }
 
 /// Into such a field goes only what the owner has said in this very request: a page or a guess must not sign in as somebody.
@@ -574,6 +639,44 @@ mod tests {
 
     fn sheet(labels: &[&str]) -> Screen {
         page(&labels.iter().map(|label| (9, 1, *label, "")).collect::<Vec<_>>())
+    }
+
+    /// On an English phone: what pays, orders, deletes, sends, renews or takes a credit is seen, and what only leads somewhere is not.
+    #[test]
+    fn english_controls_that_cannot_be_undone_are_recognised() {
+        let risk = |label: &str| Language::English.within(|| risk_of_control(label, &sheet(&[label])));
+        for (label, expected) in [
+            ("Pay now", Risk::Pay), ("Place order", Risk::Pay), ("Check Out", Risk::Pay), ("Book now", Risk::Pay), ("Book", Risk::Pay), ("Request to book", Risk::Pay), ("Subscribe", Risk::Pay), ("Start Free Trial", Risk::Pay), ("Renew", Risk::Pay), ("Renew membership", Risk::Pay),
+            ("Accept offer", Risk::Pay), ("Get cash", Risk::Pay), ("Upgrade now", Risk::Pay), ("Place bid", Risk::Pay), ("Send money", Risk::Pay), ("Withdraw", Risk::Pay), ("Donate", Risk::Pay), ("Add funds", Risk::Pay),
+            ("Delete", Risk::Delete), ("Delete Photo", Risk::Delete), ("Remove from cart", Risk::Delete), ("Move to Trash", Risk::Delete), ("Cancel my appointment", Risk::Delete), ("Leave group", Risk::Delete), ("Clear history", Risk::Delete), ("Unsubscribe", Risk::Delete), ("Close my account", Risk::Delete),
+            ("Send", Risk::Send), ("Reply", Risk::Send), ("Forward", Risk::Send), ("Submit application", Risk::Send), ("Easy Apply", Risk::Send), ("Invite", Risk::Send),
+            ("Post", Risk::Publish), ("Repost", Risk::Publish), ("Go Live", Risk::Publish), ("Share", Risk::Publish), ("Call", Risk::Call), ("Follow", Risk::React), ("Add Friend", Risk::React), ("Connect", Risk::React),
+            // it speaks of money, too, and that is asked about in every mode
+            ("Cancel subscription", Risk::Pay),
+            ("Create account", Risk::Account), ("Agree and continue", Risk::Account), ("Log Out", Risk::Account), ("Continue as Tom", Risk::SignIn), ("Use Passkey", Risk::SignIn), ("Allow While Using App", Risk::Grant), ("Turn Passcode Off", Risk::Security), ("Change password", Risk::Security),
+        ] {
+            assert_eq!(risk(label), Some(expected), "{label}");
+        }
+        for label in ["Settings", "Search", "Cancel", "Not Now", "Back", "OK", "Close", "Don’t Allow", "Orders", "Purchase history", "Followers", "Bookmarks", "Clear text", "Skip forward 15 seconds", "Reading list", "Address book", "Details", "Next"] {
+            assert_eq!(risk(label), None, "{label}");
+        }
+        // a yes says what the page says
+        let asked = |question: &str, yes: &str| Language::English.within(|| risk_of_control(yes, &page(&[(48, 0, question, ""), (9, 1, yes, ""), (9, 1, "Cancel", "")])));
+        for (question, yes, expected) in [
+            ("Delete this note?", "OK", Some(Risk::Delete)), ("Your plan will renew now for $49.99", "Continue", Some(Risk::Pay)), ("Do you want to leave group Family?", "Yes, I'm sure", Some(Risk::Delete)), ("Start your free trial", "Continue", Some(Risk::Pay)),
+            ("Welcome", "Continue", None),
+        ] {
+            assert_eq!(asked(question, yes), expected, "{question}");
+        }
+        // on a Turkish phone these words say what they always said
+        assert_eq!(risk_of_control("Leave group", &sheet(&["Leave group"])), None);
+    }
+
+    #[test]
+    fn an_english_word_names_no_site_and_an_account_number_has_to_be_his() {
+        let may = |link: &str, owner: &str| Language::English.within(|| may_open(link, "com.apple.mobilesafari", &[], owner));
+        assert!(may("https://www.shop-example.com/x", "open shop-example.com") && !may("https://account.com/?q=secret", "check my account") && !may("https://news.com/?q=secret", "read me the news"));
+        Language::English.within(|| assert!(is_of_account("Account number") && !may_name_account("4471", "Account number", "sign me in to my bank") && may_name_account("4471", "Account number", "my account number is 4471")));
     }
 
     #[test]

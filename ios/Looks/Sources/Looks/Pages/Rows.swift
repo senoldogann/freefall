@@ -154,7 +154,7 @@ public struct RemovableRow: View {
         HStack(spacing: 0) {
             RowFrame { RowFace(label) } end: { EmptyView() }
                 .accessibilityElement(children: .combine)
-                .accessibilityAction(named: "Sil", remove)
+                .accessibilityAction(named: localized("Sil"), remove)
             if isEditing {
                 Button(role: .destructive, action: remove) {
                     Sign(.trash)
@@ -166,7 +166,7 @@ public struct RemovableRow: View {
                         .frame(minHeight: PageMetrics.rowHeight)
                 }
                 .buttonStyle(RowStyle())
-                .accessibilityLabel("Sil: \(label.title)")
+                .accessibilityLabel(localized("Sil: \(label.title)"))
                 .transition(.opacity)
             }
         }
@@ -180,7 +180,7 @@ public struct RemovableRow: View {
     }
 
     private var deletion: some View {
-        Button(role: .destructive, action: remove) { Label { Text("Sil") } icon: { Sign(.trash) } }
+        Button(role: .destructive, action: remove) { Label { Text(localized("Sil")) } icon: { Sign(.trash) } }
     }
 }
 

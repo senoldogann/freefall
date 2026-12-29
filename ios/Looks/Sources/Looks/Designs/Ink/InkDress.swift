@@ -43,7 +43,7 @@ extension View {
 private extension Look {
     /// With a name of its own, because two looks of one name count as the same, and SwiftUI would pass on the first.
     func set(as part: String, palette: Palette, type: TypeStyle) -> Look {
-        Look(id: ID(rawValue: "\(id.rawValue).\(part)"), name: name, motto: motto, palette: palette, type: type, corners: corners, motion: motion, glyphs: glyphs, surface: surface, titleBar: titleBar, scheme: scheme, drawing: drawing)
+        Look(id: ID(rawValue: "\(id.rawValue).\(part)"), name: called.name, motto: called.motto, palette: palette, type: type, corners: corners, motion: motion, glyphs: glyphs, surface: surface, titleBar: titleBar, scheme: scheme, drawing: drawing)
     }
 }
 

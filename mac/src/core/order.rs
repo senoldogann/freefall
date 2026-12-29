@@ -3,6 +3,7 @@
 
 use jiff::civil::{Date, DateTime, Time};
 use serde::{Deserialize, Serialize};
+use crate::language::Language;
 
 use super::schedule::{self, When};
 use super::words::fold;
@@ -103,23 +104,23 @@ impl Order {
     /// For the owner.
     pub fn title(&self) -> String {
         match self {
-            Self::Alarm { at, .. } => format!("{} alarmı", at.strftime("%H:%M")),
-            Self::Timer { seconds } if seconds % 60 == 0 => format!("{} dakikalık sayaç", seconds / 60),
-            Self::Timer { seconds } => format!("{seconds} saniyelik sayaç"),
-            Self::Remind { text, .. } => format!("{text} anımsatıcısı"),
-            Self::Event { text, .. } => format!("{text} etkinliği"),
-            Self::Agenda { .. } => "takvim".into(),
-            Self::Weather { .. } => "hava".into(),
-            Self::Near { text } => format!("yakındaki {text}"),
-            Self::Alarms => "alarmlar".into(),
-            Self::Fact { .. } => "telefonun durumu".into(),
-            Self::Copy { .. } => "kopyalamak".into(),
-            Self::Visit { text, .. } => format!("{text} uygulamasını açmak"),
-            Self::Person { text } => format!("{text} adını bulmak"),
+            Self::Alarm { at, .. } => say!("{} alarmı", "the {} alarm", at.strftime("%H:%M")),
+            Self::Timer { seconds } if seconds % 60 == 0 => say!("{} dakikalık sayaç", "a {}-minute timer", seconds / 60),
+            Self::Timer { seconds } => say!("{seconds} saniyelik sayaç", "a {seconds}-second timer"),
+            Self::Remind { text, .. } => say!("{text} anımsatıcısı", "the reminder {text}"),
+            Self::Event { text, .. } => say!("{text} etkinliği", "the event {text}"),
+            Self::Agenda { .. } => say!("takvim", "the calendar"),
+            Self::Weather { .. } => say!("hava", "the weather"),
+            Self::Near { text } => say!("yakındaki {text}", "{text} nearby"),
+            Self::Alarms => say!("alarmlar", "the alarms"),
+            Self::Fact { .. } => say!("telefonun durumu", "how the phone is doing"),
+            Self::Copy { .. } => say!("kopyalamak", "copying"),
+            Self::Visit { text, .. } => say!("{text} uygulamasını açmak", "opening {text}"),
+            Self::Person { text } => say!("{text} adını bulmak", "finding the name {text}"),
             Self::Silence { text } => match text.as_str() {
-                "alarms" => "bütün alarmları silmek".into(),
-                "timers" => "sayacı durdurmak".into(),
-                time => format!("{time} alarmını silmek"),
+                "alarms" => say!("bütün alarmları silmek", "deleting all alarms"),
+                "timers" => say!("sayacı durdurmak", "stopping the timer"),
+                time => say!("{time} alarmını silmek", "deleting the {time} alarm"),
             },
         }
     }
@@ -127,7 +128,11 @@ impl Order {
 
 /// Whether the owner himself speaks of alarms or timers. A text on the screen must not be able to have one taken away.
 pub fn speaks_of_alarms(words: &str) -> bool {
-    [" alarm", " sayac", " zamanlayici", " timer", " uyandir"].iter().any(|start| fold(words).contains(start))
+    let starts: &[&str] = match Language::now() {
+        Language::Turkish => &[" alarm", " sayac", " zamanlayici", " timer", " uyandir"],
+        Language::English => &[" alarm", " timer", " wake", " waking", " countdown"],
+    };
+    starts.iter().any(|start| fold(words).contains(start))
 }
 
 /// What to say about a time that stands there without its day although `said` speaks of one. "14:00" alone is the next time it is two, and an hour
@@ -139,6 +144,17 @@ pub fn misses_its_day(name: &str, words: &[String], said: &str, now: DateTime) -
     const ENDINGS: [&str; 30] = [
         "", "a", "e", "ya", "ye", "da", "de", "ta", "te", "dan", "den", "tan", "ten", "i", "u", "yi", "yu", "in", "un", "nin", "nun", "lar", "ler", "lari", "leri", "ki", "daki", "deki", "taki", "teki",
     ];
+    const DAYS_IN_ENGLISH: [&str; 24] = [
+        " tomorrow", " day after", " next week", " next month", " in a week", " days from", " days before", " monday", " tuesday", " wednesday", " thursday", " friday", " saturday", " sunday",
+        " january", " february", " april", " june", " july", " august", " september", " october", " november", " december",
+    ];
+    // "march" and "may" are verbs, too, and then a number stands beside them: "May 3", "the 3rd of May"
+    let is_date = |said: &str| {
+        let words: Vec<&str> = said.split_whitespace().collect();
+        let is_number = |word: &&str| word.trim_end_matches(char::is_alphabetic).parse::<u8>().is_ok_and(|day| (1..=31).contains(&day));
+        let is_ordinal = |word: &&str| is_number(word) && ["st", "nd", "rd", "th"].iter().any(|ending| word.ends_with(ending));
+        words.iter().any(is_ordinal) || words.windows(2).any(|two| ["march", "may"].contains(&two[0]) && is_number(&two[1]))
+    };
     // "martı" is a bird
     let is_short = |word: &str| word != "marti" && SHORT.iter().any(|day| word.strip_prefix(day).is_some_and(|ending| ENDINGS.contains(&ending)));
     let when = match name {
@@ -148,7 +164,10 @@ pub fn misses_its_day(name: &str, words: &[String], said: &str, now: DateTime) -
     }?;
     let time = clock(when.trim())?;
     let said = fold(said);
-    let speaks_of_a_day = DAYS.iter().any(|day| said.contains(day)) || said.split_whitespace().any(is_short);
+    let speaks_of_a_day = match Language::now() {
+        Language::Turkish => DAYS.iter().any(|day| said.contains(day)) || said.split_whitespace().any(is_short),
+        Language::English => DAYS_IN_ENGLISH.iter().any(|day| said.contains(day)) || is_date(&said),
+    };
     speaks_of_a_day.then(|| format!("it is {} now; write the day before the time, like \"{} {}\"", now.strftime("%A %Y-%m-%d %H:%M"), now.date(), time.strftime("%H:%M")))
 }
 

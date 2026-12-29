@@ -83,9 +83,9 @@ extension SetupState.ScreenImage {
     }
 
     private static func words(for why: String) -> String {
-        if why.hasPrefix("noDisk") || why.hasPrefix("NSURLErrorDomain") { return "Dosya indirilemedi. İnternetine bakıp yeniden dene." }
-        if why.hasPrefix("noTicket") { return "Apple bu telefon için onay vermedi. Birazdan yeniden dene." }
-        if why == "the last time was not finished" { return "Son deneme yarıda kaldı. Biraz sonra yeniden dene." }
-        return "Telefon dosyayı almadı. Kilidini açık tutup yeniden dene."
+        if why.hasPrefix("noDisk") || why.hasPrefix("NSURLErrorDomain") { return localized("Dosya indirilemedi. İnternetine bakıp yeniden dene.") }
+        if why.hasPrefix("noTicket") { return localized("Apple bu telefon için onay vermedi. Birazdan yeniden dene.") }
+        if why == "the last time was not finished" { return localized("Son deneme yarıda kaldı. Biraz sonra yeniden dene.") }
+        return localized("Telefon dosyayı almadı. Kilidini açık tutup yeniden dene.")
     }
 }

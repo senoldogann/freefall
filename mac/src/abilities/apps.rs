@@ -30,7 +30,7 @@ pub const UNINSTALL: Ability = Ability {
     verb: "uninstall",
     manual: &[("uninstall \"App\"", "remove an app from the phone, with all it keeps")],
     read: |rest| match &all_quoted(rest)[..] {
-        [name] => Some(Deed { work: Work::Uninstall(name.clone()), doing: format!("{name} kaldırılıyor"), done: format!("{name} telefondan kaldırıldı."), risk: Some((Risk::Delete, format!("{name} uygulamasını ve verilerini kaldır"))) }),
+        [name] => Some(Deed { work: Work::Uninstall(name.clone()), doing: say!("{name} kaldırılıyor", "Removing {name}"), done: say!("{name} telefondan kaldırıldı.", "{name} is gone from the phone."), risk: Some((Risk::Delete, say!("{name} uygulamasını ve verilerini kaldır", "Remove {name} and its data"))) }),
         _ => None,
     },
     sayings: &[Saying { said: &["* uygulamasını sil", "* uygulamasını kaldır", "* uygulamasını telefondan sil", "* uygulamasını telefondan kaldır"], lines: &["uninstall \"*1\""] }],
@@ -57,8 +57,8 @@ impl Which {
 
     fn doing(&self) -> String {
         match self {
-            Self::Only(names) => format!("{} kapatılıyor", names.join(", ")),
-            Self::AllBut(_) => "Uygulamalar kapatılıyor".into(),
+            Self::Only(names) => say!("{} kapatılıyor", "Closing {}", names.join(", ")),
+            Self::AllBut(_) => say!("Uygulamalar kapatılıyor", "Closing apps"),
         }
     }
 }
@@ -144,12 +144,12 @@ pub async fn close<D: Device>(which: &Which, phone: &mut D, catalog: &Catalog) -
     let all = names.join(", ");
     match (which, closed, left) {
         (_, 0, 1..) => Err(Trouble::Refused("the app switcher shows them, but they did not close; push their cards up on the screen".into())),
-        (_, closed, left @ 1..) => Ok(format!("{closed} uygulamayı kapattım, {left} tanesi açık kaldı.")),
-        (Which::AllBut(_), 0, _) => Ok("Açık uygulama yoktu.".into()),
-        (Which::AllBut(_), 1, _) => Ok("Açık olan tek uygulamayı kapattım.".into()),
-        (Which::AllBut(_), closed, _) => Ok(format!("{closed} uygulamayı kapattım.")),
+        (_, closed, left @ 1..) => Ok(say!("{closed} uygulamayı kapattım, {left} tanesi açık kaldı.", "Apps closed: {closed}. Still open: {left}.")),
+        (Which::AllBut(_), 0, _) => Ok(say!("Açık uygulama yoktu.", "No app was open.")),
+        (Which::AllBut(_), 1, _) => Ok(say!("Açık olan tek uygulamayı kapattım.", "I closed the only open app.")),
+        (Which::AllBut(_), closed, _) => Ok(say!("{closed} uygulamayı kapattım.", "I closed {closed} apps.")),
         (Which::Only(_), 0, _) => Err(Trouble::Refused(format!("no card of {all} was found, so it was not closed"))),
-        (Which::Only(_), ..) => Ok(format!("{all} kapandı.")),
+        (Which::Only(_), ..) => Ok(say!("{all} kapandı.", "Closed: {all}.")),
     }
 }
 

@@ -36,6 +36,7 @@ use crate::core::fact::{self, Name};
 use crate::core::guard::Risk;
 use crate::core::habit::{self, Habit};
 use crate::core::words::fold;
+use crate::language::Both;
 use crate::phone::PhoneError;
 use crate::ports::Device;
 use crate::store::{Layouts, StoreError};
@@ -155,7 +156,7 @@ impl From<StoreError> for Trouble {
 
 pub async fn carry_out<D: Device>(work: &Work, phone: &mut D, tools: &mut Tools<'_>) -> Result<Told, Trouble> {
     match work {
-        Work::Tell(command) => Ok(if phone.perform(command).await? { Told::AsWritten } else { Told::Owner("Zaten öyle, daha fazlası yok.".into()) }),
+        Work::Tell(command) => Ok(if phone.perform(command).await? { Told::AsWritten } else { Told::Owner(say!("Zaten öyle, daha fazlası yok.", "It already is, there is no more.")) }),
         Work::Close(which) => apps::close(which, phone, tools.catalog).await.map(Told::Owner),
         Work::Uninstall(name) => apps::uninstall(name, phone, tools.catalog).await.map(|()| Told::AsWritten),
         Work::Icons(wish) => icons::arrange(wish, phone, tools).await,
@@ -221,8 +222,8 @@ fn is_certain(line: &str, catalog: &Catalog) -> bool {
 }
 
 /// One that the phone only has to be told, and that nobody has to agree to.
-fn tell(command: Command, doing: &str, done: &str) -> Deed {
-    Deed { work: Work::Tell(command), doing: doing.to_owned(), done: done.to_owned(), risk: None }
+fn tell(command: Command, doing: Both, done: impl Into<String>) -> Deed {
+    Deed { work: Work::Tell(command), doing: doing.into(), done: done.into(), risk: None }
 }
 
 #[cfg(test)]

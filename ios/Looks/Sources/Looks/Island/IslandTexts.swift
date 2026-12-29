@@ -10,7 +10,7 @@ public struct IslandReport: View {
         VStack(alignment: .leading, spacing: 2) {
             // "Hazır" says nothing beside what it has to say then
             if state.phase != .idle || state.text.isEmpty { Text(state.phase.title).typeset(\.detail).foregroundStyle(.soft) }
-            Text(state.text.isEmpty ? "Söyle, yapayım" : state.text)
+            Text(state.text.isEmpty ? localized("Söyle, yapayım") : state.text)
                 .typeset(\.heading)
                 .lineLimit(3)
                 .contentTransition(.opacity)

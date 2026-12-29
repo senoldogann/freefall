@@ -6,7 +6,9 @@ use std::fmt;
 use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 
-use super::schedule::TURKISH_MONTHS;
+use super::schedule::month;
+#[cfg(feature = "direct")]
+use crate::language::{Both, Language, both};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -231,50 +233,53 @@ pub fn is_declined(why: &str) -> bool {
 pub fn explain(provider: Provider, trouble: Trouble) -> String {
     let (name, to) = (provider.name(), provider.dative());
     match trouble {
-        Trouble::Costs => "Mac'teki Claude artık aboneliğinle çalışmıyor, para harcamamak için durdum. Terminal'de claude auth login yaz.".into(),
+        Trouble::Costs => say!("Mac'teki Claude artık aboneliğinle çalışmıyor, para harcamamak için durdum. Terminal'de claude auth login yaz.", "Claude on your Mac no longer runs on your plan, so I stopped before it costs you money. Type claude auth login in Terminal."),
         #[cfg(feature = "direct")]
         Trouble::Spent(span) => spent(span).into(),
         #[cfg(feature = "direct")]
         Trouble::NotKept => NOT_KEPT.into(),
-        Trouble::Absent => "Mac'inde Claude Code açılmıyor. Terminal'de claude yazıp çalıştığına bak.".into(),
-        Trouble::Wait { seconds: Some(seconds) } => format!("{name} şu an çok istek aldığımı söylüyor. {seconds} saniye sonra yeniden dene."),
-        Trouble::Wait { seconds: None } => format!("{name} şu an çok istek aldığımı söylüyor. Biraz sonra yeniden dene."),
+        Trouble::Absent => say!("Mac'inde Claude Code açılmıyor. Terminal'de claude yazıp çalıştığına bak.", "Claude Code doesn't open on your Mac. Type claude in Terminal and see whether it runs."),
+        Trouble::Wait { seconds: Some(seconds) } => say!("{name} şu an çok istek aldığımı söylüyor. {seconds} saniye sonra yeniden dene.", "{name} says I'm asking too much right now. Try again in {seconds} seconds."),
+        Trouble::Wait { seconds: None } => say!("{name} şu an çok istek aldığımı söylüyor. Biraz sonra yeniden dene.", "{name} says I'm asking too much right now. Try again in a moment."),
         Trouble::Limit { until: Some(until) } => {
-            let month = TURKISH_MONTHS[usize::from(until.month().unsigned_abs()) - 1];
-            format!("{name} hesabının limiti dolmuş, {} {month} {} yeniden açılacak. O güne kadar Ayarlar'da Beyin sayfasından başka birini seç.", until.day(), until.year())
+            let month = month(until.month());
+            say!("{name} hesabının limiti dolmuş, {} {month} {} yeniden açılacak. O güne kadar Ayarlar'da Beyin sayfasından başka birini seç.", "Your {name} account has reached its limit and opens again on {month} {}, {}. Until then, choose another one in Settings, on the Brain page.", until.day(), until.year())
         }
         Trouble::Limit { until: None } => {
-            format!("{name} hesabının limiti dolmuş, biraz beklemek yetmez. Ayarlar'da Beyin sayfasından başka birini seç.")
+            say!("{name} hesabının limiti dolmuş, biraz beklemek yetmez. Ayarlar'da Beyin sayfasından başka birini seç.", "Your {name} account has reached its limit, and waiting a little won't help. Choose another one in Settings, on the Brain page.")
         }
-        Trouble::NoCredit => format!("{name} hesabında kullanılabilir bakiye yok. Sağlayıcının sayfasından bakiyene bak."),
-        Trouble::Status(401 | 403) => format!("{name} anahtarını kabul etmedi. Ayarlar'da Beyin sayfasından anahtarına bak."),
-        Trouble::Status(404) => format!("Seçtiğin modeli {name} artık vermiyor. Ayarlar'da Beyin sayfasından başka bir model seç."),
-        Trouble::Status(529) => format!("{name} şu an çok yoğun. Biraz sonra yeniden dene."),
-        Trouble::Status(status) => format!("{name} isteği bitiremedi ({status}). Biraz sonra yeniden dene."),
-        Trouble::Declined => format!("{name} kendi güvenlik kuralı yüzünden buna cevap vermedi. Başka sözlerle yeniden söyle."),
-        Trouble::Unreachable if provider == Provider::Ollama => "Ollama Mac'inde çalışmıyor. Aç ve yeniden dene.".into(),
-        Trouble::Unreachable => format!("{to} ulaşamadım. Mac'in internete bağlı mı?"),
+        Trouble::NoCredit => say!("{name} hesabında kullanılabilir bakiye yok. Sağlayıcının sayfasından bakiyene bak.", "Your {name} account has no credit left. Check your balance on the provider's site."),
+        Trouble::Status(401 | 403) => say!("{name} anahtarını kabul etmedi. Ayarlar'da Beyin sayfasından anahtarına bak.", "{name} didn't accept your key. Check it in Settings, on the Brain page."),
+        Trouble::Status(404) => say!("Seçtiğin modeli {name} artık vermiyor. Ayarlar'da Beyin sayfasından başka bir model seç.", "{name} no longer offers the model you chose. Choose another one in Settings, on the Brain page."),
+        Trouble::Status(529) => say!("{name} şu an çok yoğun. Biraz sonra yeniden dene.", "{name} is very busy right now. Try again in a moment."),
+        Trouble::Status(status) => say!("{name} isteği bitiremedi ({status}). Biraz sonra yeniden dene.", "{name} couldn't finish the request ({status}). Try again in a moment."),
+        Trouble::Declined => say!("{name} kendi güvenlik kuralı yüzünden buna cevap vermedi. Başka sözlerle yeniden söyle.", "{name} didn't answer this because of its own safety rules. Say it again in other words."),
+        Trouble::Unreachable if provider == Provider::Ollama => say!("Ollama Mac'inde çalışmıyor. Aç ve yeniden dene.", "Ollama isn't running on your Mac. Open it and try again."),
+        Trouble::Unreachable => say!("{to} ulaşamadım. Mac'in internete bağlı mı?", "I couldn't reach {name}. Is your Mac online?"),
     }
 }
 
 #[cfg(feature = "direct")]
-pub const NOT_KEPT: &str = "Harcamayı kaydedemiyorum, o yüzden düşünmeyi durdurdum. Freefall'ı kapatıp yeniden aç.";
+pub const NOT_KEPT: Both = both("Harcamayı kaydedemiyorum, o yüzden düşünmeyi durdurdum. Freefall'ı kapatıp yeniden aç.", "I can't write down what thinking costs, so I stopped. Close Freefall and open it again.");
 
 /// The same as `explain` where no Mac is.
 #[cfg(feature = "direct")]
 pub fn explain_on_the_phone(provider: Provider, trouble: Trouble) -> String {
     match trouble {
-        Trouble::Unreachable => format!("{} ulaşamadım. Telefonun internete bağlı mı?", provider.dative()),
+        Trouble::Unreachable => say!("{} ulaşamadım. Telefonun internete bağlı mı?", "I couldn't reach {}. Is your phone online?", match Language::now() {
+            Language::Turkish => provider.dative(),
+            Language::English => provider.name(),
+        }),
         trouble => explain(provider, trouble),
     }
 }
 
 /// The same for a limit of ours, whoever thinks.
 #[cfg(feature = "direct")]
-pub fn spent(span: Span) -> &'static str {
+pub fn spent(span: Span) -> Both {
     match span {
-        Span::Request => "Bu iş için ayırdığın düşünme sınırına geldim, yarım kalmış olabilir. İşi parçalara bölüp tek tek söyle.",
-        Span::Day => "Bugünkü düşünme sınırına geldim. Sınırı Beyin sayfasından yükseltebilirsin.",
+        Span::Request => both("Bu iş için ayırdığın düşünme sınırına geldim, yarım kalmış olabilir. İşi parçalara bölüp tek tek söyle.", "I've reached the thinking limit you set for one request, so it may be half done. Split it up and tell me one part at a time."),
+        Span::Day => both("Bugünkü düşünme sınırına geldim. Sınırı Beyin sayfasından yükseltebilirsin.", "I've reached today's thinking limit. You can raise it on the Brain page."),
     }
 }
 

@@ -13,6 +13,7 @@ use crate::core::catalog::Catalog;
 use crate::core::command::{self, Command};
 use crate::core::guard::{Risk, SETTINGS};
 use crate::core::screen::{self, Item, Role, has_reached};
+use crate::language::{Both, Language, both};
 use crate::ports::Device;
 
 pub const SWITCH: Ability = Ability {
@@ -24,10 +25,14 @@ pub const SWITCH: Ability = Ability {
     read: |rest| {
         let (name, is_on) = name_and_state(rest)?;
         let known = switch(&name);
-        let title = known.map_or(name.as_str(), |switch| switch.names[0]);
+        let title = known.map_or(name.as_str(), |switch| switch.names()[0]);
         let risk = known.map(|switch| if switch.cuts == Some(is_on) { Risk::Connection } else { Risk::Setting });
-        let (order, doing, state) = if is_on { ("aç", "açılıyor", "açık") } else { ("kapat", "kapatılıyor", "kapalı") };
-        Some(Deed { doing: format!("{title} {doing}"), done: format!("{title} {state}."), risk: risk.map(|risk| (risk, format!("{title}: {order}"))), work: Work::Switch(name, is_on) })
+        let (doing, done, order) = if is_on {
+            (say!("{title} açılıyor", "Turning {title} on"), say!("{title} açık.", "{title} is on."), say!("{title}: aç", "{title}: turn on"))
+        } else {
+            (say!("{title} kapatılıyor", "Turning {title} off"), say!("{title} kapalı.", "{title} is off."), say!("{title}: kapat", "{title}: turn off"))
+        };
+        Some(Deed { doing, done, risk: risk.map(|risk| (risk, order)), work: Work::Switch(name, is_on) })
     },
     sayings: &[
         Saying { said: &["* aç", "*'i aç", "* etkinleştir", "*'i etkinleştir", "*'i çalıştır", "*'e geç", "*'e al", "Telefonu *'e al"], lines: &["switch \"*1\" on"] },
@@ -47,8 +52,12 @@ pub const NOTIFICATIONS: Ability = Ability {
     manual: &[("notifications \"WhatsApp\" off", "let an app send no notifications any more; also on")],
     read: |rest| {
         let (app, is_on) = name_and_state(rest)?;
-        let (doing, state) = if is_on { ("açılıyor", "açık") } else { ("kapatılıyor", "kapalı") };
-        Some(Deed { doing: format!("{app} bildirimleri {doing}"), done: format!("{app} bildirimleri {state}."), risk: Some((Risk::Setting, format!("{app} bildirimleri: {state}"))), work: Work::Notifications(app, is_on) })
+        let (doing, done, order) = if is_on {
+            (say!("{app} bildirimleri açılıyor", "Turning notifications from {app} on"), say!("{app} bildirimleri açık.", "Notifications from {app} are on."), say!("{app} bildirimleri: açık", "Notifications from {app}: on"))
+        } else {
+            (say!("{app} bildirimleri kapatılıyor", "Turning notifications from {app} off"), say!("{app} bildirimleri kapalı.", "Notifications from {app} are off."), say!("{app} bildirimleri: kapalı", "Notifications from {app}: off"))
+        };
+        Some(Deed { doing, done, risk: Some((Risk::Setting, order)), work: Work::Notifications(app, is_on) })
     },
     sayings: &[
         Saying { said: &["* bildirimlerini kapat", "*'in bildirimlerini kapat", "*'den gelen bildirimleri kapat", "* uygulamasının bildirimlerini kapat"], lines: &["notifications \"*1\" off"] },
@@ -58,53 +67,63 @@ pub const NOTIFICATIONS: Ability = Ability {
 };
 
 pub struct Switch {
-    names: &'static [&'static str],
+    turkish: &'static [&'static str],
+    english: &'static [&'static str],
     place: Place,
     /// Turned this way it may cut the phone off from this Mac.
     cuts: Option<bool>,
 }
 
+impl Switch {
+    fn names(&self) -> &'static [&'static str] {
+        match Language::now() {
+            Language::Turkish => self.turkish,
+            Language::English => self.english,
+        }
+    }
+}
+
 /// Where a switch is to be found.
 enum Place {
     /// On the page behind a link, next to this label.
-    Page { label: &'static str, link: &'static str },
+    Page { label: Both, link: &'static str },
     /// In Control Center, under the name that iOS uses for it itself.
     Controls { identifier: &'static str },
 }
 
-const fn switch_at(names: &'static [&'static str], label: &'static str, link: &'static str) -> Switch {
-    Switch { names, place: Place::Page { label, link }, cuts: None }
+const fn switch_at(turkish: &'static [&'static str], english: &'static [&'static str], label: Both, link: &'static str) -> Switch {
+    Switch { turkish, english, place: Place::Page { label, link }, cuts: None }
 }
 
-const fn control(names: &'static [&'static str], identifier: &'static str) -> Switch {
-    Switch { names, place: Place::Controls { identifier }, cuts: None }
+const fn control(turkish: &'static [&'static str], english: &'static [&'static str], identifier: &'static str) -> Switch {
+    Switch { turkish, english, place: Place::Controls { identifier }, cuts: None }
 }
 
 /// Where the links and names come from is written on the pages of the settings.
 const SWITCHES: &[Switch] = &[
-    Switch { cuts: Some(false), ..switch_at(&["Wi-Fi", "Wifi", "Kablosuz Ağ"], "Wi-Fi", "prefs:root=WIFI") },
-    switch_at(&["Bluetooth"], "Bluetooth", "prefs:root=Bluetooth"),
-    Switch { cuts: Some(true), ..switch_at(&["Uçak Modu"], "Uçak Modu", "prefs:root=ROOT#AIRPLANE_MODE") },
-    Switch { cuts: Some(false), ..switch_at(&["Hücresel Veri", "Mobil Veri", "Mobil İnternet"], "Hücresel Veri", "prefs:root=MOBILE_DATA_SETTINGS_ID") },
-    switch_at(&["Kişisel Erişim Noktası", "Hotspot", "İnternet Paylaşımı"], "Diğerleri Katılabilsin", "prefs:root=INTERNET_TETHERING"),
-    switch_at(&["Düşük Güç Modu", "Düşük Güç", "Pil Tasarrufu", "Pil Tasarruf Modu", "Pil Tasarrufu Modu", "Güç Tasarrufu", "Güç Tasarruf Modu", "Tasarruf Modu"], "Düşük Güç Modu", "settings-navigation://com.apple.Settings.Battery/POWER_MODE_SPECIFIER_IDENTIFIER"),
-    switch_at(&["Konum Servisleri", "Konum", "GPS"], "Konum Servisleri", "prefs:root=Privacy&path=LOCATION"),
-    switch_at(&["Sessiz Mod"], "Sessiz Mod", "prefs:root=Sounds"),
-    switch_at(&["True Tone"], "True Tone", "prefs:root=DISPLAY#WHITE_BALANCE"),
-    switch_at(&["Night Shift"], "Yarına Kadar Açık Bırak", "prefs:root=DISPLAY&path=BLUE_LIGHT_REDUCTION"),
-    switch_at(&["Hep Açık Ekran", "Her Zaman Açık Ekran"], "Hep Açık Ekran", "prefs:root=DISPLAY&path=ALWAYS_ON#ALWAYS_ON"),
-    switch_at(&["Otomatik Parlaklık"], "Otomatik Parlaklık", "settings-navigation://com.apple.Settings.Accessibility/DISPLAY_AND_TEXT#AUTO_BRIGHTNESS"),
-    switch_at(&["Kalın Metin", "Kalın Yazı"], "Kalın Metin", "prefs:root=ACCESSIBILITY&path=DISPLAY_AND_TEXT#ENHANCE_TEXT_LEGIBILITY"),
-    switch_at(&["Akıllı Tersine Çevir", "Ters Renkler"], "Akıllı Tersine Çevir", "prefs:root=ACCESSIBILITY&path=DISPLAY_AND_TEXT#SMART_INVERT"),
-    switch_at(&["Klasik Tersine Çevir"], "Klasik Tersine Çevir", "prefs:root=ACCESSIBILITY&path=DISPLAY_AND_TEXT#CLASSIC_INVERT"),
-    switch_at(&["Beyaz Noktayı Azalt"], "Beyaz Noktayı Azalt", "prefs:root=ACCESSIBILITY&path=DISPLAY_AND_TEXT#WHITE_POINT"),
-    switch_at(&["Saydamlığı Azalt"], "Saydamlığı Azalt", "prefs:root=ACCESSIBILITY&path=DISPLAY_AND_TEXT#REDUCE_TRANSPARENCY"),
-    switch_at(&["Hareketi Azalt"], "Hareketi Azalt", "prefs:root=ACCESSIBILITY&path=MOTION_TITLE#REDUCE_MOTION"),
-    switch_at(&["AssistiveTouch"], "AssistiveTouch", "prefs:root=ACCESSIBILITY&path=TOUCH_REACHABILITY_TITLE/AIR_TOUCH_TITLE"),
-    switch_at(&["Klavye Sesi", "Klavye Sesleri", "Tuş Sesleri", "Tuş Sesi"], "Ses", "settings-navigation://com.apple.Settings.Sounds/KEYBOARD_FEEDBACK"),
-    control(&["El Feneri", "Fener", "El Feneri Işığı", "Flaş Işığı"], "flashlight"),
-    control(&["Yönü Kilitle", "Yön Kilidi", "Ekran Döndürme Kilidi", "Döndürme Kilidi", "Dönme Kilidi", "Ekran Yönü Kilidi", "Dikey Kilit"], "orientation-lock"),
-    switch_at(&["Klavye Titreşimi", "Tuş Titreşimi"], "Dokunuş", "settings-navigation://com.apple.Settings.Sounds/KEYBOARD_FEEDBACK"),
+    Switch { cuts: Some(false), ..switch_at(&["Wi-Fi", "Wifi", "Kablosuz Ağ"], &["Wi-Fi"], both("Wi-Fi", "Wi-Fi"), "prefs:root=WIFI") },
+    switch_at(&["Bluetooth"], &["Bluetooth"], both("Bluetooth", "Bluetooth"), "prefs:root=Bluetooth"),
+    Switch { cuts: Some(true), ..switch_at(&["Uçak Modu"], &["Airplane Mode"], both("Uçak Modu", "Airplane Mode"), "prefs:root=ROOT#AIRPLANE_MODE") },
+    Switch { cuts: Some(false), ..switch_at(&["Hücresel Veri", "Mobil Veri", "Mobil İnternet"], &["Cellular Data", "Mobile Data"], both("Hücresel Veri", "Cellular Data"), "prefs:root=MOBILE_DATA_SETTINGS_ID") },
+    switch_at(&["Kişisel Erişim Noktası", "Hotspot", "İnternet Paylaşımı"], &["Personal Hotspot", "Hotspot"], both("Diğerleri Katılabilsin", "Allow Others to Join"), "prefs:root=INTERNET_TETHERING"),
+    switch_at(&["Düşük Güç Modu", "Düşük Güç", "Pil Tasarrufu", "Pil Tasarruf Modu", "Pil Tasarrufu Modu", "Güç Tasarrufu", "Güç Tasarruf Modu", "Tasarruf Modu"], &["Low Power Mode", "Low Power", "Battery Saver"], both("Düşük Güç Modu", "Low Power Mode"), "settings-navigation://com.apple.Settings.Battery/POWER_MODE_SPECIFIER_IDENTIFIER"),
+    switch_at(&["Konum Servisleri", "Konum", "GPS"], &["Location Services", "Location", "GPS"], both("Konum Servisleri", "Location Services"), "prefs:root=Privacy&path=LOCATION"),
+    switch_at(&["Sessiz Mod"], &["Silent Mode"], both("Sessiz Mod", "Silent Mode"), "prefs:root=Sounds"),
+    switch_at(&["True Tone"], &["True Tone"], both("True Tone", "True Tone"), "prefs:root=DISPLAY#WHITE_BALANCE"),
+    switch_at(&["Night Shift"], &["Night Shift"], both("Yarına Kadar Açık Bırak", "Manually Enable Until Tomorrow"), "prefs:root=DISPLAY&path=BLUE_LIGHT_REDUCTION"),
+    switch_at(&["Hep Açık Ekran", "Her Zaman Açık Ekran"], &["Always On Display"], both("Hep Açık Ekran", "Always On Display"), "prefs:root=DISPLAY&path=ALWAYS_ON#ALWAYS_ON"),
+    switch_at(&["Otomatik Parlaklık"], &["Auto-Brightness", "Automatic Brightness"], both("Otomatik Parlaklık", "Auto-Brightness"), "settings-navigation://com.apple.Settings.Accessibility/DISPLAY_AND_TEXT#AUTO_BRIGHTNESS"),
+    switch_at(&["Kalın Metin", "Kalın Yazı"], &["Bold Text"], both("Kalın Metin", "Bold Text"), "prefs:root=ACCESSIBILITY&path=DISPLAY_AND_TEXT#ENHANCE_TEXT_LEGIBILITY"),
+    switch_at(&["Akıllı Tersine Çevir", "Ters Renkler"], &["Smart Invert", "Invert Colors"], both("Akıllı Tersine Çevir", "Smart Invert"), "prefs:root=ACCESSIBILITY&path=DISPLAY_AND_TEXT#SMART_INVERT"),
+    switch_at(&["Klasik Tersine Çevir"], &["Classic Invert"], both("Klasik Tersine Çevir", "Classic Invert"), "prefs:root=ACCESSIBILITY&path=DISPLAY_AND_TEXT#CLASSIC_INVERT"),
+    switch_at(&["Beyaz Noktayı Azalt"], &["Reduce White Point"], both("Beyaz Noktayı Azalt", "Reduce White Point"), "prefs:root=ACCESSIBILITY&path=DISPLAY_AND_TEXT#WHITE_POINT"),
+    switch_at(&["Saydamlığı Azalt"], &["Reduce Transparency"], both("Saydamlığı Azalt", "Reduce Transparency"), "prefs:root=ACCESSIBILITY&path=DISPLAY_AND_TEXT#REDUCE_TRANSPARENCY"),
+    switch_at(&["Hareketi Azalt"], &["Reduce Motion"], both("Hareketi Azalt", "Reduce Motion"), "prefs:root=ACCESSIBILITY&path=MOTION_TITLE#REDUCE_MOTION"),
+    switch_at(&["AssistiveTouch"], &["AssistiveTouch"], both("AssistiveTouch", "AssistiveTouch"), "prefs:root=ACCESSIBILITY&path=TOUCH_REACHABILITY_TITLE/AIR_TOUCH_TITLE"),
+    switch_at(&["Klavye Sesi", "Klavye Sesleri", "Tuş Sesleri", "Tuş Sesi"], &["Keyboard Sound", "Keyboard Sounds", "Keyboard Clicks"], both("Ses", "Sound"), "settings-navigation://com.apple.Settings.Sounds/KEYBOARD_FEEDBACK"),
+    control(&["El Feneri", "Fener", "El Feneri Işığı", "Flaş Işığı"], &["Flashlight", "Torch"], "flashlight"),
+    control(&["Yönü Kilitle", "Yön Kilidi", "Ekran Döndürme Kilidi", "Döndürme Kilidi", "Dönme Kilidi", "Ekran Yönü Kilidi", "Dikey Kilit"], &["Lock Rotation", "Orientation Lock", "Portrait Orientation Lock", "Rotation Lock"], "orientation-lock"),
+    switch_at(&["Klavye Titreşimi", "Tuş Titreşimi"], &["Keyboard Haptics", "Keyboard Haptic", "Keyboard Vibration"], both("Dokunuş", "Haptic"), "settings-navigation://com.apple.Settings.Sounds/KEYBOARD_FEEDBACK"),
 ];
 
 fn name_and_state(rest: &str) -> Option<(String, bool)> {
@@ -122,7 +141,7 @@ fn name_and_state(rest: &str) -> Option<(String, bool)> {
 /// Whoever says "Bluetooth ayarları" means the page and not the switch.
 pub fn switch(said: &str) -> Option<&'static Switch> {
     let (_, is_page) = parts(said);
-    SWITCHES.iter().find(|switch| !is_page && switch.names.iter().any(|name| is_meant(name, said)))
+    SWITCHES.iter().find(|switch| !is_page && switch.names().iter().any(|name| is_meant(name, said)))
 }
 
 /// So long a page may take to show its switches.
@@ -136,14 +155,14 @@ pub async fn turn<D: Device>(name: &str, is_on: bool, phone: &mut D) -> Result<(
         return Err(Trouble::Refused(format!("no switch is known by the name {name}; go to its page and use set")));
     };
     match switch.place {
-        Place::Page { label, link } => bring_to(link, label, is_on, phone).await,
+        Place::Page { label, link } => bring_to(link, label.now(), is_on, phone).await,
         Place::Controls { identifier } => flip(identifier, is_on, phone).await,
     }
 }
 
 pub async fn let_notify<D: Device>(app: &str, is_on: bool, phone: &mut D, catalog: &Catalog) -> Result<(), Trouble> {
     let Some(app) = catalog.find(app) else { return Err(Trouble::Refused(format!("there is no app called {app}"))) };
-    bring_to(&format!("prefs:root=NOTIFICATIONS_ID&path={}", app.bundle_id), "Bildirimlere İzin Ver", is_on, phone).await
+    bring_to(&format!("prefs:root=NOTIFICATIONS_ID&path={}", app.bundle_id), both("Bildirimlere İzin Ver", "Allow Notifications").now(), is_on, phone).await
 }
 
 /// Turns a switch on the page behind a link, looks whether it did, and goes back to where the owner was. Where iOS asks first, the
@@ -235,7 +254,10 @@ mod tests {
     /// Whoever adds one is told here what does not fit.
     #[test]
     fn no_name_stands_for_two_switches() {
-        assert!(SWITCHES.iter().all(|one| one.names.iter().all(|name| switch(name).is_some_and(|found| found.names == one.names))));
+        let is_it_alone = |one: &Switch| !one.names().is_empty() && one.names().iter().all(|name| switch(name).is_some_and(|found| found.names() == one.names()));
+        for language in [Language::Turkish, Language::English] {
+            assert!(language.within(|| SWITCHES.iter().all(is_it_alone)));
+        }
     }
 
     #[test]

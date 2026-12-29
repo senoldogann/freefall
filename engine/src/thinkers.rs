@@ -12,7 +12,9 @@ use freefall::consent::{self, Judge};
 use freefall::core::prompt;
 use freefall::core::provider::{self, Effort, Offered, Provider, Secret, Trouble, explain_on_the_phone};
 use freefall::handover;
+use freefall::language::Language;
 use freefall::ports::Mind;
+use freefall::say;
 use freefall::seal::Seal;
 use freefall::store::Spent;
 use freefall::web::{Question, Searcher, Web};
@@ -118,7 +120,7 @@ enum Checked {
 
 /// Asks the provider for its models with a key that nobody keeps, and tells the one line about it, whatever comes. `false` if there is no such provider here:
 /// then nothing is told.
-pub fn check_key(provider: &str, key: Option<&str>, port: Option<u16>, tell: impl FnOnce(&str) + Send + 'static) -> bool {
+pub fn check_key(provider: &str, key: Option<&str>, port: Option<u16>, language: Language, tell: impl FnOnce(&str) + Send + 'static) -> bool {
     let Some(provider) = named(provider) else { return false };
     let key = key.and_then(typed);
     let check = move || {
@@ -140,7 +142,7 @@ pub fn check_key(provider: &str, key: Option<&str>, port: Option<u16>, tell: imp
         };
         tell(&serde_json::to_string(&line).unwrap_or_else(|_| r#"{"type":"refused","kind":"unreachable","status":null,"text":""}"#.into()));
     };
-    std::thread::Builder::new().name("key".into()).spawn(check).is_ok()
+    std::thread::Builder::new().name("key".into()).spawn(move || language.within(check)).is_ok()
 }
 
 /// Opens the line to the provider of the kept key, so that the first question does not wait for that. `false` if nobody would be asked: there is no key, or nobody can
@@ -329,7 +331,7 @@ impl Thinkers {
 
     /// A talk of its own each time, out of the same purse.
     pub fn mind(&self) -> Watched {
-        self.watched(Brain::start(&self.thinker, &prompt::SYSTEM))
+        self.watched(Brain::start(&self.thinker, prompt::system()))
     }
 
     /// The same thinker and purse, for what the request leaves to teach.
@@ -348,7 +350,7 @@ impl Thinkers {
 
     /// Tells what he means by what he says while a job waits for him.
     pub fn listener(&self) -> Watched {
-        self.watched(Brain::start(&self.thinker, handover::LISTENER))
+        self.watched(Brain::start(&self.thinker, &prompt::told(handover::LISTENER)))
     }
 
     /// Searches only through the provider of the same key.
@@ -356,10 +358,11 @@ impl Thinkers {
         let mut searcher = Searcher::new(&self.thinker)?;
         let whose = self.whose.clone();
         let (web, mut questions) = mpsc::unbounded_channel::<Question>();
-        tokio::spawn(async move {
+        let language = Language::now();
+        tokio::spawn(language.during(async move {
             while let Some(Question { text, mut reply }) = questions.recv().await {
                 let (answer, whose) = (searcher.look_up(text), whose.clone());
-                tokio::spawn(async move {
+                tokio::spawn(language.during(async move {
                     let found = tokio::select! {
                         // what is told so late would be taken for news of a later question
                         () = reply.closed() => return,
@@ -369,20 +372,20 @@ impl Thinkers {
                         remember(&whose, why);
                     }
                     drop(reply.send(found.map_err(|error| search_failed(whose.0, &error))));
-                });
+                }));
             }
-        });
+        }));
         Some(web)
     }
 }
 
 fn search_failed(provider: Provider, error: &BrainError) -> String {
     match error {
-        BrainError::PrivateQuestion => "Bu kişisel bir soru, internete göndermedim.".into(),
-        BrainError::Refused(_) if matches!(provider, Provider::Gemini | Provider::Xai) => "Bu sağlayıcıda aramayı tek sorguyla sınırlayamadığım için internete bakmadım.".into(),
-        BrainError::Refused(why) if why.contains("before it can decline") => "Bu model soruyu görmeden internette arıyor. Ayarlar'da Beyin sayfasından başka bir model seç.".into(),
-        BrainError::Refused(_) => "Bu soruya internette bir cevap bulamadım.".into(),
-        BrainError::CutOff => "İnternetteki aramanın yanıtı yarıda kaldı.".into(),
+        BrainError::PrivateQuestion => say!("Bu kişisel bir soru, internete göndermedim.", "This is a personal question, so I didn't send it to the internet."),
+        BrainError::Refused(_) if matches!(provider, Provider::Gemini | Provider::Xai) => say!("Bu sağlayıcıda aramayı tek sorguyla sınırlayamadığım için internete bakmadım.", "I can't keep this provider to a single search, so I didn't look on the internet."),
+        BrainError::Refused(why) if why.contains("before it can decline") => say!("Bu model soruyu görmeden internette arıyor. Ayarlar'da Beyin sayfasından başka bir model seç.", "This model searches the internet before it has looked at the question. Choose another one in Settings, on the Brain page."),
+        BrainError::Refused(_) => say!("Bu soruya internette bir cevap bulamadım.", "I couldn't find an answer to this on the internet."),
+        BrainError::CutOff => say!("İnternetteki aramanın yanıtı yarıda kaldı.", "The internet search was cut off halfway."),
         _ => explain_on_the_phone(provider, error.trouble()),
     }
 }
@@ -419,7 +422,7 @@ mod tests {
 
     fn checked(provider: &str, key: &str, port: u16) -> Value {
         let (tell, told) = channel();
-        assert!(check_key(provider, Some(key), Some(port), move |line| tell.send(line.to_owned()).expect("the test listens")));
+        assert!(check_key(provider, Some(key), Some(port), Language::Turkish, move |line| tell.send(line.to_owned()).expect("the test listens")));
         let line = told.recv_timeout(Duration::from_secs(30)).expect("a line");
         assert!(told.recv_timeout(Duration::from_millis(100)).is_err() && !line.contains(KEY), "{line}");
         serde_json::from_str(&line).expect("json")
@@ -453,6 +456,6 @@ mod tests {
         assert_eq!(checked("openai", KEY, port), json!({ "type": "refused", "kind": "unreachable", "status": null, "text": "OpenAI'ye ulaşamadım. Telefonun internete bağlı mı?" }));
         // what cannot be a key goes to nobody
         assert_eq!(checked("claude_key", "no\nkey", port)["status"], 401);
-        assert!(!check_key("ollama", Some(KEY), None, |_| panic!("nothing is told")) && !check_key("claude_plan", Some(KEY), None, |_| panic!("nothing is told")));
+        assert!(!check_key("ollama", Some(KEY), None, Language::Turkish, |_| panic!("nothing is told")) && !check_key("claude_plan", Some(KEY), None, Language::Turkish, |_| panic!("nothing is told")));
     }
 }

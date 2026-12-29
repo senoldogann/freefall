@@ -4,6 +4,9 @@ use jiff::civil::{DateTime, Time, Weekday};
 use jiff::{Span, ToSpan};
 use serde::{Deserialize, Serialize};
 
+use crate::language::{Both, both};
+
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Plan {
     pub id: u32,
@@ -85,19 +88,27 @@ impl When {
     }
 }
 
-const TURKISH_DAYS: [&str; 7] = ["Pzt", "Sal", "Çar", "Per", "Cum", "Cmt", "Paz"];
-pub const TURKISH_MONTHS: [&str; 12] = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
+const WEEKDAYS: [Both; 7] = [both("Pzt", "Mon"), both("Sal", "Tue"), both("Çar", "Wed"), both("Per", "Thu"), both("Cum", "Fri"), both("Cmt", "Sat"), both("Paz", "Sun")];
+pub const MONTHS: [Both; 12] = [
+    both("Ocak", "January"), both("Şubat", "February"), both("Mart", "March"), both("Nisan", "April"), both("Mayıs", "May"), both("Haziran", "June"),
+    both("Temmuz", "July"), both("Ağustos", "August"), both("Eylül", "September"), both("Ekim", "October"), both("Kasım", "November"), both("Aralık", "December"),
+];
+
+/// The name of a month, from 1 on.
+pub fn month(number: i8) -> &'static str {
+    MONTHS[usize::from(number.unsigned_abs()) - 1].now()
+}
 
 /// The same for the owner.
-pub fn in_turkish(when: &When) -> String {
+pub fn for_owner(when: &When) -> String {
     match when {
-        When::Once { at } => format!("{} {} {}", at.day(), TURKISH_MONTHS[at.month() as usize - 1], at.strftime("%H:%M")),
+        When::Once { at } => say!("{} {} {}", "{1} {0}, {2}", at.day(), month(at.month()), at.strftime("%H:%M")),
         When::Weekly { days, at } => {
             let days = match days[..] {
-                [1, 2, 3, 4, 5, 6, 7] => "Her gün".to_owned(),
-                [1, 2, 3, 4, 5] => "Hafta içi".to_owned(),
-                [6, 7] => "Hafta sonu".to_owned(),
-                _ => days.iter().filter_map(|day| TURKISH_DAYS.get(*day as usize - 1).copied()).collect::<Vec<_>>().join(", "),
+                [1, 2, 3, 4, 5, 6, 7] => say!("Her gün", "Every day"),
+                [1, 2, 3, 4, 5] => say!("Hafta içi", "Weekdays"),
+                [6, 7] => say!("Hafta sonu", "Weekends"),
+                _ => days.iter().filter_map(|day| WEEKDAYS.get(*day as usize - 1).map(|day| day.now())).collect::<Vec<_>>().join(", "),
             };
             format!("{days} {}", at.strftime("%H:%M"))
         }
@@ -225,7 +236,7 @@ mod tests {
         for text in ["2026-12-25 08:00", "daily 08:00", "weekdays 07:30", "weekends 10:00", "mon wed fri 18:30"] {
             assert_eq!(parse(text).map(|when| when.describe()).as_deref(), Some(text));
         }
-        let turkish = |text: &str| parse(text).map(|when| in_turkish(&when)).unwrap_or_default();
+        let turkish = |text: &str| parse(text).map(|when| for_owner(&when)).unwrap_or_default();
         assert_eq!(turkish("2026-12-25 08:00"), "25 Aralık 08:00");
         assert_eq!(turkish("mon wed fri 18:30"), "Pzt, Çar, Cum 18:30");
         for text in ["tomorrow 08:00", "daily", "08:00", "daily 25:00", "someday 08:00"] {

@@ -4,6 +4,7 @@
 //! because a model that is told both cannot know which of them is over.
 
 use std::sync::LazyLock;
+use crate::language::{Both, Language, both};
 
 use jiff::ToSpan;
 use jiff::civil::Date;
@@ -387,8 +388,24 @@ static COMMON: LazyLock<Vec<String>> = LazyLock::new(|| {
     )
 });
 
+static COMMON_IN_ENGLISH: LazyLock<Vec<String>> = LazyLock::new(|| {
+    endings::words(
+        "a an the i me my mine you your yours it its he him his she her they them their we us our this that these those and or but for with to of in on at by from as is are was be been do does did \
+         have has had not no yes what which who whom where when how why much many there here open close show tell say write read play find search call get give send delete put add set turn make please \
+         last new now today tomorrow then always never ever only just also too more most very every any some all like want wants wanted would could should can will use uses using used mean means meant \
+         called person contact contacts app apps if so than about into out up down off",
+    )
+});
+
+fn is_common(word: &String) -> bool {
+    match Language::now() {
+        Language::Turkish => COMMON.contains(word),
+        Language::English => COMMON_IN_ENGLISH.contains(word),
+    }
+}
+
 pub fn telling_words(text: &str) -> Vec<String> {
-    let mut words: Vec<String> = endings::words(text).into_iter().filter(|word| word.len() > 1 && !COMMON.contains(word)).collect();
+    let mut words: Vec<String> = endings::words(text).into_iter().filter(|word| word.len() > 1 && !is_common(word)).collect();
     words.sort_unstable();
     words.dedup();
     words
@@ -490,12 +507,14 @@ pub fn proper_names(text: &str) -> Vec<String> {
 /// of its own and no password.
 pub fn is_secret(text: &str, slot: Option<&str>) -> bool {
     const KEEPERS: [&str; 5] = ["app", "manager", "password", "passwords", "vault"];
-    const DIGITS: [&str; 10] = ["sifir", "bir", "igi", "uc", "dord", "bes", "aldi", "yedi", "segiz", "dokuz"];
+    const DIGITS: Both = both("sıfır bir iki üç dört beş altı yedi sekiz dokuz", "zero one two three four five six seven eight nine");
+    const SECRETS: Both = both("şifre parola password pin", "password passcode passphrase pin");
+    let digits = endings::words(DIGITS.now());
     let words = endings::words(text);
     let is_about_keeper = slot.map(slot_words).is_some_and(|slot| !slot.is_empty() && slot.iter().all(|word| KEEPERS.contains(&word.as_str())));
-    let speaks_of_password = endings::words("şifre parola password pin").iter().any(|secret| words.iter().any(|word| word == secret || (secret.len() > 3 && endings::is_same_word(word, secret))));
+    let speaks_of_password = endings::words(SECRETS.now()).iter().any(|secret| words.iter().any(|word| word == secret || (secret.len() > 3 && endings::is_same_word(word, secret))));
     // "dört sekiz iki bir" is a number, "iki üç gün" is none
-    let is_spelled_out = words.windows(3).any(|three| three.iter().all(|word| DIGITS.contains(&word.as_str())));
+    let is_spelled_out = words.windows(3).any(|three| three.iter().all(|word| digits.contains(word)));
     (speaks_of_password && !is_about_keeper) || is_spelled_out || conceal::without_numbers(text, false) != text || longest_number(text) >= 7
 }
 

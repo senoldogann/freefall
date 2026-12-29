@@ -5,11 +5,11 @@ struct Ideas: View {
     let style: IdeaStyle
     let ask: (String) -> Void
 
-    private static let sentences = ["Karanlık modu aç", "Yarın sabah 7'ye alarm kur", "Her sabah 8'de hava durumunu söyle"]
+    private static var sentences: [String] { [localized("Karanlık modu aç"), localized("Yarın sabah 7'ye alarm kur"), localized("Her sabah 8'de hava durumunu söyle")] }
 
     var body: some View {
         VStack(alignment: .leading, spacing: style == .lines ? 4 : 10) {
-            Text("Şunları deneyebilirsin").typeset(\.label).foregroundStyle(.soft)
+            Text(localized("Şunları deneyebilirsin")).typeset(\.label).foregroundStyle(.soft)
             switch style {
             case .lines: VStack(alignment: .leading, spacing: 0) { rows }
             case .cards: VStack(alignment: .leading, spacing: 10) { rows }
@@ -43,7 +43,7 @@ private struct IdeaRow: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Yapar")
+        .accessibilityHint(localized("Yapar"))
         switch style {
         case .lines: button.overlay(alignment: .bottom) { Rectangle().fill(.line).frame(height: hair) }
         case .cards: button.surface(.control, in: look.corners[\.button])

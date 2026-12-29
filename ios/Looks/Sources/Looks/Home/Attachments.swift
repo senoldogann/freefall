@@ -36,21 +36,21 @@ struct Attachments: View {
         switch tray.mode {
         case .choosing:
             VStack(spacing: 0) {
-                choice("Fotoğraf ya da video seç", .picture, .photos)
-                choice("Fotoğraf çek", .camera, .camera)
-                choice("Dosya seç", .file, .file)
+                choice(localized("Fotoğraf ya da video seç"), .picture, .photos)
+                choice(localized("Fotoğraf çek"), .camera, .camera)
+                choice(localized("Dosya seç"), .file, .file)
             }
             .padding(.vertical, 6)
             .surface(.card, in: look.corners[\.card])
             .padding(.bottom, 8)
         case .loading:
             Button { act(.cancel) } label: {
-                HStack { Text("Hazırlanıyor"); Sign(.close) }.frame(minHeight: 44)
+                HStack { Text(localized("Hazırlanıyor")); Sign(.close) }.frame(minHeight: 44)
             }
             .buttonStyle(.plain)
             .typeset(\.label)
             .foregroundStyle(.signalText)
-            .accessibilityLabel("Ek hazırlamayı iptal et")
+            .accessibilityLabel(localized("Ek hazırlamayı iptal et"))
         case .ready:
             if !tray.items.isEmpty {
                 HStack(spacing: 8) {
@@ -93,7 +93,7 @@ struct Attachments: View {
                 }
                 .frame(width: 66, height: 66, alignment: .bottomLeading)
                 .dynamicTypeSize(...DynamicTypeSize.large)
-                .accessibilityLabel("\(index + 1). fotoğrafı kaldır")
+                .accessibilityLabel(localized("\(index + 1). fotoğrafı kaldır"))
             case let .file(name):
                 HStack(spacing: 10) {
                     Sign(.file).foregroundStyle(.signalText)
@@ -104,7 +104,7 @@ struct Attachments: View {
                 .padding(.horizontal, 14)
                 .frame(minHeight: 48)
                 .surface(.control, in: look.corners[\.chip])
-                .accessibilityLabel("\(name) ekini kaldır")
+                .accessibilityLabel(localized("\(name) ekini kaldır"))
             }
         }
         .buttonStyle(.plain)

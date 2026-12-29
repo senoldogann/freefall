@@ -19,7 +19,7 @@ public enum PlanListing: Equatable, Sendable {
         switch self {
         case .unseen: nil
         case let .saved(rows): rows.isEmpty ? nil : "\(rows.count)"
-        case let .current(rows): rows.isEmpty ? "Yok" : "\(rows.count)"
+        case let .current(rows): rows.isEmpty ? localized("Yok") : "\(rows.count)"
         }
     }
 }
@@ -30,8 +30,8 @@ public enum PlanRemovalNote: Equatable, Sendable {
 
     var text: String {
         switch self {
-        case .waiting: "Siliniyor."
-        case .uncertain: "Mac'in cevap vermedi. Plan silindi mi, belli değil."
+        case .waiting: localized("Siliniyor.")
+        case .uncertain: localized("Mac'in cevap vermedi. Plan silindi mi, belli değil.")
         }
     }
 }
@@ -56,9 +56,9 @@ public enum AlarmListing<Item> {
 
     var summary: String {
         switch self {
-        case .loading: "Okunuyor"
-        case .unavailable: "Okunamadı"
-        case let .listed(rows): rows.isEmpty ? "Yok" : "\(rows.count)"
+        case .loading: localized("Okunuyor")
+        case .unavailable: localized("Okunamadı")
+        case let .listed(rows): rows.isEmpty ? localized("Yok") : "\(rows.count)"
         }
     }
 }

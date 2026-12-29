@@ -12,7 +12,7 @@ struct LookGallery: View {
     var body: some View {
         let looks = state.shown, part = state.browsing.part(of: looks)
         VStack(alignment: .leading, spacing: 12) {
-            PageText("Görünümler", \.label).foregroundStyle(.soft).accessibilityAddTraits(.isHeader).padding(.horizontal, PageMetrics.inset)
+            PageText(localized("Görünümler"), \.label).foregroundStyle(.soft).accessibilityAddTraits(.isHeader).padding(.horizontal, PageMetrics.inset)
             if Browsing.isLong(state.looks) {
                 FilterRow(filters: LookFilter.useful(for: state.looks), chosen: state.browsing.filter) { filter in
                     browse(state.browsing.filtered(by: filter, among: state.looks))
@@ -27,7 +27,7 @@ struct LookGallery: View {
                 }
             }
             if part.count < looks.count {
-                PageGroup { ButtonRow("\(looks.count) görünümün hepsini göster") { browse(state.browsing.opened()) } }
+                PageGroup { ButtonRow(RowLabel(localized("\(looks.count) görünümün hepsini göster"))) { browse(state.browsing.opened()) } }
             }
         }
     }
@@ -90,7 +90,7 @@ private struct LookTile: View {
                     picture.frame(width: 110)
                     VStack(alignment: .leading, spacing: 2) {
                         PageText(look.name, \.body)
-                        if isUsed { PageText("Kullanılıyor", \.detail).foregroundStyle(.soft) }
+                        if isUsed { PageText(localized("Kullanılıyor"), \.detail).foregroundStyle(.soft) }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -105,8 +105,8 @@ private struct LookTile: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(look.name)
-        .accessibilityValue(isUsed ? "Kullanılıyor" : "")
-        .accessibilityHint("Yukarıda büyük gösterir")
+        .accessibilityValue(isUsed ? localized("Kullanılıyor") : "")
+        .accessibilityHint(localized("Yukarıda büyük gösterir"))
         .accessibilityAddTraits(isViewed ? .isSelected : [])
     }
 

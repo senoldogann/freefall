@@ -1,0 +1,22 @@
+{
+  "sourceLanguage" : "tr",
+  "strings" : {
+    "Tailscale'in yönetim sayfasında bu telefonu onaylaman gerekiyor." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You need to approve this phone on Tailscale's admin page."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tailscale'in yönetim sayfasında bu telefonu onaylaman gerekiyor."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

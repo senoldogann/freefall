@@ -29,12 +29,12 @@ struct ControlBar: View {
                 switch flight.phase {
                 case .asking:
                     wide(flight.inquiry?.no ?? Inquiry.goBack, nil) { actions.answer(false) }.surface(.control, in: shape).glassEffectID("first", in: glass)
-                    wide(flight.inquiry?.yes ?? "Evet", nil) { actions.answer(true) }
+                    wide(flight.inquiry?.yes ?? localized("Evet"), nil) { actions.answer(true) }
                         .foregroundStyle(.onDeep)
                         .surface(.main, in: shape)
                         .glassEffectID("second", in: glass)
                 case .listening, .working:
-                    wide("Durdur", .stop, action: actions.stop).surface(.control, in: shape).glassEffectID("first", in: glass)
+                    wide(localized("Durdur"), .stop, action: actions.stop).surface(.control, in: shape).glassEffectID("first", in: glass)
                 case .idle, .landed, .failed:
                     if tray.canAdd {
                         Button {
@@ -50,7 +50,7 @@ struct ControlBar: View {
                                 .contentShape(.rect)
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(tray.mode == .choosing ? "Kapat" : "Ek ekle")
+                        .accessibilityLabel(tray.mode == .choosing ? localized("Kapat") : localized("Ek ekle"))
                         .surface(.control, in: shape)
                         .placed(.add)
                     }
@@ -62,9 +62,9 @@ struct ControlBar: View {
                         .surface(.field, in: shape)
                         .glassEffectID("first", in: glass)
                     if !text.isEmpty || !tray.items.isEmpty {
-                        key("Gönder", .send, action: send).disabled(!canSend).surface(.main, in: shape).glassEffectID("second", in: glass)
+                        key(localized("Gönder"), .send, action: send).disabled(!canSend).surface(.main, in: shape).glassEffectID("second", in: glass)
                     } else if flight.phase != .idle {
-                        key("Konuş", .microphone, action: actions.talk).surface(.main, in: shape).glassEffectID("second", in: glass)
+                        key(localized("Konuş"), .microphone, action: actions.talk).surface(.main, in: shape).glassEffectID("second", in: glass)
                     }
                 }
             } }
@@ -128,11 +128,11 @@ private struct WritingField: View {
     #endif
 
     var body: some View {
-        let hint = Text(isListeningOn ? "Dinliyorum, devam et" : "Ya da yaz").foregroundStyle(.soft)
+        let hint = Text(isListeningOn ? localized("Dinliyorum, devam et") : localized("Ya da yaz")).foregroundStyle(.soft)
         if isPicture {
             hint.lineLimit(1).minimumScaleFactor(0.5)
         } else {
-            TextField("Ne yapayım?", text: $text, prompt: hint)
+            TextField(localized("Ne yapayım?"), text: $text, prompt: hint)
                 .textFieldStyle(.plain)
                 .lineHeight(nil)
                 .multilineTextAlignment(.leading)

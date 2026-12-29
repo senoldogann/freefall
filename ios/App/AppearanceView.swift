@@ -26,8 +26,8 @@ struct AppearanceView: View {
             // the phone may turn dark while the page is open, and does not say so to a window that is told what to be
             .onChange(of: scenePhase) { phoneScheme = Self.schemeOfPhone }
             .onChange(of: shown) { phoneScheme = Self.schemeOfPhone }
-            .alert("Simge değişmedi", isPresented: .constant(problem != nil), presenting: problem) { _ in
-                Button("Tamam") { problem = nil }
+            .alert(localized("Simge değişmedi"), isPresented: .constant(problem != nil), presenting: problem) { _ in
+                Button(localized("Tamam")) { problem = nil }
             } message: { Text($0) }
     }
 

@@ -4,14 +4,14 @@ import Foundation
 public enum Phase: String, Codable, Hashable, Sendable, CaseIterable {
     case idle, listening, working, asking, landed, failed
 
-    public var title: LocalizedStringResource {
+    public var title: String {
         switch self {
-        case .idle: "Hazır"
-        case .listening: "Dinliyorum"
-        case .working: "Yapıyorum"
-        case .asking: "Onayın gerekiyor"
-        case .landed: "Bitti"
-        case .failed: "Olmadı"
+        case .idle: localized("Hazır")
+        case .listening: localized("Dinliyorum")
+        case .working: localized("Yapıyorum")
+        case .asking: localized("Onayın gerekiyor")
+        case .landed: localized("Bitti")
+        case .failed: localized("Olmadı")
         }
     }
 
@@ -44,7 +44,7 @@ public struct Inquiry: Codable, Hashable, Sendable {
     public var vault: String?
 
     /// What the button for no says unless the question calls for another word. The Mac leaves that to the phone and sends none.
-    public static let goBack = "Vazgeç"
+    public static var goBack: String { localized("Vazgeç") }
 
     /// Tells it from the question before and after it. The Mac makes it the same way (`Inquiry::id`).
     public var id: String { [question, place, content].joined(separator: "\n") }

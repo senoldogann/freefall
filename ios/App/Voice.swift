@@ -1,5 +1,6 @@
 import AVFoundation
 import FreefallVoice
+import Looks
 import Synchronization
 
 /// Who speaks.
@@ -21,8 +22,8 @@ enum Voice: String, CaseIterable, Sendable {
 
     static func best(of here: [Self], wanted: Self?) -> Self { here.first { $0 == wanted } ?? here[0] }
 
-    /// Those that are on this phone.
-    static var all: [Self] { allCases.filter(\.isHere) }
+    /// Those that are on this phone. The ones of our own speak Turkish only.
+    static var all: [Self] { allCases.filter { $0.isHere && ($0 == .yelda || Language.now == .turkish) } }
 
     private var isHere: Bool {
         switch self {
@@ -40,19 +41,19 @@ enum Voice: String, CaseIterable, Sendable {
         case .mert: "Mert"
         case .kaan: "Kaan"
         case .ema: "Ema"
-        case .yelda: "Yelda"
+        case .yelda: said("Yelda", "iPhone")
         }
     }
 
     var character: String {
         switch self {
-        case .ela: "Sıcak ve dostça"
-        case .defne: "Parlak ve enerjik"
-        case .lale: "Özgüvenli ve net"
-        case .mert: "Genç ve enerjik"
-        case .kaan: "Tok ve kararlı"
-        case .ema: "Doğal ve akıcı"
-        case .yelda: "iPhone'un kendi sesi"
+        case .ela: localized("Sıcak ve dostça")
+        case .defne: localized("Parlak ve enerjik")
+        case .lale: localized("Özgüvenli ve net")
+        case .mert: localized("Genç ve enerjik")
+        case .kaan: localized("Tok ve kararlı")
+        case .ema: localized("Doğal ve akıcı")
+        case .yelda: localized("iPhone'un kendi sesi")
         }
     }
 }

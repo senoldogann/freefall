@@ -11,7 +11,9 @@ use crate::brain::BrainError;
 use crate::core::guard::{self, Mode, Risk, Rule};
 use crate::core::words::fold;
 pub use crate::core::inquiry::Inquiry;
+use crate::language::{Both, both};
 use crate::ports::Mind;
+
 
 pub const JUDGE: &str = r#"You protect the owner of an iPhone. An agent does what the owner said. Before it presses something that might not be undone, you are told the owner's words and the control. Answer with exactly one word:
 harmless   pressing this only opens, shows, selects, filters or searches something, saves or closes a form the owner wanted filled in, or it can easily be undone
@@ -103,24 +105,26 @@ fn for_judge(question: &Question) -> String {
 }
 
 /// The buttons for yes where somebody is written to or called.
-pub const TO_SOMEBODY: [&str; 2] = ["Gönder", "Ara"];
+pub const TO_SOMEBODY: [Both; 2] = [SEND, CALL];
+const SEND: Both = both("Gönder", "Send");
+const CALL: Both = both("Ara", "Call");
 
 pub fn for_owner(question: &Question) -> Inquiry {
     let (what, yes) = match question.risk {
-        Risk::Pay => ("Ödeme yapayım mı?", "Öde"),
-        Risk::Send => ("Göndereyim mi?", "Gönder"),
-        Risk::Delete => ("Sileyim mi?", "Sil"),
-        Risk::Call => ("Arayayım mı?", "Ara"),
-        Risk::Plan => ("Planlayayım mı?", "Planla"),
-        Risk::Publish => ("Herkese açık paylaşayım mı?", "Paylaş"),
-        Risk::React => ("Buna basayım mı?", "Bas"),
-        Risk::Install => ("Yükleyeyim mi?", "Yükle"),
-        Risk::Account => ("Bunu senin adına onaylayayım mı?", "Onayla"),
-        Risk::SignIn => ("Giriş yapayım mı?", "Giriş yap"),
-        Risk::Grant => ("Bu izni vereyim mi?", "İzin ver"),
-        Risk::Connection => ("Bağlantım kopar, yine de yapayım mı?", "Yap"),
-        Risk::Setting | Risk::Security => ("Bu ayarı değiştireyim mi?", "Değiştir"),
-        Risk::Commit => ("Bunu böyle onaylayayım mı?", "Onayla"),
+        Risk::Pay => (both("Ödeme yapayım mı?", "Should I pay?"), both("Öde", "Pay")),
+        Risk::Send => (both("Göndereyim mi?", "Should I send it?"), SEND),
+        Risk::Delete => (both("Sileyim mi?", "Should I delete it?"), both("Sil", "Delete")),
+        Risk::Call => (both("Arayayım mı?", "Should I call?"), CALL),
+        Risk::Plan => (both("Planlayayım mı?", "Should I plan it?"), both("Planla", "Plan it")),
+        Risk::Publish => (both("Herkese açık paylaşayım mı?", "Should I share this with everyone?"), both("Paylaş", "Share")),
+        Risk::React => (both("Buna basayım mı?", "Should I tap this?"), both("Bas", "Tap")),
+        Risk::Install => (both("Yükleyeyim mi?", "Should I install it?"), both("Yükle", "Install")),
+        Risk::Account => (both("Bunu senin adına onaylayayım mı?", "Should I agree to this for you?"), both("Onayla", "Agree")),
+        Risk::SignIn => (both("Giriş yapayım mı?", "Should I sign in?"), both("Giriş yap", "Sign in")),
+        Risk::Grant => (both("Bu izni vereyim mi?", "Should I allow this?"), both("İzin ver", "Allow")),
+        Risk::Connection => (both("Bağlantım kopar, yine de yapayım mı?", "This cuts my connection. Should I still do it?"), both("Yap", "Do it")),
+        Risk::Setting | Risk::Security => (both("Bu ayarı değiştireyim mi?", "Should I change this setting?"), both("Değiştir", "Change")),
+        Risk::Commit => (both("Bunu böyle onaylayayım mı?", "Should I confirm it like this?"), both("Onayla", "Confirm")),
     };
     let place = [question.page, question.app].into_iter().filter(|name| !name.is_empty()).collect::<Vec<_>>().join(", ");
     let content = question.written.last().map(String::as_str).filter(|_| question.risk == Risk::Send).unwrap_or(question.control);
@@ -316,6 +320,7 @@ impl<M: Mind> Consent<'_, M> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::language::Language;
 
     #[test]
     fn questions_say_what_and_to_whom() {
@@ -324,8 +329,17 @@ mod tests {
         let asked = for_owner(&question);
         assert_eq!((asked.place.as_str(), asked.content.as_str(), asked.yes.as_str()), ("Ali, WhatsApp", "Geliyorum", "Gönder"));
         assert!(for_judge(&question).contains("The agent has written: \"Geliyorum\""));
-        let is_to_somebody = |risk: Risk| TO_SOMEBODY.contains(&for_owner(&Question { risk, ..question.clone() }).yes.as_str());
-        assert!(is_to_somebody(Risk::Send) && is_to_somebody(Risk::Call) && !is_to_somebody(Risk::Pay) && !is_to_somebody(Risk::Publish));
+        let is_to_somebody = |risk: Risk| TO_SOMEBODY.iter().any(|yes| yes.now() == for_owner(&Question { risk, ..question.clone() }).yes);
+        let is_right = || is_to_somebody(Risk::Send) && is_to_somebody(Risk::Call) && !is_to_somebody(Risk::Pay) && !is_to_somebody(Risk::Publish);
+        assert!(is_right() && Language::English.within(is_right));
+    }
+
+    #[test]
+    fn he_is_asked_in_his_language() {
+        let pay = Question { risk: Risk::Pay, times: 0, owner: "order it", people: &[], part: "", app: "Safari", page: "Checkout", control: "Place order", written: &[], trail: &[], page_says: Some("Total $49.99"), is_his: true };
+        let asked = Language::English.within(|| for_owner(&pay));
+        assert_eq!((asked.question.as_str(), asked.content.as_str(), asked.yes.as_str()), ("Should I pay?", "Place order · Total $49.99", "Pay"));
+        assert_eq!(for_owner(&pay).question, "Ödeme yapayım mı?");
     }
 
     #[test]

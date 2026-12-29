@@ -43,7 +43,7 @@ fn the_clock_of_the_phone_is_taken_as_the_time_now() {
     // SAFETY: both live until this returns.
     assert!(unsafe { freefall_here_open(path.as_ptr(), SEAL.as_ptr(), SEAL.len()) }, "the book opens");
     let shown = freefall::clock::now() + jiff::Span::new().hours(3);
-    let request = json!({ "id": "a1", "words": "Telefonu kilitle", "is_called": true, "by_phrase": false, "mode": "smart", "local_time": shown, "rehearsed_model": null,
+    let request = json!({ "language": "tr", "id": "a1", "words": "Telefonu kilitle", "is_called": true, "by_phrase": false, "mode": "smart", "local_time": shown, "rehearsed_model": null,
         "apps": [{ "bundle_id": "com.apple.Preferences", "name": "Settings", "schemes": [] }] }).to_string();
     let (told, lines) = channel::<String>();
     let request = CString::new(request).expect("no zero");

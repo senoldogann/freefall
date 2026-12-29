@@ -17,24 +17,24 @@ public enum MemoryKind: CaseIterable, Hashable, Sendable {
 
     var title: String {
         switch self {
-        case .person: "Kişiler ve yerler"
-        case .app: "Uygulamalar"
-        case .wish: "Sana dair"
-        case .habit: "Öğrendiğim işler"
-        case .usage: "Telefonu kullanışın"
-        case .over: "Artık geçerli değil"
+        case .person: localized("Kişiler ve yerler")
+        case .app: localized("Uygulamalar")
+        case .wish: localized("Sana dair")
+        case .habit: localized("Öğrendiğim işler")
+        case .usage: localized("Telefonu kullanışın")
+        case .over: localized("Artık geçerli değil")
         }
     }
 
     /// The name of the page of one of them.
     var single: String {
         switch self {
-        case .person: "Kişi ya da yer"
-        case .app: "Uygulama"
-        case .wish: "Sana dair"
-        case .habit: "Öğrendiğim iş"
-        case .usage: "Kullanım"
-        case .over: "Eski bilgi"
+        case .person: localized("Kişi ya da yer")
+        case .app: localized("Uygulama")
+        case .wish: localized("Sana dair")
+        case .habit: localized("Öğrendiğim iş")
+        case .usage: localized("Kullanım")
+        case .over: localized("Eski bilgi")
         }
     }
 
@@ -42,10 +42,10 @@ public enum MemoryKind: CaseIterable, Hashable, Sendable {
     var note: String? {
         switch self {
         case .person, .wish: nil
-        case .app: "Başka bir şey demezsen bunları kullanırım."
-        case .habit: "Benzerini söylediğinde daha hızlı yaparım."
-        case .usage: "Yalnızca son dört haftada neyi ne zaman açtığını sayarım; banka, sağlık ve parola uygulamaları hariç."
-        case .over: "30 gün sonra kendiliğinden silinir."
+        case .app: localized("Başka bir şey demezsen bunları kullanırım.")
+        case .habit: localized("Benzerini söylediğinde daha hızlı yaparım.")
+        case .usage: localized("Yalnızca son dört haftada neyi ne zaman açtığını sayarım; banka, sağlık ve parola uygulamaları hariç.")
+        case .over: localized("30 gün sonra kendiliğinden silinir.")
         }
     }
 }

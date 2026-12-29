@@ -119,7 +119,7 @@ struct KitHome<Ground: View>: View {
         let alignment = parts.isLong ? .leading : plan.alignment
         return VStack(alignment: alignment.asHorizontal, spacing: 8) {
             // what went wrong is told apart from what worked by more than a sign
-            if parts.flight.phase == .failed { Text("Olmadı").typeset(\.state).foregroundStyle(.alert) }
+            if parts.flight.phase == .failed { Text(localized("Olmadı")).typeset(\.state).foregroundStyle(.alert) }
             parts.words
             parts.question
         }

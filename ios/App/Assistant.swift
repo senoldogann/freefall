@@ -48,14 +48,14 @@ enum Gone {
 
     /// `wasTaken`: the Mac has said something about it, so it is certain that it came there.
     static func text(isJob: Bool, wasSent: Bool, wasTaken: Bool, hasMac: Bool) -> String {
-        if isJob || wasTaken { return "Mac'inle bağlantı koptu. Bağlanınca kaldığım yerden sürdüreceğim." }
-        if wasSent { return "Mac'inle bağlantı koptu, yapıldı mı bilmiyorum. Yeniden istemeden önce yapılıp yapılmadığına bakar mısın?" }
-        return hasMac ? "Mac'ine ulaşamadım, isteğini göndermedim. Bir daha söyle." : "Bunun için Mac'in gerekiyor. Mac'inde Freefall'ı aç, telefonunu tanısın."
+        if isJob || wasTaken { return localized("Mac'inle bağlantı koptu. Bağlanınca kaldığım yerden sürdüreceğim.") }
+        if wasSent { return localized("Mac'inle bağlantı koptu, yapıldı mı bilmiyorum. Yeniden istemeden önce yapılıp yapılmadığına bakar mısın?") }
+        return hasMac ? localized("Mac'ine ulaşamadım, isteğini göndermedim. Bir daha söyle.") : localized("Bunun için Mac'in gerekiyor. Mac'inde Freefall'ı aç, telefonunu tanısın.")
     }
 
     /// The weather needs no Mac, so whoever has none hears what was missing here.
     static func weather(_ why: Hands.Failure?) -> String {
-        why == .notAllowed(.place) ? "Hava durumu için konumunu alamadım. Şehir adıyla bir daha söyler misin?" : "Hava durumunu alamadım, nedenini bilmiyorum. Şehir adıyla bir daha söyler misin?"
+        why == .notAllowed(.place) ? localized("Hava durumu için konumunu alamadım. Şehir adıyla bir daha söyler misin?") : localized("Hava durumunu alamadım, nedenini bilmiyorum. Şehir adıyla bir daha söyler misin?")
     }
 }
 
@@ -461,7 +461,7 @@ final class Assistant {
 
     /// Why it does not listen, in words for the owner.
     static func reason(for error: any Error) -> String {
-        (error as? Ear.Failure).map { String(localized: $0.localizedStringResource) } ?? "Sözlerini alamadım, yarıda kaldı. Bir daha söyler misin?"
+        (error as? Ear.Failure).map(\.text) ?? localized("Sözlerini alamadım, yarıda kaldı. Bir daha söyler misin?")
     }
 
     func explain(_ error: any Error) { status = Self.reason(for: error) }
@@ -608,7 +608,7 @@ final class Assistant {
             if let due = phonePlans?.due.first(where: { $0.plan == plan }) { return startPlan(due.time) }
             guard isByItself, !phase.isBusy else { return }
             turnToOwner()
-            finish(.failed, "Bu planın zamanı geçti, o sefer yapılmadı.")
+            finish(.failed, localized("Bu planın zamanı geçti, o sefer yapılmadı."))
         }
     }
 
@@ -624,7 +624,7 @@ final class Assistant {
         begin(Errand(text: task, plan: time), saying: task)
     }
 
-    static let needsPhone = "Ekler yalnızca Mac olmadan çalışırken kullanılabilir."
+    static let needsPhone = localized("Ekler yalnızca Mac olmadan çalışırken kullanılabilir.")
 
     func ask(_ request: String) { ask(request, with: nil) }
 
@@ -659,7 +659,7 @@ final class Assistant {
             // the one before may just have been stopped
             await mouth.finishClosing()
             guard !Task.isCancelled else { return }
-            await mouth.say("Merhaba, ben \(voice.name). Söyle, hemen yapayım.", as: voice)
+            await mouth.say(said("Merhaba, ben \(voice.name). Söyle, hemen yapayım.", "Hello, this is how I sound. Tell me, and I'll do it right away."), as: voice)
             guard !Task.isCancelled else { return }
             mouth.breatheOut()
         }
@@ -861,7 +861,7 @@ final class Assistant {
     @ObservationIgnored private var agreedTo: String?
 
     /// He was asked, and the time for an answer is over.
-    static let unanswered = "Onayını bekledim, gelmeyince bu adımı yapmadım. İstersen yeniden söyle."
+    static let unanswered = localized("Onayını bekledim, gelmeyince bu adımı yapmadım. İstersen yeniden söyle.")
 
     /// The owner's yes or no to what was asked.
     func answer(_ isGiven: Bool) {
@@ -899,7 +899,7 @@ final class Assistant {
         if let inquiry { send(.consent(isGiven, to: inquiry.id), about: askedBy) }
         agreedTo = isGiven ? inquiry?.id : nil
         inquiry = nil
-        show(.working, isGiven ? "Tamam, yapıyorum" : "Peki, yapmıyorum")
+        show(.working, isGiven ? localized("Tamam, yapıyorum") : localized("Peki, yapmıyorum"))
     }
 
     /// A job of the agent in this app rests while it waits for him, and nobody listens to his answer: it begins the next request, which goes on
@@ -908,7 +908,7 @@ final class Assistant {
         guard askedBy == nil, let job, let inquiry, job.need == inquiry, isRestingHere, let errand = Errand(job, .init(about: inquiry.id, is_given: isGiven)) else { return false }
         self.inquiry = nil
         heard = job.request
-        begin(errand, saying: isGiven ? "Tamam, devam ediyorum" : "Peki, bırakıyorum")
+        begin(errand, saying: isGiven ? localized("Tamam, devam ediyorum") : localized("Peki, bırakıyorum"))
         return true
     }
 
@@ -939,9 +939,9 @@ final class Assistant {
         guard isWelcome, let key else { return }
         Task {
             do {
-                guard try await OwnerFace.isHere(why: "Bu Mac'in iPhone'unu yönetmesine izin vermek için") else { return newcomer = key }
+                guard try await OwnerFace.isHere(why: localized("Bu Mac'in iPhone'unu yönetmesine izin vermek için")) else { return newcomer = key }
                 if !link.replace(with: key) {
-                    status = "Mac eşleştirmesi kaydedilemedi."
+                    status = localized("Mac eşleştirmesi kaydedilemedi.")
                     newcomer = key
                 }
             } catch {
@@ -999,7 +999,7 @@ final class Assistant {
                     }
                 } catch {
                     // the answer that stands there has nothing to do with it
-                    if isListeningOn { link.send(.note("cannot listen on: \(error)")) } else { status = "Sözlerini alamadım, yarıda kaldı. Bir daha söyler misin?" }
+                    if isListeningOn { link.send(.note("cannot listen on: \(error)")) } else { status = localized("Sözlerini alamadım, yarıda kaldı. Bir daha söyler misin?") }
                     // half a sentence may ask for something else than the whole one
                     if !isListeningOn, !isSentenceOver { heard = "" }
                 }
@@ -1044,7 +1044,7 @@ final class Assistant {
                 show(phase, status)
                 return rest(for: Self.timeToRead)
             }
-            if followUps > 0, FollowUp.isFarewell(heard) {
+            if followUps > 0, (Language.now == .turkish ? FollowUp.isFarewell(heard) : EnglishWords.isFarewell(heard)) {
                 giveBack()
                 return rest(for: Self.timeToRead)
             }
@@ -1134,12 +1134,17 @@ final class Assistant {
             // iOS may have taken other talk for his call, and then he does not want to hear of it
             if byPhrase { return leaveAlone() }
             Nudge.failed()
-            show(.failed, status.isEmpty ? "Bir şey duymadım. Bir daha söyler misin?" : status)
+            show(.failed, status.isEmpty ? localized("Bir şey duymadım. Bir daha söyler misin?") : status)
             return island.end(after: Self.timeToRead)
         }
         steps = 0
         followUpBegan = nil
         if isAboutLeft() { return }
+        // nobody has to think about "never mind". As long as there is a job it is meant for that, and the agent hears it
+        if Language.now == .english, job == nil, EnglishWords.meaning(of: heard) == .drop {
+            phase = .working
+            return finish(.landed, localized("Tamam, bıraktım."))
+        }
         hands.people.hear(ear.readings.first == heard ? ear.readings : [heard])
         hands.beginRequest()
         let order = order(for: heard)
@@ -1147,7 +1152,7 @@ final class Assistant {
         if isLocked, trust.opensWhenAsked != true, order?.isHarmless != true {
             if followUps > 0 { return dropFollowUp() }
             phase = .working
-            return finish(.failed, "Telefon kilitli. Kilidini açıp yeniden söyle.")
+            return finish(.failed, localized("Telefon kilitli. Kilidini açıp yeniden söyle."))
         }
         // what may have been said to somebody else is judged first, unless nothing comes of it
         guard let order, followUps == 0 || order.changesNothing else { return passOn() }
@@ -1207,7 +1212,7 @@ final class Assistant {
             let start = ContinuousClock.now
             while here.request != nil || (alone.isOn && link.isConnected), !Task.isCancelled, ContinuousClock.now - start < Self.timeToEnd {
                 try? await Task.sleep(for: .milliseconds(50))
-                if ContinuousClock.now - start > .seconds(1), status == errand.text { show(.working, "Öncekini bitiriyorum") }
+                if ContinuousClock.now - start > .seconds(1), status == errand.text { show(.working, localized("Öncekini bitiriyorum")) }
             }
             guard !Task.isCancelled, self.errand == errand else { return }
             let beginning = await here.begin(errand, mode: mode)
@@ -1223,7 +1228,7 @@ final class Assistant {
                 guard alone.isOn, followUps > 0 else { return sayWhyNot(beginning, errand) }
                 self.errand = nil
                 dropFollowUp()
-            case .busy: finish(.failed, "Önceki isteğin hâlâ sürüyor, yenisine başlayamadım. Bitmesini bekleyip yeniden söyle.")
+            case .busy: finish(.failed, localized("Önceki isteğin hâlâ sürüyor, yenisine başlayamadım. Bitmesini bekleyip yeniden söyle."))
             }
         }
     }
@@ -1235,7 +1240,7 @@ final class Assistant {
         case .notAlone where alone.isOn: finish(.failed, Alone.Lack.macStillThere.text)
         // a Mac was paired in this moment. Nothing was done yet, so it may have it
         case .notAlone: if link.isConnected { hand(errand) } else { waitForMac() }
-        case .notReady where isLocked: finish(.failed, "Telefon kilitli. Kilidini açıp yeniden söyle.")
+        case .notReady where isLocked: finish(.failed, localized("Telefon kilitli. Kilidini açıp yeniden söyle."))
         case .notReady where alone.isOn: finish(.failed, (ownWay.state.isShutOut && !ownWay.state.hasWay ? Alone.Lack.shutOut : .hands).text)
         case .beyondIt where alone.isOn: finish(.failed, (mind.canThink ? Alone.Lack.beginning : .thought).text)
         case .notReady, .beyondIt: stopWaiting()
@@ -1280,14 +1285,14 @@ final class Assistant {
     private func waitAgain(for errand: Errand) {
         (self.errand, left, wasSent, heard) = (errand, nil, true, errand.text)
         mouth.holdBreath()
-        show(.working, "Mac'ine bağlanıyorum")
+        show(.working, localized("Mac'ine bağlanıyorum"))
         if link.isConnected { hand(errand) } else { waitForMac() }
     }
 
     /// Whether what he said is about the request that was left with the Mac.
     private func isAboutLeft() -> Bool {
         guard let left else { return false }
-        switch LeftBehind.meaning(of: heard) {
+        switch Language.now == .turkish ? LeftBehind.meaning(of: heard) : EnglishWords.meaning(of: heard) {
         case .goOn:
             // the Mac takes it up by these words, also after he has had something else done
             if link.isConnected {
@@ -1300,7 +1305,7 @@ final class Assistant {
             (stopped, self.left) = (left.id.uuidString, nil)
             if link.isConnected { link.send(.stop(left.id.uuidString)) }
             phase = .working
-            finish(.landed, "Tamam, bıraktım.")
+            finish(.landed, localized("Tamam, bıraktım."))
         case .other: return false
         }
         return true
@@ -1320,17 +1325,17 @@ final class Assistant {
 
     /// Why the Mac cannot be sent away now. Nil if it can.
     var whyNotAlone: String? {
-        if errand != nil || left != nil || job != nil { return "Bir iş sürüyor. Bitince açabilirsin." }
-        guard ownWay.isReady else { return "Ekrana ulaşamıyorum, “Dışarıda da çalış” ya da telefonun kapısı hazır değil. Ayarlar'da “Dışarıda” sayfasına bak." }
-        guard link.pairing == .missing || link.canCall else { return "Mac'ini geri çağırabileceğim bir yol yok. Ayarlar'da “Dışarıda” sayfasına bak." }
-        return mind.canThink ? nil : "Önce kendi anahtarını ver, yoksa düşünme isteyen hiçbir işi yapamam."
+        if errand != nil || left != nil || job != nil { return localized("Bir iş sürüyor. Bitince açabilirsin.") }
+        guard ownWay.isReady else { return localized("Ekrana ulaşamıyorum, “Dışarıda da çalış” ya da telefonun kapısı hazır değil. Ayarlar'da “Dışarıda” sayfasına bak.") }
+        guard link.pairing == .missing || link.canCall else { return localized("Mac'ini geri çağırabileceğim bir yol yok. Ayarlar'da “Dışarıda” sayfasına bak.") }
+        return mind.canThink ? nil : localized("Önce kendi anahtarını ver, yoksa düşünme isteyen hiçbir işi yapamam.")
     }
 
     /// Why the Mac cannot be had back now.
     private var whyNotBack: String? {
         // two of them must not press on one screen
-        if here.request != nil { return "Bir iş yapıyorum, o yüzden şimdi kapatamıyorsun. Bitmesini bekle." }
-        return !alone.hasMacHeard || link.pairing == .missing || link.canCall ? nil : "Mac'ini geri çağırabileceğim bir yol yok. Ayarlar'da “Dışarıda” sayfasına bak."
+        if here.request != nil { return localized("Bir iş yapıyorum, o yüzden şimdi kapatamıyorsun. Bitmesini bekle.") }
+        return !alone.hasMacHeard || link.pairing == .missing || link.canCall ? nil : localized("Mac'ini geri çağırabileceğim bir yol yok. Ayarlar'da “Dışarıda” sayfasına bak.")
     }
 
     /// How the switch "Mac olmadan çalış" stands.
@@ -1338,7 +1343,7 @@ final class Assistant {
         guard alone.isOn else { return whyNotAlone.map { .impossible($0) } ?? .off }
         if let whyNotBack { return .kept(whyNotBack) }
         guard !alone.hasMacHeard else { return alone.missing.map { .incomplete($0) } ?? .on }
-        return .beginning(isMacThere ? "Mac'in telefondan çıkıyor. Uzun sürerse Mac'teki Freefall eskidir, onu da güncelle." : "Mac'in bunu henüz duymadı. O çıkana kadar isteklerini yapamam; Mac'i açar mısın?")
+        return .beginning(isMacThere ? localized("Mac'in telefondan çıkıyor. Uzun sürerse Mac'teki Freefall eskidir, onu da güncelle.") : localized("Mac'in bunu henüz duymadı. O çıkana kadar isteklerini yapamam; Mac'i açar mısın?"))
     }
 
     /// Has the phone do everything by itself. The Mac hears it now, or as soon as it comes.
@@ -1380,7 +1385,7 @@ final class Assistant {
             waiting?.cancel()
             errand = nil
             // The former Mac may have executed the request; do not make a new Mac do it again.
-            finish(.failed, "Bunun olup olmadığını göremedim. Yeniden istemeden önce olmuş mu, bak.")
+            finish(.failed, localized("Bunun olup olmadığını göremedim. Yeniden istemeden önce olmuş mu, bak."))
         }
         // An errand not yet given to any Mac stays here, as does locally composed text.
     }
@@ -1419,7 +1424,7 @@ final class Assistant {
         if inquiry != nil, deciding == nil {
             mouth.hush()
             // his own words would stand there as "Başlıyorum", and he has not said yes
-            show(.working, "Mac'ine bağlanıyorum")
+            show(.working, localized("Mac'ine bağlanıyorum"))
         }
         guard isThere else { return waitForMac() }
         // iOS may wake the app for the Mac before the end of the wait was noticed
@@ -1428,7 +1433,7 @@ final class Assistant {
         // told again if the connection broke; the Mac knows whether it has done it
         if let errand, isScreenInReach || errand.id.uuidString != job?.id { return hand(errand) }
         // the parts of a job need the screen
-        if !isScreenInReach { finish(.failed, "Ekrana şu an ulaşamıyorum. Ulaşınca kaldığım yerden devam ederim.") }
+        if !isScreenInReach { finish(.failed, localized("Ekrana şu an ulaşamıyorum. Ulaşınca kaldığım yerden devam ederim.")) }
     }
 
     private func waitForMac() {
@@ -1444,16 +1449,16 @@ final class Assistant {
                 guard !Task.isCancelled else { return }
                 if !isTold, ContinuousClock.now - start > .seconds(1) {
                     isTold = true
-                    show(.working, "Mac'ine bağlanıyorum")
+                    show(.working, localized("Mac'ine bağlanıyorum"))
                 }
                 // only what the Mac is known to have goes on by itself
                 if !isPromised, isOfJob || wasTaken, ContinuousClock.now - start > Gone.patience {
                     isPromised = true
-                    show(.working, "Bağlantı koptu, gelince sürdüreceğim")
+                    show(.working, localized("Bağlantı koptu, gelince sürdüreceğim"))
                     let request = errand?.id.uuidString ?? job?.id
                     guard Gone.isNews(request, after: promised) else { continue }
                     promised = request
-                    await mouth.say("Bağlantı koptu. Gelince sürdüreceğim.")
+                    await mouth.say(localized("Bağlantı koptu. Gelince sürdüreceğim."))
                 }
             }
             // whoever ended the wait while that was said speaks next
@@ -1468,7 +1473,7 @@ final class Assistant {
         guard let left, task == left.id.uuidString, [.done, .answer, .failed].contains(message.type), let text = message.text, !text.isEmpty else { return false }
         self.left = nil
         guard errand == nil, !phase.isBusy, telling == nil, reading == nil, !isListeningOn else {
-            remember(left.text, text, kept: message.type == .answer ? "Cevapladım." : text, message.type != .failed)
+            remember(left.text, text, kept: message.type == .answer ? localized("Cevapladım.") : text, message.type != .failed)
             return false
         }
         (errand, heard) = (left, left.text)
@@ -1555,11 +1560,11 @@ final class Assistant {
         case .done, .answer, .failed:
             let result: Phase = message.type == .failed ? .failed : .landed
             // what was read off a page is told, but not kept
-            let kept = message.type == .answer ? "Cevapladım." : text
+            let kept = message.type == .answer ? localized("Cevapladım.") : text
             if let job, let task = message.task, task == job.id || task == goesOn { close(job, result, text) } else if text.isEmpty { finishSilently() } else { finish(result, text, kept: kept) }
         case .report:
             // something that was planned; if the owner is talking to us right now, it waits in the list
-            let kept = message.hasWorked == true ? "Yapıldı." : text
+            let kept = message.hasWorked == true ? localized("Yapıldı.") : text
             if isListeningOn {
                 // nobody has begun to speak, and the loudspeaker needs the microphone closed
                 isListeningOn = false
@@ -1645,7 +1650,7 @@ final class Assistant {
         guard phase == .working || phase == .asking else { return }
         errand = nil
         waiting?.cancel()
-        show(.landed, "Tamam")
+        show(.landed, localized("Tamam"))
         guard !returnToJob() else { return }
         // "aşağı kaydır" is mostly said more than once
         hearing = Task { await listenOn(hasWorked: true, orRestFor: .seconds(1)) }
@@ -1655,6 +1660,8 @@ final class Assistant {
 
     /// What the phone does by itself for these words. As long as there is a job, "vazgeç" is meant for that.
     private func order(for words: String) -> Order? {
+        // the parser knows Turkish only, so in English whoever thinks gets every request
+        guard Language.now == .turkish else { return nil }
         let order = reflex.order(for: words, now: .now)
         return order == .undo && job != nil && !words.localizedLowercase.contains("geri") ? nil : order
     }
@@ -1700,7 +1707,7 @@ final class Assistant {
             }
         } else {
             show(.working, news.progress ?? (phase == .working ? status : news.request))
-            if isNew { Task { await mouth.say("Bunu \(news.steps.count) adımda yapıyorum.") } }
+            if isNew { Task { await mouth.say(localized("Bunu \(news.steps.count) adımda yapıyorum.")) } }
         }
     }
 
@@ -1716,7 +1723,7 @@ final class Assistant {
         self.job = nil
         // if the owner is busy with something else, it waits in the list
         // what a job has read off a page is in its result, and that is told but not kept
-        let kept = result == .landed ? "Yapıldı." : text
+        let kept = result == .landed ? localized("Yapıldı.") : text
         guard !isBusy(besides: job) else { return remember(job.request, text, kept: kept, result == .landed) }
         heard = job.request
         phase = .working
@@ -1790,7 +1797,7 @@ final class Assistant {
     /// What of a question is said aloud. Whoever holds a locked phone may be somebody else, so there only that there is a question is
     /// said: no place, no content, no name. The island still shows the whole question.
     nonisolated static func spoken(_ inquiry: Inquiry, isLocked: Bool) -> String {
-        guard !isLocked else { return "Sana bir sorum var." }
+        guard !isLocked else { return localized("Sana bir sorum var.") }
         let content = inquiry.content.trimmingCharacters(in: ["."])
         return "\(inquiry.place). \(content). \(inquiry.question)"
     }
@@ -1894,7 +1901,7 @@ extension Assistant {
             show(.working, "WhatsApp açılıyor")
             mouth.holdBreath()
             try? await Task.sleep(for: .seconds(4))
-            inquire(Inquiry(question: "Göndereyim mi?", place: "Ali, WhatsApp", content: "Yarın akşam yedide sizde oluruz, gelirken bir şey getirelim mi?", yes: "Gönder", no: "Vazgeç"))
+            inquire(Inquiry(question: "Göndereyim mi?", place: "Ali, WhatsApp", content: "Yarın akşam yedide sizde oluruz, gelirken bir şey getirelim mi?", yes: "Gönder", no: localized("Vazgeç")))
             // long enough to be asked once more
             try? await Task.sleep(for: .seconds(35))
             stop()

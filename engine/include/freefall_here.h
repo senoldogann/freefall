@@ -3,6 +3,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/// Where a call takes a `language`, it is that of the app, "tr" or "en", in which the owner reads what comes of it. A request has it in its JSON.
+
 /// Gets one line of JSON for the app (`ToApp` in mac/src/companion.rs), from another thread. It is the caller's until this returns.
 typedef void (*freefall_here_tell)(const char *line, void *context);
 
@@ -24,7 +26,7 @@ bool freefall_here_key(const char *provider, const uint8_t *key, size_t length);
 /// Otherwise it is called exactly once, from another thread, and `context` is needed until then:
 /// {"type":"models","models":["..."]} or {"type":"refused","kind":"status","status":401,"text":"a sentence for the owner"}. `kind` is one of
 /// status, wait, limit, no_credit, unreachable, declined; `status` is null for all but the first. Of Claude only the models are named whose price is known.
-bool freefall_here_models(const char *provider, const uint8_t *key, size_t length, freefall_here_tell tell, void *context);
+bool freefall_here_models(const char *provider, const uint8_t *key, size_t length, const char *language, freefall_here_tell tell, void *context);
 
 /// The owner has begun to speak: opens the line to the provider of the kept key, so that the first question does not wait for that. The key is not sent, nor anything
 /// of his, and it costs nothing. It returns at once and may be called again and again: a line that is open is used again. False, and nobody is called: there is no
@@ -54,7 +56,7 @@ bool freefall_here_ahead(const char *hearing, freefall_here_tell tell, void *con
 
 /// The job that waits for the owner in the open book, for an app that iOS has ended meanwhile. `local_time` is what the clock of the phone shows, "2026-12-29T14:00:00".
 /// True: `tell` was called exactly once before this returns, with a line of the type job that has a card. False: nothing waits, or a request is being done.
-bool freefall_here_waiting(const char *local_time, freefall_here_tell tell, void *context);
+bool freefall_here_waiting(const char *local_time, const char *language, freefall_here_tell tell, void *context);
 
 /// What a Mac says about what it has learned: `line` as it came, and the answer for that Mac as it goes back. Two kinds. {"type":"along",...} is a piece of it. It is kept in
 /// memory until the last one is there, and then joined with the files in the folder of `freefall_here_open`, sealed like the book. {"type":"let_go"}: he wants
@@ -66,7 +68,7 @@ bool freefall_here_learned(const char *line, freefall_here_tell tell, void *cont
 /// What the owner asked on the memory page, done while no request runs. `correction` is a `Correction` as JSON ({"do":"forget","id":"fact:12"}), as in
 /// `FromApp::Memory`. True: `tell` was called exactly once before this returns, with the new page and what was forgotten. False: it was no such correction, the book is
 /// not open, or the disk refused; nothing was told. It writes to the disk, so call it from a thread where nobody waits, and one correction after the other.
-bool freefall_here_correct(const char *correction, freefall_here_tell tell, void *context);
+bool freefall_here_correct(const char *correction, const char *language, freefall_here_tell tell, void *context);
 
 /// The plans that this phone keeps by itself, in the folder of `freefall_here_open`. `local_time` is what the clock of the phone shows ("2026-12-29T08:05:00"). True: `tell` was
 /// called exactly once before this returns, with {"plans":[{"id":1,"task":"...","when":"Her gün 08:00","slots":[...]}],"due":[{"plan":1,"at":"...","until":"..."}],"troubles":[{"plan":1,
@@ -75,7 +77,7 @@ bool freefall_here_correct(const char *correction, freefall_here_tell tell, void
 /// the time is none.
 /// One that is due is started with `freefall_here_begin`, with "plan":{"plan":1,"at":"..."} as it stands in `due`. Then `words` do not count. It is begun on the disk before anything is
 /// done, so it is never done twice; if it is not due any more, the last line says so.
-bool freefall_here_plans(const char *local_time, freefall_here_tell tell, void *context);
+bool freefall_here_plans(const char *local_time, const char *language, freefall_here_tell tell, void *context);
 
 /// Takes a plan away. False: a request is being done, or the disk refuses, and it is still there.
 bool freefall_here_unplan(uint32_t plan);

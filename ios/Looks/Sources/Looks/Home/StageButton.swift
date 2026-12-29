@@ -9,7 +9,7 @@ struct StageButton: View {
     var body: some View {
         Button(action: talk) { EmptyView() }
             .buttonStyle(Style(flight: flight, level: level))
-            .accessibilityLabel(flight.phase == .listening ? "Dinlemeyi bitir" : "Konuş")
+            .accessibilityLabel(flight.phase == .listening ? localized("Dinlemeyi bitir") : localized("Konuş"))
             .accessibilityValue(Text(flight.phase.title))
     }
 

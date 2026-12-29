@@ -4,6 +4,8 @@
 
 use jiff::civil::Date;
 use serde::Deserialize;
+use crate::core::prompt;
+use crate::language::{Both, Language, both};
 
 use crate::brain::{Brain, BrainError, Thinker};
 use crate::companion::ToApp;
@@ -70,7 +72,7 @@ pub fn turn(said: &str, result: &ToApp, way: &[String], approved: Vec<String>) -
 /// Whom a question on a card was about: "Fatma Hanım" of "Fatma Hanım, WhatsApp". Only who is written to or called is
 /// somebody; a shop calls its pages what it likes.
 pub fn person(inquiry: &Inquiry) -> Option<String> {
-    inquiry.place.rsplit_once(", ").filter(|_| TO_SOMEBODY.contains(&inquiry.yes.as_str())).map(|(person, _)| person.to_owned())
+    inquiry.place.rsplit_once(", ").filter(|_| TO_SOMEBODY.iter().any(|yes| yes.now() == inquiry.yes)).map(|(person, _)| person.to_owned())
 }
 
 /// What a conversation changes in the memory.
@@ -117,17 +119,26 @@ struct Found {
 
 /// Said by somebody who wants something to be known from now on. Then nobody waits for the end of the conversation.
 pub fn is_telling(said: &str) -> bool {
+    const IN_ENGLISH: [&str; 13] = [" remember ", " don t forget ", " from now on ", " keep in mind ", " always ", " never ", " when i say ", " if i say ", " by the way ", " i prefer ", " i call ", " anymore ", " any more "];
     const SIGNS: [&str; 13] = [
         " unutma ", " hatirla ", " bundan sonra ", " bundan boyle ", " artik ", " hep ", " her zaman ", " asla ", " deyince ", " dersem ", " dedigim ", " aklinda olsun ", " aklinda tut ",
     ];
     let said = fold(said);
-    SIGNS.iter().any(|sign| said.contains(sign))
+    let signs = match Language::now() {
+        Language::Turkish => SIGNS,
+        Language::English => IN_ENGLISH,
+    };
+    signs.iter().any(|sign| said.contains(sign))
 }
 
 /// "Unut" and "unutur musun", but not "unutma" and not "şifremi unuttum".
 pub fn is_forgetting(said: &str) -> bool {
     let said = fold(said);
-    [" unut ", " unutsana ", " unutuver ", " unutur musun ", " unutabilir misin "].iter().any(|word| said.contains(word))
+    match Language::now() {
+        Language::Turkish => [" unut ", " unutsana ", " unutuver ", " unutur musun ", " unutabilir misin "].iter().any(|word| said.contains(word)),
+        // "don't forget" and "I forgot my passcode" are something else
+        Language::English => said.contains(" forget ") && ![" don t forget ", " not forget ", " never forget "].iter().any(|words| said.contains(words)),
+    }
 }
 
 /// More of a result says nothing about the owner.
@@ -135,7 +146,7 @@ const LONGEST_RESULT: usize = 200;
 
 /// Asks what a conversation has to say. `known` is what is told about, not all there is.
 pub async fn learn(thinker: &Thinker, talk: &[Turn], known: &[&Fact], today: Date) -> Result<Lesson, MemoryError> {
-    let answer = Brain::fill_in(&thinker.with_claude(MODEL), KEEPER, FORM, &question(talk, known, today)).await?;
+    let answer = Brain::fill_in(&thinker.with_claude(MODEL), &prompt::told(KEEPER), FORM, &question(talk, known, today)).await?;
     read(&answer, talk, known, today)
 }
 
@@ -229,7 +240,7 @@ fn called(name: &Name) -> Name {
     let mut letters = name.said.chars();
     let first = letters.next().map(|first| match first {
         'İ' => "i".to_owned(),
-        'I' => "ı".to_owned(),
+        'I' if Language::now() == Language::Turkish => "ı".to_owned(),
         other => other.to_lowercase().collect(),
     });
     Name { said: first.unwrap_or_default() + letters.as_str(), means: name.means.clone() }
@@ -238,7 +249,13 @@ fn called(name: &Name) -> Name {
 fn is_pronoun(said: &str) -> bool {
     const PRONOUNS: [&str; 22] =
         ["", "o", "ona", "onu", "onlar", "onlara", "bu", "buna", "bunu", "su", "suna", "sunu", "ben", "bana", "sen", "sana", "biz", "bize", "herkes", "herkese", "biri", "birine"];
-    PRONOUNS.contains(&fold(said).trim())
+    const IN_ENGLISH: [&str; 22] =
+        ["", "i", "me", "you", "he", "him", "she", "her", "it", "we", "us", "they", "them", "this", "that", "these", "those", "someone", "somebody", "everyone", "everybody", "one"];
+    let pronouns = match Language::now() {
+        Language::Turkish => PRONOUNS,
+        Language::English => IN_ENGLISH,
+    };
+    pronouns.contains(&fold(said).trim())
 }
 
 /// Whether a quote lies inside a text for somebody else, which the agent may have put a little differently.
@@ -256,8 +273,11 @@ fn is_mentioned(said: &str, name: &str) -> bool {
 
 /// A date the model adds names nobody.
 fn is_day(word: &str) -> bool {
-    const DAYS: &str = "Ocak Şubat Mart Nisan Mayıs Haziran Temmuz Ağustos Eylül Ekim Kasım Aralık Pazartesi Salı Çarşamba Perşembe Cuma Cumartesi Pazar";
-    fact::says(DAYS, word)
+    const DAYS: Both = both(
+        "Ocak Şubat Mart Nisan Mayıs Haziran Temmuz Ağustos Eylül Ekim Kasım Aralık Pazartesi Salı Çarşamba Perşembe Cuma Cumartesi Pazar",
+        "January February March April May June July August September October November December Monday Tuesday Wednesday Thursday Friday Saturday Sunday",
+    );
+    fact::says(DAYS.now(), word)
 }
 
 pub(crate) fn begins_alike(a: &str, b: &str, letters: usize) -> bool {

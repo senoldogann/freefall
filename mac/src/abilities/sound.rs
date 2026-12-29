@@ -3,6 +3,7 @@
 use super::level::{self, Level};
 use super::{Ability, Deed, Saying, tell};
 use crate::core::command::{Button, Command};
+use crate::language::both;
 
 pub const SOUND: Ability = Ability {
     verb: "sound",
@@ -23,9 +24,9 @@ fn read(rest: &str) -> Option<Deed> {
     let level = level::read(rest)?;
     let presses = Command::Press(level::presses(level, Button::VolumeUp, Button::VolumeDown));
     Some(match level {
-        Level::Up => tell(presses, "Ses açılıyor", "Sesi açtım."),
-        Level::Down => tell(presses, "Ses kısılıyor", "Sesi kıstım."),
-        Level::Percent(0) => tell(presses, "Ses kapatılıyor", "Sesi kapattım."),
-        Level::Percent(percent) => tell(presses, "Ses ayarlanıyor", &format!("Ses yüzde {percent}.")),
+        Level::Up => tell(presses, both("Ses açılıyor", "Turning the volume up"), both("Sesi açtım.", "It is louder now.")),
+        Level::Down => tell(presses, both("Ses kısılıyor", "Turning the volume down"), both("Sesi kıstım.", "It is quieter now.")),
+        Level::Percent(0) => tell(presses, both("Ses kapatılıyor", "Turning the sound off"), both("Sesi kapattım.", "The sound is off.")),
+        Level::Percent(percent) => tell(presses, both("Ses ayarlanıyor", "Setting the volume"), say!("Ses yüzde {percent}.", "Volume is at {percent} percent.")),
     })
 }

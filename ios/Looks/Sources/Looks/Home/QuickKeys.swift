@@ -10,13 +10,13 @@ struct QuickRequest: Identifiable {
 
     var id: String { title }
 
-    static let usual = [
-        QuickRequest(glyph: .clock, name: "Saat", title: "Saat kaç", sentence: "saat kaç"),
-        QuickRequest(glyph: .alarm, name: "Alarm", title: "Alarm kur", sentence: "Alarm kur"),
-        QuickRequest(glyph: .weather, name: "Hava", title: "Hava nasıl", sentence: "Hava nasıl"),
+    static var usual: [QuickRequest] { [
+        QuickRequest(glyph: .clock, name: localized("Saat"), title: localized("Saat kaç"), sentence: localized("saat kaç")),
+        QuickRequest(glyph: .alarm, name: localized("Alarm"), title: localized("Alarm kur"), sentence: localized("Alarm kur")),
+        QuickRequest(glyph: .weather, name: localized("Hava"), title: localized("Hava nasıl"), sentence: localized("Hava nasıl")),
         // the phone knows this one without the Mac
-        QuickRequest(glyph: .calendar, name: "Takvim", title: "Bugün takvimimde ne var", sentence: "Bugün takvimimde ne var"),
-    ]
+        QuickRequest(glyph: .calendar, name: localized("Takvim"), title: localized("Bugün takvimimde ne var"), sentence: localized("Bugün takvimimde ne var")),
+    ] }
 }
 
 extension HomeParts {
@@ -72,6 +72,6 @@ extension HomeParts {
         // four of them stand next to each other, also where letters are at their largest
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .accessibilityLabel(key.title)
-        .accessibilityHint("Sorar")
+        .accessibilityHint(localized("Sorar"))
     }
 }

@@ -47,22 +47,22 @@ public struct ProviderState: Equatable, Sendable {
 
     /// What choosing it means for the owner.
     var facts: [Fact] {
-        let screened = "Parola, kart ve kodları göndermem."
+        let screened = localized("Parola, kart ve kodları göndermem.")
         let terms: [Fact] = switch offer.terms {
         case .plan:
-            [Fact(.globe, "Söylediklerin ve ekranındaki yazılar \(offer.toWhom) gider. \(screened)"), Fact(.check, "Aboneliğinle çalışır, ek ücret yok.")]
+            [Fact(.globe, localized("Söylediklerin ve ekranındaki yazılar \(offer.toWhom) gider. \(screened)")), Fact(.check, localized("Aboneliğinle çalışır, ek ücret yok."))]
         case .key:
             [
-                Fact(.globe, "Söylediklerin ve ekranındaki yazılar \(offer.name) sunucularına gider. \(screened)"),
-                Fact(.bolt, "Kullandıkça \(offer.name) hesabından ödersin. Hızlı olmak için cümlen bitmeden de sorarım."),
+                Fact(.globe, localized("Söylediklerin ve ekranındaki yazılar \(offer.name) sunucularına gider. \(screened)")),
+                Fact(.bolt, localized("Kullandıkça \(offer.name) hesabından ödersin. Hızlı olmak için cümlen bitmeden de sorarım.")),
             ]
         case .onMac:
             [
-                Fact(.mac, "Mac'indeki modellerle hiçbir şey dışarı çıkmaz."),
-                Fact(.globe, "Adı “cloud” ile bitenler \(offer.name) sunucularında çalışır: yazılar oraya gider, kullandıkça ödersin."),
+                Fact(.mac, localized("Mac'indeki modellerle hiçbir şey dışarı çıkmaz.")),
+                Fact(.globe, localized("Adı “cloud” ile bitenler \(offer.name) sunucularında çalışır: yazılar oraya gider, kullandıkça ödersin.")),
             ]
         }
-        return offer.isClaude ? terms : terms + [Fact(.shield, "Bu beyinle geri alınamayan her adımda sana sorarım.")]
+        return offer.isClaude ? terms : terms + [Fact(.shield, localized("Bu beyinle geri alınamayan her adımda sana sorarım."))]
     }
 
     struct Fact: Equatable, Identifiable {

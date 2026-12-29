@@ -1,0 +1,22 @@
+{
+  "sourceLanguage" : "tr",
+  "strings" : {
+    "NSCameraUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "So that you can take a photo and add it to your request, and call me with the Camera Control button. A photo you add goes to the AI you chose."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fotoğraf çekip isteğine ekleyebilmen ve Kamera Denetimi düğmesiyle beni çağırabilmen için. Eklediğin fotoğraf seçtiğin yapay zekâya gider."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

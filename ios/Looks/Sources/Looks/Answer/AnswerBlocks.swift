@@ -83,7 +83,7 @@ private struct TopicSign: View {
             .typeset(\.place)
             .foregroundStyle(.soft)
             .accessibilityElement()
-            .accessibilityLabel(topic == .weather ? "Hava" : "Yol")
+            .accessibilityLabel(topic == .weather ? localized("Hava") : localized("Yol"))
     }
 }
 
@@ -142,7 +142,7 @@ extension String {
     /// With a capital letter, because it begins a line now. Names such as iPhone keep theirs.
     var begun: String {
         guard let first, first.isLowercase, prefix(while: { !$0.isWhitespace }).allSatisfy({ !$0.isUppercase }) else { return self }
-        return String(first).uppercased(with: Locale(identifier: "tr_TR")) + dropFirst()
+        return String(first).uppercased(with: Language.now.locale) + dropFirst()
     }
 
     /// Set so that a line never ends within "En yüksek 2°", and every sentence begins on its own. Only for few and large letters.

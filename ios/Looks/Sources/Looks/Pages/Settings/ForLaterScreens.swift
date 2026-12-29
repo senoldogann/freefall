@@ -13,16 +13,16 @@ public struct AlarmsScreen: View {
     }
 
     public var body: some View {
-        PageScreen("Alarmlar") {
+        PageScreen(localized("Alarmlar")) {
             switch alarms {
             case .loading:
-                PageGroup { StatusLine(.alarm, "Alarmlar okunuyor.", tone: .calm) }
+                PageGroup { StatusLine(.alarm, localized("Alarmlar okunuyor."), tone: .calm) }
             case .unavailable:
-                PageGroup { HeroRow(.warning, title: "Alarmlar okunamadı", detail: "iOS listeyi şu an vermiyor. Biraz sonra bir daha bak.", tone: .urgent) }
+                PageGroup { HeroRow(.warning, title: localized("Alarmlar okunamadı"), detail: localized("iOS listeyi şu an vermiyor. Biraz sonra bir daha bak."), tone: .urgent) }
             case let .listed(rows) where rows.isEmpty:
-                PageGroup { HeroRow(.alarm, title: "Alarm yok", detail: "“Yarın yediye alarm kur” de, kurayım.", tone: .calm) }
+                PageGroup { HeroRow(.alarm, title: localized("Alarm yok"), detail: localized("“Yarın yediye alarm kur” de, kurayım."), tone: .calm) }
             case let .listed(rows):
-                PageGroup(nil, note: "Bunları ben kurdum, Saat uygulaması göstermez. “14.00 alarmını sil” demen de yeter.") {
+                PageGroup(nil, note: localized("Bunları ben kurdum, Saat uygulaması göstermez. “14.00 alarmını sil” demen de yeter.")) {
                     ForEach(rows) { one in RemovableRow(RowLabel(one.title).detail(one.detail), isEditing: isEditing) { remove(one) } }
                 }
             }
@@ -50,7 +50,7 @@ public struct PlansScreen: View {
     }
 
     public var body: some View {
-        PageScreen("Planlananlar") {
+        PageScreen(localized("Planlananlar")) {
             if let notice { PageGroup { notice } }
             if let removal { PageGroup { StatusLine(.calendar, removal.text, tone: removal == .waiting ? .calm : .urgent) } }
             if !plans.rows.isEmpty {
@@ -67,18 +67,18 @@ public struct PlansScreen: View {
 
     /// What there is to say about the list itself. Of one that is current and has something in it, nothing.
     private var notice: HeroRow? {
-        if isAlone { return HeroRow(.warning, title: "Planlar şimdilik çalışmaz", detail: "Mac'inde bekliyorlar. “Mac olmadan çalış”ı kapatınca yeniden çalışırlar.", tone: .urgent) }
+        if isAlone { return HeroRow(.warning, title: localized("Planlar şimdilik çalışmaz"), detail: localized("Mac'inde bekliyorlar. “Mac olmadan çalış”ı kapatınca yeniden çalışırlar."), tone: .urgent) }
         return switch plans {
-        case let .current(rows): rows.isEmpty ? HeroRow(.calendar, title: "Plan yok", detail: "“Her sabah 8'de hava durumunu söyle” de, yapayım.", tone: .calm) : nil
-        case .unseen, .saved: isMacThere ? HeroRow(.calendar, title: "Planlar geliyor", detail: "Mac'in listeyi birazdan gönderir.", tone: .calm) : HeroRow(.warning, title: "Mac'ine bağlı değil", detail: whileAway, tone: .urgent)
+        case let .current(rows): rows.isEmpty ? HeroRow(.calendar, title: localized("Plan yok"), detail: localized("“Her sabah 8'de hava durumunu söyle” de, yapayım."), tone: .calm) : nil
+        case .unseen, .saved: isMacThere ? HeroRow(.calendar, title: localized("Planlar geliyor"), detail: localized("Mac'in listeyi birazdan gönderir."), tone: .calm) : HeroRow(.warning, title: localized("Mac'ine bağlı değil"), detail: whileAway, tone: .urgent)
         }
     }
 
     private var whileAway: String {
         switch plans {
-        case let .saved(rows) where rows.isEmpty: "Son baktığımda plan yoktu. Bağlanınca burada görürsün."
-        case .saved: "Bunlar son bildiklerim. Bağlanınca silebilirsin."
-        case .unseen, .current: "Planlar Mac'inde durur. Bağlanınca burada görürsün."
+        case let .saved(rows) where rows.isEmpty: localized("Son baktığımda plan yoktu. Bağlanınca burada görürsün.")
+        case .saved: localized("Bunlar son bildiklerim. Bağlanınca silebilirsin.")
+        case .unseen, .current: localized("Planlar Mac'inde durur. Bağlanınca burada görürsün.")
         }
     }
 }

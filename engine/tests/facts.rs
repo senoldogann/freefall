@@ -173,7 +173,7 @@ fn request(id: &str, words: &str, port: u16) -> String {
 
 fn request_called(id: &str, words: &str, port: u16, is_called: bool) -> String {
     json!({
-        "id": id, "words": words, "is_called": is_called, "by_phrase": false, "mode": "smart",
+        "language": "tr", "id": id, "words": words, "is_called": is_called, "by_phrase": false, "mode": "smart",
         "local_time": local_time(), "thinker": thinker(port),
         "apps": [{ "bundle_id": "com.apple.mobilesafari", "name": "Safari", "schemes": [] }]
     })
@@ -197,7 +197,7 @@ fn correct(correction: &Value) -> Option<Value> {
     let (told, lines) = channel::<String>();
     let (correction, told) = (CString::new(correction.to_string()).expect("no zero"), Box::leak(Box::new(told)));
     // SAFETY: the sender is never freed, and the line lives until this returns.
-    if !(unsafe { freefall_here_correct(correction.as_ptr(), tell, std::ptr::from_ref(told).cast_mut().cast()) }) {
+    if !(unsafe { freefall_here_correct(correction.as_ptr(), c"tr".as_ptr(), tell, std::ptr::from_ref(told).cast_mut().cast()) }) {
         return None;
     }
     let text = lines.recv_timeout(Duration::from_secs(10)).expect("a line");

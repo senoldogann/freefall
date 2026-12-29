@@ -28,21 +28,21 @@ public struct VoiceState: Equatable, Sendable {
     /// What the owner has to know, or else there would be silence without a reason.
     var problem: String? {
         guard !voices.contains(where: { $0.id == chosen.id }) else { return nil }
-        return "Seçtiğin ses bu telefonda yok: \(chosen.name). Başka birini seç."
+        return localized("Seçtiğin ses bu telefonda yok: \(chosen.name). Başka birini seç.")
     }
 
     var listeningNote: String {
         switch (hearsPhrase, listensOn) {
-        case (true, true): "Bir sözle çağırmak için “Freefall'a seslen” kestirmesini kur: Düğmelerle başlat."
-        case (true, false): "Cevaptan sonra mikrofonu kapatırım, yeni istek için beni yeniden çağırırsın."
-        case (false, true): "Yalnızca düğmeyle başlarım, cevaptan sonra 5 saniye daha dinlerim."
-        case (false, false): "Yalnızca düğmeye bastığında dinlerim."
+        case (true, true): localized("Bir sözle çağırmak için “Freefall'a seslen” kestirmesini kur: Düğmelerle başlat.")
+        case (true, false): localized("Cevaptan sonra mikrofonu kapatırım, yeni istek için beni yeniden çağırırsın.")
+        case (false, true): localized("Yalnızca düğmeyle başlarım, cevaptan sonra 5 saniye daha dinlerim.")
+        case (false, false): localized("Yalnızca düğmeye bastığında dinlerim.")
         }
     }
 
     var note: String {
-        if isBusy { return "Şu an iş sürüyor, bitince dinleyebilirsin." }
-        return "Sesler telefonun içinde üretilir, söylediklerim hiçbir yere gönderilmez."
+        if isBusy { return localized("Şu an iş sürüyor, bitince dinleyebilirsin.") }
+        return localized("Sesler telefonun içinde üretilir, söylediklerim hiçbir yere gönderilmez.")
     }
 }
 

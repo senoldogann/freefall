@@ -11,10 +11,10 @@ public struct FamilyScreen: View {
     }
 
     public var body: some View {
-        PageScreen("Yazı tipi") {
+        PageScreen(localized("Yazı tipi")) {
             PageGroup { Example() }
             PageGroup {
-                ChoiceRow(RowLabel("Görünüme göre").detail(Look.named(taste.look).type.body.family.name), isChosen: taste.family == nil) { choose(nil) }
+                ChoiceRow(RowLabel(localized("Görünüme göre")).detail(Look.named(taste.look).type.body.family.name), isChosen: taste.family == nil) { choose(nil) }
                     .environment(\.family, nil)
                 ForEach(Family.allCases) { family in
                     ChoiceRow(RowLabel(family.name), isChosen: taste.family == family) { choose(family) }.environment(\.family, family)
@@ -36,11 +36,11 @@ public struct SizeScreen: View {
     }
 
     public var body: some View {
-        PageScreen("Yazı boyutu") {
+        PageScreen(localized("Yazı boyutu")) {
             PageGroup { Example() }
             PageGroup {
                 ForEach(TextSize.allCases) { one in
-                    ChoiceRow(RowLabel(one.name).detail(one == .system ? "Telefonun yazı boyutunu izler" : nil), isChosen: one == size) { choose(one) }
+                    ChoiceRow(RowLabel(one.name).detail(one == .system ? localized("Telefonun yazı boyutunu izler") : nil), isChosen: one == size) { choose(one) }
                         // whoever needs the largest letters could not read the small ones
                         .dynamicTypeSize(worn > .accessibility1 ? worn : one.step ?? worn)
                 }
@@ -53,12 +53,12 @@ public struct SizeScreen: View {
 private struct Example: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            PageText("Işığı söndür, çağrıyı aç.", \.sentence)
-            PageText("Öğleden sonra 14.30'da İzmir'de yağmur var, şemsiyeni unutma.", \.body).foregroundStyle(.soft)
+            PageText(localized("Işığı söndür, çağrıyı aç."), \.sentence)
+            PageText(localized("Öğleden sonra 14.30'da İzmir'de yağmur var, şemsiyeni unutma."), \.body).foregroundStyle(.soft)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(PageMetrics.inset)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Örnek yazı")
+        .accessibilityLabel(localized("Örnek yazı"))
     }
 }

@@ -67,7 +67,7 @@ enum Prose {
     private static func isNamed(before index: String.Index, in text: Substring) -> Bool { text[..<index].wholeMatch(of: /(?:.*\s)?(?:[Nn]o[:.]?|[Ss]aat)\s?\d{1,2}/) != nil }
 
     /// "No: 12" has a colon that announces no list.
-    static func isShortened(before index: String.Index, in text: String) -> Bool { beforeNames.contains(lowered(word(before: index, in: text[...]))) }
+    static func isShortened(before index: String.Index, in text: String) -> Bool { isBeforeName(word(before: index, in: text[...])) }
 
     /// Splits at commas, but not inside of brackets and quotations.
     static func parts(of text: String, at separators: Set<Character>) -> [String] {
@@ -142,7 +142,7 @@ enum Prose {
 
     /// Without the point at the end, which a row does not need. That of "vb." stays.
     static func withoutPoint(_ text: String) -> String {
-        guard text.hasSuffix("."), !text.hasSuffix(".."), !inText.contains(lowered(word(before: text.index(before: text.endIndex), in: text[...]))) else { return text }
+        guard text.hasSuffix("."), !text.hasSuffix(".."), !isShort(word(before: text.index(before: text.endIndex), in: text[...])) else { return text }
         return String(text.dropLast())
     }
 
@@ -152,10 +152,25 @@ enum Prose {
 
     /// Whether the point after a word is no end of a sentence although a capital letter follows: "Dr. Ayşe", "2. Levent", "M. Kemal", "T.C.".
     private static func isPart(of word: String) -> Bool {
-        beforeNames.contains(lowered(word)) || word.wholeMatch(of: /\d{1,2}|\p{Lu}(?:\.\p{Lu})*/) != nil
+        isBeforeName(word) || word.wholeMatch(of: /\d{1,2}|\p{Lu}(?:\.\p{Lu})*/) != nil
     }
 
     private static func lowered(_ word: String) -> String { word.lowercased(with: Locale(identifier: "tr_TR")) }
+
+    private static func isBeforeName(_ word: String) -> Bool {
+        switch Language.now {
+        case .turkish: beforeNames.contains(lowered(word))
+        // "No. 5", but "no." ends a sentence
+        case .english: word == "No" || ["dr", "mr", "mrs", "ms", "prof", "st", "ave", "blvd", "rd", "tel", "vs", "e.g", "i.e"].contains(word.lowercased())
+        }
+    }
+
+    private static func isShort(_ word: String) -> Bool {
+        switch Language.now {
+        case .turkish: inText.contains(lowered(word))
+        case .english: isBeforeName(word) || ["etc", "inc", "ltd", "jr", "sr", "a.m", "p.m", "u.s"].contains(word.lowercased())
+        }
+    }
 
     private static let beforeNames: Set<String> = [
         "dr", "prof", "doç", "av", "sn", "yrd", "öğr", "gör", "uzm", "op", "alb", "gen", "müh", "mim", "ecz", "hz", "st", "örn", "bkz", "cad", "sok", "sk", "mah", "blv", "bul", "apt", "no", "tel", "ltd",

@@ -74,7 +74,7 @@ private struct HudVariant: ViewModifier {
     private var variant: Look {
         let type = look.type
         return Look(
-            id: Look.ID(rawValue: "\(look.id.rawValue).\(name)"), name: look.name, motto: look.motto, palette: palette ?? look.palette,
+            id: Look.ID(rawValue: "\(look.id.rawValue).\(name)"), name: look.called.name, motto: look.called.motto, palette: palette ?? look.palette,
             type: TypeStyle(
                 wordmark: type.wordmark, state: type.state, sentence: sentence ?? type.sentence, question: type.question, place: type.place,
                 heading: type.heading, body: type.body, detail: type.detail, label: type.label, number: type.number

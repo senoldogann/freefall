@@ -15,11 +15,11 @@ public struct ButtonsState: Equatable, Sendable {
 
     /// Never more than iOS tells: it is not known whether it counts every place.
     var control: RowLabel {
-        let label = RowLabel("Freefall'a söyle").sign(.down)
+        let label = RowLabel(localized("Freefall'a söyle")).sign(.down)
         return switch placed {
-        case nil: label.detail("Nereye ekleyeceğini aşağıdan seç")
-        case 0: label.value("Henüz eklenmedi").detail("Nereye ekleyeceğini aşağıdan seç")
-        case let count?: label.value("\(count) yere eklendi").detail("Hangi yerlere eklendiğini iOS söylemiyor")
+        case nil: label.detail(localized("Nereye ekleyeceğini aşağıdan seç"))
+        case 0: label.value(localized("Henüz eklenmedi")).detail(localized("Nereye ekleyeceğini aşağıdan seç"))
+        case let count?: label.value(localized("\(count) yere eklendi")).detail(localized("Hangi yerlere eklendiğini iOS söylemiyor"))
         }
     }
 }
@@ -38,12 +38,12 @@ public enum PhoneButton: CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
-        case .action: "Eylem Düğmesi"
-        case .controlCenter: "Denetim Merkezi"
-        case .lockScreen: "Kilitli Ekran"
-        case .camera: "Kamera Denetimi"
-        case .backTap: "Arkaya Dokun"
-        case .phrase: "Bir söz"
+        case .action: localized("Eylem Düğmesi")
+        case .controlCenter: localized("Denetim Merkezi")
+        case .lockScreen: localized("Kilitli Ekran")
+        case .camera: localized("Kamera Denetimi")
+        case .backTap: localized("Arkaya Dokun")
+        case .phrase: localized("Bir söz")
         }
     }
 
@@ -61,22 +61,22 @@ public enum PhoneButton: CaseIterable, Identifiable, Sendable {
     /// At most three.
     var steps: [String] {
         switch self {
-        case .action: ["Ayarlar'da “Eylem Düğmesi”ni aç", "“Denetimler”e geç, “Bir Denetim Seçin”e dokun", "“Freefall'a söyle” denetimini seç"]
-        case .controlCenter: ["Denetim Merkezi'ni aç, + işaretine dokun", "“Denetim Ekle”ye dokun", "“Freefall'a söyle” denetimini seç"]
-        case .lockScreen: ["Kilitli ekrana basılı tut, “Özelleştir”e, sonra “Kilitli Ekran”a dokun", "Alttaki düğmelerden birini − ile kaldır", "+ işaretine dokun, “Freefall'a söyle” denetimini seç"]
-        case .camera: ["Ayarlar'da “Kamera”yı, sonra “Kamera Denetimi”ni aç", "“Kamera'yı Başlat” seçeneğine dokun", "Freefall'ı seç"]
-        case .phrase: ["Ayarlar'da “Erişilebilirlik”i, sonra “Vokal Kestirmeler”i aç", "“Freefall'a seslen” kestirmesini seç", "Sözünü üç kez söyle"]
-        case .backTap: ["Ayarlar'da “Erişilebilirlik”i, sonra “Dokunma”yı aç", "“Arkaya Dokun”a, sonra “Çift Dokunma”ya dokun", "“Freefall'a söyle” kestirmesini seç"]
+        case .action: [localized("Ayarlar'da “Eylem Düğmesi”ni aç"), localized("“Denetimler”e geç, “Bir Denetim Seçin”e dokun"), localized("“Freefall'a söyle” denetimini seç")]
+        case .controlCenter: [localized("Denetim Merkezi'ni aç, + işaretine dokun"), localized("“Denetim Ekle”ye dokun"), localized("“Freefall'a söyle” denetimini seç")]
+        case .lockScreen: [localized("Kilitli ekrana basılı tut, “Özelleştir”e, sonra “Kilitli Ekran”a dokun"), localized("Alttaki düğmelerden birini − ile kaldır"), localized("+ işaretine dokun, “Freefall'a söyle” denetimini seç")]
+        case .camera: [localized("Ayarlar'da “Kamera”yı, sonra “Kamera Denetimi”ni aç"), localized("“Kamera'yı Başlat” seçeneğine dokun"), localized("Freefall'ı seç")]
+        case .phrase: [localized("Ayarlar'da “Erişilebilirlik”i, sonra “Vokal Kestirmeler”i aç"), localized("“Freefall'a seslen” kestirmesini seç"), localized("Sözünü üç kez söyle")]
+        case .backTap: [localized("Ayarlar'da “Erişilebilirlik”i, sonra “Dokunma”yı aç"), localized("“Arkaya Dokun”a, sonra “Çift Dokunma”ya dokun"), localized("“Freefall'a söyle” kestirmesini seç")]
         }
     }
 
     var hint: String? {
         switch self {
-        case .action: "Telefon kilitliyken de dinler, uygulama açılmaz."
+        case .action: localized("Telefon kilitliyken de dinler, uygulama açılmaz.")
         case .controlCenter, .lockScreen: nil
-        case .camera: "Freefall bir an görünür, sonra önceki uygulamana dönersin. Düğmeye bastığında kamera açılmaz."
-        case .phrase: "Telefon başka konuşmaları da bu söz sanabilir. Bana söylenmediyse sessiz kalırım. “Ses” sayfasında kapatabilirsin."
-        case .backTap: "İstersen bana “arkaya dokunmayı ayarla” de, ben yaparım."
+        case .camera: localized("Freefall bir an görünür, sonra önceki uygulamana dönersin. Düğmeye bastığında kamera açılmaz.")
+        case .phrase: localized("Telefon başka konuşmaları da bu söz sanabilir. Bana söylenmediyse sessiz kalırım. “Ses” sayfasında kapatabilirsin.")
+        case .backTap: localized("İstersen bana “arkaya dokunmayı ayarla” de, ben yaparım.")
         }
     }
 }

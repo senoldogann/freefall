@@ -18,7 +18,7 @@ public struct TrustScreen: View {
     }
 
     public var body: some View {
-        PageScreen("Ne kadar sorayım?") {
+        PageScreen(localized("Ne kadar sorayım?")) {
             if state.mode == .full { given }
             PageGroup(nil, note: isOffered ? Self.limits(endsByItself: span != .open) : nil) {
                 ForEach(TrustMode.allCases) { mode in
@@ -26,17 +26,17 @@ public struct TrustScreen: View {
                 }
                 if isOffered {
                     StatusLine(.warning, Self.warning, tone: .urgent)
-                    PickRow("Süre", options: TrustSpan.allCases, choice: $span) { $0.name }
-                    ButtonRow("Face ID ile tam yetki ver", action: actions.giveFullTrust)
+                    PickRow(RowLabel(localized("Süre")), options: TrustSpan.allCases, choice: $span) { $0.name }
+                    ButtonRow(RowLabel(localized("Face ID ile tam yetki ver")), action: actions.giveFullTrust)
                 }
             }
-            PageGroup { LinkRow("Ne zaman sorarım?", to: TrustPlace.table) }
+            PageGroup { LinkRow(RowLabel(localized("Ne zaman sorarım?")), to: TrustPlace.table) }
             lockedPhone
         }
         .onChange(of: state.mode) { isOffering = false }
     }
 
-    private static let warning = "Mesaj gönderirken, ararken ve silerken de onayını beklemem. İstemediğin bir şeyi yine yapmam."
+    private static var warning: String { localized("Mesaj gönderirken, ararken ve silerken de onayını beklemem. İstemediğin bir şeyi yine yapmam.") }
 
     private var isOffered: Bool { isOffering && state.mode != .full }
 
@@ -47,22 +47,22 @@ public struct TrustScreen: View {
 
     /// How it ends, and where it never counts.
     private static func limits(endsByItself: Bool) -> String {
-        (endsByItself ? "Süre dolunca Akıllı'ya dönerim." : "Kendiliğinden bitmez.") + " Planlanmış işlerde tam yetkiyi hiç kullanmam."
+        (endsByItself ? localized("Süre dolunca Akıllı'ya dönerim.") : localized("Kendiliğinden bitmez.")) + " " + localized("Planlanmış işlerde tam yetkiyi hiç kullanmam.")
     }
 
     private var given: some View {
         PageGroup(nil, note: Self.limits(endsByItself: state.end != nil)) {
-            HeroRow(.warning, title: "Tam yetki açık", detail: state.end.map { "Bitiş \($0)" } ?? "Sen bitirene kadar", tone: .urgent)
+            HeroRow(.warning, title: localized("Tam yetki açık"), detail: state.end.map { localized("Bitiş \($0)") } ?? localized("Sen bitirene kadar"), tone: .urgent)
             StatusLine(.warning, Self.warning, tone: .urgent)
-            ButtonRow("Akıllı'ya dön", action: actions.endFullTrust)
+            ButtonRow(RowLabel(localized("Akıllı'ya dön")), action: actions.endFullTrust)
         }
     }
 
     private var lockedPhone: some View {
-        PageGroup("Kilitli telefon", note: (state.opensWhenAsked ? "" : "Kapalıyken yalnızca alarm, sayaç, anımsatıcı, saat ve hava işlerini yaparım. ") + "Planladığın işler için kilidi zaten ben açarım.") {
-            SwitchRow("Sesli istekte kilidi aç", isOn: Binding { state.opensWhenAsked } set: { actions.letOpen($0) })
+        PageGroup(localized("Kilitli telefon"), note: (state.opensWhenAsked ? "" : localized("Kapalıyken yalnızca alarm, sayaç, anımsatıcı, saat ve hava işlerini yaparım.") + " ") + localized("Planladığın işler için kilidi zaten ben açarım.")) {
+            SwitchRow(RowLabel(localized("Sesli istekte kilidi aç")), isOn: Binding { state.opensWhenAsked } set: { actions.letOpen($0) })
             StatusLine(
-                .warning, state.opensWhenAsked ? "Telefonunu eline alan herkes konuşarak iş yaptırabilir." : "Açarsan telefonunu eline alan herkes konuşarak iş yaptırabilir.",
+                .warning, state.opensWhenAsked ? localized("Telefonunu eline alan herkes konuşarak iş yaptırabilir.") : localized("Açarsan telefonunu eline alan herkes konuşarak iş yaptırabilir."),
                 tone: state.opensWhenAsked ? .urgent : .calm
             )
         }
@@ -76,8 +76,8 @@ public struct TrustTableScreen: View {
     public init(mode: TrustMode) { self.mode = mode }
 
     public var body: some View {
-        PageScreen("Ne zaman sorarım?") {
-            PageGroup(nil, note: "Parolanı ve güvenlik ayarlarını yalnızca sen değiştirirsin.") { Comparison(mode: mode) }
+        PageScreen(localized("Ne zaman sorarım?")) {
+            PageGroup(nil, note: localized("Parolanı ve güvenlik ayarlarını yalnızca sen değiştirirsin.")) { Comparison(mode: mode) }
         }
     }
 }

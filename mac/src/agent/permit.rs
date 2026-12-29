@@ -1,6 +1,7 @@
 //! Whether a step may be taken: what the owner has asked for, what he is asked, and what only he can do.
 
 use std::time::Duration;
+use crate::language::{Both, both};
 
 use tokio::time::Instant;
 
@@ -85,11 +86,11 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     }
 
     /// Why nobody can say what a press of this name confirms, if it may be something, and who decides then. He reads it on his card, too.
-    fn nothing_known(&self, name: &str) -> Option<(&'static str, Whose)> {
+    fn nothing_known(&self, name: &str) -> Option<(Both, Whose)> {
         let is_unknown = || stakes::is_grave(name) && stakes::of(name, None, &self.now).is_none() && self.passed.taken_by(name, false, &self.now).is_empty();
         match () {
-            () if self.is_unfinished(name) => Some(("sayfa hâlâ yükleniyor, tutarı göremedim", Whose::Judged)),
-            () if self.passed.is_hurried && is_unknown() => Some(("sayfanın başını okuyamadım, orada bir tutar olabilir", Whose::HisUnlessHarmless)),
+            () if self.is_unfinished(name) => Some((both("sayfa hâlâ yükleniyor, tutarı göremedim", "the page is still loading, I couldn't see the amount"), Whose::Judged)),
+            () if self.passed.is_hurried && is_unknown() => Some((both("sayfanın başını okuyamadım, orada bir tutar olabilir", "I couldn't read the top of the page, there may be an amount there"), Whose::HisUnlessHarmless)),
             () => None,
         }
     }
@@ -109,7 +110,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             let is_unknown = pressed.name.trim().is_empty() && pressed.object.is_none();
             let read: Reading = if is_unknown { stakes::beside_a_total } else { stakes::of };
             let (stakes, above, missing) = (read(pressed.name, pressed.object, &self.now), self.passed.taken_by(pressed.name, risk == Some(Risk::Pay), &self.now), self.nothing_known(pressed.name));
-            let above = above.into_iter().map(|sum| if self.passed.may_be_old { format!("{sum} (yukarıda, değişmiş olabilir)") } else { sum }).collect::<Vec<_>>();
+            let above = above.into_iter().map(|sum| if self.passed.may_be_old { say!("{sum} (yukarıda, değişmiş olabilir)", "{sum} (further up, may have changed)") } else { sum }).collect::<Vec<_>>();
             (stakes.is_some() || !above.is_empty() || missing.is_some()).then_some(Seen { stakes, above, missing, pressed, read })
         });
         if self.passed.may_be_old && !self.passed.is_told && confirmed.as_ref().is_some_and(|seen| !seen.above.is_empty()) {
@@ -268,7 +269,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
 }
 
 /// What he hears where whoever thinks tries it another way all the same.
-const LEFT_TO_HIM: &str = "Geri alınamayacak bir adıma gelip durdum. Telefon bunu tek başına henüz yapamıyor, o adım sende.";
+const LEFT_TO_HIM: Both = both("Geri alınamayacak bir adıma gelip durdum. Telefon bunu tek başına henüz yapamıyor, o adım sende.", "I reached a step that can't be undone, so I stopped. I can't do it on the phone by myself yet, so that step is yours.");
 
 /// Nobody would know afterwards whether this was done.
 fn unkept(risk: Risk, control: &str) -> String {
@@ -293,7 +294,7 @@ pub(super) struct Seen<'a> {
     stakes: Option<Stakes>,
     /// Sums that stood further up, or on the page before.
     above: Vec<String>,
-    missing: Option<(&'static str, Whose)>,
+    missing: Option<(Both, Whose)>,
     pressed: Pressed<'a>,
     read: Reading,
 }

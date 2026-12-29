@@ -55,7 +55,7 @@ struct MoreBelow: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            Text("\(lines) satır daha")
+            Text(localized("\(lines) satır daha"))
             Sign(.unfold)
         }
         .typeset(\.label)

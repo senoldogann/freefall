@@ -788,6 +788,7 @@ impl Runner {
     }
 
     /// If what the owner says is only about a job, this is what he hears: it goes on, it stops, or it is on its way already.
+    /// Only the service on the Mac asks this.
     pub fn hear(&mut self, jobs: &mut dyn Keep, said: &str, now: DateTime) -> Result<Option<&'static str>, StoreError> {
         if let Some(is_yes) = self.answered(jobs, said) {
             self.answer(jobs, is_yes, now)?;
@@ -951,7 +952,7 @@ async fn again(crew: &mut impl Crew, job: Job, number: usize) -> Result<Job, Bro
     match outcome {
         Outcome::Done(said) | Outcome::Answer(said) => conclude(crew, job, number, Ok(said)).await,
         Outcome::Failed(why) => conclude(crew, job, number, Err(why)).await,
-        Outcome::Parts(_) => conclude(crew, job, number, Err("adımlar tutmadı".into())).await,
+        Outcome::Parts(_) => conclude(crew, job, number, Err(say!("adımlar tutmadı", "the steps didn't fit together"))).await,
         Outcome::Needs(gate) => Ok(job.parked(number, gate)),
         Outcome::Stopped => Err(Broken::PutOff),
     }
@@ -986,8 +987,8 @@ async fn conclude(crew: &mut impl Crew, job: Job, number: usize, end: Result<Str
         (_, None) if is_seen => job.proven(number),
         _ if may_have_worked => job.doubted(number, crew.now()),
         (Err(why), _) => job.failed(number, &why),
-        (Ok(_), Some(name)) => job.failed(number, &format!("{name} bulunamadı")),
-        (Ok(_), None) => job.failed(number, "sonucu telefonda göremedim"),
+        (Ok(_), Some(name)) => job.failed(number, &say!("{name} bulunamadı", "{name} couldn't be found")),
+        (Ok(_), None) => job.failed(number, &say!("sonucu telefonda göremedim", "I couldn't see the result on the phone")),
     })
 }
 

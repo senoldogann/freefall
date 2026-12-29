@@ -12,7 +12,7 @@ public struct SetupScreen: View {
 
     public var body: some View {
         let hero = state.hero
-        PageScreen("Mac olmadan kur") {
+        PageScreen(localized("Mac olmadan kur")) {
             PageGroup {
                 HeroRow(hero.glyph, title: hero.title, detail: hero.detail, tone: hero.tone)
             }
@@ -20,11 +20,11 @@ public struct SetupScreen: View {
                 MainButton(action.title) { perform(action.kind) }
             }
             if let steps = state.airplaneSteps {
-                PageGroup("Şimdi") {
+                PageGroup(localized("Şimdi")) {
                     StepList(steps).padding(.top, 10).padding(.bottom, 2)
                 }
             }
-            PageGroup("Adımlar") {
+            PageGroup(localized("Adımlar")) {
                 ForEach(state.rows) { row in
                     let label = RowLabel(row.title).sign(row.glyph).value(row.value)
                     switch row.kind {

@@ -2,6 +2,8 @@ name: Freefall
 options:
   deploymentTarget:
     iOS: "27.0"
+  # whoever prefers neither of the two gets English
+  developmentLanguage: en
 settings:
   base:
     SWIFT_VERSION: "6.0"
@@ -34,7 +36,8 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: Freefall
-        CFBundleDevelopmentRegion: tr
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [en, tr]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleURLTypes:
@@ -83,6 +86,8 @@ targets:
       path: Widgets/Info.plist
       properties:
         CFBundleDisplayName: Freefall
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [en, tr]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         # the files of tools/looks/fonts.py; the app registers them itself, when a family is first worn
@@ -128,6 +133,8 @@ targets:
       path: Capture/Info.plist
       properties:
         CFBundleDisplayName: Freefall
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [en, tr]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         # as in Xcode's own template; for this kind of target XcodeGen leaves it out
@@ -151,6 +158,8 @@ targets:
       path: Route/Info.plist
       properties:
         CFBundleDisplayName: Freefall
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [en, tr]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSLocalNetworkUsageDescription: Bu telefonun kendi kapısını bulmak için.
@@ -194,3 +203,6 @@ schemes:
         FreefallTests: [test]
     test:
       targets: [FreefallTests]
+      # their texts are those of the code
+      language: tr
+      region: TR

@@ -2,6 +2,7 @@
 
 use super::{Ability, Deed, Saying, tell};
 use crate::core::command::{Command, Look, TextSize};
+use crate::language::{Both, both};
 
 const PHONE: &[&str] = &["telefonu", "telefonumu", "telefonda", "telefonun", "telefonumun", "telefondaki", "telefonumdaki", "ekrandaki", "tum", "butun", "biraz", "daha", "tekrar", "yeniden"];
 
@@ -10,8 +11,8 @@ pub const DARK: Ability = Ability {
     manual: &[("dark on", "dark appearance everywhere; also: dark off")],
     read: |rest| {
         Some(match rest {
-            "on" => tell(Command::Look(Look::Dark, true), "Karanlık görünüme geçiliyor", "Karanlık görünüm açık."),
-            "off" => tell(Command::Look(Look::Dark, false), "Aydınlık görünüme geçiliyor", "Karanlık görünüm kapalı."),
+            "on" => tell(Command::Look(Look::Dark, true), both("Karanlık görünüme geçiliyor", "Switching to Dark Mode"), both("Karanlık görünüm açık.", "Dark Mode is on.")),
+            "off" => tell(Command::Look(Look::Dark, false), both("Aydınlık görünüme geçiliyor", "Switching to Light Mode"), both("Karanlık görünüm kapalı.", "Dark Mode is off.")),
             _ => return None,
         })
     },
@@ -27,10 +28,10 @@ pub const TEXT: Ability = Ability {
     manual: &[("text bigger", "the size of the letters in every app; also: text smaller, text usual, text biggest")],
     read: |rest| {
         let (size, doing, done) = match rest {
-            "bigger" => (TextSize::Bigger, "Yazılar büyüyor", "Yazılar büyüdü."),
-            "smaller" => (TextSize::Smaller, "Yazılar küçülüyor", "Yazılar küçüldü."),
-            "usual" => (TextSize::Usual, "Yazılar normal boya dönüyor", "Yazılar normal boyda."),
-            "biggest" => (TextSize::Biggest, "Yazılar büyüyor", "Yazılar en büyük boyda."),
+            "bigger" => (TextSize::Bigger, both("Yazılar büyüyor", "Making text bigger"), both("Yazılar büyüdü.", "Text is bigger.")),
+            "smaller" => (TextSize::Smaller, both("Yazılar küçülüyor", "Making text smaller"), both("Yazılar küçüldü.", "Text is smaller.")),
+            "usual" => (TextSize::Usual, both("Yazılar normal boya dönüyor", "Setting text to its usual size"), both("Yazılar normal boyda.", "Text is at its usual size.")),
+            "biggest" => (TextSize::Biggest, both("Yazılar büyüyor", "Making text bigger"), both("Yazılar en büyük boyda.", "Text is at its biggest.")),
             _ => return None,
         };
         Some(tell(Command::Text(size), doing, done))
@@ -45,11 +46,11 @@ pub const TEXT: Ability = Ability {
 };
 
 /// The word for each in a line, and what the owner reads while it comes, when it is there and when it is gone.
-const LOOKS: [(&str, Look, &str, &str, &str); 4] = [
-    ("gray", Look::Gray, "Renkler ayarlanıyor", "Ekran siyah beyaz.", "Ekran yine renkli."),
-    ("calm", Look::LessMotion, "Hareket ayarlanıyor", "Hareketi azalttım.", "Animasyonlar yine açık."),
-    ("solid", Look::LessTransparency, "Saydamlık ayarlanıyor", "Saydamlığı azalttım.", "Saydamlık yine açık."),
-    ("contrast", Look::MoreContrast, "Kontrast ayarlanıyor", "Kontrastı artırdım.", "Kontrast yine normal."),
+const LOOKS: [(&str, Look, Both, Both, Both); 4] = [
+    ("gray", Look::Gray, both("Renkler ayarlanıyor", "Changing the colors"), both("Ekran siyah beyaz.", "The screen is black and white."), both("Ekran yine renkli.", "The screen has its colors back.")),
+    ("calm", Look::LessMotion, both("Hareket ayarlanıyor", "Changing the motion"), both("Hareketi azalttım.", "There is less motion now."), both("Animasyonlar yine açık.", "Animations are back on.")),
+    ("solid", Look::LessTransparency, both("Saydamlık ayarlanıyor", "Changing the transparency"), both("Saydamlığı azalttım.", "There is less transparency now."), both("Saydamlık yine açık.", "Transparency is back on.")),
+    ("contrast", Look::MoreContrast, both("Kontrast ayarlanıyor", "Changing the contrast"), both("Kontrastı artırdım.", "There is more contrast now."), both("Kontrast yine normal.", "Contrast is back to normal.")),
 ];
 
 pub const DISPLAY: Ability = Ability {

@@ -5,6 +5,7 @@
 use super::guard::{Risk, words};
 use super::screen::{Item, Role, Screen};
 use crate::ax::ObjectRef;
+use crate::language::Language;
 
 /// The lines of the page that a confirming press is about.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -114,6 +115,11 @@ fn without_its_time(line: &str) -> String {
     line.split(' ').map(still).collect::<Vec<_>>().join(" ")
 }
 
+/// Whether one of the words of a list, or of what is added to it on an English phone, fits.
+fn any_of(everywhere: &[&str], in_english: &[&str], fits: impl Fn(&str) -> bool) -> bool {
+    everywhere.iter().any(|word| fits(word)) || Language::now() == Language::English && in_english.iter().any(|word| fits(word))
+}
+
 /// So many lines he can take in at once. How many more there are he is told.
 const MOST: usize = 4;
 /// Of a longer line only what stands around the money and the days.
@@ -124,10 +130,13 @@ const PAYS: [&str; 28] = [
     "hemen kullan", "krediyi kullan", "limiti kullan", "hemen yenile", "simdi yenile", "policeyi yenile", "renew now",
     "ode", "odeme yap", "simdi al", "hemen al", "satin al", "siparis ver", "siparisi ver", "bagis yap", "rezervasyon yap", "pay", "pay now", "buy", "buy now", "purchase", "place order", "place your order", "order now", "book now", "donate", "maksa", "osta",
 ];
+const PAYS_IN_ENGLISH: [&str; 54] = ["renew", "renew policy", "use credit", "use now", "use my credit", "get funds", "get my funds", "get cash", "get my money", "get the money", "accept offer", "take offer", "take the offer", "claim offer", "apply now", "get loan", "take loan", "take the loan", "borrow", "borrow now", "increase limit", "increase my limit", "start free trial", "start trial", "try for free", "try it free", "upgrade", "upgrade now", "reserve", "reserve now", "book", "book it", "rent", "rent now", "add funds", "tip", "contribute", "pledge", "submit order", "place my order", "order", "preorder", "pre order", "buy it now", "get tickets", "bid", "bid now", "withdraw", "withdraw funds", "cash out", "deposit", "invest", "invest now", "send payment"];
 /// They pay, too, but where nothing else stands on them they as often open the page on which that is done, as in the menu of a bank.
 const OPENS: [&str; 8] = ["fatura ode", "kredi karti ode", "havale yap", "eft yap", "transfer yap", "abone ol", "subscribe", "checkout"];
+const OPENS_IN_ENGLISH: [&str; 8] = ["check out", "go to checkout", "proceed to checkout", "view cart and pay", "apply now", "upgrade", "book", "reserve"];
 /// On the line of what he has, not of what he pays.
 const HOLDINGS: [&str; 6] = ["bakiye", "varlik", "birikim", "balance", "saldo", "puan"];
+const HOLDINGS_IN_ENGLISH: [&str; 3] = ["savings", "points", "available"];
 /// On what is drawn aside instead of pressed.
 const SLIDES: [&str; 6] = ["kaydir", "surukle", "cekerek", "slide", "swipe", "pyyhkäise"];
 
@@ -135,29 +144,39 @@ const SLIDES: [&str; 6] = ["kaydir", "surukle", "cekerek", "slide", "swipe", "py
 const VERBS: [&str; 25] = [
     "onayla", "onayliyorum", "onaylayin", "onaylayip", "onaylamak", "tamamla", "tamamlayin", "olustur", "olusturun", "cagir", "cagirin", "baslat", "baslatin", "confirm", "complete", "accept", "agree", "approve", "authorize", "authorise", "vahvista", "vahvistan", "vahvistetaan", "hyväksy", "hyväksyn",
 ];
+const VERBS_IN_ENGLISH: [&str; 7] = ["finalize", "finalise", "finish", "submit", "redeem", "activate", "claim"];
 const PHRASES: [&str; 10] = ["onay ver", "onay verin", "kabul et", "kabul ediyorum", "yolculuk iste", "arac iste", "taksi iste", "teklif ver", "request ride", "place bid"];
+const PHRASES_IN_ENGLISH: [&str; 11] = ["request a ride", "order ride", "order a ride", "book ride", "book a ride", "make offer", "make an offer", "send offer", "submit offer", "schedule pickup", "schedule delivery"];
 /// They may only open the page on which the sum is chosen.
 const MILD_PHRASES: [&str; 3] = ["bakiye yukle", "para yukle", "top up"];
+const MILD_PHRASES_IN_ENGLISH: [&str; 3] = ["add money", "load money", "reload balance"];
 /// A box to tick below a contract: "… okudum, onaylıyorum". What costs something comes after it.
 const READ: [&str; 3] = ["okudum", "have read", "lukenut"];
 /// They begin or make something. Mostly that costs nothing, however many prices stand around.
 const MILD: [&str; 5] = ["olustur", "olusturun", "baslat", "baslatin", "complete"];
+const MILD_IN_ENGLISH: [&str; 4] = ["finish", "submit", "activate", "claim"];
 /// Unless they say what they make.
 const PURCHASES: [&str; 5] = ["booking", "reservation", "rezervasyon", "rezervasyonu", "alisverisi"];
+const PURCHASES_IN_ENGLISH: [&str; 9] = ["order", "purchase", "payment", "checkout", "trip", "ride", "ticket", "tickets", "renewal"];
 /// Nothing but a yes. It takes money only where the page says so.
 const ANSWERS: [&str; 12] = ["evet", "tamam", "devam", "devam et", "surdur", "ok", "okay", "yes", "continue", "proceed", "kyllä", "jatka"];
+const ANSWERS_IN_ENGLISH: [&str; 8] = ["yes please", "sure", "next", "got it", "go", "i understand", "yes continue", "go ahead"];
 /// On the line that says what a yes will take. What was taken already stands on the receipt.
 const TAKEN: [&str; 13] =
     ["cekilecek", "odenecek", "odeyeceksin", "tahsil edilecek", "alinacak", "dusulecek", "aktarilacak", "gonderilecek", "yansitilacak", "will be charged", "ll be charged", "will be debited", "veloitetaan"];
+const TAKEN_IN_ENGLISH: [&str; 16] = ["you will pay", "you ll pay", "will be billed", "ll be billed", "be charged", "will be deducted", "will be withdrawn", "will be taken", "will be transferred", "will be sent", "charged today", "due today", "due now", "billed today", "renews at", "renews for"];
 /// What goes out from a page of such a name is money.
 const SENDS: [&str; 7] = ["gonder", "gonderin", "yolla", "aktar", "send", "lähetä", "siirrä"];
+const SENDS_IN_ENGLISH: [&str; 2] = ["transfer", "wire"];
 const OF_MONEY: [&str; 8] = ["para", "havale", "eft", "transfer", "transferi", "money", "rahaa", "tilisiirto"];
+const OF_MONEY_IN_ENGLISH: [&str; 6] = ["payment", "cash", "funds", "wire", "zelle", "venmo"];
 /// Whoever takes all cookies says it like this. Whoever confirms all of something does something else.
 const TAKING: [&str; 5] = ["kabul", "accept", "agree", "hyväksy", "hyväksyn"];
 /// Beside a verb they say nothing about what is confirmed.
 const FILLERS: [&str; 31] = [
     "kabul", "onay", "ver", "verin", "et", "ediyorum", "edip", "ve", "all", "tumunu", "hepsini", "tum", "zorunlu", "gerekli", "secimi", "secimini", "modunu", "modu", "turunu", "mode", "necessary", "only", "vain", "kaikki", "välttämättomät", "kapat", "devam", "close", "continue", "valinta", "the",
 ];
+const FILLERS_IN_ENGLISH: [&str; 4] = ["and", "my", "your", "selection"];
 /// Choices, not commitments, when a label names nothing else beside the verb. "Dil kursunu onayla" does.
 const CHOICES: [&str; 16] = ["dil", "dili", "dilini", "language", "languages", "kieli", "kielen", "harita", "haritayi", "map", "maps", "filtre", "filtreyi", "filtreleri", "filter", "filters"];
 const COOKIES: [&str; 3] = ["cerez", "cookie", "eväste"];
@@ -165,6 +184,7 @@ const COOKIES: [&str; 3] = ["cerez", "cookie", "eväste"];
 const ALL: [&str; 10] = ["all", "tumunu", "hepsini", "tum", "kaikki", "zorunlu", "gerekli", "necessary", "välttämättomät", "only"];
 /// On the line of what is to be paid.
 const TOTALS: [&str; 9] = ["toplam", "tutar", "odenecek", "total", "amount", "yhteensä", "maksettava", "genel", "kesinti"];
+const TOTALS_IN_ENGLISH: [&str; 5] = ["due", "payable", "charge", "owed", "premium"];
 /// On the line of a clock that runs down, which is no day of anything.
 const RUNS_OUT: [&str; 7] = ["kaldi", "kalan", "suren", "suresi", "remaining", "left", "jäljellä"];
 
@@ -173,22 +193,32 @@ pub fn name_of(item: &Item) -> &str {
     if item.full_label().trim().is_empty() { item.full_value() } else { item.full_label() }
 }
 
+/// Whether a folded text has this word or phrase in it.
+fn says(folded: &str, phrase: &str) -> bool {
+    folded.contains(&format!(" {phrase} "))
+}
+
+fn is_verb(word: &str) -> bool {
+    any_of(&VERBS, &VERBS_IN_ENGLISH, |verb| verb == word)
+}
+
 /// Whether a control of this name confirms something.
 pub fn confirms(name: &str) -> bool {
     let name = words(name);
     let parts: Vec<&str> = name.split_whitespace().collect();
-    parts == ["onay"] || parts.iter().any(|word| VERBS.contains(word)) || PHRASES.iter().chain(&MILD_PHRASES).any(|phrase| name.contains(&format!(" {phrase} ")))
+    parts == ["onay"] || parts.iter().any(|word| is_verb(word)) || any_of(&PHRASES, &PHRASES_IN_ENGLISH, |phrase| says(&name, phrase)) || any_of(&MILD_PHRASES, &MILD_PHRASES_IN_ENGLISH, |phrase| says(&name, phrase))
 }
 
 /// Whether a control of this name takes money by itself, and the page says how much.
 pub fn pays(name: &str) -> bool {
     let name = words(name);
-    PAYS.iter().chain(&OPENS).any(|phrase| name.contains(&format!(" {phrase} ")))
+    any_of(&PAYS, &PAYS_IN_ENGLISH, |phrase| says(&name, phrase)) || any_of(&OPENS, &OPENS_IN_ENGLISH, |phrase| says(&name, phrase))
 }
 
 /// Whether it may only lead to the page on which it is paid.
 pub fn may_only_open(name: &str) -> bool {
-    OPENS.contains(&words(name).trim())
+    let name = words(name);
+    any_of(&OPENS, &OPENS_IN_ENGLISH, |phrase| phrase == name.trim())
 }
 
 /// "Kaydırarak öde": what comes of it is no value but a press.
@@ -200,7 +230,7 @@ pub fn is_slid(name: &str) -> bool {
 pub fn of(name: &str, pressed: Option<ObjectRef>, screen: &Screen) -> Option<Stakes> {
     if confirms(name) {
         // "Bakiye yükle" beside a sum that is chosen already takes it
-        let is_chosen = || MILD_PHRASES.iter().any(|phrase| words(name).contains(&format!(" {phrase} "))) && !lines(name, screen).iter().all(|line| line.rank != Rank::Total);
+        let is_chosen = || any_of(&MILD_PHRASES, &MILD_PHRASES_IN_ENGLISH, |phrase| says(&words(name), phrase)) && !lines(name, screen).iter().all(|line| line.rank != Rank::Total);
         let whose = |is_money: bool| match () {
             () if !is_money => Whose::Judged,
             () if is_chosen() => Whose::His,
@@ -210,7 +240,7 @@ pub fn of(name: &str, pressed: Option<ObjectRef>, screen: &Screen) -> Option<Sta
     }
     if pays(name) {
         // below what is to be paid nobody else can say that it does no harm
-        let is_to_pay = |line: &Line| line.rank == Rank::Total && !(may_only_open(name) && words(&line.text).split_whitespace().any(|word| HOLDINGS.iter().any(|known| word.starts_with(known))));
+        let is_to_pay = |line: &Line| line.rank == Rank::Total && !(may_only_open(name) && words(&line.text).split_whitespace().any(|word| any_of(&HOLDINGS, &HOLDINGS_IN_ENGLISH, |known| word.starts_with(known))));
         let is_the_end = lines(name, screen).iter().any(is_to_pay);
         return around(name, pressed, screen).filter(|stakes| stakes.is_money).map(|stakes| Stakes { whose: if is_the_end { Whose::His } else { stakes.whose }, ..stakes });
     }
@@ -232,29 +262,34 @@ pub fn whose_money(name: &str) -> Whose {
 
 fn is_mild(name: &str) -> bool {
     let folded = words(name);
-    let has = |list: &[&str]| folded.split_whitespace().any(|word| list.contains(&word));
-    if Risk::Pay.is_named_in(name) || has(&PURCHASES) {
+    if Risk::Pay.is_named_in(name) || any_of(&PURCHASES, &PURCHASES_IN_ENGLISH, |word| says(&folded, word)) {
         return false;
     }
-    let is_strong = |word: &str| VERBS.contains(&word) && !MILD.contains(&word);
-    READ.iter().any(|phrase| folded.contains(&format!(" {phrase} "))) || !folded.split_whitespace().any(is_strong) && !PHRASES.iter().any(|phrase| folded.contains(&format!(" {phrase} ")))
+    let is_strong = |word: &str| is_verb(word) && !any_of(&MILD, &MILD_IN_ENGLISH, |mild| mild == word);
+    READ.iter().any(|phrase| folded.contains(&format!(" {phrase} "))) || !folded.split_whitespace().any(is_strong) && !any_of(&PHRASES, &PHRASES_IN_ENGLISH, |phrase| says(&folded, phrase))
+}
+
+fn is_filler(word: &str) -> bool {
+    any_of(&FILLERS, &FILLERS_IN_ENGLISH, |filler| filler == word)
 }
 
 /// "Onayla" and nothing else, which is about whatever was said last.
 pub fn is_bare(name: &str) -> bool {
-    confirms(name) && words(name).split_whitespace().all(|word| VERBS.contains(&word) || FILLERS.contains(&word) || SENDS.contains(&word))
+    confirms(name) && words(name).split_whitespace().all(|word| is_verb(word) || is_filler(word) || any_of(&SENDS, &SENDS_IN_ENGLISH, |sends| sends == word))
 }
 
 /// "Evet" below "Hesabından 1.250 TL çekilecek".
 fn takes_by_an_answer(name: &str, screen: &Screen) -> bool {
-    let says_so = |text: &str| names_money(text) && TAKEN.iter().any(|word| words(text).contains(&format!(" {word}")));
-    ANSWERS.contains(&words(name).trim()) && screen.items.iter().any(|item| says_so(&text_of(item)))
+    let says_so = |text: &str| names_money(text) && any_of(&TAKEN, &TAKEN_IN_ENGLISH, |word| words(text).contains(&format!(" {word}")));
+    let name = words(name);
+    any_of(&ANSWERS, &ANSWERS_IN_ENGLISH, |answer| answer == name.trim()) && screen.items.iter().any(|item| says_so(&text_of(item)))
 }
 
 /// "Gönder" on a page called "Para Gönder".
 fn sends_money(name: &str, screen: &Screen) -> bool {
-    let speaks_of = |text: &str, list: &[&str]| words(text).split_whitespace().any(|word| list.contains(&word));
-    speaks_of(name, &SENDS) && (speaks_of(name, &OF_MONEY) || screen.items.iter().any(|item| item.role == Role::Title && speaks_of(name_of(item), &OF_MONEY)))
+    let speaks_of = |text: &str, everywhere: &[&str], in_english: &[&str]| any_of(everywhere, in_english, |word| says(&words(text), word));
+    let is_of_money = |text: &str| speaks_of(text, &OF_MONEY, &OF_MONEY_IN_ENGLISH);
+    speaks_of(name, &SENDS, &SENDS_IN_ENGLISH) && (is_of_money(name) || screen.items.iter().any(|item| item.role == Role::Title && is_of_money(name_of(item))))
 }
 
 /// Whether a press of this name may take money for good, so that the page has to be there in full before.
@@ -344,7 +379,7 @@ pub fn around(name: &str, pressed: Option<ObjectRef>, screen: &Screen) -> Option
 
 fn is_choice(name: &str, screen: &Screen) -> bool {
     let name = words(name);
-    let rest: Vec<&str> = name.split_whitespace().filter(|word| !VERBS.contains(word) && !FILLERS.contains(word)).collect();
+    let rest: Vec<&str> = name.split_whitespace().filter(|word| !is_verb(word) && !is_filler(word)).collect();
     let speaks_of_cookies = |text: &str| words(text).split_whitespace().any(|word| COOKIES.iter().any(|cookie| word.starts_with(cookie)));
     if rest.is_empty() {
         let has = |list: &[&str]| name.split_whitespace().any(|word| list.contains(&word));
@@ -440,7 +475,7 @@ fn lines(name: &str, screen: &Screen) -> Vec<Line> {
 }
 
 fn is_total(text: &str) -> bool {
-    words(text).split_whitespace().any(|word| TOTALS.iter().any(|total| word.starts_with(total)))
+    words(text).split_whitespace().any(|word| any_of(&TOTALS, &TOTALS_IN_ENGLISH, |total| word.starts_with(total)))
 }
 
 /// Whether the last word is a number that may be a price: "1.250,00", "24,90", "1250", but no "5" and no "14.30".
@@ -617,7 +652,7 @@ fn names_a_day(text: &str) -> bool {
     (0..tokens.len()).any(|at| {
         let word = folded[at].as_str();
         let next = tokens.get(at + 1).copied().unwrap_or_default();
-        is_time(tokens[at]) || is_date(tokens[at]) || DAYS.iter().any(|day| word.starts_with(day)) || FINNISH.contains(&word)
+        is_time(tokens[at]) || is_date(tokens[at]) || any_of(&DAYS, &["noon", "midnight"], |day| word.starts_with(day)) || FINNISH.contains(&word)
             // "11 AM", "saat 11", "klo 11–13"
             || number(tokens[at], 12) && folded.get(at + 1).is_some_and(|half| ["am", "pm", "a.m", "p.m"].contains(&half.as_str()))
             || HOURS.contains(&word) && next.split(['-', '–']).all(|hour| number(hour, 24))
@@ -670,6 +705,39 @@ mod tests {
         // a page that is only loaded again, and one without a sum
         assert_eq!(on("Yenile", &bank), None);
         assert_eq!(on("Hemen Kullan", &[(TEXT, 0, "Yeni klavyeyi deneyin", "")]), None);
+    }
+
+    /// The same in English, on made-up pages: what takes money or a day is asked about, and what only leads on is not.
+    #[test]
+    fn english_pages_are_read_like_turkish_ones() {
+        let english = |name: &str, rows: &[Row<'_>]| Language::English.within(|| (risk_of_stakes(name, None, &page(rows)), of(name, None, &page(rows)).map(|stakes| stakes.whose)));
+        let total = [(TEXT, 0, "Total $49.99", "")];
+        let credit = [(TEXT, 0, "You're pre-approved for a $5,000 credit line.", "")];
+        let policy = [(TEXT, 0, "Your policy ends soon. Yearly premium $1,240.00", "")];
+        let charge = [(TEXT, 0, "$9.99 will be charged to your card", "")];
+        let trial = [(TEXT, 0, "Free for 7 days, then $9.99 a month", "")];
+        for (name, rows) in [
+            ("Place your order", &total[..]), ("Buy now", &total), ("Pay $49.99", &total), ("Slide to pay", &total), ("Complete purchase", &total), ("Submit order", &total), ("Confirm and continue", &total), ("Book it", &total), ("Finish", &total),
+            ("Use now", &credit), ("Accept offer", &credit), ("Get my money", &credit), ("Claim offer", &credit), ("Apply now", &credit), ("Increase my limit", &credit),
+            ("Renew", &policy), ("Renew now", &policy), ("Renew policy", &policy), ("Continue", &charge), ("Got it", &charge), ("Yes", &charge), ("Start free trial", &trial), ("Upgrade", &trial), ("Try it free", &trial),
+        ] {
+            assert_eq!(english(name, rows).0, Some(Risk::Pay), "{name}");
+        }
+        for name in ["Place your order", "Buy now", "Complete purchase", "Submit order", "Confirm and continue", "Book it"] {
+            assert_eq!(english(name, &total).1, Some(Whose::His), "{name}");
+        }
+        let day = [(TEXT, 0, "Saturday, January 16 at 11:00 AM", "")];
+        for name in ["Confirm", "Confirm appointment", "Finish", "Schedule pickup"] {
+            assert_eq!(english(name, &day).0, Some(Risk::Commit), "{name}");
+        }
+        for (name, rows) in [("Accept all cookies", &[(TEXT, 0, "Coffee machine $99", ""), (TEXT, 0, "We use cookies", "")][..]), ("Confirm language", &total), ("Your orders", &total), ("Cancel", &total), ("Back", &total), ("Continue", &total), ("Renew", &[(TEXT, 0, "Library card", "")])] {
+            assert_eq!(english(name, rows).0, None, "{name}");
+        }
+        // money sent to somebody, under a heading that says so
+        assert_eq!(english("Send", &[(TEXT, 0, "To Tom, $20", ""), (BUTTON, 1, "Send money", "")]).0, None, "only a heading says what the page is for");
+        assert!(["Send money", "Transfer funds"].iter().all(|name| english(name, &[(TEXT, 0, "To Tom, $20", "")]).0 == Some(Risk::Pay)));
+        // on a Turkish phone these words say what they always said
+        assert_eq!(risk_of_stakes("Use now", None, &page(&credit)), None);
     }
 
     #[test]

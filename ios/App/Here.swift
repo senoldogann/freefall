@@ -76,6 +76,8 @@ final class Here {
     }
 
     private struct Request: Encodable {
+        /// In it he is answered, and whoever thinks is told of it.
+        let language = Language.now.rawValue
         let id: String
         let words: String
         let is_called: Bool
@@ -178,6 +180,7 @@ final class Here {
     // MARK: while he speaks
 
     private struct Hearing: Encodable {
+        let language = Language.now.rawValue
         let words: String
         let mode: TrustMode
         let looked_ms: Int?
@@ -279,7 +282,7 @@ final class Here {
     /// What is planned on this phone, after what nobody started in its time was written down. Nil if the book is shut.
     func plans() -> KeptPlans? {
         openBook()
-        let page = Self.told { tell, context in freefall_here_plans(WireSettings.local(.now), tell, context) }
+        let page = Self.told { tell, context in freefall_here_plans(WireSettings.local(.now), Language.now.rawValue, tell, context) }
         return page.flatMap { try? JSONDecoder().decode(KeptPlans.self, from: Data($0.utf8)) }
     }
 
@@ -293,7 +296,7 @@ final class Here {
     func waiting() -> Job? {
         guard request == nil else { return nil }
         openBook()
-        let line = Self.told { tell, context in freefall_here_waiting(WireSettings.local(.now), tell, context) }
+        let line = Self.told { tell, context in freefall_here_waiting(WireSettings.local(.now), Language.now.rawValue, tell, context) }
         return line.flatMap { try? JSONDecoder().decode(FromMac.self, from: Data($0.utf8)) }?.job
     }
 
@@ -318,7 +321,7 @@ final class Here {
         let before = learning
         let mine = Task.detached { () -> String? in
             _ = await before?.value
-            return Self.told { tell, context in freefall_here_correct(correction, tell, context) }
+            return Self.told { tell, context in freefall_here_correct(correction, Language.now.rawValue, tell, context) }
         }
         learning = mine
         return await mine.value.flatMap { try? JSONDecoder().decode(FromMac.self, from: Data($0.utf8)) }
