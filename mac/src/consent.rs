@@ -127,10 +127,12 @@ pub fn for_owner(question: &Question) -> Inquiry {
         Risk::Commit => (both("Bunu böyle onaylayayım mı?", "Should I confirm it like this?"), both("Onayla", "Confirm")),
     };
     let place = [question.page, question.app].into_iter().filter(|name| !name.is_empty()).collect::<Vec<_>>().join(", ");
-    let content = question.written.last().map(String::as_str).filter(|_| question.risk == Risk::Send).unwrap_or(question.control);
-    let content = match question.page_says {
-        Some(given) => format!("{content} · {given}"),
-        None => content.to_owned(),
+    let written = question.written.last().map(String::as_str).filter(|_| question.risk == Risk::Send);
+    let is_there = |text: &&str| !text.trim().is_empty();
+    let content = match (written.into_iter().chain([question.control]).find(is_there), question.page_says.filter(is_there)) {
+        (Some(name), Some(given)) => format!("{name} · {given}"),
+        (Some(text), None) | (None, Some(text)) => text.to_owned(),
+        (None, None) => both("Adını okuyamadığım bir düğme", "A button whose name I can't read").into(),
     };
     Inquiry { question: what.into(), place, content, yes: yes.into(), vault: None }
 }
@@ -334,6 +336,43 @@ mod tests {
         let is_to_somebody = |risk: Risk| TO_SOMEBODY.iter().any(|yes| yes.now() == for_owner(&Question { risk, ..question.clone() }).yes);
         let is_right = || is_to_somebody(Risk::Send) && is_to_somebody(Risk::Call) && !is_to_somebody(Risk::Pay) && !is_to_somebody(Risk::Publish);
         assert!(is_right() && Language::English.within(is_right));
+    }
+
+    #[test]
+    fn cards_explain_an_unreadable_button_in_both_languages() {
+        let question = Question { risk: Risk::Send, times: 0, owner: "sample", people: &[], part: "", app: "Safari", page: "", control: "", written: &[], trail: &[], page_says: None, is_his: false };
+        for (language, wording) in [
+            (Language::Turkish, "Adını okuyamadığım bir düğme"),
+            (Language::English, "A button whose name I can't read"),
+        ] {
+            for control in ["", "  "] {
+                let card = language.within(|| for_owner(&Question { control, ..question.clone() }));
+                assert_eq!(card.content, wording);
+                assert_eq!(card.place, "Safari");
+                let old = Inquiry { content: control.into(), ..card.clone() };
+                assert_ne!(card.id(), old.id());
+            }
+            let card = language.within(|| for_owner(&Question { page_says: Some(""), ..question.clone() }));
+            assert_eq!(card.content, wording);
+        }
+    }
+
+    #[test]
+    fn a_named_button_on_a_card_is_unchanged() {
+        let question = Question { risk: Risk::Send, times: 0, owner: "sample", people: &[], part: "", app: "Safari", page: "Sample", control: "Example", written: &[], trail: &[], page_says: None, is_his: false };
+        let empty = [String::new()];
+        let text = ["Sample text".to_owned()];
+        for (language, title, yes) in [
+            (Language::Turkish, "Göndereyim mi?", "Gönder"),
+            (Language::English, "Should I send it?", "Send"),
+        ] {
+            for (written, expected) in [(question.written, "Example"), (&empty[..], "Example"), (&text[..], "Sample text")] {
+                let card = language.within(|| for_owner(&Question { written, ..question.clone() }));
+                assert_eq!(card, Inquiry { question: title.into(), place: "Sample, Safari".into(), content: expected.into(), yes: yes.into(), vault: None });
+            }
+            let card = language.within(|| for_owner(&Question { page_says: Some("Sample detail"), ..question.clone() }));
+            assert_eq!(card, Inquiry { question: title.into(), place: "Sample, Safari".into(), content: "Example · Sample detail".into(), yes: yes.into(), vault: None });
+        }
     }
 
     #[test]
