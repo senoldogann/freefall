@@ -245,6 +245,8 @@ final class Assistant {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
                     self?.locked = isLocked ? .now : nil
+                    // iOS may have started the app before anybody had unlocked the phone, and until then the Keychain says nothing
+                    if !isLocked { self?.mind.look() }
                     // whoever finds the locked phone must not agree to what its owner was asked
                     if isLocked, let self, self.isAskedHere, self.phase == .asking { self.answer(false) }
                     self?.link.send(.note("iOS says that it is \(isLocked ? "about to be locked" : "open"), its lock state is \(LockState.raw.map(String.init) ?? "not told")"))
