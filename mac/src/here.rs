@@ -5,6 +5,7 @@
 pub mod plans;
 pub mod speaking;
 
+use std::cell::Cell;
 use std::collections::VecDeque;
 use std::time::Duration;
 
@@ -51,6 +52,8 @@ pub struct Wish<'a> {
     pub seen: Option<speaking::Seen>,
     /// What he said last and what he heard, if that was just now: "oraya" and "ona da yaz" are about it.
     pub before: Option<(String, String)>,
+    /// Whoever thinks heard that himself, and the pages of it (`Minds::heard`).
+    pub is_following: bool,
     /// He answers the card of the job with this id: which card, and yes or no.
     pub answer: Option<(String, bool)>,
 }
@@ -87,12 +90,14 @@ pub struct Minds<'m, 'j, M> {
     pub listener: Option<&'j mut M>,
     /// One for the whole request.
     pub web: Option<Web>,
+    /// Takes whoever has thought about a request to its end, for the next one. Nobody who did a part of a job: it is not what he talks about.
+    pub heard: Option<&'j mut Option<M>>,
 }
 
 impl<'m, 'j, M> Minds<'m, 'j, M> {
     /// Nobody judges and nothing is looked up, as in a test or an app without a key.
     pub fn alone(mind: &'m mut dyn FnMut() -> Option<M>) -> Self {
-        Self { mind, judge: None, listener: None, web: None }
+        Self { mind, judge: None, listener: None, web: None, heard: None }
     }
 }
 
@@ -177,7 +182,7 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
     let (sender, pump) = BridgeSender::new();
     let (stop, stopped) = watch::channel(false);
     let mut app = App {
-        id: standing.clone().unwrap_or_else(|| wish.id.to_owned()), request_id: wish.id, words, earlier: wish.before.as_ref().filter(|_| task.is_none()).map(|(words, answer)| prompt::before(words, answer)).unwrap_or_default(), mode, catalog, minds, page, jobs, lasting, plans,
+        id: standing.clone().unwrap_or_else(|| wish.id.to_owned()), request_id: wish.id, words, earlier: wish.before.as_ref().filter(|_| task.is_none()).map(|(words, answer)| prompt::before(words, answer)).unwrap_or_default(), is_following: wish.is_following && task.is_none(), has_thought: false, mode, catalog, minds, page, jobs, lasting, plans,
         incoming, outgoing, clock, begun, sender, pump, stop, stopped,
         is_heard: true, mind: None, last_app: String::new(), was_told_locked: false, terminal: None, result: None, pending: VecDeque::new(),
     };
@@ -203,6 +208,12 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
             return ToApp::Failed { text: BROKE_OFF.into() };
         }
         return app.run_job().await;
+    }
+    // his next words are not about a plan that he has started
+    let is_talk = task.is_none() && matches!(outcome, Ok(Outcome::Done(_) | Outcome::Answer(_) | Outcome::Failed(_)));
+    // where nothing had to be thought about, a new one has not even heard which apps there are
+    if is_talk && app.is_heard && (app.has_thought || wish.is_following) && let Some(heard) = app.minds.heard.as_deref_mut() {
+        *heard = app.mind.take();
     }
     let last = told(outcome);
     let ended = match &last {
@@ -454,6 +465,10 @@ struct App<'a, 'm, 'j, M: Mind> {
     page: Option<&'a speaking::Seen>,
     /// What he may be going on about. A part of a job is not about it.
     earlier: String,
+    /// Whether whoever thinks has heard that himself.
+    is_following: bool,
+    /// Whether anybody had to think about what was done last.
+    has_thought: bool,
     jobs: &'a mut dyn Keep,
     lasting: Lasting,
     plans: Option<&'a mut Plans>,
@@ -548,7 +563,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
             Scope::Part(number) | Scope::Proof(number) => Some(number),
         };
         let is_shut = matches!(scope, Scope::Proof(_));
-        let App { id, request_id, words, earlier, mode, catalog, jobs, lasting, plans, incoming, outgoing, clock, begun: _, sender, pump, stop, stopped, is_heard, mind, minds, page, pending, .. } = self;
+        let App { id, request_id, words, earlier, is_following, has_thought, mode, catalog, jobs, lasting, plans, incoming, outgoing, clock, begun: _, sender, pump, stop, stopped, is_heard, mind, minds, page, pending, .. } = self;
         let (id, request_id, words) = (id.as_str(), *request_id, words.as_str());
         let effective = if is_called { *mode } else { Mode::Ask };
         let catalog: &Catalog = catalog;
@@ -581,7 +596,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
         // only Claude has shown that it can judge, so the owner decides himself; a part asks on the card of the job
         let owner = plain.then_some(ask);
         let task = Task {
-            request, words, plans: plans.as_deref_mut().unwrap_or(&mut nowhere), layouts: &mut layouts, facts: Vec::new(), is_called, before: before.to_owned(), way: String::new(), atlas: &Atlas::default(), told: &mut heard, his: Vec::new(), is_following: false,
+            request, words, plans: plans.as_deref_mut().unwrap_or(&mut nowhere), layouts: &mut layouts, facts: Vec::new(), is_called, before: before.to_owned(), way: String::new(), atlas: &Atlas::default(), told: &mut heard, his: Vec::new(), is_following: plain && *is_following,
             known,
             limits: Limits { may_change: proof.is_none(), apps: None },
             consent: Consent { mode: effective, judge, owner },
@@ -590,6 +605,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
         let brain = mind.as_mut().expect("a mind was made before the agent runs");
         let mut asked = Asked { question: None, at: Duration::ZERO };
         let mut open_order: Option<(String, OrderReply)> = None;
+        let thoughts = Cell::new(0);
         let outcome = {
             let work = async {
                 if plain && device.is_locked().await? {
@@ -606,7 +622,10 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
                             }
                             None => Start::Blank,
                         };
-                        Agent::run(&mut device, brain, catalog, task, start, &notify).await.map(|report| report.outcome)
+                        Agent::run(&mut device, brain, catalog, task, start, &notify).await.map(|report| {
+                            thoughts.set(report.thoughts);
+                            report.outcome
+                        })
                     }
                 }
             };
@@ -661,6 +680,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
             _ = let_go.call(BridgeOp::LetGo) => {}
             (number, op) = pump.next() => tell(ToApp::Bridge { id: number, op }),
         }
+        *has_thought = thoughts.get() > 0;
         outcome
     }
 

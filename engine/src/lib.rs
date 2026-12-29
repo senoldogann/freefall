@@ -195,6 +195,14 @@ fn is_here(address: &str) -> bool {
     address.strip_prefix("http://127.0.0.1:").is_some_and(|rest| rest.split_once('/').map_or(rest, |(port, _)| port).parse::<u16>().is_ok())
 }
 
+/// Whoever thinks for a request, and with a key also who made him.
+struct Thinking {
+    mind: Watched,
+    thinkers: Option<Thinkers>,
+    /// He has thought about the last request, too.
+    is_following: bool,
+}
+
 /// The made-up model of a test.
 fn rehearsed(address: &str) -> Option<Brain> {
     is_here(address).then(|| {
@@ -203,20 +211,27 @@ fn rehearsed(address: &str) -> Option<Brain> {
     })
 }
 
-/// Whoever thinks for this request, and with a key also who made him. `task` is what is to be done. `None` if it cannot be begun.
-fn mind(request: &Request, task: &str, catalog: &Catalog) -> Option<(Watched, Option<Thinkers>)> {
+/// `task` is what is to be done. `None` if it cannot be begun.
+fn mind(request: &Request, task: &str, catalog: &Catalog) -> Option<Thinking> {
     // a test that names a made-up model must never reach a real one
     if request.thinker.is_some() && request.rehearsed_model.is_some() {
         return None;
     }
+    // a plan that he starts is not what they were just talking about
+    if request.plan.is_some() {
+        thinkers::forget_talk();
+    }
+    if let Some((mind, thinkers)) = request.thinker.as_ref().and_then(|choice| Thinkers::who_heard(choice, clock())) {
+        return Some(Thinking { mind, thinkers: Some(thinkers), is_following: true });
+    }
     if let Some(thinkers) = request.thinker.as_ref().and_then(Thinkers::new) {
-        return Some((thinkers.mind(), Some(thinkers)));
+        return Some(Thinking { mind: thinkers.mind(), thinkers: Some(thinkers), is_following: false });
     }
     let brain = match &request.rehearsed_model {
         Some(address) => rehearsed(address),
         None => (request.is_called && here::known(task, request.mode, catalog).is_some()).then(|| Brain::Nobody { why: "nobody thinks on the phone yet".into() }),
     };
-    brain.map(|brain| (Watched::without_key(brain), None))
+    brain.map(|brain| Thinking { mind: Watched::without_key(brain), thinkers: None, is_following: false })
 }
 
 /// # Safety
@@ -271,6 +286,7 @@ fn take_in(package: &along::Package) -> Option<Vec<String>> {
 fn let_go() -> bool {
     catch_unwind(|| {
         *COMING.lock().unwrap_or_else(PoisonError::into_inner) = Gathering::new();
+        thinkers::forget_talk();
         let _book = book();
         let place = PLACE.lock().unwrap_or_else(PoisonError::into_inner);
         let Some((folder, _)) = place.as_ref() else { return false };
@@ -317,7 +333,7 @@ fn begin(request: Request, listener: Listener) -> bool {
     };
     let catalog = Catalog::new(request.apps.clone());
     let task = planned.as_ref().map_or(request.words.as_str(), |Started { task, .. }| task);
-    let Some((brain, thinkers)) = mind(&request, task, &catalog) else { return false };
+    let Some(Thinking { mind: brain, thinkers, is_following }) = mind(&request, task, &catalog) else { return false };
     let (say, mut incoming) = mpsc::unbounded_channel();
     let held = {
         let mut open = open();
@@ -348,13 +364,14 @@ fn begin(request: Request, listener: Listener) -> bool {
         let mut held = guard;
         // kept here, not inside the closure of the maker, so that whatever is left of him is dropped with the runtime entered
         let mut brain = Some(brain);
+        let mut heard = None;
         let last = catch_unwind(AssertUnwindSafe(|| {
             Some(thinkers::runtime()?.block_on(async {
                 let (outgoing, mut lines) = mpsc::unbounded_channel();
                 let started = plans.started.as_ref().map(|(_, started)| started);
                 let words = started.map_or(request.words.as_str(), |started| &started.words);
                 let planning = Planning { plans: plans.diary.as_mut().map(|diary| &mut diary.plans), task: started.map(|started| started.task.as_str()) };
-                let wish = Wish { id: &request.id, words, is_called: request.is_called, by_phrase: request.by_phrase, seen: seen(request.seen, request.seen_ms), before: request.before.map(|before| (before.words, before.answer)), answer: request.answer.map(|given| (given.about, given.is_given)) };
+                let wish = Wish { id: &request.id, words, is_called: request.is_called, by_phrase: request.by_phrase, seen: seen(request.seen, request.seen_ms), before: request.before.map(|before| (before.words, before.answer)), is_following, answer: request.answer.map(|given| (given.about, given.is_given)) };
                 let mut passing = Passing::default();
                 let shelf = match held.0.as_mut() {
                     Some(jobs) => Shelf { jobs: jobs as &mut dyn Keep, lasting: Lasting::Kept, planning },
@@ -369,7 +386,7 @@ fn begin(request: Request, listener: Listener) -> bool {
                 let mut maker = || brain.take().or_else(another);
                 let mut judge = thinkers.as_ref().and_then(Thinkers::judge);
                 let mut ear = thinkers.as_ref().map(Thinkers::listener);
-                let minds = Minds { mind: &mut maker, judge: judge.as_mut(), listener: ear.as_mut(), web: thinkers.as_ref().and_then(Thinkers::web) };
+                let minds = Minds { mind: &mut maker, judge: judge.as_mut(), listener: ear.as_mut(), web: thinkers.as_ref().and_then(Thinkers::web), heard: Some(&mut heard) };
                 // on the heap: the whole request, with what it keeps, does not fit on the stack of this thread
                 let mut work = Box::pin(here::carry_out(&wish, request.mode, &catalog, minds, shelf, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock));
                 let last = loop {
@@ -391,6 +408,9 @@ fn begin(request: Request, listener: Listener) -> bool {
         }
         // the book is back before the app may begin the next request with the last line
         drop(held);
+        if let Some((mind, thinkers)) = heard.zip(thinkers) {
+            thinkers.listen_on(mind, clock());
+        }
         // whoever hears the last line may begin the next request at once
         incoming.close();
         listener.end(last.as_ref());

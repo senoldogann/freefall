@@ -22,8 +22,10 @@ as fast as the Mac at home, and whoever has no Mac in between needs none that is
    3. What it does must last: the book (#221), jobs of several parts, then the ways of long requests, what it remembers, and what is planned for later. Until then the page says that these wait on the Mac, and "bunu unutma" is refused.
       On 2026-12-29 his own request, a sign-in at a bank and then a number from the page behind it, ended with "say the steps one by one": jobs of several parts were missing. Built the same night: a job
       that waits for him rests in the book and his "devam" begins it again, so nothing has to stay awake meanwhile. On the simulated phone with the real Claude 4 of 4 such sign-ins to the end, 13 to 15 s until
-      his turn and 3 to 4 s after it; what was learned on the Mac comes along when it leaves (tried on his phone). Open: the same on his phone; after iOS has ended the app the card is not shown again, though
-      "devam" still finds the job; plans.
+      his turn and 3 to 4 s after it; what was learned on the Mac comes along when it leaves (tried on his phone). If iOS ends the app meanwhile, the card is there again when he opens it. 47 long
+      requests written by others went through the phone's own agent for the first time (`real_life_without_a_mac`): 42 right. Two of the five wrong ones lacked what was said just before; since then whoever did
+      the last request hears the next one, for three minutes, as on the Mac. Two more: a first try to send that fails at the server is not repeated and he is not asked, because whoever judges says that it was
+      done already; the exam of the Mac never had a judge, so it did not show there. To be mended, with his word, because it is about consent. Open: all of it on his phone; plans.
    4. The way in by itself after a restart and after an update: the tunnel, the pairing (#157, #207), Apple's image (#161). After a restart without any Wi-Fi iOS opens no
       new way on mobile data: he switches airplane mode on for some seconds, and is told so.
    5. Twenty requests of his own from the log, done with the Mac switched off, beside the same ones with it: how many right, how long, what they cost.

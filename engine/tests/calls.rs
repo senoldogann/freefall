@@ -24,7 +24,7 @@ use freefall::core::screen::Screen;
 use freefall::jobs;
 use freefall::seal::Seal;
 use freefall::store::{Jobs, Keep};
-use freefall_engine::{freefall_here_begin, freefall_here_hear, freefall_here_waiting, freefall_here_key, freefall_here_open};
+use freefall_engine::{freefall_here_begin, freefall_here_hear, freefall_here_key, freefall_here_learned, freefall_here_open, freefall_here_waiting};
 use serde_json::{Value, json};
 
 const KEY: &str = "invented-key-for-the-last-line";
@@ -409,5 +409,30 @@ fn a_made_up_model_does_every_part_too() {
     assert!(open(&folder));
     let seen = run(&rehearsed_for("made-up", WORDS, server.port), |_| {});
     assert_eq!((only_last(&seen)["type"].as_str(), server.count()), (Some("done"), 3), "{seen:?}");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn whoever_did_the_last_request_hears_the_next_one() {
+    const FIRST_WORDS: &str = "Safari'deki sayfada kim yazmış";
+    const NEXT_WORDS: &str = "ona ne cevap vermişler";
+    let _serial = one_at_a_time();
+    let folder = folder();
+    let server = Server::new(vec![says("answer \"Bir öğretmen.\""), says("answer \"Teşekkür etmişler.\""), says("answer \"Bilmiyorum.\"")]);
+    assert!(open(&folder) && keep_key());
+    for (id, words) in [("first", FIRST_WORDS), ("next", NEXT_WORDS)] {
+        let seen = run(&request_for(id, words, server.port), |_| {});
+        assert_eq!(only_last(&seen)["type"], "answer", "{seen:?}");
+    }
+    // whatever was talked about is gone with everything else that he wants forgotten
+    let (told, lines) = channel::<String>();
+    let line = CString::new(r#"{"type":"let_go"}"#).expect("no zero");
+    // SAFETY: both live until this returns, and it tells before that.
+    assert!(unsafe { freefall_here_learned(line.as_ptr(), tell, std::ptr::from_ref(&told).cast_mut().cast()) } && lines.recv().is_ok());
+    let seen = run(&request_for("after", NEXT_WORDS, server.port), |_| {});
+    assert_eq!(only_last(&seen)["type"], "answer", "{seen:?}");
+    let asked = server.asked.lock().expect("the list").clone();
+    assert!(asked[1].contains(FIRST_WORDS) && asked[1].contains("Bir öğretmen.") && asked[1].contains(NEXT_WORDS), "{}", asked[1]);
+    assert!(!asked[2].contains(FIRST_WORDS) && !asked[2].contains("Bir öğretmen."), "{}", asked[2]);
     let _ = std::fs::remove_dir_all(&folder);
 }
