@@ -675,3 +675,132 @@ fn a_search_that_cannot_be_done_is_explained_without_another_thought() {
     }
     assert!(!String::from_utf8_lossy(&log.0.lock().expect("the log")).contains(KEY));
 }
+
+#[test]
+fn a_streaming_thought_and_a_search_fit_together_in_fifty_cents() {
+    let _serial = one_at_a_time();
+    let folder = folder();
+    let disk = folder.clone();
+    let (release, wait) = channel::<()>();
+    let (release, wait) = (Mutex::new(Some(release)), Arc::new(Mutex::new(Some(wait))));
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+    let (port, asked) = (listener.local_addr().expect("an address").port(), Arc::new(Mutex::new(Vec::new())));
+    let heard = asked.clone();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let mut stream = stream.expect("a caller");
+            let Some(question) = read(&mut stream) else { continue };
+            let is_search = question.head.starts_with("POST /v1/responses ");
+            heard.lock().expect("the list").push(question);
+            if is_search {
+                // Both the open thought hold and the search hold are on disk together, within 50 cents.
+                assert!(spent(&disk) > 350_000_000, "spent={}", spent(&disk));
+                if let Some(release) = release.lock().expect("release").take() {
+                    let _ = release.send(());
+                }
+                let body = json!({
+                    "status": "completed",
+                    "output": [{ "type": "message", "role": "assistant", "content": [{
+                        "type": "output_text", "text": "Maç yarın.", "annotations": [{ "type": "url_citation", "uncited": true, "title": "Fikstür", "url": "https://example.org/mac" }]
+                    }] }],
+                    "usage": { "cost": 0.008, "server_tool_use_details": { "web_search_requests": 1 } }
+                }).to_string();
+                drop(stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()));
+            } else {
+                let wait = wait.clone();
+                std::thread::spawn(move || {
+                    let first = json!({ "choices": [{ "delta": { "content": "web \"=\"\n" } }], "usage": null });
+                    let _ = stream.write_all(format!("{HEAD}data: {first}\n\n").as_bytes());
+                    let _ = stream.flush();
+                    if let Some(wait) = wait.lock().expect("wait").take() {
+                        let _ = wait.recv_timeout(Duration::from_secs(10));
+                    }
+                    let last = json!({ "choices": [], "usage": { "cost": 0.002 } });
+                    let _ = stream.write_all(format!("data: {last}\n\ndata: [DONE]\n\n").as_bytes());
+                });
+            }
+        }
+    });
+    assert!(open(&folder) && keep("openrouter", KEY));
+    assert_eq!(
+        last(done(&request("stream-search", "Sonraki maç ne zaman", thinker("openrouter", "deepseek/deepseek-v4.1-flash", port)))),
+        said("answer", "Maç yarın.")
+    );
+    assert_eq!(settled(&folder, 10_000_000), 10_000_000);
+    let asked = asked.lock().expect("the list");
+    assert_eq!(asked.len(), 2);
+    assert_eq!(asked[1].body["tools"][0]["parameters"]["engine"], "exa");
+    assert_eq!(asked[1].body["reasoning"]["effort"], "low");
+}
+
+#[test]
+fn openai_searches_once_and_counts_mini_block_and_private_decline() {
+    let _serial = one_at_a_time();
+    let folder = folder();
+    let server = Server::new(|question| {
+        if question.head.starts_with("POST /v1/responses ") {
+            let body = json!({
+                "status": "completed",
+                "output": [
+                    { "type": "web_search_call", "status": "completed", "action": { "type": "search" } },
+                    { "type": "message", "role": "assistant", "content": [{
+                        "type": "output_text", "text": "Dolar 42 lira. ([tcmb](https://tcmb.gov.tr))", "annotations": [
+                            { "type": "url_citation", "title": "TCMB", "url": "https://tcmb.gov.tr" }
+                        ]
+                    }] }
+                ],
+                "usage": { "input_tokens": 500, "output_tokens": 50, "total_tokens": 550 }
+            }).to_string();
+            return Play::Says(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()));
+        }
+        other_says("web \"=\"", &json!({ "prompt_tokens": 1_000, "completion_tokens": 50 }))
+    });
+    assert!(open(&folder) && keep("openai", KEY));
+    assert_eq!(last(done(&request("oai", "Dolar bugün kaç lira?", thinker("openai", "gpt-4.1-mini", server.port)))), said("answer", "Dolar 42 lira."));
+    let thought_cost = 1_000 * 4_000 + 50 * 20_000;
+    let search_cost = 8_000 * 4_000 + 50 * 20_000 + 10_000_000;
+    assert_eq!(settled(&folder, thought_cost + search_cost), thought_cost + search_cost);
+
+    // Private question declined by the searcher (`-`) without searching: no search fee is counted.
+    let second = self::folder();
+    let server = Server::new(|question| {
+        if question.head.starts_with("POST /v1/responses ") {
+            let body = json!({
+                "status": "completed",
+                "output": [{ "type": "message", "role": "assistant", "content": [{ "type": "output_text", "text": "-", "annotations": [] }] }],
+                "usage": { "cost": 0.001, "input_tokens": 200, "output_tokens": 5 }
+            }).to_string();
+            return Play::Says(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()));
+        }
+        other_says("web \"=\"", &json!({ "cost": 0.002 }))
+    });
+    assert!(open(&second) && keep("openrouter", KEY));
+    let (kind, text) = last(done(&request("priv", WORDS, thinker("openrouter", "deepseek/deepseek-v4.1-flash", server.port))));
+    assert_eq!((kind.as_str(), text.contains("kişisel")), ("failed", true), "{text}");
+    assert_eq!(settled(&second, 3_000_000), 3_000_000);
+}
+
+#[test]
+fn search_respects_automatic_model_refusal_and_request_limit() {
+    let _serial = one_at_a_time();
+    for (provider, model) in [("openrouter", "deepseek/deepseek-v4.1-flash:online"), ("openrouter", "perplexity/sonar"), ("openai", "gpt-5-search-api")] {
+        let folder = folder();
+        let server = Server::new(|_| other_says("web \"=\"", &json!({ "cost": 0.002, "prompt_tokens": 1_000, "completion_tokens": 100 })));
+        assert!(open(&folder) && keep(provider, KEY));
+        let (kind, text) = last(done(&request("auto", "Sonraki maç ne zaman", thinker(provider, model, server.port))));
+        assert_eq!(kind, "failed");
+        assert!(text.contains("soruyu görmeden"), "{provider}/{model}: {text}");
+        assert_eq!(server.count(), 1, "no search request went out");
+    }
+
+    // Request limit leaves room for the first thought, but not for holding a search afterwards.
+    let folder = folder();
+    let server = Server::new(|_| other_says("web \"=\"", &json!({ "cost": 0.002 })));
+    assert!(open(&folder) && keep("openrouter", KEY));
+    let tight = json!({ "provider": "openrouter", "model": "deepseek/deepseek-v4.1-flash", "request_cents": 12, "day_cents": 500, "rehearsed_port": server.port });
+    let (kind, text) = last(done(&request("limit", "Sonraki maç ne zaman", tight)));
+    assert_eq!(kind, "failed");
+    assert!(text.contains("düşünme sınırına"), "{text}");
+    assert_eq!(server.count(), 1, "search was never sent");
+    assert_eq!(settled(&folder, 2_000_000), 2_000_000);
+}
