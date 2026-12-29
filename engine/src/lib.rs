@@ -333,19 +333,16 @@ fn begin(request: Request, listener: Listener) -> bool {
                 let minds = Minds { mind: &mut maker, judge: judge.as_mut(), listener: ear.as_mut(), web: thinkers.as_ref().and_then(Thinkers::web) };
                 // on the heap: the whole request, with what it keeps, does not fit on the stack of this thread
                 let mut work = Box::pin(here::carry_out(&wish, request.mode, &catalog, minds, shelf, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock));
-                let last = {
-                    let last = loop {
-                        tokio::select! {
-                            biased;
-                            Some(message) = lines.recv() => listener.tell(&message),
-                            last = &mut work => break last,
-                        }
-                    };
-                    while let Ok(message) = lines.try_recv() {
-                        listener.tell(&message);
+                let last = loop {
+                    tokio::select! {
+                        biased;
+                        Some(message) = lines.recv() => listener.tell(&message),
+                        last = &mut work => break last,
                     }
-                    last
                 };
+                while let Ok(message) = lines.try_recv() {
+                    listener.tell(&message);
+                }
                 last
             }))
         }));
