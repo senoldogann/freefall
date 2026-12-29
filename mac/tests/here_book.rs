@@ -16,7 +16,7 @@ use freefall::core::catalog::{App, Catalog};
 use freefall::core::guard::Mode;
 use freefall::core::job::Job;
 use freefall::core::ledger::{Entry, State, Step};
-use freefall::here::{Line, Minds, Shelf, Wish, carry_out};
+use freefall::here::{Line, Minds, Planning, Shelf, Wish, carry_out};
 use freefall::jobs::Lasting;
 use freefall::ports::Device;
 use freefall::seal::Seal;
@@ -298,7 +298,7 @@ async fn run(world: &World, actions: Arc<Actions>, wish: &Wish<'_>, mind: &mut V
         let mut watched = Watched { inner: book, trip: trip.clone(), writes: AtomicUsize::new(0) };
         let work = async {
             let outgoing = tell;
-            carry_out(wish, Mode::Smart, &apps(), Minds::alone(mind), Shelf { jobs: &mut watched, lasting }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await
+            carry_out(wish, Mode::Smart, &apps(), Minds::alone(mind), Shelf { jobs: &mut watched, lasting, planning: Planning::default() }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await
         };
         let app = attend(world, actions, trip.clone(), from, to, again_yes);
         tokio::pin!(work);

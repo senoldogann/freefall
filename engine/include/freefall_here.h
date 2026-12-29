@@ -56,5 +56,17 @@ bool freefall_here_ahead(const char *hearing, freefall_here_tell tell, void *con
 /// sent goes into a log line.
 bool freefall_here_learned(const char *line, freefall_here_tell tell, void *context);
 
+/// The plans that this phone keeps by itself, in the folder of `freefall_here_open`. `local_time` is what the clock of the phone shows ("2026-12-29T08:05:00"). True: `tell` was
+/// called exactly once before this returns, with {"plans":[{"id":1,"task":"...","when":"Her gün 08:00","slots":[...]}],"due":[{"plan":1,"at":"...","until":"..."}],"troubles":[{"plan":1,
+/// "at":"...","task":"...","is_uncertain":false}]}. `slots` are the times for iOS to announce: {"kind":"once","date":"2026-12-29","hour":8,"minute":0}, {"kind":"daily","hour":8,"minute":0} or
+/// {"kind":"weekly","day":1,...}, where 1 is Monday. What nobody started in its time is written down by this, and is among the troubles for two days. False: the book is not open, or
+/// the time is none.
+/// One that is due is started with `freefall_here_begin`, with "plan":{"plan":1,"at":"..."} as it stands in `due`. Then `words` do not count. It is begun on the disk before anything is
+/// done, so it is never done twice; if it is not due any more, the last line says so.
+bool freefall_here_plans(const char *local_time, freefall_here_tell tell, void *context);
+
+/// Takes a plan away. False: a request is being done, or the disk refuses, and it is still there.
+bool freefall_here_unplan(uint32_t plan);
+
 /// What the app has to say to the request that is being done, as JSON (`FromApp`). False: nobody listens any more, or it was not understood.
 bool freefall_here_hear(const char *line);

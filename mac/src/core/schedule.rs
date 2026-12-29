@@ -107,19 +107,27 @@ pub fn in_turkish(when: &When) -> String {
 /// Late work is still worth doing for this long, for example after the Mac slept.
 const LATEST: i64 = 30;
 
+/// For when this plan is due, if it was not begun yet and is not too late.
+pub fn due_since(plan: &Plan, now: DateTime) -> Option<DateTime> {
+    plan.when.next(plan.since.max(now.saturating_sub(LATEST.minutes()))).filter(|time| *time <= now)
+}
+
+/// From this moment on, a plan that was due then is too late.
+pub fn too_late(due: DateTime) -> DateTime {
+    due.saturating_add(LATEST.minutes())
+}
+
 /// The first plan that has come due and was not begun yet.
 pub fn due(plans: &[Plan], now: DateTime) -> Option<Plan> {
-    let from = |plan: &Plan| plan.since.max(now.saturating_sub(LATEST.minutes()));
-    plans.iter().find(|plan| plan.when.next(from(plan)).is_some_and(|time| time <= now)).cloned()
+    plans.iter().find(|plan| due_since(plan, now).is_some()).cloned()
 }
 
 /// The first plan whose time went by without anybody beginning it, and the last such time: after days without this Mac nobody wants to hear of
 /// each of them. One that is due just now is still done.
 pub fn missed(plans: &[Plan], now: DateTime) -> Option<(Plan, DateTime)> {
     let start = now.saturating_sub(LATEST.minutes());
-    let is_due = |plan: &Plan| plan.when.next(plan.since.max(start)).is_some_and(|time| time <= now);
     let last = |plan: &Plan| std::iter::successors(plan.when.next(plan.since), |time| plan.when.next(*time)).take_while(|time| *time <= start).last();
-    plans.iter().filter(|plan| !is_due(plan)).find_map(|plan| last(plan).map(|time| (plan.clone(), time)))
+    plans.iter().filter(|plan| due_since(plan, now).is_none()).find_map(|plan| last(plan).map(|time| (plan.clone(), time)))
 }
 
 /// The plans once this one has begun. Those that will never come due again are gone.

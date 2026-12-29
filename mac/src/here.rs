@@ -2,6 +2,7 @@
 //! questions are those of the service. The hands are the tunnel of the app, which is told a `BridgeOp` in the same words as by a Mac, and
 //! what the service keeps besides, such as plans, habits and jobs, is not there.
 
+pub mod plans;
 pub mod speaking;
 
 use std::time::Duration;
@@ -47,6 +48,16 @@ pub struct Wish<'a> {
 pub struct Shelf<'a> {
     pub jobs: &'a mut dyn Keep,
     pub lasting: Lasting,
+    pub planning: Planning<'a>,
+}
+
+/// What is planned on this phone.
+#[derive(Default)]
+pub struct Planning<'a> {
+    /// `None` where nobody keeps any. Then none is taken either.
+    pub plans: Option<&'a mut Plans>,
+    /// He has just started a plan, and this is what it asks for. The words of the request are those with which he planned it.
+    pub task: Option<&'a str>,
 }
 
 /// To the app and back. What comes in is about this request only: nobody else hears it.
@@ -97,7 +108,7 @@ fn is_free(line: &str, mode: Mode) -> bool {
 /// `known`; where there is nobody yet, that is `Brain::Nobody`. `clock` has to go on while the phone sleeps, as the timers here do not:
 /// an open question ends by it.
 pub async fn carry_out<M: Mind>(wish: &Wish<'_>, mode: Mode, catalog: &Catalog, minds: Minds<'_, M>, shelf: Shelf<'_>, line: Line<'_>, clock: &dyn Fn() -> Duration) -> ToApp {
-    let Shelf { jobs, lasting } = shelf;
+    let Shelf { jobs, lasting, planning } = shelf;
     // the app asks again for what it has not heard the end of
     if let Some(job) = jobs::find(jobs, wish.id) {
         return left_over(job);
@@ -120,7 +131,7 @@ pub async fn carry_out<M: Mind>(wish: &Wish<'_>, mode: Mode, catalog: &Catalog, 
             return ToApp::Failed { text: not_done(&title) };
         }
     }
-    let last = told(work(wish, page, mode, catalog, minds, Shelf { jobs: &mut *jobs, lasting }, Line { incoming, outgoing }, clock).await);
+    let last = told(work(wish, page, mode, catalog, minds, Shelf { jobs: &mut *jobs, lasting, planning }, Line { incoming, outgoing }, clock).await);
     let ended = match &last {
         ToApp::Done { text } | ToApp::Answer { text } => jobs::end(jobs, wish.id, text, true),
         // something was done for good before that. He hears that it failed and may say it again, so the book goes on knowing of it
@@ -270,14 +281,15 @@ impl Asked {
 #[allow(clippy::too_many_arguments)]
 async fn work<M: Mind>(wish: &Wish<'_>, seen: Option<&speaking::Seen>, mode: Mode, catalog: &Catalog, minds: Minds<'_, M>, shelf: Shelf<'_>, line: Line<'_>, clock: &dyn Fn() -> Duration) -> Result<Outcome, AgentError> {
     let Minds { mind, judge, web } = minds;
-    let Shelf { jobs, lasting } = shelf;
+    let Shelf { jobs, lasting, planning } = shelf;
     let Line { incoming, outgoing } = line;
     let (sender, mut pump) = BridgeSender::new();
     let mut device = BridgeDevice::new(sender.clone());
     let (stop, stopped) = watch::channel(false);
     let (ask, mut questions) = mpsc::unbounded_channel();
     let (hands, mut orders) = mpsc::unbounded_channel();
-    let (mut plans, mut layouts, mut heard) = (Plans::none(), Layouts::none(), Told::new());
+    let (mut nowhere, mut layouts, mut heard) = (Plans::none(), Layouts::none(), Told::new());
+    let request = planning.task.unwrap_or(wish.words);
     // an app that does not listen any more has closed `incoming` as well, and that is attended to
     let tell = |message: ToApp| drop(outgoing.send(message));
     let notify = |event: Event| if let Some(message) = shown(event) { tell(message) };
@@ -290,8 +302,8 @@ async fn work<M: Mind>(wish: &Wish<'_>, seen: Option<&speaking::Seen>, mode: Mod
     };
     let before = format!("{}{before}", prompt::NOT_KEPT);
     let task = Task {
-        request: wish.words, words: wish.words, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), is_called: wish.is_called, before, way: String::new(), atlas: &Atlas::default(), told: &mut heard, his: Vec::new(), is_following: false,
-        known: if wish.is_called { known(wish.words, mode, catalog).unwrap_or_default() } else { Vec::new() },
+        request, words: wish.words, plans: planning.plans.unwrap_or(&mut nowhere), layouts: &mut layouts, facts: Vec::new(), is_called: wish.is_called, before, way: String::new(), atlas: &Atlas::default(), told: &mut heard, his: Vec::new(), is_following: false,
+        known: if wish.is_called { known(request, mode, catalog).unwrap_or_default() } else { Vec::new() },
         limits: Limits { may_change: true, apps: None },
         // what nobody called for is always asked about, however harmless it looks
         consent: Consent { mode, judge: judge.filter(|_| wish.is_called), owner: Some(ask) },
