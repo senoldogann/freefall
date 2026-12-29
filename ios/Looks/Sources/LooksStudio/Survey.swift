@@ -42,6 +42,9 @@ public enum Survey {
     public static func width(of view: some View) -> CGFloat { NSHostingView(rootView: view.fixedSize()).fittingSize.width }
 
     private static let app: Void = {
+        // a Mac that takes itself for one with a mouse gives every page a scroll bar of 17 points, which no iPhone has
+        let given = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+        UserDefaults.standard.setVolatileDomain(given.merging(["AppleShowScrollBars": "WhenScrolling"]) { _, ours in ours }, forName: UserDefaults.argumentDomain)
         NSApplication.shared.setActivationPolicy(.prohibited)
     }()
 
