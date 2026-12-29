@@ -582,3 +582,16 @@ async fn what_he_has_just_heard_is_told_with_his_next_words() {
     done(&World::new(), &Request { wish: Wish { before, ..said("Anneme yaz o saatte gelsin").wish }, ..said("Anneme yaz o saatte gelsin") }, &mut mind, &mut Passing::default()).await;
     assert!(mind.asked[0].contains("<before>\nhe said: Annemin treni kaçta\nhe heard: 19:40'ta.\nhe said: Trende rötar var mı\nhe heard: 19:52'de iniyorsun.\n</before>"), "{}", mind.asked[0]);
 }
+
+/// "yarın" belongs to a question of a quarter of an hour ago, and the alarm of now is for today.
+#[tokio::test(start_paused = true)]
+async fn a_day_of_an_older_question_does_not_send_an_alarm_back() {
+    let world = World::new();
+    for (old, thoughts) in [([("Yarın hava nasıl", "Yağmurlu."), ("Pil kaç", "Yüzde kırk.")], 1), ([("Pil kaç", "Yüzde kırk."), ("Yarın ilk toplantım kaçta", "Üçte.")], 2)] {
+        let before = old.map(|(words, answer)| (words.to_owned(), answer.to_owned())).to_vec();
+        let mut mind = Voice::new(&["alarm \"14:00\"", "done \"Kurdum.\""]);
+        mind.then(&["alarm \"2030-01-02 14:00\"", "done \"Kurdum.\""]);
+        done(&world, &Request { wish: Wish { before, ..said("Buna bir saat kala alarm kur").wish }, ..said("Buna bir saat kala alarm kur") }, &mut mind, &mut Passing::default()).await;
+        assert_eq!(mind.asked.len(), thoughts, "{:?}", mind.asked.last());
+    }
+}

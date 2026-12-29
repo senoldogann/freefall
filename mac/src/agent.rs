@@ -865,7 +865,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 self.task.book.settle(State::Pressed)?;
             }
             Action::Order(name, words) => {
-                if let Some(why) = order::misses_its_day(&name, &words, &format!("{} {} {}", self.task.before, self.task.words, self.task.book.goal()), now()) {
+                if let Some(why) = order::misses_its_day(&name, &words, &format!("{} {} {}", prompt::just_before(&self.task.before), self.task.words, self.task.book.goal()), now()) {
                     return refuse(why);
                 }
                 let order = order::parse(&name, &words, now()).or_else(refuse)?;
