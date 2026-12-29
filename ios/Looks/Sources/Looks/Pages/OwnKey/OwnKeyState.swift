@@ -156,7 +156,7 @@ public struct OwnKeyState: Equatable, Sendable {
     var facts: [Fact] {
         let words = Fact(.globe, localized("Söylediklerin, okuduğum sayfalar ve gerekirse ekranın görüntüsü telefondan doğrudan \(house.toCompany) gider. Parola ve kart göndermem, kodu yalnızca sen istersen."))
         // for whom no price is known, the engine reckons with that of the dearest Claude
-        let others = [Fact(.shield, localized("Geri alınamayan her adımı sana sorarım; onları kendi başına tartabilen yalnızca Claude.")), Fact(.bolt, localized("Ücreti tahmin ederek sınırlarım, gerçek tutarı \(house.company) hesabında görürsün."))]
+        let others = [Fact(.shield, localized("Tam yetki vermediysen geri alınamayan her adımı sana sorarım; onları kendi başına tartabilen yalnızca Claude.")), Fact(.bolt, localized("Ücreti tahmin ederek sınırlarım, gerçek tutarı \(house.company) hesabında görürsün."))]
         return house.isClaude ? [words] : [words] + others
     }
 

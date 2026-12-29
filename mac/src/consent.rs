@@ -234,7 +234,7 @@ pub type AskOwner = mpsc::UnboundedSender<(Inquiry, oneshot::Sender<bool>)>;
 pub struct Consent<'a, M> {
     pub mode: Mode,
     /// `None` if somebody else than Claude thinks: only Claude has shown in our cases that it can judge. Then the owner
-    /// decides whatever the judge would.
+    /// decides whatever the judge would, unless he has given full trust.
     pub judge: Option<&'a mut Judge<M>>,
     /// `None` when nobody is there to ask, for example at planned work.
     pub owner: Option<AskOwner>,
@@ -271,6 +271,8 @@ impl<M: Mind> Consent<'_, M> {
         let (step, is_harmless) = match opinion {
             Some(opinion) => (decide(rule, opinion), opinion == Opinion::Harmless),
             None if rule == Rule::HandOver => (Step::ByHand, false),
+            // he has said that he does not want to be asked about these, and that holds whoever thinks
+            None if rule == Rule::Trust && self.judge.is_none() => (Step::Go, false),
             None => (Step::AskOwner, false),
         };
         Ok(match step {
@@ -392,6 +394,21 @@ mod tests {
         async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
             Ok(Some("harmless".into()))
         }
+    }
+
+    #[tokio::test]
+    async fn full_trust_is_full_trust_whoever_thinks() {
+        let send = Question { risk: Risk::Send, times: 0, owner: "bunu ara", people: &[], part: "", app: "Safari", page: "", control: "", written: &[], trail: &[], page_says: None, is_his: false };
+        // somebody else than Claude thinks, so nobody judges, and nobody answers a card
+        let step = async |mode: Mode, question: &Question<'_>| Consent::<Harmless> { mode, judge: None, owner: None }.find(question, None).await.expect("an answer");
+        assert_eq!(step(Mode::Full, &send).await, Step::Go);
+        assert_eq!((step(Mode::Smart, &send).await, step(Mode::Ask, &send).await), (Step::AskOwner, Step::AskOwner));
+        // these are his in every mode
+        for risk in [Risk::Pay, Risk::Account, Risk::Connection] {
+            assert_eq!(step(Mode::Full, &Question { risk, ..send.clone() }).await, Step::AskOwner, "{risk:?}");
+        }
+        assert_eq!(step(Mode::Full, &Question { risk: Risk::Security, ..send.clone() }).await, Step::ByHand);
+        assert_eq!(step(Mode::Full, &Question { is_his: true, ..send.clone() }).await, Step::AskOwner);
     }
 
     #[tokio::test]
