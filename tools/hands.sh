@@ -20,6 +20,8 @@ restore() {
 }
 trap restore EXIT
 stop_service
+# the phone still holds the reader of the service for some seconds, and another one gets no answer until then
+sleep 6
 was=$($lab motion 2>&1 | tail -1)
 case $was in
   "motion: on"|"motion: off") motion=${was#motion: } ;;
@@ -34,4 +36,4 @@ wait $running 2>/dev/null; running=
 awk -F '\t' '
   BEGIN { printf "%-70s %8s %8s  %s\n", "ms, the median", "now", "could be", "" }
   /^hands:/ && NF >= 3 { sub(/^hands:[a-z]+: /, "", $1); printf "%-70s %8s %8s  %s\n", $1, $2, $3, $4; next }
-  /^hands:/ { print }' $out
+  /^hands:|^Error/ { print }' $out

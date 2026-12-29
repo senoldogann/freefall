@@ -25,7 +25,7 @@ struct PastPage: View {
                 close()
                 assistant.ask(entry.request)
             },
-            copy: { Clipboard.lend($0.result) },
+            copy: { Clipboard.lend(Markdown.plain($0.result)) },
             remove: { entry in withAnimation { assistant.removePast(entry.id) } }
         )
     }

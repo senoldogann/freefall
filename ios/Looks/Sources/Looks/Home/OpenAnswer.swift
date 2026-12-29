@@ -35,7 +35,7 @@ struct AnswerKeys: View {
         HStack(spacing: 0) {
             if answer.hasPlaces { key(localized("Harita"), .place, action: actions.showOnMap) }
             key(isCopied ? localized("Kopyalandı") : localized("Kopyala"), isCopied ? .check : .copy) {
-                actions.copy(answer.text)
+                actions.copy(Markdown.plain(answer.text))
                 isCopied = true
             }
             if answer.isRead { key(localized("Sustur"), .stop, action: actions.hush) } else { key(localized("Sesli oku"), .voice, action: actions.readAloud) }

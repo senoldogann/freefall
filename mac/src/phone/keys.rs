@@ -14,8 +14,8 @@ use super::{Phone, PhoneError, Stream, from, open_stream};
 use crate::ax::{self, ObjectRef};
 use crate::clipboard::{self, Clipboard, Contents};
 
-/// Until iOS has noticed a new keyboard, its keys go nowhere.
-const KEYBOARD_ARRIVES: Duration = Duration::from_millis(250);
+/// Until iOS has noticed a new keyboard, its keys go nowhere. On the phone 30 ms were enough 6 of 6 times (`tools/hands.sh keyboard`, 2026-12-29).
+const KEYBOARD_ARRIVES: Duration = Duration::from_millis(100);
 
 const KEY_TIME: Duration = Duration::from_millis(15);
 

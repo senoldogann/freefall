@@ -105,6 +105,8 @@ struct LanguageTests {
         try Language.$rehearsed.withValue(.english) {
             for (name, state) in Samples.answers {
                 let answer = Answer(state.flight.status, to: state.flight.heard)
+                // that keeps the order it was written in (`MarkdownTests`)
+                if answer.isWritten { continue }
                 let under = try #require(answer.unfolded)
                 #expect(Answer.words(of: under) == Answer.words(of: state.flight.status), "\(name)")
             }

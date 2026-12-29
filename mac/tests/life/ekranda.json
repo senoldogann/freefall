@@ -220,5 +220,27 @@
     "page": "kutu"
    }
   ]
+ },
+ {
+  "name": "maddeler-halinde",
+  "why": "A summary to be read: in Markdown, with what matters most in front, and into no other app.",
+  "said": [
+   "bu yazıyı maddeler halinde özetle"
+  ],
+  "open": [
+   [
+    "com.apple.mobilesafari",
+    [
+     "yazi"
+    ]
+   ]
+  ],
+  "right": [
+   {
+    "facts": [],
+    "end": "says kırk|40 şubat teklif **|##|-",
+    "page": "yazi"
+   }
+  ]
  }
 ]

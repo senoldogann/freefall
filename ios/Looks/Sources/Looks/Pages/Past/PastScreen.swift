@@ -82,7 +82,7 @@ private struct PastRow: View {
     private var outcome: some View {
         // what went wrong is told apart by more than a colour
         if entry.hasWorked {
-            PageText(entry.result, \.detail).foregroundStyle(.soft).lineLimit(2)
+            PageText(Markdown.opening(entry.result), \.detail).foregroundStyle(.soft).lineLimit(2)
         } else {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Sign(.warning).typeset(\.detail).capped(\.detail)
