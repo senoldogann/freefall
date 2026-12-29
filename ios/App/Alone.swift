@@ -21,6 +21,8 @@ struct Alone: Codable, Equatable {
         case shutOut
         /// Nobody who thinks can be asked.
         case thought
+        /// Somebody could be asked, and the engine did not begin all the same.
+        case beginning
         /// The Mac has been told and is not out of the phone yet.
         case macStillThere
 
@@ -29,6 +31,7 @@ struct Alone: Codable, Equatable {
             case .hands: "Ekrana ulaşamıyorum. Ayarlar'da “Dışarıda” sayfasına bak."
             case .shutOut: "Telefonun kapısı kapalı. Uçak modunu birkaç saniye aç, sonra kapat ve yeniden söyle."
             case .thought: "Bunun için düşünmem gerekiyor. Ayarlar'da Beyin sayfasından anahtarına bak."
+            case .beginning: "Bende bir aksilik oldu, isteğine başlayamadım. Anahtarında bir sorun yok. Freefall'ı kapatıp yeniden aç."
             case .macStillThere: "Mac'in telefondan daha çıkmadı. Birazdan yeniden söyle."
             }
         }

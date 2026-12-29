@@ -345,7 +345,7 @@ impl Spent {
 #[cfg(feature = "direct")]
 impl Count for Spent {
     fn today(&self) -> jiff::civil::Date {
-        jiff::Zoned::now().date()
+        crate::clock::now().date()
     }
 
     fn write(&mut self, day: jiff::civil::Date, used: u64) -> bool {

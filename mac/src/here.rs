@@ -14,6 +14,7 @@ use crate::abilities::{self, Deed, Work};
 use crate::agent::{Agent, AgentError, Errand, Event, OrderReply, Outcome, Start, Task};
 use crate::brain::BrainError;
 use crate::bridge::{BridgeDevice, BridgeOp, BridgeSender};
+use crate::clock;
 use crate::companion::{FromApp, ToApp};
 use crate::consent::{Consent, Judge, TIME_TO_ANSWER};
 use crate::core::action::{self, Action};
@@ -138,7 +139,7 @@ pub async fn carry_out<M: Mind>(wish: &Wish<'_>, mode: Mode, catalog: &Catalog, 
 /// with a step in its ledger that must not happen twice.
 fn may_have_done(jobs: &dyn Keep, words: &str) -> Option<(String, String)> {
     let folded = fold(words);
-    let now = jiff::Zoned::now().datetime();
+    let now = clock::now();
     jobs.all().iter().rev().find_map(|job| {
         let entry = jobs::may_have_done(job)?;
         (job.end.is_none() && fold(&job.words) == folded && job.since >= now.saturating_sub(jobs::ASKED_AGAIN_WITHIN.hours())).then(|| (job.id.clone(), entry.title()))
