@@ -40,8 +40,6 @@ use tracing::{info, warn};
 
 use thinkers::{Thinkers, Watched};
 
-/// The voice's C calls are reached through this library; the test stub exports none.
-#[allow(unused_imports)]
 pub use freefall_voice::*;
 
 type Tell = extern "C" fn(*const c_char, *mut c_void);
@@ -375,6 +373,7 @@ impl AppBook {
                 let ids: Vec<u32> = facts.now().facts.iter().map(|fact| fact.id).collect();
                 habits.keep(Vec::new())?;
                 maps.forget(atlas::Atlas::default())?;
+                Habits::ways(&self.folder, &self.seal)?.keep(Vec::new())?;
                 self.forgotten = Some(Forgotten { words: Vec::new(), is_everything: true });
                 Some(fact::forgotten(facts.now(), &ids, today))
             }
@@ -439,6 +438,7 @@ impl Remembering for AppBook {
                 let ids: Vec<u32> = facts.now().facts.iter().map(|fact| fact.id).collect();
                 habits.keep(Vec::new())?;
                 maps.forget(atlas::Atlas::default())?;
+                Habits::ways(&self.folder, &self.seal)?.keep(Vec::new())?;
                 (ids, Some(Forgotten { words: Vec::new(), is_everything: true }))
             }
         };

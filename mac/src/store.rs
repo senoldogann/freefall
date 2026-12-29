@@ -389,7 +389,7 @@ impl Habits {
     }
 
     /// How long requests were done (`core::precedent`), each under his own words. They stand apart, because a Mac from before would carry them out like habits.
-    pub(crate) fn ways(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
+    pub fn ways(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
         Shelf::sealed(folder, "ways", seal).map(Self)
     }
 
