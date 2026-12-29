@@ -168,7 +168,7 @@ fn announcement(request: &CryptexInstallRequest, parts: &[(&str, &[u8])]) -> XPC
     XPCObject::Dictionary(Dictionary::from_iter([("routine".to_owned(), XPCObject::String("install".into())), ("argv".to_owned(), XPCObject::Dictionary(wishes))]))
 }
 
-/// Takes the image away, to see that it comes back. Only for a trial (`mac/src/bin/lab.rs`).
+/// Takes the image away, to see that it comes back. Only for a trial (`mac/src/bin/lab`).
 pub async fn take_off(route: &mut Route) -> Result<bool, ImageError> {
     let Some(there) = installed_ddi(&mut route.tunnel, &mut route.services).await? else { return Ok(false) };
     client(route).await?.uninstall(&there.identifier, Some(&there.version)).await?;
