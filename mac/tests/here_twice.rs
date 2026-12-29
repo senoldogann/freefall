@@ -121,7 +121,7 @@ async fn run_here_request<M: Mind>(
         wish,
         Mode::Smart,
         &here_catalog(),
-        Minds { mind: &mut maker, judge: judge.as_mut(), listener: None, web: None, heard: None },
+        Minds { mind: &mut maker, judge: judge.as_mut(), listener: None, web: None, vault: &[], heard: None },
         Shelf { jobs: book, lasting: Lasting::Kept, planning: Planning::default(), habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None },
         Line { incoming: &mut incoming, outgoing: &tell },
         &clock,

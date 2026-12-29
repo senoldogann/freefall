@@ -113,7 +113,7 @@ impl Service {
 
     /// Puts a question on the phone. Who does not answer has not agreed.
     async fn agrees(&mut self, app: &mut Companion, id: &str, question: &str, content: &str, yes: &str) -> Result<bool, ServeError> {
-        let inquiry = Inquiry { question: question.to_owned(), place: HEADING.to_owned(), content: content.to_owned(), yes: yes.to_owned() };
+        let inquiry = Inquiry { question: question.to_owned(), place: HEADING.to_owned(), content: content.to_owned(), yes: yes.to_owned(), vault: None };
         let asked = inquiry.id();
         app.send_about(id, ToApp::Ask { inquiry });
         let answer = async {

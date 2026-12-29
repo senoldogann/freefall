@@ -35,6 +35,7 @@ use crate::core::precedent;
 use crate::core::prompt;
 use crate::core::provider::Trouble;
 use crate::core::screen::Screen;
+use crate::core::vault::{self, Entry};
 use crate::core::words::fold;
 use crate::handover::{self, Reply, Verdict};
 use crate::jobs::{self, Book, Broken, Crew, Lasting, Runner};
@@ -101,6 +102,8 @@ pub struct Minds<'m, 'j, M> {
     pub listener: Option<&'j mut M>,
     /// One for the whole request.
     pub web: Option<Web>,
+    /// What the vault of the app has, by name. He is asked before anything of it is written.
+    pub vault: &'m [Entry],
     /// Takes whoever has thought about a request to its end, for the next one. Nobody who did a part of a job: it is not what he talks about.
     pub heard: Option<&'j mut Option<M>>,
 }
@@ -108,7 +111,7 @@ pub struct Minds<'m, 'j, M> {
 impl<'m, 'j, M> Minds<'m, 'j, M> {
     /// Nobody judges and nothing is looked up, as in a test or an app without a key.
     pub fn alone(mind: &'m mut dyn FnMut() -> Option<M>) -> Self {
-        Self { mind, judge: None, listener: None, web: None, heard: None }
+        Self { mind, judge: None, listener: None, web: None, vault: &[], heard: None }
     }
 }
 
@@ -234,7 +237,7 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
             if lasting == Lasting::Kept
                 && let Some((old_id, title)) = may_have_done(jobs, wish.words)
             {
-                let inquiry = Inquiry { question: ASK_AGAIN.into(), place: ASK_AGAIN_PLACE.into(), content: title.clone(), yes: ASK_AGAIN_YES.into() };
+                let inquiry = Inquiry { question: ASK_AGAIN.into(), place: ASK_AGAIN_PLACE.into(), content: title.clone(), yes: ASK_AGAIN_YES.into(), vault: None };
                 if !ask_again(wish.id, inquiry, &mut *incoming, outgoing, clock).await {
                     // the old one stays open: nothing keeps his answer, and the app may send the same line again
                     return Carried { last: ToApp::Failed { text: not_done(&title) }, finished: None };
@@ -709,7 +712,10 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
             (true, true) => prompt::BY_PHRASE,
             (true, false) => "",
         };
-        let before = format!("{}{}{}{before}", if plain { earlier.as_str() } else { "" }, if *facts_are_kept { "" } else { prompt::NOT_KEPT }, if plans.is_some() { prompt::PLANS_KEPT } else { "" });
+        // a part of a job has nobody who could be asked for his face, so its sign-in is left to him as always
+        let vault = minds.vault;
+        let vault = if plain { vault } else { &[] };
+        let before = format!("{}{}{}{}{before}", if plain { earlier.as_str() } else { "" }, vault::told(vault, |app| catalog.name(app)), if *facts_are_kept { "" } else { prompt::NOT_KEPT }, if plans.is_some() { prompt::PLANS_KEPT } else { "" });
         let known_facts: &[Fact] = facts;
         let facts_told: Vec<String> = fact::fitting(known_facts, request, today).into_iter().map(fact::as_told).collect();
         // what he says now is his, too, and stays out of the maps
@@ -729,7 +735,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
             known,
             limits: Limits { may_change: proof.is_none(), apps: None },
             consent: Consent { mode: effective, judge, owner },
-            book, hands: Some(hands), web, stopped: stopped_for_task,
+            book, hands: Some(hands), web, vault, stopped: stopped_for_task,
         };
         let brain = mind.as_mut().expect("a mind was made before the agent runs");
         let mut asked = Asked { question: None, at: Duration::ZERO };

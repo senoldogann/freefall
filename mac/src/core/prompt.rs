@@ -116,7 +116,7 @@ pub enum View<'a> {
 /// Every letter stays, so a control is still found by the name the model was shown: names are compared folded, and
 /// folding drops both brackets alike. A lone "<" and other tags, such as "<b>", are left as they are.
 pub fn disarm(text: &str) -> String {
-    const TAGS: [&str; 7] = ["screen", "map", "before", "read", "web", "uncalled", "way"];
+    const TAGS: [&str; 8] = ["screen", "map", "before", "read", "web", "uncalled", "way", "vault"];
     let mut disarmed = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find('<') {

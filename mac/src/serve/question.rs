@@ -71,7 +71,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn a_question_is_closed_when_nobody_waits_any_more() {
         let (reply, answer) = oneshot::channel();
-        let inquiry = Inquiry { question: "Göndereyim mi?".into(), place: "Ali, WhatsApp".into(), content: "Geliyorum".into(), yes: "Gönder".into() };
+        let inquiry = Inquiry { question: "Göndereyim mi?".into(), place: "Ali, WhatsApp".into(), content: "Geliyorum".into(), yes: "Gönder".into(), vault: None };
         let about = inquiry.id();
         let mut open = Some(OpenQuestion { inquiry, reply });
         assert!(tokio::time::timeout(TIME_TO_ANSWER, expired(&mut open)).await.is_err(), "somebody waits");

@@ -71,6 +71,8 @@ pub enum Action {
     Tap(Aim),
     Hold(Aim),
     Type(Aim, String),
+    /// Has the app fill a field with a part of an entry of its vault, both by their names.
+    Fill(Aim, String, String),
     Set(Aim, String),
     Enter,
     Scroll(Direction),
@@ -170,6 +172,11 @@ pub fn parse(line: &str) -> Result<Action, Unreadable> {
         "type" => {
             let (aim, after) = aim(rest).ok_or_else(unreadable)?;
             Action::Type(aim, last_quoted(after).ok_or_else(unreadable)?)
+        }
+        "fill" => {
+            let (aim, after) = aim(rest).ok_or_else(unreadable)?;
+            let [entry, part] = <[String; 2]>::try_from(all_quoted(after)).map_err(|_| unreadable())?;
+            Action::Fill(aim, entry, part)
         }
         "set" => {
             let (aim, after) = aim(rest).ok_or_else(unreadable)?;
@@ -330,6 +337,7 @@ mod tests {
             ("tap \"Hakkında\"", Action::Tap(name("Hakkında"))),
             ("type 3 \"Ahmet \\\"Can\\\"\"", Action::Type(Aim::Number(3), "Ahmet \"Can\"".into())),
             ("set 3 0", Action::Set(Aim::Number(3), "0".into())),
+            ("fill 3 \"Mercan Market\" \"parola\"", Action::Fill(Aim::Number(3), "Mercan Market".into(), "parola".into())),
             ("type \"Ara\" \"pil\"", Action::Type(name("Ara"), "pil".into())),
             ("type 3 \"Yarınki \"Toplantı\" iptal, \\\"Yemek\\\" \"kaldı\"\"", Action::Type(Aim::Number(3), "Yarınki \"Toplantı\" iptal, \"Yemek\" \"kaldı\"".into())),
             ("schedule \"daily 08:00\" \"Ali'ye \"günaydın\" yaz\"", Action::Schedule { when: "daily 08:00".into(), task: "Ali'ye \"günaydın\" yaz".into() }),

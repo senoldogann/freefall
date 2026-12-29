@@ -89,7 +89,7 @@ impl Scene {
 
     /// Lines that lead to a page that is not there, or are of no kind there is.
     pub fn dead_ends(&self) -> Vec<String> {
-        const KINDS: [&str; 14] = ["title", "text", "button", "back", "off", "link", "tab", "field", "password", "search", "switch", "wheel", "image", "spinner"];
+        const KINDS: [&str; 16] = ["title", "text", "button", "back", "off", "link", "tab", "field", "password", "webfield", "webpassword", "search", "switch", "wheel", "image", "spinner"];
         let is_known = |step: &str| {
             let is_later = step.strip_prefix("later ").and_then(|rest| rest.split_once(' ')).is_some_and(|(ms, page)| ms.parse::<u64>().is_ok() && self.has_page(page));
             is_later || step.is_empty() || step.starts_with(['!', '+', '-']) || step.starts_with("say ") || step.starts_with("set ") || ["back", "clear", "unfocus", "pick", "turn"].contains(&step) || self.has_page(step.trim_start_matches('='))
@@ -146,6 +146,8 @@ fn nature(kind: &str) -> (i64, u64) {
         "tab" => (80, traits::TAB),
         "field" => (49, traits::TEXT_FIELD),
         "password" => (50, traits::TEXT_FIELD),
+        "webfield" => (49, traits::TEXT_FIELD | traits::WEB),
+        "webpassword" => (50, traits::TEXT_FIELD | traits::WEB),
         "search" => (45, traits::SEARCH_FIELD),
         "switch" => (40, traits::SWITCH),
         "wheel" => (48, traits::ADJUSTABLE),
@@ -203,7 +205,7 @@ impl State {
                 _ => self.drafts.get(&place).or_else(|| self.turned.get(&line.label)).cloned().unwrap_or_else(|| line.value.replace("\\n", "\n")),
             };
             let does = match line.kind.as_str() {
-                "field" | "search" | "password" => Does::Writes,
+                "field" | "search" | "password" | "webfield" | "webpassword" => Does::Writes,
                 "switch" => Does::Script("turn".into()),
                 "back" => Does::Back,
                 _ if line.script.is_empty() => Does::Nothing,

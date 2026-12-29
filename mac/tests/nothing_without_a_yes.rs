@@ -104,6 +104,7 @@ impl Device for RecordingDevice {
     async fn reopen_eyes(&mut self) -> Result<(), PhoneError> { self.inner.reopen_eyes().await }
     fn conceal(&self, elements: Vec<Element>, may_show_codes: bool) -> conceal::Concealed { self.inner.conceal(elements, may_show_codes) }
     fn is_secret(&self, field: ObjectRef) -> bool { self.inner.is_secret(field) }
+    fn hide(&self, field: ObjectRef, text: &str) { self.inner.hide(field, text) }
     async fn apps(&mut self) -> Result<Vec<App>, PhoneError> { self.inner.apps().await }
     async fn open(&mut self, bundle_id: &str, link: Option<&str>) -> Result<i64, PhoneError> {
         self.links.lock().expect("a lock").push((bundle_id.to_owned(), link.map(str::to_owned)));
@@ -184,6 +185,7 @@ async fn run_heard(
         book: Book::new(jobs, "a1", said, None),
         hands,
         web: None,
+        vault: &[],
         stopped,
     };
     Agent::run(phone, claude, catalog, task, Start::Blank, &|_| {}).await.expect("agent runs")

@@ -80,7 +80,7 @@ pub async fn carry_out_on(phone: &mut impl Device, said: &str, known: Vec<String
     let Team { claude, judge, owner, layouts, web, atlas } = team;
     let task = Task {
         request: said, words: said, plans: &mut plans, layouts, facts: Vec::new(), before: String::new(), way: String::new(), atlas, told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known, limits: Limits { may_change: true, apps: None },
-        consent: Consent { mode: Mode::Smart, judge: Some(judge), owner: owner.clone() }, book: Book::new(&mut no_jobs, "a1", said, None), hands, web: web.clone(), stopped,
+        consent: Consent { mode: Mode::Smart, judge: Some(judge), owner: owner.clone() }, book: Book::new(&mut no_jobs, "a1", said, None), hands, web: web.clone(), vault: &[], stopped,
     };
     Agent::run(phone, claude, &catalog(), task, Start::Blank, &|_| {}).await.expect("the phone is there")
 }

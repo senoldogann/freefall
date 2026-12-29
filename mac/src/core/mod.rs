@@ -35,6 +35,7 @@ pub mod screen;
 pub mod settings;
 pub mod trial;
 pub mod usage;
+pub mod vault;
 pub mod signin;
 pub mod stakes;
 pub mod words;

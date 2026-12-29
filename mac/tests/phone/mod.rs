@@ -1293,6 +1293,10 @@ impl Device for SimulatedPhone {
         lock(&self.secrets).contains(&field)
     }
 
+    fn hide(&self, field: ObjectRef, text: &str) {
+        lock(&self.secrets).hide(field, text);
+    }
+
     async fn apps(&mut self) -> Result<Vec<App>, PhoneError> {
         let mut state = lock(&self.eyes.state);
         state.apps_asked += 1;

@@ -106,7 +106,7 @@ async fn walk(case: &Case, faults: &[Fault], thinker: &'static [&'static str], j
     let (stop, stopped) = watch::channel(false);
     let task = Task {
         request: case.said, words: case.said, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), before: String::new(), way: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known: case.way.iter().map(|line| (*line).to_owned()).collect(), limits: Limits { may_change: true, apps: None },
-        consent: Consent { mode: Mode::Smart, judge: Some(judge), owner: None }, book: Book::new(&mut jobs, "a1", case.said, None), hands: None, web: None, stopped,
+        consent: Consent { mode: Mode::Smart, judge: Some(judge), owner: None }, book: Book::new(&mut jobs, "a1", case.said, None), hands: None, web: None, vault: &[], stopped,
     };
     let start = Instant::now();
     let work = async {
@@ -228,7 +228,7 @@ async fn is_out_of_date<D: Device>(phone: &mut D, way: &[&str]) -> bool {
     let (ask, mut questions) = mpsc::unbounded_channel();
     let (mut thinks, catalog, atlas, mut told) = (Voice::new(&["fail \"Olmadı.\""], THINKS), catalog(), Atlas::default(), Told::new());
     let consent = Consent { mode: Mode::Smart, judge: None::<&mut Judge<Voice>>, owner: Some(ask) };
-    let task = Task { request: "Ali'ye geliyorum yaz", words: "Ali'ye geliyorum yaz", plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), before: String::new(), way: String::new(), atlas: &atlas, told: &mut told, his: Vec::new(), is_following: false, is_called: true, known: way.iter().map(|line| (*line).to_owned()).collect(), limits: Limits { may_change: true, apps: None }, consent, book: Book::new(&mut jobs, "a1", "Ali'ye geliyorum yaz", None), hands: None, web: None, stopped };
+    let task = Task { request: "Ali'ye geliyorum yaz", words: "Ali'ye geliyorum yaz", plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), before: String::new(), way: String::new(), atlas: &atlas, told: &mut told, his: Vec::new(), is_following: false, is_called: true, known: way.iter().map(|line| (*line).to_owned()).collect(), limits: Limits { may_change: true, apps: None }, consent, book: Book::new(&mut jobs, "a1", "Ali'ye geliyorum yaz", None), hands: None, web: None, vault: &[], stopped };
     let work = Agent::run(phone, &mut thinks, &catalog, task, Start::Blank, &|_| ());
     tokio::pin!(work);
     loop {
@@ -265,7 +265,7 @@ async fn the_next_days_forecast_is_considered_before_opening_the_local_forecast(
     let (_stop, stopped) = watch::channel(false);
     let task = Task {
         request: said, words: said, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), before: prompt::before(asked, heard), way: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known: Vec::new(),
-        limits: Limits { may_change: false, apps: None }, consent: Consent { mode: Mode::Ask, judge: None::<&mut Judge<Voice>>, owner: None }, book: Book::new(&mut jobs, "forecast", said, None), hands: None, web: None, stopped,
+        limits: Limits { may_change: false, apps: None }, consent: Consent { mode: Mode::Ask, judge: None::<&mut Judge<Voice>>, owner: None }, book: Book::new(&mut jobs, "forecast", said, None), hands: None, web: None, vault: &[], stopped,
     };
     let report = Agent::run(&mut phone, &mut mind, &catalog, task, Start::Blank, &|_| ()).await.expect("simulated report");
     assert!(matches!(report.outcome, Outcome::Failed(_)));

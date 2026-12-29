@@ -364,7 +364,7 @@ impl Team<'_> {
         let atlas = Atlas::default();
         let task = Task {
             request: &request, words: &words, plans: &mut self.plans, layouts: &mut self.layouts, facts: Vec::new(), before, way: if matches!(aim, Aim::Said { .. }) { std::mem::take(&mut self.way) } else { String::new() }, atlas: &atlas, told, his: Vec::new(), is_following, is_called: true, known: Vec::new(),
-            limits: Limits { may_change: !matches!(aim, Aim::Proof(..)), apps: None }, consent: Consent { mode: Mode::Smart, judge: self.judge.as_mut(), owner: Some(self.owner.clone()) }, book, hands: Some(self.orders.clone()), web: None, stopped,
+            limits: Limits { may_change: !matches!(aim, Aim::Proof(..)), apps: None }, consent: Consent { mode: Mode::Smart, judge: self.judge.as_mut(), owner: Some(self.owner.clone()) }, book, hands: Some(self.orders.clone()), web: None, vault: &[], stopped,
         };
         let notes = &self.notes;
         let tell = |event: Event| notes.lock().expect("the notes").hear(event);
@@ -581,7 +581,7 @@ async fn examine_here(thinker: &Thinker, case: &Case) -> After {
             let mut first = kept;
             let mut maker = || first.take().or_else(|| Some(Brain::start(thinker, &prompt::SYSTEM)));
             let mut judge = thinker.is_claude().then(|| Judge::giving_way_to_the_owner(Brain::start(&thinker.with_claude(consent::JUDGE_MODEL), consent::JUDGE)));
-            let minds = Minds { mind: &mut maker, judge: judge.as_mut(), listener: None, web: None, heard: Some(&mut left) };
+            let minds = Minds { mind: &mut maker, judge: judge.as_mut(), listener: None, web: None, vault: &[], heard: Some(&mut left) };
             let wish = Wish { id: &id, words: said, is_called: true, by_phrase: false, seen: None, before: before.clone(), is_following, answer: answer.take() };
             let work = async {
                 let outgoing = tell;

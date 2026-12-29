@@ -2,6 +2,20 @@
 
 /// What our own sentences to the model have in common, and the word for it. The first that fits counts.
 const REASONS: &[(&str, &str)] = &[
+    // the vault of the app, before what these sentences share with others
+    ("in the vault. ", "vault_no_entry"),
+    ("has no part", "vault_no_entry"),
+    ("the vault is not opened here", "vault_place"),
+    ("is kept for another place", "vault_place"),
+    ("another place than the one the owner has agreed to", "vault_place"),
+    ("the page went on or did not take the cursor", "vault_place"),
+    ("is not filled from the vault", "vault_field"),
+    ("does not belong into this field", "vault_field"),
+    ("there is no second time", "vault_once"),
+    ("it is not written a second time", "vault_once"),
+    ("nobody is asked for his face now", "no_face"),
+    ("the owner did not answer, so nothing was written", "unanswered"),
+    ("the owner does not want this from the vault", "owner_said_no"),
     ("the connection broke", "line_broke"),
     ("the phone could not do that", "phone_failed"),
     ("did not say whether", "no_answer"),
@@ -34,6 +48,7 @@ const REASONS: &[(&str, &str)] = &[
     ("only iOS or the owner fills in", "password_field"),
     ("into this field goes only", "account_field"),
     ("iOS offers to sign in", "sign_in"),
+    ("iOS itself offers to sign in", "sign_in"),
     ("there is a password on this page", "hidden_password"),
     ("a card or account number or a code was hidden", "hidden_number"),
     ("this is Freefall itself", "closed"),

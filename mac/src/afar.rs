@@ -101,6 +101,8 @@ impl Device for Afar {
         true
     }
 
+    fn hide(&self, _field: ObjectRef, _text: &str) {}
+
     async fn open(&mut self, _bundle_id: &str, _link: Option<&str>) -> Result<i64, PhoneError> {
         Err(PhoneError::OutOfReach)
     }

@@ -3,6 +3,7 @@
 
 mod deeds;
 mod errand;
+mod fill;
 mod locate;
 mod lookup;
 mod map;
@@ -42,6 +43,7 @@ use crate::core::prompt::{self, View};
 use crate::core::proof::Rejection;
 use crate::core::schedule;
 use crate::core::screen::{self, HOME_SCREEN, Role, Screen};
+use crate::core::vault;
 use crate::jobs::Book;
 use crate::phone::PhoneError;
 use crate::ports::{Device, Mind};
@@ -144,6 +146,8 @@ pub struct Task<'a, M> {
     pub hands: Option<Hands>,
     /// Who looks something up on the internet, if anybody does.
     pub web: Option<Web>,
+    /// What the vault of our app has, by name. Empty where that app is not the one that thinks.
+    pub vault: &'a [vault::Entry],
     /// Turns true when the owner wants it to stop. A step that has begun is finished first, so nothing is left half done.
     pub stopped: watch::Receiver<bool>,
 }
@@ -356,6 +360,8 @@ pub struct Agent<'a, D, M> {
     passed: Passed,
     /// How often a page that was still loading had to be waited for.
     unfinished: usize,
+    /// What of the vault he was asked about.
+    opened: Vec<fill::Opened>,
     /// The payment to which he has just said yes, for the page that comes of it.
     agreed: Option<Agreed>,
     /// When something was opened or pressed last, until the page that came of it is scrolled.
@@ -506,7 +512,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     fn new(phone: &'a mut D, catalog: &'a Catalog, task: Task<'a, M>, now: Screen, notify: &'a (dyn Fn(Event) + Sync)) -> Self {
         let said = task.facts.iter().chain(&task.his).fold(Said::new(&[task.request, task.words]), |said, text| said.and(text));
         Self {
-            phone, catalog: catalog.clone(), has_asked_for_apps: false, fresh_apps: None, sources: Vec::new(), task, record: Record::default(), now, panel: None, is_unseen: false, moving: None, early: None, left_writing: None, has_changed_something: false, pressed_on: None, is_just_opened: false, unmoved: None, passed: Passed::default(), unfinished: 0, agreed: None, did_last: None, switched: Vec::new(), gap: None, came_from: None, refusals: Vec::new(), written: Vec::new(),
+            phone, catalog: catalog.clone(), has_asked_for_apps: false, fresh_apps: None, sources: Vec::new(), task, record: Record::default(), now, panel: None, is_unseen: false, moving: None, early: None, left_writing: None, has_changed_something: false, pressed_on: None, is_just_opened: false, unmoved: None, passed: Passed::default(), unfinished: 0, opened: Vec::new(), agreed: None, did_last: None, switched: Vec::new(), gap: None, came_from: None, refusals: Vec::new(), written: Vec::new(),
             trail: Vec::new(), way: Vec::new(), was_harmless: false, denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), people: Vec::new(), strangers: Vec::new(), searches: Vec::new(), said, steps: Vec::new(), notify,
         }
     }
@@ -769,7 +775,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             return Ok(next);
         }
         let action = self.with_people(action).await?;
-        let touches = matches!(action, Action::Tap(_) | Action::Hold(_) | Action::Type(..) | Action::Set(..) | Action::Enter | Action::Touch(..));
+        let touches = matches!(action, Action::Tap(_) | Action::Hold(_) | Action::Type(..) | Action::Fill(..) | Action::Set(..) | Action::Enter | Action::Touch(..));
         if touches && guard::is_closed(&self.now) {
             return refuse("this is Freefall itself or the owner's passwords; only he presses here");
         }
@@ -808,6 +814,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 };
                 self.write(&item, &text, coming).await?;
             }
+            Action::Fill(aim, entry, part) => self.fill(&aim, &entry, &part, seen, was_just_opened).await?,
             Action::Set(aim, value) => {
                 let item = self.locate(&aim, seen, was_just_opened).await?;
                 self.set(&item, &value).await?;
@@ -911,7 +918,7 @@ fn now() -> jiff::civil::DateTime {
 
 /// A line that speaks of an item by its number, with the name the item had.
 fn by_name(line: &str, action: &Action, seen: &Screen) -> String {
-    let (Action::Tap(Aim::Number(number)) | Action::Hold(Aim::Number(number)) | Action::Type(Aim::Number(number), _) | Action::Set(Aim::Number(number), _)) = action else {
+    let (Action::Tap(Aim::Number(number)) | Action::Hold(Aim::Number(number)) | Action::Type(Aim::Number(number), _) | Action::Fill(Aim::Number(number), ..) | Action::Set(Aim::Number(number), _)) = action else {
         return line.to_owned();
     };
     let label = number.checked_sub(1).and_then(|index| seen.items.get(index)).map(|item| item.label.as_str()).unwrap_or_default();
