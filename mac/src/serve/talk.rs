@@ -113,12 +113,14 @@ impl Service {
         let (maps, told) = screen.as_ref().map(|screen| agent::maps(&words, catalog, self.keeper.maps.now(), &self.talk.told, screen)).unwrap_or_default();
         self.talk.told.extend(told);
         let message = agent::first_message(&words, is_following, catalog, &self.plans, &facts, &(self.talk.said_before() + if self.talk.by_phrase { prompt::BY_PHRASE } else { "" }), &maps, screen.as_ref());
+        // the same is chosen again when it is counted whether it helped
+        let way = self.way_like(&words, catalog).filter(|_| screen.is_some()).map(|way| prompt::way(&way.pattern, &way.lines)).unwrap_or_default();
         // the app sends what it hears only of a sentence he has called for. While he may still speak of what was before, the thought may add out of that
         let names: Vec<String> = self.keeper.names(now().date()).into_iter().flat_map(|name| [name.said, name.means]).collect();
         let is_surely = begun < MOST_AHEAD && self.talk.just_now().is_none() && catalog.mentioned(&words).is_none() && public::surely(&words, &names);
         let search = self.talk.searcher.as_mut().filter(|_| is_surely).map(|searcher| Ahead::begin(searcher, words.clone()));
         let searches = begun + u8::from(search.is_some());
-        self.talk.current.ask(&message, None).await?;
+        self.talk.current.ask(&(message + &way), None).await?;
         info!("thinking ahead");
         Ok(Guess { words, screen: screen.unwrap_or_default(), is_following, search, searches })
     }

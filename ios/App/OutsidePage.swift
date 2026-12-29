@@ -69,18 +69,26 @@ struct OutsidePage: View {
 extension OwnWay {
     /// How it is doing, for the page "Dışarıda" and for the line about it on the page "Ayarlar".
     func shown(isMacThere: Bool, alone: OutsideState.Alone, mind: String?) -> OutsideState {
-        OutsideState(power: isOn ? .on : .off, door: door, network: network, isMacThere: isMacThere, hasOtherNetwork: hasOtherNetwork, alone: alone, mind: mind, problem: nil)
+        OutsideState(power: isOn ? .on : .off, offBecause: offBecause, door: door, isPairedWithItself: state.isPairedWithItself == true, network: network, isMacThere: isMacThere, hasOtherNetwork: hasOtherNetwork, alone: alone, mind: mind, problem: nil)
+    }
+
+    private var offBecause: OutsideState.OffReason {
+        switch standing {
+        case .replaced: .otherVPN
+        case .notStarted: .stopped
+        case nil, .on, .switchedOff, .neverSetUp: .hisChoice
+        }
     }
 
     private var door: OutsideState.Door {
         if state.hasWay { return .open }
-        if !state.isIntroduced { return .waitingForMac }
+        if !state.isIntroduced { return .notPaired }
         // on mobile data nobody tries, and what failed before says nothing about the one thing that helps there
         if state.isShutOut { return .shutOut }
         return routeProblem.map { .failed($0) } ?? .opening
     }
 
-    private var routeProblem: String? {
+    var routeProblem: String? {
         switch state.routeFailure?.stage {
         case nil: nil
         case .engine, .tunnelInterface:

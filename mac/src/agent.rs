@@ -25,6 +25,7 @@ use crate::afar;
 use crate::ax::{self, AxError, Element, ObjectRef};
 use crate::brain::BrainError;
 use crate::core::action::{self, Action, Aim, Unreadable};
+use crate::core::agreed::Agreed;
 use crate::core::atlas::{self, Atlas, Said, Told};
 use crate::core::catalog::{App, Catalog};
 use crate::core::command::{Command, Place};
@@ -34,6 +35,7 @@ use crate::core::guard::{self, Limits, Record, Risk};
 use crate::core::job::{Gate, Part};
 use crate::core::ledger::State;
 use crate::core::links;
+use crate::core::passed::Passed;
 use crate::core::narrate::{Doing, doing, narrate};
 use crate::core::order::{self, Order};
 use crate::core::prompt::{self, View};
@@ -122,6 +124,8 @@ pub struct Task<'a, M> {
     pub is_called: bool,
     /// What he said last and what he heard (`prompt::before`).
     pub before: String,
+    /// How a request like this was done another day (`prompt::way`), or nothing.
+    pub way: String,
     /// The maps of his apps, and those that this conversation has heard.
     pub atlas: &'a Atlas,
     pub told: &'a mut Told,
@@ -283,9 +287,15 @@ impl AgentError {
 
 impl<E: Into<AgentError>> From<E> for Stop {
     fn from(error: E) -> Self {
-        Self::Broken(error.into())
+        match error.into() {
+            // no failure of the phone: whoever thinks looks at what is there
+            AgentError::Phone(PhoneError::NotInFront) => Self::Refused(Refusal { why: ELSEWHERE.into(), trace: Trace::Unknown }),
+            error => Self::Broken(error),
+        }
     }
 }
+
+const ELSEWHERE: &str = "something else is in front now: it led there, iOS asks something, or the app does not come; look at what is there and go on from that";
 
 fn refuse<T>(why: impl Into<String>) -> Result<T, Stop> {
     Err(Stop::Refused(Refusal { why: why.into(), trace: Trace::Nothing }))
@@ -342,6 +352,14 @@ pub struct Agent<'a, D, M> {
     pressed_on: Option<Screen>,
     /// An app was just opened and may show the page the owner left it at.
     is_just_opened: bool,
+    /// Sums that cannot be seen any more.
+    passed: Passed,
+    /// How often a page that was still loading had to be waited for.
+    unfinished: usize,
+    /// The payment to which he has just said yes, for the page that comes of it.
+    agreed: Option<Agreed>,
+    /// When something was opened or pressed last, until the page that came of it is scrolled.
+    did_last: Option<Instant>,
     /// What was pressed last without any effect on the screen.
     unmoved: Option<(Role, String)>,
     /// The switches that were pressed, and what each of them was to show then.
@@ -488,7 +506,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     fn new(phone: &'a mut D, catalog: &'a Catalog, task: Task<'a, M>, now: Screen, notify: &'a (dyn Fn(Event) + Sync)) -> Self {
         let said = task.facts.iter().chain(&task.his).fold(Said::new(&[task.request, task.words]), |said, text| said.and(text));
         Self {
-            phone, catalog: catalog.clone(), has_asked_for_apps: false, fresh_apps: None, sources: Vec::new(), task, record: Record::default(), now, panel: None, is_unseen: false, moving: None, early: None, left_writing: None, has_changed_something: false, pressed_on: None, is_just_opened: false, unmoved: None, switched: Vec::new(), gap: None, came_from: None, refusals: Vec::new(), written: Vec::new(),
+            phone, catalog: catalog.clone(), has_asked_for_apps: false, fresh_apps: None, sources: Vec::new(), task, record: Record::default(), now, panel: None, is_unseen: false, moving: None, early: None, left_writing: None, has_changed_something: false, pressed_on: None, is_just_opened: false, unmoved: None, passed: Passed::default(), unfinished: 0, agreed: None, did_last: None, switched: Vec::new(), gap: None, came_from: None, refusals: Vec::new(), written: Vec::new(),
             trail: Vec::new(), way: Vec::new(), was_harmless: false, denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), people: Vec::new(), strangers: Vec::new(), searches: Vec::new(), said, steps: Vec::new(), notify,
         }
     }
@@ -532,7 +550,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         if !is_asked || has_habit {
             let maps = self.new_maps(self.task.request);
             let screen = self.phone.is_in_reach().then_some(&self.now);
-            message = Some(first_message(self.task.request, self.task.is_following, &self.catalog, self.task.plans, &self.task.facts, &self.task.before, &maps, screen) + &before);
+            message = Some(first_message(self.task.request, self.task.is_following, &self.catalog, self.task.plans, &self.task.facts, &self.task.before, &maps, screen) + &before + &self.task.way);
         }
         let mut picture = None;
         let (mut seen, mut in_vain) = (HashSet::from([screen::render(&self.now)]), 0);
@@ -833,15 +851,18 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 if when.next(now()).is_none() {
                     return refuse(format!("that time is over, it is {} now", now().strftime("%Y-%m-%d %H:%M")));
                 }
-                self.ask_consent(Risk::Plan, 0, &format!("{}: {task}", when.describe())).await?;
+                self.ask_consent(Risk::Plan, 0, &format!("{}: {task}", when.describe()), None).await?;
                 self.task.plans.add(when, &task, self.task.words, now())?;
                 self.task.book.settle(State::Pressed)?;
             }
             Action::Unschedule(id) => {
                 self.may_change()?;
-                if !self.task.plans.remove(id)? {
+                let Some(plan) = self.task.plans.all().iter().find(|plan| plan.id == id).map(|plan| format!("{}: {}", plan.when.describe(), plan.task)) else {
                     return refuse(format!("there is no scheduled task {id}"));
-                }
+                };
+                self.ask_consent(Risk::Delete, self.task.book.times(Risk::Delete), &plan, None).await?;
+                self.task.plans.remove(id)?;
+                self.task.book.settle(State::Pressed)?;
             }
             Action::Order(name, words) => {
                 if let Some(why) = order::misses_its_day(&name, &words, &format!("{} {} {}", self.task.before, self.task.words, self.task.book.goal()), now()) {

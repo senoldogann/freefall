@@ -365,7 +365,7 @@ async fn shake_hands(
         failure
     })?;
     // iOS hangs up on a heartbeat here. TCP keepalive tells when the tunnel has gone.
-    Ok(Route { tunnel, services, kind: Kind::Anywhere, pulse: None, held: Some(Arc::new((control, lines))) })
+    Ok(Route { tunnel, services, directory, kind: Kind::Anywhere, pulse: None, held: Some(Arc::new((control, lines))) })
 }
 
 async fn request_listener(control: &mut Control, step: &Step) -> Result<u16, RouteFailure> {

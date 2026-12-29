@@ -72,7 +72,8 @@ struct HomeView: View {
         var notices: [Notice] = []
         if !assistant.phase.isBusy {
             if assistant.alone.isOn {
-                // no Mac is missed
+                // no Mac is missed, but its own hands may be
+                if !assistant.ownWay.isReady { notices.append(.warning("Ekrana ulaşamıyorum. Ayarlar'da “Dışarıda”, sonra “Mac olmadan kur” sayfasına bak.")) }
             } else if !assistant.isMacThere { notices.append(.noMac) } else if !assistant.isScreenInReach { notices.append(.afar) }
             notices += assistant.notices.map(Notice.warning)
         }

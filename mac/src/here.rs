@@ -25,7 +25,7 @@ use crate::core::guard::{self, Limits, Mode, Rule};
 use crate::core::narrate::Doing;
 use crate::core::inquiry::Inquiry;
 use crate::core::job::{End, Gate, Job, State as PartState};
-use crate::core::ledger::{Entry, State};
+use crate::core::ledger::Entry;
 use crate::core::order::{self, Order};
 use crate::core::prompt;
 use crate::core::provider::Trouble;
@@ -190,6 +190,8 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
     let last = told(outcome);
     let ended = match &last {
         ToApp::Done { text } | ToApp::Answer { text } => jobs::end(app.jobs, wish.id, text, true),
+        // something was done for good before that. He hears that it failed and may say it again, so the book goes on knowing of it
+        ToApp::Failed { .. } if jobs::find(app.jobs, wish.id).is_some_and(|job| jobs::may_have_done(job).is_some()) => Ok(()),
         ToApp::Failed { text } => jobs::end(app.jobs, wish.id, text, false),
         _ => jobs::remove(app.jobs, wish.id),
     };
@@ -205,10 +207,9 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
 fn may_have_done(jobs: &dyn Keep, words: &str) -> Option<(String, String)> {
     let folded = fold(words);
     let now = jiff::Zoned::now().datetime();
-    let leaves_a_trace = |entry: &&Entry| entry.step.is_final && (entry.is_open() || entry.state == State::Confirmed);
     jobs.all().iter().rev().find_map(|job| {
-        let entry = job.ledger.iter().rfind(leaves_a_trace)?;
-        (job.end.is_none() && fold(&job.words) == folded && job.since >= now.saturating_sub(1.hours())).then(|| (job.id.clone(), entry.title()))
+        let entry = jobs::may_have_done(job)?;
+        (job.end.is_none() && fold(&job.words) == folded && job.since >= now.saturating_sub(jobs::ASKED_AGAIN_WITHIN.hours())).then(|| (job.id.clone(), entry.title()))
     })
 }
 
@@ -488,7 +489,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
         // only Claude has shown that it can judge, so the owner decides himself; a part asks on the card of the job
         let owner = plain.then_some(ask);
         let task = Task {
-            request, words, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), is_called, before: before.to_owned(), atlas: &Atlas::default(), told: &mut heard, his: Vec::new(), is_following: false,
+            request, words, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), is_called, before: before.to_owned(), way: String::new(), atlas: &Atlas::default(), told: &mut heard, his: Vec::new(), is_following: false,
             known,
             limits: Limits { may_change: proof.is_none(), apps: None },
             consent: Consent { mode: effective, judge, owner },

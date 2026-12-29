@@ -3,6 +3,7 @@
 use tokio::sync::mpsc;
 use tracing::{info, warn};
 
+use super::work::Wish;
 use super::{Service, now};
 use crate::abilities;
 use crate::agent::{Outcome, Report};
@@ -11,7 +12,7 @@ use crate::core::catalog::Catalog;
 use crate::core::habit::Habit;
 use crate::core::job::Alone;
 use crate::core::lesson::{self, Nothing, Stretch};
-use crate::core::{habit, rephrase as others};
+use crate::core::{habit, precedent, rephrase as others};
 use crate::here::speaking;
 use crate::store::StoreError;
 use crate::{memory, teacher};
@@ -139,9 +140,70 @@ impl Service {
     }
 }
 
+impl Service {
+    /// How something like this was done another day, for a request of his that somebody has to think about.
+    pub(super) fn way_for(&self, wish: &Wish<'_>, catalog: &Catalog) -> Option<Habit> {
+        self.way_like(wish.words, catalog).filter(|_| wish.is_watched && wish.is_called && wish.share.is_none())
+    }
+
+    /// Whoever says "hayır, o değil" is not to get once more what is about to be forgotten.
+    pub(super) fn way_like(&self, said: &str, catalog: &Catalog) -> Option<Habit> {
+        precedent::most_like(self.keeper.ways.all(), said, catalog).filter(|_| !habit::is_correction(said)).cloned()
+    }
+
+    /// Counts whether the way of another day has helped, and keeps this one if it was long.
+    pub(super) fn keep_way(&mut self, said: &str, told: Option<&Habit>, report: &Report) -> Result<(), StoreError> {
+        if let Some((told, has_helped)) = told.zip(has_helped(&report.outcome, report.thoughts)) {
+            info!(has_helped, thoughts = report.thoughts, "a way was told");
+            self.keeper.ways.use_one(&told.pattern, has_helped, now())?;
+        }
+        if !matches!(report.outcome, Outcome::Done(_)) || report.thoughts < precedent::LONG {
+            return Ok(());
+        }
+        let is_about_before = lesson::is_to_an_unsaid_place(&report.way, said) || self.talk.just_now().is_some_and(|(_, heard)| lesson::is_about(&report.way, heard, said));
+        let kept = match () {
+            // somebody was asked about, so it was written to him
+            () if !self.approved.is_empty() => Err("to somebody"),
+            () if report.gap.is_some() => Err("nobody saw all of it"),
+            () if memory::is_telling(said) || is_about_before => Err("about something else"),
+            () => precedent::kept(said, &report.way, &self.catalog),
+        };
+        match kept {
+            Ok(lines) => {
+                info!(lines = lines.len(), "a way is kept");
+                self.keeper.ways.learn(said, lines, now())
+            }
+            Err(why) => {
+                info!(why, "no way is kept");
+                Ok(())
+            }
+        }
+    }
+}
+
+/// `None`: how it ended says nothing about the way. He may have wanted something else in the middle of it.
+fn has_helped(outcome: &Outcome, thoughts: usize) -> Option<bool> {
+    match outcome {
+        Outcome::Done(_) => Some(thoughts < precedent::LONG),
+        Outcome::Failed(_) => Some(false),
+        Outcome::Answer(_) | Outcome::Stopped | Outcome::Parts(_) | Outcome::Needs(_) => None,
+    }
+}
+
 async fn rephrase(thinker: &Thinker, pattern: String, lines: &[String], tell: &mpsc::UnboundedSender<Lesson>) {
     match teacher::rephrase(thinker, &pattern, lines).await {
         Ok(others) => drop(tell.send(Lesson::Others { pattern, others })),
         Err(error) => warn!(%error, "nobody thought of other ways to say it"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_way_helped_if_little_had_to_be_thought() {
+        let done = || Outcome::Done(String::new());
+        assert_eq!((has_helped(&done(), 5), has_helped(&done(), 6), has_helped(&Outcome::Failed(String::new()), 1), has_helped(&Outcome::Stopped, 1)), (Some(true), Some(false), Some(false), None));
     }
 }

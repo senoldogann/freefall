@@ -70,14 +70,31 @@ pub fn is_form_of(said: &[String], name: &[String], is_proper: bool) -> bool {
     before == start && (last.strip_prefix(base.as_str()).is_some_and(|ending| is_it(base, ending)) || (!is_proper && shortened(base).is_some_and(is_short)))
 }
 
-/// Whether somebody is asked for just that order: "açar mısın" and "açabilir misin" for "aç", but not "açmaz mısın".
-pub fn is_asking_for(asked: &str, order: &str) -> bool {
-    let stem = match order {
+/// An order as it is before an ending that begins with a vowel.
+fn stem(order: &str) -> &str {
+    match order {
         "et" => "ed",
         "git" => "gid",
         other => other,
-    };
-    asked.strip_prefix(stem).is_some_and(|ending| ["r", "ar", "er", "ir", "ur", "abilir", "ebilir", "yabilir", "yebilir"].contains(&ending))
+    }
+}
+
+/// Whether somebody is asked for just that order: "açar mısın" and "açabilir misin" for "aç", but not "açmaz mısın".
+pub fn is_asking_for(asked: &str, order: &str) -> bool {
+    asked.strip_prefix(stem(order)).is_some_and(|ending| ["r", "ar", "er", "ir", "ur", "abilir", "ebilir", "yabilir", "yebilir"].contains(&ending))
+}
+
+/// Whether a word is that order with what everyday speech hangs on it: "açsana", "açıver" and "açıversene" for "aç". The sound of the
+/// order decides about the second one, so "Oliver" is not "ol", which would be "oluver".
+pub fn is_coaxing_for(said: &str, order: &str) -> bool {
+    let is_round = || order.chars().rev().find(|letter| "aeiou".contains(*letter)).is_some_and(|vowel| "ou".contains(vowel));
+    let is_quick = |ending: &str| if is_round() { ["uver", "yuver", "uversene", "yuversene"] } else { ["iver", "yiver", "iversene", "yiversene"] }.contains(&ending);
+    said.strip_prefix(order).is_some_and(|ending| ["sana", "sene"].contains(&ending)) || said.strip_prefix(stem(order)).is_some_and(is_quick)
+}
+
+/// Whether a word gives that order in any of these ways.
+pub fn is_order(said: &str, order: &str) -> bool {
+    said == order || is_asking_for(said, order) || is_coaxing_for(said, order)
 }
 
 const KINDS: [&str; 9] = ["", "li", "lu", "siz", "suz", "ci", "cu", "lig", "lug"];
@@ -87,9 +104,20 @@ const CASES: [&str; 29] = [
     "", "i", "u", "yi", "yu", "ni", "nu", "e", "a", "ye", "ya", "ne", "na", "de", "da", "nde", "nda", "den", "dan", "nden", "ndan", "in", "un", "nin", "nun", "le", "la", "yle", "yla",
 ];
 
+/// What is left of an ending behind each of these parts that it begins with.
+fn after(parts: &[&str], ending: &str) -> Vec<String> {
+    parts.iter().filter_map(|part| ending.strip_prefix(part).map(str::to_owned)).collect()
+}
+
+/// Whether something is for one of these, however many there are and whosever they are: "çocuğa", "kızlara", "anneme".
+pub fn is_for(word: &str, people: &[&str]) -> bool {
+    let word = soft(word);
+    let is_to = |ending: &str| if word.strip_suffix(ending).is_some_and(ends_in_vowel) { ["ye", "ya", "ne", "na"].contains(&ending) } else { ["e", "a"].contains(&ending) };
+    people.iter().filter_map(|person| word.strip_prefix(soft(person).as_str())).flat_map(|ending| after(&MANY, ending)).flat_map(|ending| after(&WHOSE, &ending)).any(|ending| is_to(&ending))
+}
+
 /// Whether a noun can go on like this.
 fn is_ending(text: &str) -> bool {
-    let after = |text: &'static [&'static str], rest: &str| -> Vec<String> { text.iter().filter_map(|part| rest.strip_prefix(part).map(str::to_owned)).collect() };
     let last = text.strip_suffix("gi").filter(|before| before.ends_with("de") || before.ends_with("da")).unwrap_or(text);
     after(&KINDS, last).iter().flat_map(|rest| after(&MANY, rest)).flat_map(|rest| after(&WHOSE, &rest)).any(|rest| CASES.contains(&rest.as_str()))
 }
@@ -150,6 +178,28 @@ mod tests {
             ("", "Ali"),
         ] {
             assert!(!is_form(said, name), "{said} is not {name}");
+        }
+    }
+
+    #[test]
+    fn everyday_speech_hangs_more_on_an_order_than_a_question() {
+        let plain = |word: &str| fold(word).trim().to_owned();
+        for (said, order) in [("açsana", "aç"), ("göstersene", "göster"), ("kapatıver", "kapat"), ("ekleyiver", "ekle"), ("okuyuver", "oku"), ("bölüver", "böl"), ("etsene", "et"), ("ediver", "et"), ("gidiver", "git"), ("açıversene", "aç")] {
+            assert!(is_coaxing_for(&plain(said), &plain(order)), "{said}");
+        }
+        for (said, order) in [("çalıştırmasana", "çalıştır"), ("çalıştırmayıver", "çalıştır"), ("açsan", "aç"), ("açar", "aç"), ("aç", "aç"), ("Vancouver", "van"), ("Oliver", "ol"), ("sene", "aç")] {
+            assert!(!is_coaxing_for(&plain(said), &plain(order)), "{said}");
+        }
+    }
+
+    #[test]
+    fn whoever_something_is_for_is_no_part_of_its_name() {
+        let people = ["cocug", "kiz", "anne", "es", "ogl", "hala"];
+        for word in ["cocuga", "cocuklara", "cocuguma", "kizlarina", "anneme", "anneye", "esime", "ogluma", "halaya"] {
+            assert!(is_for(word, &people), "{word}");
+        }
+        for word in ["cocuk", "cocuklar", "anne", "esya", "kizil", "kelime", "dunya", "annemin", "hala"] {
+            assert!(!is_for(word, &people), "{word}");
         }
     }
 

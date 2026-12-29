@@ -43,7 +43,7 @@ public enum MemoryKind: CaseIterable, Hashable, Sendable {
         switch self {
         case .person, .wish: nil
         case .app: "Başka bir şey demezsen bunları kullanırım."
-        case .habit: "Benzerini söylediğinde düşünmeden, hemen yaparım."
+        case .habit: "Benzerini söylediğinde daha hızlı yaparım."
         case .usage: "Yalnızca son dört haftada neyi ne zaman açtığını sayarım; banka, sağlık ve parola uygulamaları hariç."
         case .over: "30 gün sonra kendiliğinden silinir."
         }

@@ -8,6 +8,7 @@ use std::time::Duration;
 use std::sync::atomic::Ordering;
 
 use freefall::agent::{Errand, Outcome};
+use freefall::core::atlas::Step;
 use freefall::core::habit;
 use freefall::web::{Found, Question, Source};
 use phone::request::{Team, carry_out, carry_out_on};
@@ -44,8 +45,46 @@ async fn whoever_gets_on_may_look_as_often_as_it_takes() {
     assert_eq!((report.outcome, report.thoughts, world.page().as_str()), (Outcome::Done("Bitti.".into()), 42, "sayfa 40"));
 }
 
-/// WhatsApp with a list of talks that makes way for what a search finds, and a page that is longer than the screen.
+/// Several things chosen on a page that stays where it is: each waited until the page could no longer be sliding (0.7 s a day, 2026-12-28). A
+/// button that cannot be undone still does.
+#[tokio::test(start_paused = true)]
+async fn choosing_in_place_waits_only_a_moment() {
+    let chosen = |last: &str| {
+        let last = last.to_owned();
+        async move {
+            let days = "button Pazartesi -> pick\nbutton Salı -> pick\nbutton Çarşamba -> pick\nbutton Perşembe -> pick\nbutton Cuma -> pick\nbutton Gönder -> !gönderildi; pick\n";
+            let world = World::staged(Scene::read(&format!("== com.apple.mobiletimer Saat\n# alarm\ntitle Alarmı Düzenle\n{days}")), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+            let lines = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", &last].map(|day| format!("tap \"{day}\""));
+            let start = tokio::time::Instant::now();
+            let known = [vec!["open \"Saat\"".to_owned()], lines.to_vec()].concat();
+            carry_out(&world, "Günleri seç ve gönder", known, &mut Team::new(&["done \"Seçtim.\""], &["asked"])).await;
+            (world.presses(), start.elapsed())
+        }
+    };
+    let (days, sent) = (chosen("Cuma").await, chosen("Gönder").await);
+    println!("five days {:?}, four and a button that sends {:?}", days.1, sent.1);
+    assert_eq!((days.0, sent.0), (5, 5));
+    // 3.2 s before
+    assert!(days.1 < Duration::from_millis(2200), "{:?}", days.1);
+    assert!(sent.1 >= days.1 + Duration::from_millis(350), "{:?} and {:?}", days.1, sent.1);
+}
+
+/// A row that is selected for a moment before its page comes: the next name is pressed on that page, although it stands on both.
+#[tokio::test(start_paused = true)]
+async fn a_page_that_comes_after_its_row_was_selected_is_waited_for() {
+    let scene = "== com.apple.mobiletimer Saat\n# alarm\ntitle Alarmı Düzenle\nbutton Ses -> pick; later 200 ses\nbutton Radar -> !old\n# ses\ntitle Ses\nbutton Radar -> !new\n";
+    let world = World::staged(Scene::read(scene), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let known = ["open \"Saat\"", "tap \"Ses\"", "tap \"Radar\""].map(str::to_owned).to_vec();
+    carry_out(&world, "Radar sesini seç", known, &mut Team::new(&["done \"Seçtim.\""], &["harmless"])).await;
+    assert_eq!((world.page().as_str(), world.facts()), ("ses", vec!["new".to_owned()]));
+}
+
 fn world() -> World {
+    world_with(&[])
+}
+
+/// WhatsApp with a list of talks that makes way for what a search finds, and a page that is longer than the screen. These pages are open.
+fn world_with(open: &[(&str, &[&str])]) -> World {
     let filler: String = (0..40).map(|index| format!("button Grup {index} -> biri\n")).collect();
     let talk: String = (0..40).map(|index| format!("text Mesaj {index}.\n")).collect();
     let scene = format!(
@@ -54,7 +93,7 @@ fn world() -> World {
          # ayşe\nback Geri\ntitle Ayşe\n{talk}field Yaz\n# mehmet ali\nback Geri\ntitle Mehmet Ali\n# selin\nback Geri\ntitle Ayla Selin\n\
          == fi.pano Pano\n# pano\ntitle Pano\nbutton Şimdi değil\nbutton Ekle -> !eklendi; +denied\n"
     );
-    World::staged(Scene::read(&scene), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO })
+    World::staged(Scene::read(&scene), &[], open, Pace { answer: Duration::from_millis(12), blank: Duration::ZERO })
 }
 
 #[tokio::test(start_paused = true)]
@@ -497,4 +536,82 @@ async fn what_stood_there_before_the_press_does_not_show_that_it_was_sent() {
     let report = carry_out(&world, "Toplantıya geliyorum yaz", Vec::new(), &mut team).await;
     assert!(team.claude.asked.get(1).is_some_and(|message| message.contains("gönderilemedi")), "{:?}, {:?}", report.outcome, team.claude.asked);
     assert_eq!((world.facts(), report.outcome), (Vec::<String>::new(), Outcome::Failed("Gitmedi.".into())));
+}
+
+/// A talk in WhatsApp is open, and whatever is opened, that is what is in front afterwards.
+fn world_that_stays() -> World {
+    let world = world_with(&[("net.whatsapp.WhatsApp", &["liste", "baran"])]);
+    world.end_in("net.whatsapp.WhatsApp");
+    world
+}
+
+/// An app that never came passed for open after five seconds: "done" was believed, and what stood on the page of another app under the same name
+/// was pressed. A link may have led there, so whoever thinks sees what is in front.
+#[tokio::test(start_paused = true)]
+async fn an_app_that_never_comes_is_not_told_as_open() {
+    for lines in [&["open \"Pano\"", "done \"Açık.\""], &["open \"Pano\"", "tap \"Geri\""], &["find \"Pano\" \"kar\"", "look"], &["find \"App Store\" \"kar\"", "look"]] {
+        let world = world_that_stays();
+        let mut team = Team::new(lines, &["harmless"]);
+        team.claude.then(&["fail \"Açılmadı.\""]);
+        let report = carry_out(&world, "Panoda kar ara", Vec::new(), &mut team).await;
+        let told = team.claude.asked.get(1).map(String::as_str).unwrap_or_default();
+        assert!(told.contains("something else is in front now") && told.contains("Görüntülü ara"), "{lines:?}: {told}");
+        assert_eq!((report.outcome, report.thoughts, world.page().as_str()), (Outcome::Failed("Açılmadı.".into()), 2, "baran"), "{lines:?}");
+    }
+}
+
+/// A link that calls has a screen of its own in front, which is not the app it was opened in. It is done all the same: told as something that
+/// did not come it would be called once more.
+#[tokio::test(start_paused = true)]
+async fn a_call_is_not_taken_for_an_app_that_never_comes() {
+    let mut team = Team::new(&["done \"Arıyorum.\""], &["asked"]);
+    let known = ["open \"Safari\" at \"tel:5550100\"", "done \"Arıyorum.\""].map(str::to_owned).to_vec();
+    let report = carry_out(&world_that_stays(), "5550100 numarasını ara", known, &mut team).await;
+    assert!(team.claude.asked.iter().all(|told| !told.contains("something else is in front now")), "{:?}", team.claude.asked);
+    assert_eq!(report.outcome, Outcome::Done("Arıyorum.".into()));
+}
+
+/// What came of looking for a button on a list.
+struct LookedFor {
+    told: String,
+    is_pressed: bool,
+    /// Whether the map of the app learns that it is not there.
+    is_missed: bool,
+}
+
+/// A list that was scrolled on by some pages, with the button in place of the row with this number. A page takes 1.04 s, as on the phone when the Mac
+/// worked it over the internet on 2026-12-28.
+async fn look_for(rows: &[String], at: Option<usize>, pages: usize) -> LookedFor {
+    const DOWN: &str = "scroll down";
+    const PAGES: [&[&str]; 4] = [&["look"], &[DOWN, "look"], &[DOWN, DOWN, "look"], &[DOWN, DOWN, DOWN, "look"]];
+    let rows: Vec<&str> = rows.iter().enumerate().map(|(index, row)| if Some(index) == at { "button Hedef -> !basıldı" } else { row }).collect();
+    let scene = Scene::read(&format!("== com.apple.mobiletimer Saat\n# bir\ntitle Liste\n{}", rows.join("\n")));
+    let world = World::staged(scene, &[], &[], Pace { answer: Duration::from_millis(260), blank: Duration::ZERO });
+    let mut team = Team::new(&["open \"Saat\"", "look"], &["asked"]);
+    for lines in [PAGES[pages], &["tap \"Hedef\"", "look"], &["done \"Oldu.\""]] {
+        team.claude.then(lines);
+    }
+    let report = carry_out(&world, "Hedefe bas", Vec::new(), &mut team).await;
+    let told = team.claude.asked.iter().flat_map(|text| text.lines()).find(|line| line.starts_with("tap ")).unwrap_or_default().to_owned();
+    LookedFor { told, is_pressed: !world.facts().is_empty(), is_missed: report.steps.contains(&Step::Missed("Hedef".into())) }
+}
+
+/// The search ends after 2.5 s, which from afar are three pages. Until 2026-12-28 it said then that the name was not even further down, and the map of
+/// the app learned that it was missing.
+#[tokio::test(start_paused = true)]
+async fn a_list_whose_end_nobody_saw_is_not_said_to_lack_a_name() {
+    let rows = |count: usize| (0..count).map(|number| format!("text Satır {number}")).collect::<Vec<_>>();
+    let equal = |count: usize| vec!["text Ders".to_owned(); count];
+    for (what, rows, pages) in [("sixty rows", rows(60), 0), ("sixty rows, scrolled", rows(60), 3), ("a long list", rows(120), 0), ("equal rows", equal(30), 1), ("equal rows, scrolled", equal(30), 2)] {
+        for at in (3..rows.len()).step_by(rows.len() / 6) {
+            let LookedFor { told, is_pressed, is_missed } = look_for(&rows, Some(at), pages).await;
+            assert!(is_pressed || (told.contains("and the page goes on") && !is_missed), "{what}, row {at}: {told}");
+        }
+    }
+    let long = look_for(&rows(120), None, 0).await;
+    assert!(long.told.contains("and the page goes on") && !long.is_missed, "{}", long.told);
+    for pages in [0, 2] {
+        let short = look_for(&rows(30), None, pages).await;
+        assert!(short.told.contains("not even further down") && short.is_missed, "all of it was seen, scrolled {pages}: {}", short.told);
+    }
 }

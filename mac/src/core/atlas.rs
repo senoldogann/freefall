@@ -135,7 +135,7 @@ struct State {
     has_keyboard: bool,
 }
 
-const MOST_MAPS: usize = 40;
+pub(super) const MOST_MAPS: usize = 40;
 const MOST_TABS: usize = 8;
 const MOST_PLACES: usize = 14;
 const MOST_CONTROLS: usize = 12;
@@ -727,6 +727,11 @@ pub fn doubted(atlas: &Atlas, way: &[Step]) -> Atlas {
     let visits = visits(atlas, &way);
     let maps = atlas.maps.iter().map(|map| visits.get(map.app.as_str()).map_or_else(|| map.clone(), |visits| reachable(checked(map, visits, &sketches(&way, &map.app)))));
     Atlas { maps: maps.collect() }
+}
+
+/// How often its pages were seen.
+pub(super) fn visits_of(map: &Map) -> u32 {
+    map.places.iter().map(|place| place.visits).sum()
 }
 
 // Forgetting

@@ -8,10 +8,10 @@ use std::time::{Duration, Instant};
 use tracing::info;
 
 use super::heed::within;
-use super::{ServeError, Service, TICK, now};
+use super::{ServeError, Service, TICK, Wanted, now};
 use crate::aside::Behind;
 use crate::bell::{Bell, Place};
-use crate::companion::{Companion, ToApp};
+use crate::companion::Companion;
 use crate::core::schedule;
 use crate::core::settings::Settings;
 use crate::phone::{Phone, PhoneError};
@@ -168,7 +168,7 @@ impl Service {
                 Some(words) = self.rehearsals.recv() => {
                     self.rehearsed = Some(words);
                     // the app is opened for it, and tells again what holds
-                    (self.is_sent_away, self.rang) = (false, Some(Instant::now()));
+                    (self.wanted, self.rang) = (Wanted::Yes, Some(Instant::now()));
                     break;
                 }
                 news = within(&mut self.keeper, &mut self.lessons.1, &mut self.brains, &mut self.sign_ins.1) => self.take_in(news, &mut None, None)?,
@@ -184,16 +184,12 @@ impl Service {
         self.choices.now().works_alone && app.is_none() && self.rang.is_none_or(|at| at.elapsed() >= super::TIME_TO_FIND)
     }
 
-    /// The last word to the app before this Mac stays out. Only after it the app is sure that nobody else presses.
-    pub(super) fn take_leave(&self, app: Option<&Companion>) {
-        if let Some(app) = app {
-            app.send(ToApp::Leaving);
-        }
-    }
-
     /// Keeps what the owner has chosen in the app.
     pub(super) fn change(&mut self, settings: Settings) -> Result<(), StoreError> {
-        self.is_sent_away = settings.works_alone;
+        self.wanted = Wanted::by(&settings);
+        if !settings.works_alone {
+            self.breaks = 0;
+        }
         self.choices.change(settings)
     }
 }

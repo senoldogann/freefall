@@ -51,6 +51,8 @@ pub enum PhoneError {
     Keyboard(String),
     #[error("the text did not arrive in the field")]
     NotTyped,
+    #[error("something else is in front")]
+    NotInFront,
     #[error("nobody can enter the phone now")]
     OutOfReach,
     #[error("the way is open, but the services over it did not come within {0:?}")]
@@ -63,7 +65,7 @@ impl PhoneError {
     /// Whether the phone may have gone away, and did not only fail to do one thing. Over a dead tunnel every service fails in a way of its own, so
     /// whatever ends a request counts, unless it says that the phone is there.
     pub fn is_far(&self) -> bool {
-        !matches!(self, Self::Missing(_) | Self::Picture(_) | Self::Keyboard(_) | Self::NotTyped)
+        !matches!(self, Self::Missing(_) | Self::Picture(_) | Self::Keyboard(_) | Self::NotTyped | Self::NotInFront)
     }
 }
 

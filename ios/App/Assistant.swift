@@ -203,13 +203,18 @@ final class Assistant {
             guard let self else { return }
             guard self.alone.isOn else { return self.take(message) }
             switch message.type {
-            case .leaving: self.alone.hasMacHeard = true
+            case .leaving: self.alone = Alone(isOn: true, hasMacHeard: true, isLeftBehind: message.isLeftBehind)
             // for somebody who wants a Mac. What it has just carried out, or asks while it ends that, is heard all the same
             case .job, .notices: break
             default: self.take(message)
             }
         }
         link.onWork = { [weak self] origin, id, op in self?.work(id, op, from: origin) }
+        link.onLearned = { [weak self] origin, line in
+            // a piece is only for a phone that works alone. He may have turned that off again meanwhile, and the Mac hears it
+            guard let self, self.alone.isOn || !Link.isPiece(line) else { return }
+            Task { if let reply = await self.here.learned(line) { self.link.answer(learned: reply, from: origin) } }
+        }
         link.onIntroduction = { [weak self] record in
             guard let self else { return }
             let pairing = self.link.pairingID
@@ -231,6 +236,7 @@ final class Assistant {
         mind.onDrop = { [weak self] in if self?.here.request != nil { self?.stop() } }
         mind.openBook = { [here] in here.openBook() }
         here.onNote = { [link] in link.send(.note($0)) }
+        ownWay.onStanding = { [link] in link.send(.note("own way: \($0.rawValue)")) }
         memory.onCorrection = { [weak self] in self?.link.send(.memory($0)) }
         brains.onWish = { [weak self] in self?.link.send(.brain($0)) }
         mouth.onNote = { [link] in link.send(.note($0)) }
@@ -466,7 +472,7 @@ final class Assistant {
     }
 
     /// Whoever speaks again does not want to hear the rest of the last answer.
-    fileprivate func turnToOwner() {
+    func turnToOwner() {
         wake()
         lastTurn = .now
         fallSilent()
@@ -787,10 +793,11 @@ final class Assistant {
         island.end(after: .zero)
     }
 
-    private func follow(_ words: AsyncThrowingStream<String, any Error>, for patience: Duration) {
+    func follow(_ words: AsyncThrowingStream<String, any Error>, for patience: Duration) {
         hearing = Task {
             var lastNews = ContinuousClock.now
             var hasEnded = false
+            var isSentenceOver = false
             isClear = false
             pauses = []
             (voiceStretches, voiceSince, lastWordAt) = ([], nil, nil)
@@ -808,6 +815,8 @@ final class Assistant {
                 } catch {
                     // the answer that stands there has nothing to do with it
                     if isListeningOn { link.send(.note("cannot listen on: \(error)")) } else { status = "Seni duyamadım." }
+                    // half a sentence may ask for something else than the whole one
+                    if !isListeningOn, !isSentenceOver { heard = "" }
                 }
                 hasEnded = true
             }
@@ -830,6 +839,7 @@ final class Assistant {
                 try? await Task.sleep(for: .milliseconds(20))
             }
             if Task.isCancelled { return reading.cancel() }
+            isSentenceOver = true
             if isListeningOn || heard.isEmpty {
                 reading.cancel()
                 Task { await ear.finish() }
@@ -1135,7 +1145,7 @@ final class Assistant {
     var shownAlone: OutsideState.Alone {
         guard alone.isOn else { return whyNotAlone.map { .impossible($0) } ?? .off }
         if let whyNotBack { return .kept(whyNotBack) }
-        guard !alone.hasMacHeard else { return .on }
+        guard !alone.hasMacHeard else { return alone.missing.map { .incomplete($0) } ?? .on }
         return .beginning(isMacThere ? "Mac'in telefondan çıkıyor. Uzun sürerse Mac'teki Freefall eskidir, onu da güncelle." : "Mac'in bunu henüz duymadı. Açılınca söylerim, o ana kadar planlarını yapabilir.")
     }
 
@@ -1317,7 +1327,7 @@ final class Assistant {
             // whoever holds a locked phone neither reads nor hears what its owner is asked
             if isLocked, let asker = message.task, asker == here.request { return send(.consent(false, to: asked.id), about: asker) }
             askedBy = message.task
-            put(asked)
+            inquire(asked)
         case .expired:
             // his yes may have been on its way, and then he has read that it is being done
             guard deciding == nil, let about = message.about, phase == .asking ? inquiry?.id == about : phase == .working && agreedTo == about else { return }
@@ -1501,12 +1511,14 @@ final class Assistant {
     private func close(_ job: Job, _ result: Phase, _ text: String) {
         self.job = nil
         // if the owner is busy with something else, it waits in the list
-        guard !isBusy(besides: job) else { return remember(job.request, text, kept: text, result == .landed) }
+        // what a job has read off a page is in its result, and that is told but not kept
+        let kept = result == .landed ? "Yapıldı." : text
+        guard !isBusy(besides: job) else { return remember(job.request, text, kept: kept, result == .landed) }
         heard = job.request
         phase = .working
         // he asked for that long ago
         wasSpoken = false
-        finish(result, text)
+        finish(result, text, kept: kept)
     }
 
     private func remember(_ request: String, _ text: String, kept: String, _ hasWorked: Bool) {
@@ -1583,7 +1595,31 @@ final class Assistant {
         self.inquiry = inquiry
         show(.asking, inquiry.question)
         // the lock is read when the words are about to be said, not when the question arrived
-        Task { await mouth.say(Self.spoken(inquiry, isLocked: isLocked)) }
+        asking = Task { await mouth.say(Self.spoken(inquiry, isLocked: isLocked)) }
+    }
+
+    /// The question being said, and what follows if he does not answer.
+    @ObservationIgnored private var asking: Task<Void, Never>?
+    @ObservationIgnored private var reminder: Task<Void, Never>?
+
+    /// Puts a question for whose answer the Mac waits only for a while, and once more if he says nothing. The microphone is closed as long as it
+    /// stands there: whoever begins to speak ends it.
+    fileprivate func inquire(_ inquiry: Inquiry) {
+        put(inquiry)
+        let start = ContinuousClock.now
+        reminder?.cancel()
+        reminder = Task { [asking] in
+            await asking?.value
+            guard let due = Reminder.due(spoken: .now - start) else { return }
+            try? await Task.sleep(until: start + due)
+            guard !Task.isCancelled, phase == .asking, self.inquiry?.id == inquiry.id else { return }
+            island.askOnceMore()
+            Nudge.waits()
+            // what he listens to is not talked into, and he has felt it
+            let isOtherSoundPlaying = AVAudioSession.sharedInstance().isOtherAudioPlaying
+            link.send(.note("asked once more, \(isOtherSoundPlaying ? "without a word, because something else is playing" : "aloud")"))
+            if !isOtherSoundPlaying { await mouth.say(isLocked ? Self.spoken(inquiry, isLocked: true) : inquiry.question) }
+        }
     }
 
     fileprivate func show(_ phase: Phase, _ text: String) {
@@ -1653,8 +1689,9 @@ extension Assistant {
             show(.working, "WhatsApp açılıyor")
             mouth.holdBreath()
             try? await Task.sleep(for: .seconds(4))
-            put(Inquiry(question: "Göndereyim mi?", place: "Ali, WhatsApp", content: "Yarın akşam yedide sizde oluruz, gelirken bir şey getirelim mi?", yes: "Gönder", no: "Vazgeç"))
-            try? await Task.sleep(for: .seconds(25))
+            inquire(Inquiry(question: "Göndereyim mi?", place: "Ali, WhatsApp", content: "Yarın akşam yedide sizde oluruz, gelirken bir şey getirelim mi?", yes: "Gönder", no: "Vazgeç"))
+            // long enough to be asked once more
+            try? await Task.sleep(for: .seconds(35))
             stop()
         }
     }

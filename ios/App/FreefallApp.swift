@@ -28,6 +28,7 @@ struct FreefallApp: App {
                     case "page:brain": NavigationStack { BrainPage(brains: Assistant.shared.brains, isMacThere: Assistant.shared.isMacThere) }
                     case let page where page.hasPrefix("page:brain:"):
                         if let provider = Provider(rawValue: page.replacing("page:brain:", with: "")) { NavigationStack { ProviderPage(provider: provider, brains: Assistant.shared.brains) }.id(provider) }
+                    case "page:setup": NavigationStack { SetupPage(ownWay: Assistant.shared.ownWay, mind: Assistant.shared.mind) }
                     case "page:look": NavigationStack { AppearanceView() }
                     case "page:buttons": NavigationStack { ButtonsPage() }
                     default: EmptyView()

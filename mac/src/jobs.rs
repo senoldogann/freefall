@@ -24,10 +24,20 @@ use crate::store::{Keep, StoreError};
 /// So many of those that are over are kept. An app asks again within seconds, or when somebody opens it the next time.
 const MOST_ENDED: usize = 20;
 
+/// So many hours the same words may be the same request once more.
+pub const ASKED_AGAIN_WITHIN: i64 = 1;
+
+/// The last step of a job that must not happen twice and may have happened.
+pub fn may_have_done(job: &Job) -> Option<&Entry> {
+    job.ledger.iter().rfind(|entry| entry.step.is_final && (entry.is_open() || entry.state == ledger::State::Confirmed))
+}
+
 /// Puts a job back after something happened to it. Of plain requests only the last one is worth keeping.
 pub fn save(jobs: &mut dyn Keep, job: Job) -> Result<(), StoreError> {
     let is_plain = |job: &Job| job.parts.is_empty() && job.end.is_none();
-    let is_kept = |other: &&Job| other.id == job.id || !(is_plain(other) && is_plain(&job));
+    // what a request that broke off may have done for good is known only from it, and he may ask for the same again
+    let may_be_asked_again = |other: &Job| may_have_done(other).is_some() && other.since >= job.since.saturating_sub(ASKED_AGAIN_WITHIN.hours());
+    let is_kept = |other: &&Job| other.id == job.id || !(is_plain(other) && is_plain(&job)) || may_be_asked_again(other);
     let mut all: Vec<Job> = jobs.all().iter().filter(is_kept).cloned().collect();
     match all.iter_mut().find(|other| other.id == job.id) {
         Some(place) if *place == job => return Ok(()),
@@ -175,6 +185,8 @@ pub struct Book<'a> {
     listed_on: Option<String>,
     /// The numbers of what our own app was told to do in this try.
     told: Vec<String>,
+    /// An appointment that was not written, because one stands there at that time already. Whoever wants it all the same says so once more.
+    held_back: Option<Order>,
     /// What the page said before the last press.
     before: Vec<String>,
     /// He has just said yes to the step that comes, and knows that it may be the second of its kind.
@@ -188,7 +200,7 @@ type IntendedOrder = (String, Order, Option<ledger::State>);
 
 impl<'a> Book<'a> {
     pub fn new(jobs: &'a mut dyn Keep, id: &'a str, words: &'a str, part: Option<usize>) -> Self {
-        Self { jobs, id, words, part, is_shut: false, here: None, at_hand: None, listed_on: None, told: Vec::new(), before: Vec::new(), has_agreed: false, is_again: false }
+        Self { jobs, id, words, part, is_shut: false, here: None, at_hand: None, listed_on: None, told: Vec::new(), held_back: None, before: Vec::new(), has_agreed: false, is_again: false }
     }
 
     /// For somebody who only looks.
@@ -328,6 +340,17 @@ impl<'a> Book<'a> {
         mine.find(|(_, old)| is_same(old)).map(|(entry, old)| (entry.key.clone(), old.clone(), Some(entry.state)))
     }
 
+    /// Takvim shows what is new a moment later. Whoever does not see it there writes it once more, in other words.
+    fn is_there_already(&mut self, order: &Order) -> Option<String> {
+        if !matches!(order, Order::Event { .. }) || self.held_back.take().as_ref() == Some(order) {
+            return None;
+        }
+        let is_there = |entry: &&Entry| entry.state == ledger::State::Confirmed && self.told.contains(&entry.key) && entry.step.order.as_ref().is_some_and(|old| old.is_like(order));
+        let title = self.job()?.ledger.iter().find(is_there)?.step.content.clone();
+        self.held_back = Some(order.clone());
+        Some(format!("not written: in this request the phone has already put \"{title}\" into the calendar at that very time, and it said that it worked. A page of the calendar may show it only later. If this is the same appointment, it is done. Only if he asked for a second one at that time, give this line once more"))
+    }
+
     /// Whether our own app would be told something that it was not told before the line broke. The owner may have done that himself meanwhile.
     pub fn is_new_after_break(&self, order: &Order) -> bool {
         self.is_after_break() && self.known_order(order).is_none()
@@ -340,6 +363,9 @@ impl<'a> Book<'a> {
         let (key, order, prior) = match self.known_order(order) {
             Some(known) => known,
             None => {
+                if let Some(why) = self.is_there_already(order) {
+                    return Ok(Err(why));
+                }
                 let step = Step { part: self.part, kind: "order".into(), app: "Freefall".into(), about: String::new(), content: order.title(), is_final: true, order: Some(order.clone()) };
                 match self.write(step, None, before, now)? {
                     Ok((key, prior)) => (key, order.clone(), prior),
@@ -987,6 +1013,36 @@ mod receipt_tests {
         assert!(matches!(try_part(&mut crew, before.clone(), 1).await, Err(Broken::Off)));
         assert_eq!(crew.asked, [key]);
         assert_eq!(find(&crew.disk, "fixture"), Some(&before));
+    }
+}
+
+#[cfg(test)]
+mod order_tests {
+    use super::*;
+    use crate::store::Passing;
+
+    fn event(text: &str, hour: i8) -> Order {
+        Order::Event { text: text.into(), at: jiff::civil::date(2027, 1, 16).at(hour, 0, 0, 0), end: None, days: Vec::new() }
+    }
+
+    /// Takvim shows what is new a moment later, and whoever does not see it writes it once more in other words (the exam of 2026-12-28).
+    #[test]
+    fn an_appointment_is_not_written_twice_because_it_was_not_seen() {
+        let (mut disk, now) = (Passing::default(), DateTime::default());
+        let mut book = Book::new(&mut disk, "fixture", "fixture", None);
+        let mut tell = |order: &Order, state: ledger::State| {
+            let told = book.intend_order(order, now).expect("kept");
+            if told.is_ok() {
+                book.settle(state).expect("kept");
+            }
+            told.map(|_| ())
+        };
+        assert_eq!(tell(&event("Dişçi, Kısa Sokak 5", 14), ledger::State::Confirmed), Ok(()));
+        assert!(tell(&event("Dişçi", 14), ledger::State::Confirmed).is_err_and(|why| why.contains("Dişçi, Kısa Sokak 5") && why.contains("once more")));
+        // he may have asked for two at that hour: whoever knows that says it again
+        assert_eq!(tell(&event("Dişçi", 14), ledger::State::Confirmed), Ok(()));
+        assert_eq!(tell(&event("Berber", 16), ledger::State::Absent), Ok(()));
+        assert_eq!(tell(&event("Berber", 16), ledger::State::Confirmed), Ok(()), "the first one did not happen");
     }
 }
 

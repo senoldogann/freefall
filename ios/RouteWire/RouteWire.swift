@@ -17,6 +17,8 @@ enum RouteWire {
         case introduce(Data)
         /// Offers the phone to pair with itself: it stands in Settings under Developer Mode for some minutes, until the owner has agreed.
         case invite
+        /// Looks at once whether Apple's developer image is there, and fetches it if not.
+        case image
         /// One thing the Mac wants done, as it wrote it (`mac/src/bridge.rs`). The answer is that of the engine.
         case work(String)
         /// Lets the Mac have the screen reader, which serves one at a time.
@@ -71,6 +73,26 @@ enum RouteWire {
         }
     }
 
+    /// The phone offers to pair with itself, for which the owner agrees in Settings.
+    enum Invitation: Codable, Equatable, Sendable {
+        /// It stands there under this name.
+        case waiting(name: String)
+        case failed(Refusal)
+
+        enum Refusal: Codable, Sendable {
+            case late, noWiFi, refused
+        }
+    }
+
+    /// How it stands with Apple's developer image, without which nobody can read or press.
+    enum Image: Codable, Equatable, Sendable {
+        case ready, loading
+        /// It is missing, and its 20 MB are not fetched on mobile data.
+        case needsWiFi
+        /// Why it did not come the last time, as the engine says it.
+        case failed(String)
+    }
+
     struct State: Codable, Equatable, Sendable {
         /// Whether the way into this phone is open.
         var hasWay = false
@@ -85,6 +107,12 @@ enum RouteWire {
         }
         /// Whether it knows what to go in with.
         var isIntroduced = false
+        /// Whether the phone let itself in, and no Mac had to.
+        /// Nil from a tunnel that still runs from before the update of the app.
+        var isPairedWithItself: Bool?
+        var invitation: Invitation?
+        /// Nil until somebody has looked, which needs an open way.
+        var image: Image?
         /// This phone in the owner's private network. Nil until he has let it in.
         var address: String?
         /// Where iOS last let the tunnel in. The Mac cannot ask for it from outside.

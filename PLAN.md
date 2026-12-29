@@ -11,6 +11,22 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
 On 2026-12-28 he made "no computer at all" the main goal: whatever is built from now on has to work without a Mac or bring that nearer. So line 6 comes right after line 2;
 line 3 is one day of his and runs beside it, and line 4 keeps its date, because the beta ends in January. Line 5 is mended as his use shows it.
 
+**First of all, since 2026-12-28 22:55 (the owner): the computer goes.** "The phone does everything faster, so take the computer away and let the agent think over an interface, with whatever
+provider we want." The phone's own hands are three to five times as fast as the Mac's from afar (a tap 0.55 against 2.1 s, the page after a step 0.34 against 1.6; few of the Mac's were counted) and about
+as fast as the Mac at home, and whoever has no Mac in between needs none that is awake. Everything below waits for it, but for faults in what he uses. In this order; each is done when it was seen on his phone with the Mac's service ended:
+   1. The agent in the app thinks with a key of his: Claude first, then every provider that the page "Beyin" knows, by the same interface. A limit for a request and a day. Whoever judges
+      a step thinks the same way. Built 2026-12-28: #232 (the engine, the money of a day on the disk before a question goes) and #233 (the page "Kendi anahtarın", the key in the Keychain);
+      all of it with made-up keys. Open: his own key, typed by him, and how long a thought takes on the phone.
+   2. A switch "Mac olmadan çalış". While it is on the Mac stays out of the phone altogether; off, everything is as today. No pairing is lost by it.
+      Built the same day, #231, on the page "Dışarıda"; three reviewers found some twenty faults, mended in #233. Open: seen on the phone, the Mac leaving and coming back.
+   3. What it does must last: the book (#221), jobs of several parts, then the ways of long requests, what it remembers, and what is planned for later. Until then the page says that these wait on the Mac, and "bunu unutma" is refused.
+   4. The way in by itself after a restart and after an update: the tunnel, the pairing (#157, #207), Apple's image (#161). After a restart without any Wi-Fi iOS opens no
+      new way on mobile data: he switches airplane mode on for some seconds, and is told so.
+   5. Twenty requests of his own from the log, done with the Mac switched off, beside the same ones with it: how many right, how long, what they cost.
+   What stays open until it is measured: what only the Mac can do today (a locked phone is opened with the passcode for something planned: the phone's own engine has the same eyes and keys, but nobody has tried it on a locked phone, and the
+   passcode would have to lie on the phone, which is his decision), and whether iOS keeps the
+   app awake for minutes behind others. The app itself is still built and signed on a computer; TestFlight is the way out of that (line 6b).
+
 0. Long requests, before everything else (the owner, 2026-12-28, after some at the gym): "much too slow", and they have to be finished; that the time or the battery is told quickly
    is worth nothing to him. Two of them were cut off at exactly 25 looks, after 144 and 138 s. Of the 138 s went 47 to 25 thoughts, 36 to 14 pictures, 27 to four wheels. Built: whoever
    gets on is not cut off, and the phone turns a wheel by itself (#179); the first request after a rest does not wait 8 s for the screen reader (#182); a picture takes 0.5 instead of 1.9 s
@@ -53,7 +69,8 @@ line 3 is one day of his and runs beside it, and line 4 keeps its date, because 
    whether Apple's Performance Trace (Power Profiler) can record the tunnel by itself on this beta (research_notes/2026-12-28-little-known.md).
    #75 (both lines of a resting phone fall silent, not only the first) comes after that and is measured by itself. It needs an hour of rest on mobile data and then a
    request; if the way is lost there, it is not taken.
-4. The phone goes to iOS 27.3.1 (F8) as soon as the first three are done, not only on 12 January: what breaks then has more days to be mended. Before
+4. The phone goes to iOS 27.3.1 (F8) as soon as the first three are done, not only on 12 January: what breaks then has more days to be mended. The way there, step by step:
+   research_notes/2026-12-28-to-ios-27.3.1.md. Before
    that the image that an update removes is taken off once, to see that the service brings it back. And two things that Mobile Dive does better
    (research_notes/2026-12-27-mobile-dive.md): the Mac is told the port the phone announces instead of always calling 49152 (built, #94), and a pairing that iOS has forgotten is
    told to the owner and made anew by his hand, on a cable (`freefall introduce`, open: tried once), because he may have taken the Mac off the list himself. Today both
@@ -108,19 +125,22 @@ line 3 is one day of his and runs beside it, and line 4 keeps its date, because 
       that pairing instead of the Mac's, and brings the developer image. Proof: a request done with the Mac's pairing taken away. Then the same on a phone that never saw a Mac.
       The pairing is proved on the phone, 2026-12-28 (#157): "Pair with Freefall" stood in Settings at the first try, one tap, "Eşle" and the passcode, the way in open 0.07 to 0.15 s
       later with the phone's own record; with the Mac kept out (`tools/alone.sh`) four of four requests done, 0.5 to 3.2 s. The tunnel offers it, so nothing has to keep the app awake.
+      Built 2026-12-28, not tried on the phone yet: it brings Apple's developer image by itself (`mac/src/image.rs`, `ios/Route/DeveloperImage.swift`), on Wi-Fi only, 20 MB, with a
+      ticket that Apple makes out for this phone. Proof: the image taken off (`lab <UDID> no-image`), the Mac kept out, a request done, and the most memory the tunnel took, of 50 MB.
       The page in the app is built, with a number in the name, so that nobody taps somebody else's (#207), and the phone fetches the developer image itself (#161). Open: both on the phone;
       a phone that never saw a Mac.
    b. A build through TestFlight: does the review let it pass. Researched 2026-12-27: it is the only way that has been seen to work, one app of this kind is there
       openly; the App Store, other stores and a website of our own are out as Freefall works today. Tried after (a), with everything told to the review.
       Prepared since 2026-12-27, without code: how the agent lives in the app (c, d; research_notes/2026-12-27-phone-brain-design.md: the hands need no change), what stands
-      between today's app and TestFlight (b), and how English gets in (line 9; research_notes/2026-12-27-english-inventory.md). Open: the pages for pairing and the developer image.
+      between today's app and TestFlight (b), and how English gets in (line 9; research_notes/2026-12-27-english-inventory.md). In December 2026
+      Apple took down two apps that gave such tools their tunnel, for a reason nobody could show us; ours is part of the app. That makes the question to the review more urgent, not another way.
    c. The brain on the phone: the agent of `mac/` runs there, Claude is asked with a key or the credits of the plan. Until then the phone does by itself what needs no
-      thought: abilities and opening apps. Who thinks is chosen on the page "Beyin"; the Claude app through its intent "Ask Claude" is tried first, because it counts
-      toward the owner's plan (does it give its text back, unseen, and how fast).
+      thought: abilities and opening apps. Who thinks is chosen on the page "Beyin". The Claude app through its intent "Ask Claude" is dropped: the consumer terms
+      forbid it to an app, and a key of the owner's can use the credits of his plan (research_notes/2026-12-28-who-thinks-on-the-phone.md).
       Built 2026-12-28 (research_notes/2026-12-28-agent-in-the-app.md on #206): the agent runs inside the app over the hands of the tunnel, where no Mac was ever paired. Requests that need no
       thought are done in a simulator, and those that do with a made-up model. Nobody thinks there yet. No sanctioned way was found for an app to think on the subscription; Max, Ultra and Team
       plans carry monthly credits for the interface with a key. In this order: on the phone with a made-up model (time, memory, awake behind another app), a book that lasts inside the app,
-      then Claude with a key of the owner's and a limit, which needs his yes.
+      then Claude with a key of the owner's and a limit: he said yes on 2026-12-28, $0.50 for a request and $5 for a day to begin with.
    d. Habits, memory, plans and jobs move to the phone. The Mac stays possible and is not needed.
    After a restart of the phone the app leads him through the way in.
 7. The Dynamic Island that stays open, in the design the owner chooses. Then the vault: he said yes to its pages on 2026-12-27, if they fit the look of the app and

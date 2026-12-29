@@ -5,10 +5,11 @@ mod thinkers;
 
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
+use freefall::along::{self, FromMac, Gathered, Gathering, Piece, Took, Went};
 use freefall::brain::{Brain, Endpoint, Thinker};
 use freefall::bridge::BridgeReply;
 use freefall::companion::{FromApp, ToApp};
@@ -19,10 +20,10 @@ use freefall::here::speaking::{self, Seen};
 use freefall::here::{self, Line, Minds, Shelf, Wish};
 use freefall::jobs::Lasting;
 use freefall::seal::Seal;
-use freefall::store::{Jobs, Keep, Passing, StoreError};
+use freefall::store::{Jobs, Keep, LetGo, Passing, StoreError};
 use jiff::civil::DateTime;
 use tokio::sync::mpsc::{self, UnboundedSender};
-use tracing::warn;
+use tracing::{info, warn};
 
 use thinkers::{Thinkers, Watched};
 
@@ -127,6 +128,12 @@ fn book() -> std::sync::MutexGuard<'static, Slot> {
     BOOK.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// Where everything lies, and what it is sealed with, once the app has told.
+static PLACE: Mutex<Option<(PathBuf, Seal)>> = Mutex::new(None);
+
+/// What a Mac is sending.
+static COMING: Mutex<Gathering> = Mutex::new(Gathering::new());
+
 /// Puts the book back if a request ends, also when it ends through a caught panic.
 struct BookGuard(Option<Jobs>);
 
@@ -211,6 +218,7 @@ pub unsafe extern "C" fn freefall_here_open(folder: *const c_char, key: *const u
         }
         let (folder, seal) = (Path::new(folder), Seal::new(&secret));
         thinkers::open_till(folder, &seal);
+        *PLACE.lock().unwrap_or_else(PoisonError::into_inner) = Some((folder.to_owned(), seal.clone()));
         match Jobs::load_from(folder, &seal) {
             Ok(jobs) => {
                 *slot = Slot::Loaded(jobs);
@@ -225,6 +233,45 @@ pub unsafe extern "C" fn freefall_here_open(folder: *const c_char, key: *const u
         }
     }))
     .unwrap_or(false)
+}
+
+/// Joins what a Mac has sent with what is here. Nothing else opens or writes the files meanwhile; a request that is under way holds only the jobs, which are not among them.
+fn take_in(package: &along::Package) -> Option<Vec<String>> {
+    let _book = book();
+    let place = PLACE.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some((folder, seal)) = place.as_ref() else {
+        warn!(reason = "not_open", "what the Mac has learned is not taken");
+        return None;
+    };
+    let left = along::take_in(folder, seal, package, jiff::Zoned::now().date());
+    left.inspect(|left| info!(?left, "what the Mac has learned is here")).inspect_err(|error| warn!(reason = reason(error), "what the Mac has learned is not taken")).ok()
+}
+
+/// Whether the phone has nothing left of it.
+fn let_go(what: LetGo) -> bool {
+    catch_unwind(|| {
+        let _book = book();
+        let place = PLACE.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some((folder, seal)) = place.as_ref() else { return false };
+        along::let_go(folder, seal, what).inspect(|is_all| info!(?what, is_all, "let go")).inspect_err(|error| warn!(?what, reason = reason(error), "not let go")).unwrap_or(false)
+    })
+    .unwrap_or(false)
+}
+
+/// What to answer to a piece.
+fn take(piece: Piece) -> Took {
+    let mut took = piece.answer(Went::Refused);
+    // whatever goes wrong with it, the Mac hears it at once and does not wait
+    let went = catch_unwind(AssertUnwindSafe(|| {
+        let gathered = COMING.lock().unwrap_or_else(PoisonError::into_inner).add(piece);
+        match gathered {
+            Gathered::NotYet => (Went::Next, Vec::new()),
+            Gathered::Whole(package) => take_in(&package).map_or((Went::Refused, Vec::new()), |left| (Went::Kept, left)),
+            Gathered::Broken => (Went::Refused, Vec::new()),
+        }
+    }));
+    (took.went, took.left) = went.unwrap_or((Went::Refused, Vec::new()));
+    took
 }
 
 fn begin(request: Request, listener: Listener) -> bool {
@@ -377,6 +424,24 @@ pub unsafe extern "C" fn freefall_here_ahead(hearing: *const c_char, tell: Tell,
         let hearing = speaking::Hearing { words: &words, mode, seen: seen.as_ref(), since_look: looked_ms.map(Duration::from_millis), opened: opened.as_deref() };
         let Ok(line) = serde_json::to_string(&speaking::next(&hearing, &Catalog::new(apps))) else { return false };
         Listener(tell, context).say(&line);
+        true
+    }))
+    .unwrap_or(false)
+}
+
+/// # Safety
+/// `line` ends with a zero; `tell` can be called with `context` until this returns.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn freefall_here_learned(line: *const c_char, tell: Tell, context: *mut c_void) -> bool {
+    // SAFETY: see above.
+    let line = unsafe { CStr::from_ptr(line) };
+    catch_unwind(AssertUnwindSafe(|| {
+        let answer = match serde_json::from_slice(line.to_bytes()) {
+            Ok(FromMac::Along(piece)) => take(piece).line(),
+            Ok(FromMac::LetGo { what }) => along::has_let_go(what, let_go(what)),
+            Err(_) => return false,
+        };
+        Listener(tell, context).say(&answer);
         true
     }))
     .unwrap_or(false)

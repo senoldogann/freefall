@@ -21,4 +21,6 @@ result=$?
 grep -E 'error|warning: ' $log | sort -u | cut -c1-240 | head -24
 [ $result = 0 ] || exit $result
 [ -n "$FAR" ] && exit 0
+# whoever calls this has to hear that the phone did not take it
+set -o pipefail
 xcrun devicectl device install app --device $FREEFALL_PHONE $CACHE/ios/Build/Products/$kind-iphoneos/Freefall.app 2>&1 | grep -iE 'bundleID|error|failed' | cut -c1-160

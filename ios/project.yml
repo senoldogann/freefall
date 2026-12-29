@@ -70,7 +70,9 @@ targets:
         SWIFT_INCLUDE_PATHS: $(SRCROOT)/../voice/include $(SRCROOT)/../engine/include
         LIBRARY_SEARCH_PATHS: $(HOME)/Library/Caches/freefall/target-engine/aarch64-apple-ios/release
         LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]: $(HOME)/Library/Caches/freefall/target-engine/aarch64-apple-ios-sim/release
-        OTHER_LDFLAGS: $(inherited) -lfreefall_engine -framework Accelerate -framework CoreFoundation -framework Security -framework SystemConfiguration
+        # A debug build of the app is a library, and the linker keeps everything a library could offer to others: 15 MB of the engine that nobody calls.
+        # Hidden means that the app offers nothing of it; what Swift calls is found all the same.
+        OTHER_LDFLAGS: $(inherited) -Wl,-hidden-lfreefall_engine -framework Accelerate -framework CoreFoundation -framework Security -framework SystemConfiguration
   FreefallWidgets:
     type: app-extension
     platform: iOS
@@ -173,6 +175,7 @@ targets:
       - Route/Holder.swift
       - Route/Known.swift
       - Route/Diary.swift
+      - Route/DeveloperImage.swift
       - RouteWire
     dependencies:
       - target: Freefall

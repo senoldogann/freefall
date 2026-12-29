@@ -33,6 +33,8 @@ final class OwnMind {
         let drop: () -> Void
         /// What today has cost, in cents. Nil if nobody can read it.
         let spent: () -> Int?
+        /// Why the provider did not answer the last request, if that is for the owner to mend. Listing the models works without money, so a check does not show it.
+        let trouble: () -> OwnKeyState.Trouble?
     }
 
     /// With each request (`Choice` in engine/src/thinkers.rs).
@@ -48,10 +50,13 @@ final class OwnMind {
     private(set) var choice: Choice { didSet { if choice != oldValue { keepChoice() } } }
     private(set) var hasKey = false
     private(set) var isBusy = false
+    /// What the last check of the key ran into.
     private(set) var trouble: OwnKeyState.Trouble?
     /// What the provider offers this key. Empty until it was asked.
     private(set) var models: [String] = []
     private(set) var spentToday: Int?
+    /// What the last request that needed a thought ran into.
+    private var lastTrouble: OwnKeyState.Trouble?
 
     /// The engine reads what was spent out of the folder of its book, so that has to be open.
     @ObservationIgnored var openBook: () -> Void = {}
@@ -71,6 +76,9 @@ final class OwnMind {
     /// Whether anybody can be asked.
     var canThink: Bool { hasKey && choice.model != nil }
 
+    /// The one thing that is wrong, for the page.
+    var shownTrouble: OwnKeyState.Trouble? { trouble ?? (hasKey ? lastTrouble : nil) ?? (isDaySpent ? .dayLimit : nil) }
+
     /// Whether the limit of the day leaves nothing. The engine refuses a little below it, because it has to hold what a question may cost.
     var isDaySpent: Bool { hasKey && (spentToday ?? 0) + Self.leastQuestion >= choice.dayCents }
     private static let leastQuestion = 5
@@ -81,11 +89,14 @@ final class OwnMind {
     /// Finds out how things are, without asking anybody outside. A locked Keychain says nothing about whether there is a key.
     func look() {
         switch shelf.read(choice.provider) {
-        case .found: hasKey = true
+        case let .found(key):
+            hasKey = true
+            // the engine tells of a trouble only with the key it came with, and may have none after a start or another provider
+            _ = engine.keep(choice.provider, key)
         case .nothing: hasKey = false
         case .refused: break
         }
-        spentToday = engine.spent()
+        (spentToday, lastTrouble) = (engine.spent(), engine.trouble())
     }
 
     /// Hands the engine the key for one request, and says whom it is to ask. Nil if nobody can be asked.
@@ -109,7 +120,7 @@ final class OwnMind {
         case let .refused(why): trouble = why
         case let .models(found):
             guard shelf.write(provider, key) else { return trouble = .other("Anahtarı bu telefona kaydedemedim. Bir daha dene.") }
-            hasKey = true
+            (hasKey, lastTrouble) = (true, nil)
             offer(found)
         }
         spentToday = engine.spent()

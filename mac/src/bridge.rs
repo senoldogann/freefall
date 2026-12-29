@@ -244,6 +244,11 @@ fn done(reply: Result<BridgeReply, PhoneError>, error: fn(String) -> PhoneError)
     decode(reply, error, |reply| (reply == BridgeReply::Ok).then_some(()))
 }
 
+/// That something else is in front is told in words, because an older Mac would wait in vain for an answer of a kind it does not know.
+fn not_opened(text: String) -> PhoneError {
+    if text == PhoneError::NotInFront.to_string() { PhoneError::NotInFront } else { ax_bridge(text) }
+}
+
 fn ax_bridge(text: String) -> PhoneError {
     PhoneError::Ax(AxError::Bridge(text))
 }
@@ -373,7 +378,7 @@ impl Device for BridgeDevice {
     }
 
     async fn go_to(&mut self, bundle_id: &str, link: Option<&str>) -> Result<(), PhoneError> {
-        done(self.sender.call(BridgeOp::GoTo { bundle_id: bundle_id.to_owned(), link: link.map(str::to_owned) }).await, ax_bridge)
+        done(self.sender.call(BridgeOp::GoTo { bundle_id: bundle_id.to_owned(), link: link.map(str::to_owned) }).await, not_opened)
     }
 
     async fn look(&self, owner: &str, last: &Screen, wait: Wait) -> Result<Looked, AxError> {

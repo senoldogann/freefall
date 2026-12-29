@@ -72,7 +72,7 @@ impl Phone {
             self.root().await.ok();
             tokio::time::sleep(BETWEEN_LOOKS).await;
         }
-        Ok(())
+        crate::watch::came(self.eyes(), process).await
     }
 
     /// Whether an app has something on its page by now.

@@ -42,7 +42,7 @@ impl Habit {
 /// A habit that failed this often in a row is forgotten.
 const MOST_FAILURES: u32 = 2;
 /// Other ways of saying the same do not count.
-const MOST_HABITS: usize = 400;
+pub(super) const MOST_HABITS: usize = 400;
 /// A star that stands for more words than this has swallowed a second request.
 const LONGEST_STAR: usize = 12;
 const LONGEST_NAME: usize = 4;
@@ -153,6 +153,12 @@ fn is_same_word(a: &Word, b: &Word) -> bool {
     }
 }
 
+/// The same for the word a request ends with, which casual speech lengthens: "aç" and "açsana".
+fn is_same_order(a: &Word, b: &Word) -> bool {
+    let is_coaxing = |a: &Word, b: &Word| endings::is_coaxing_for(&a.plain, &b.plain);
+    is_same_word(a, b) || (a.case == b.case && (is_coaxing(a, b) || is_coaxing(b, a)))
+}
+
 /// Words that begin another request or take the first one back.
 fn is_turn(word: &Word) -> bool {
     ["ve", "sonra", "ama", "yok", "yo", "hayir", "degil", "pardon", "ardindan", "yani", "dur", "bosver", "vazgectim", "dogrusu", "yanlis", "haric"].contains(&word.plain.as_str())
@@ -168,11 +174,16 @@ const ORDERS: [&str; 73] = [
 /// "Ekle", "oluştur" and "indir" are orders as well, and after "kapatıp", "bitince" and "izlerken" comes what is to be done then.
 const ENDINGS: [&str; 13] = ["ken", "le", "la", "dir", "dur", "tir", "tur", "ip", "up", "inca", "ince", "unca", "unce"];
 
+/// Whether a word gives this order, plainly, casually or politely. "Açar" does that only in a question.
+pub(super) fn gives(word: &Word, order: &str) -> bool {
+    word.plain == order || endings::is_coaxing_for(&word.plain, order) || (word.is_asked && endings::is_asking_for(&word.plain, order))
+}
+
 /// Whether a word may order something, or forbid it as "yazma" does. A few others are taken for orders, too, "arabayla".
 pub(super) fn is_order(word: &Word) -> bool {
     let plain = word.plain.as_str();
     let stem = plain.strip_suffix("ma").or_else(|| plain.strip_suffix("me")).unwrap_or(plain);
-    ORDERS.contains(&stem) || ENDINGS.iter().any(|ending| stem.ends_with(ending)) || ASKING.contains(&plain) || word.is_asked
+    ORDERS.iter().any(|order| stem == *order || gives(word, order)) || ENDINGS.iter().any(|ending| stem.ends_with(ending)) || ASKING.contains(&plain) || word.is_asked
 }
 
 /// What a star stands for.
@@ -226,7 +237,8 @@ fn matches(pattern: &[Word], said: &[Word]) -> Option<Vec<Star>> {
     let Some((first, rest)) = pattern.split_first() else { return said.iter().all(|word| word.is_courtesy).then(Vec::new) };
     if first.said != "*" {
         let (word, left) = said.iter().position(|word| !word.is_courtesy).and_then(|start| said[start..].split_first())?;
-        return if is_same_word(word, first) { matches(rest, left) } else { None };
+        let is_said = if rest.is_empty() { is_same_order(word, first) } else { is_same_word(word, first) };
+        return if is_said { matches(rest, left) } else { None };
     }
     let mut ways = (1..=said.len().min(LONGEST_STAR)).filter_map(|length| {
         let (words, left) = said.split_at(length);
@@ -243,8 +255,13 @@ fn matches(pattern: &[Word], said: &[Word]) -> Option<Vec<Star>> {
 
 /// Whether two patterns are for the same requests, however they are written.
 pub(super) fn is_same(a: &str, b: &str) -> bool {
-    let (a, b) = (wanted(a), wanted(b));
-    a.len() == b.len() && a.iter().zip(&b).all(|(a, b)| (a.said == "*") == (b.said == "*") && is_same_word(a, b))
+    are_same(&wanted(a), &wanted(b))
+}
+
+/// The same with the words of both patterns.
+pub(super) fn are_same(a: &[Word], b: &[Word]) -> bool {
+    let is_it = |(at, (one, other)): (usize, (&Word, &Word))| (one.said == "*") == (other.said == "*") && if at + 1 == a.len() { is_same_order(one, other) } else { is_same_word(one, other) };
+    a.len() == b.len() && a.iter().zip(b).enumerate().all(is_it)
 }
 
 /// How much of a pattern is said word for word. Of two that fit, the one that knows more words is meant.
@@ -279,7 +296,7 @@ fn is_more_than_a_name(star: &Star) -> bool {
     };
     let is_time = TIMES.iter().any(|time| first.plain.strip_prefix(time).is_some_and(|ending| ["", "a", "e", "ya", "ye"].contains(&ending)));
     let is_until = |word: &Word| ["inca", "ince", "unca", "unce"].iter().any(|ending| word.plain.strip_suffix(ending).is_some_and(|stem| stem.len() > 1));
-    is_time || is_until(first) || others.iter().any(|word| is_until(word) || ORDERS.contains(&word.plain.as_str()))
+    is_time || is_until(first) || others.iter().any(|word| is_until(word) || ORDERS.iter().any(|order| gives(word, order)))
 }
 
 /// Stand for somebody or something that only he and Claude can tell: "beni ara", "bütün notları sil", "bir şey çal".
@@ -320,11 +337,37 @@ fn is_described(star: &Star) -> bool {
     is_object || endings::is_asking_for(&last.plain, "yaz") || ["diye", "mesaj", "mesaji", "cevap", "sey", "seyler", "seyleri", "bunu", "sunu", "onu", "bunlari", "sunlari", "onlari"].contains(&last.plain.as_str())
 }
 
-/// Whether what a star stands for is typed as he says it. A name that is typed to look somebody up is not.
+/// With which something new is got, an app or a thing that is bought.
+const GETTING: [&str; 3] = ["indir", "yukle", "al"];
+
+/// Whether something new is got by this, by its order or because something is pressed for it in the App Store, whatever that is called:
+/// "kur", "edin".
+fn gets_something(pattern: &[Word], lines: &[String]) -> bool {
+    let is_ordered = pattern.last().is_some_and(|last| GETTING.iter().any(|order| gives(last, order))) || pattern.iter().any(|word| ["siparis", "sepete"].contains(&word.plain.as_str()));
+    let is_installed = lines.iter().any(|line| line.starts_with("find \"App Store\"")) && lines.iter().any(|line| line.starts_with("tap ") && !line.contains('*'));
+    is_ordered || is_installed
+}
+
+/// Whether he only describes what he wants to have. Where the pattern says "*'ye", that is not what he gets.
+fn is_nameless(pattern: &[Word], lines: &[String], stars: &[Star]) -> bool {
+    let is_object = |word: &Word| matches!(word.case, None | Some(Case::Object));
+    let mut wished = pattern.iter().filter(|word| word.said == "*").zip(stars).enumerate();
+    gets_something(pattern, lines) && wished.any(|(index, (word, star))| is_object(word) && is_wished_for(star) && !is_written(lines, index, star))
+}
+
+/// "Çocuğa bir yapboz oyunu" and "telefonuma Spotify" say more than what something is called. Whoever looks for these words gets the
+/// first thing that has them.
+fn is_wished_for(star: &Star) -> bool {
+    let says_more = |word: &Word| ["bir", "bi", "icin", "ona", "bize", "onlara"].contains(&word.plain.as_str()) || endings::is_for(&word.plain, &PEOPLE) || endings::is_for(&word.plain, &["telefon", "tablet"]);
+    star.words.split_last().is_some_and(|(_, before)| before.iter().any(says_more))
+}
+
+/// Whether what a star stands for is written as he says it, in a field or by a link. A name that is typed to look somebody up is not.
 fn is_written(lines: &[String], index: usize, star: &Star) -> bool {
     let is_there = |line: &&String| line.starts_with("type ") && line.contains(&format!("*{}", index + 1));
     let is_search = |line: &String| fold(line.split('"').nth(1).unwrap_or_default()).split_whitespace().any(|word| ["ara", "arama", "bul", "search"].contains(&word));
-    !star.has_case && lines.iter().filter(is_there).any(|line| !is_search(line))
+    let is_linked = || lines.iter().filter(|line| line.starts_with("open ")).flat_map(|line| written(line)).any(|text| text.contains(&format!("*{}", index + 1)));
+    !star.has_case && (lines.iter().filter(is_there).any(|line| !is_search(line)) || is_linked())
 }
 
 /// Whether each star is something that the lines can do that with: what is written may be any text of one sentence, what is
@@ -379,17 +422,18 @@ fn is_dictated(line: &str) -> bool {
 /// The pattern that fits what the owner said, and its lines with his words in them. `names` are those he uses for
 /// somebody or something that is called otherwise on the phone.
 ///
-/// "Ali'ye güzel bir doğum günü mesajı yazar mısın" asks for a text and does not dictate it, so politely nothing is written
+/// "Ali'ye güzel bir doğum günü mesajı yazar mısın" and "yazsana" ask for a text and do not dictate it, so nothing is written then
 /// that nobody has thought about.
 pub fn recall(habits: &[Habit], said: &str, names: &[Name]) -> Option<(String, Vec<String>)> {
     let said = words(said);
-    let is_asked = said.iter().rfind(|word| !word.is_courtesy).is_some_and(|word| word.is_asked);
+    let order = said.iter().rfind(|word| !word.is_courtesy);
     let fits = habits.iter().filter_map(|habit| {
         let pattern = wanted(&habit.pattern);
-        let is_asked = is_asked && pattern.last().is_some_and(|word| word.said != "*");
         let stars: Vec<Star> = matches(&pattern, &said)?.into_iter().enumerate().map(|(index, star)| if is_written(&habit.lines, index, &star) { Star { text: star.dictated.clone(), ..star } } else { star }).collect();
+        let (last, order) = (pattern.last()?, order?);
+        let is_asked = last.said != "*" && (order.is_asked || endings::is_coaxing_for(&order.plain, &last.plain));
         let is_composed = is_asked && stars.iter().enumerate().any(|(index, star)| is_written(&habit.lines, index, star));
-        (!is_composed && makes_sense(&habit.lines, &stars)).then(|| (weight(&pattern), habit, on_the_phone(&pattern, &habit.lines, &stars, names), stars))
+        (!is_composed && !is_nameless(&pattern, &habit.lines, &stars) && makes_sense(&habit.lines, &stars)).then(|| (weight(&pattern), habit, on_the_phone(&pattern, &habit.lines, &stars, names), stars))
     });
     // what he said himself once is more certain than what somebody thought he might say
     let (_, habit, known, stars) = fits.max_by_key(|(weight, habit, ..)| (*weight, habit.of.is_none(), habit.last))?;
@@ -423,7 +467,7 @@ fn leaves_out_a_name(way: &[String], said: &str, before: (&str, &str)) -> bool {
     let after_the_app = |line: &String| if line.starts_with("open ") { usize::MAX } else { usize::from(line.starts_with("find ")) };
     let is_named = way.iter().flat_map(|line| line.split('"').skip(1).step_by(2).skip(after_the_app(line))).map(fold).any(|name| !name.trim().is_empty() && fold(said).contains(&name));
     let said_words = words(said);
-    let is_done = said_words.iter().rfind(|word| !word.is_courtesy).is_some_and(|word| word.is_asked || ORDERS.contains(&word.plain.as_str()));
+    let is_done = said_words.iter().rfind(|word| !word.is_courtesy).is_some_and(|word| word.is_asked || ORDERS.iter().any(|order| gives(word, order)));
     let asks_without_a_name = is_told && !is_named && !is_done && !names_something(said) && (names_something(before.0) || names_something(before.1));
     asks_without_a_name && !is_about_the_phone(way) || !is_named && said_words.iter().any(chooses)
 }
@@ -444,7 +488,7 @@ fn written(line: &str) -> Vec<String> {
     match action::parse(line) {
         Ok(Action::Type(_, text)) => vec![text],
         Ok(Action::Open { link: Some(link), .. }) => {
-            let query = link.split_once('?').map(|(_, query)| query.to_owned()).unwrap_or_default();
+            let query = link.split_once(['?', '&']).map(|(_, query)| query.to_owned()).unwrap_or_default();
             url::form_urlencoded::parse(query.as_bytes()).filter(|(name, _)| ["text", "body", "message", "title"].contains(&name.as_ref())).map(|(_, text)| text.into_owned()).collect()
         }
         _ => Vec::new(),
@@ -481,7 +525,7 @@ pub fn is_correction(said: &str) -> bool {
 }
 
 /// Without other ways of saying what is not known any more.
-fn whole(habits: Vec<Habit>) -> Vec<Habit> {
+pub(super) fn whole(habits: Vec<Habit>) -> Vec<Habit> {
     let has_origin = |habit: &Habit| habit.of.as_ref().is_none_or(|of| habits.iter().any(|other| other.of.is_none() && other.pattern == *of));
     habits.iter().filter(|habit| has_origin(habit)).cloned().collect()
 }
@@ -793,13 +837,13 @@ mod tests {
         assert_eq!(left("Arabanı P3'e bıraktın.", None), all_but(&[]));
     }
 
-    /// The same request, told and asked for.
+    /// The same request, told, asked for and said casually.
     fn politely(said: &str) -> Vec<String> {
         let (before, order) = said.rsplit_once(' ').expect("more than one word");
         let asked = match order {
-            "yaz" => ["yazar mısın", "yazabilir misin"],
-            "ara" => ["arar mısın", "arayabilir misin"],
-            _ => ["açar mısın", "açabilir misin"],
+            "yaz" => ["yazar mısın", "yazabilir misin", "yazsana", "yazıver"],
+            "ara" => ["arar mısın", "arayabilir misin", "arasana", "arayıver"],
+            _ => ["açar mısın", "açabilir misin", "açsana", "açıver"],
         };
         asked.iter().map(|order| format!("{before} {order}")).chain([said.to_owned()]).collect()
     }

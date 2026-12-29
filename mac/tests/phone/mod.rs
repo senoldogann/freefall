@@ -392,6 +392,10 @@ struct State {
     query: String,
     /// Since when this page is open.
     arrived: Option<Instant>,
+    /// A page that comes by itself after a moment, after a row was selected.
+    later: Option<(Instant, String)>,
+    /// Whatever is opened, this app is in front afterwards.
+    ends_in: Option<String>,
 }
 
 /// A page that makes way for another one.
@@ -419,6 +423,24 @@ impl State {
         let first = self.page();
         self.pages.entry(self.front.clone()).or_insert_with(|| vec![first]).push(page.into());
         (self.scrolled, self.focused, self.arrived) = (0, None, Some(Instant::now()));
+    }
+
+    /// Schedules a page to come by itself after a moment.
+    fn go_later(&mut self, after: u64, page: &str) {
+        self.later = Some((Instant::now() + Duration::from_millis(after), page.to_owned()));
+    }
+
+    /// Pushes the page that was waiting for its time, with the old one leaving.
+    fn apply_later(&mut self) {
+        let Some((at, _)) = &self.later else { return };
+        if Instant::now() < *at {
+            return;
+        }
+        let Some((_, page)) = self.later.take() else { return };
+        let old = self.page();
+        let rows = self.rows();
+        self.go(&page);
+        self.leaving = Some(Leaving { page: old, rows, since: Instant::now() });
     }
 
     /// False if this is the first page of the app.
@@ -905,6 +927,11 @@ impl World {
         lock(&self.0).has_password = true;
     }
 
+    /// Nothing else comes to the front any more: an app that is opened never comes, and a link hands over to this one.
+    pub fn end_in(&self, app: &str) {
+        lock(&self.0).ends_in = Some(app.to_owned());
+    }
+
     pub fn put_out_of_sight(&self) {
         lock(&self.0).is_out_of_sight = true;
     }
@@ -1025,6 +1052,8 @@ impl World {
 const LAUNCH: Duration = Duration::from_millis(250);
 const TYPING: Duration = Duration::from_millis(300);
 const TOLD: Duration = Duration::from_millis(40);
+/// The process of an app that is never in front.
+const NEVER_SEEN: i64 = 77;
 
 impl Eyes {
     fn root(state: &State) -> ObjectRef {
@@ -1163,6 +1192,7 @@ impl Translator for Eyes {
         if self.fate.is_cut() {
             return Err(AxError::Closed);
         }
+        lock(&self.state).apply_later();
         match (kind, object) {
             // only one app runs here, so whoever asks for one by its process means that one
             (1 | 4, _) => {
@@ -1265,6 +1295,11 @@ impl Device for SimulatedPhone {
     }
 
     async fn open(&mut self, bundle_id: &str, link: Option<&str>) -> Result<i64, PhoneError> {
+        let elsewhere = lock(&self.eyes.state).ends_in.clone().filter(|app| app != bundle_id);
+        if let Some(app) = elsewhere {
+            self.does(LAUNCH, |state| state.open(&app, None)).await?;
+            return Ok(NEVER_SEEN);
+        }
         self.does(LAUNCH, |state| state.open(bundle_id, link)).await?;
         Ok(Eyes::root(&lock(&self.eyes.state)).pid)
     }

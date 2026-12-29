@@ -10,6 +10,9 @@ enum Nudge {
     /// Nobody listens, or nothing was heard.
     static func failed() { play(kSystemSoundID_Vibrate) }
 
+    /// A question is still waiting for him.
+    static func waits() { play(kSystemSoundID_Vibrate) }
+
     private static func play(_ sound: SystemSoundID) {
         if UIApplication.shared.applicationState != .active { AudioServicesPlaySystemSound(sound) }
     }

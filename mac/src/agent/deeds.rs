@@ -22,7 +22,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if let Some((risk, what)) = &deed.risk {
             // iOS does not ask "really?" after a deed, so the next one is a new one and no answer to that
             self.remember(None);
-            self.consent(Some(*risk), what).await?;
+            self.consent(Some(*risk), what, None).await?;
         }
         self.remember(risk);
         let mut tools = Tools { catalog: &self.catalog, layouts: self.task.layouts };
@@ -34,7 +34,11 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         let told = match told {
             Ok(told) => told,
-            Err(Trouble::Phone(error)) => return Err(error.into()),
+            // it may have been done all the same, and is not done again before somebody has looked
+            Err(Trouble::Phone(error)) => {
+                self.settle(risk, State::Unknown)?;
+                return Err(error.into());
+            }
             Err(Trouble::Store(error)) => return Err(error.into()),
             Err(Trouble::Refused(why)) => {
                 self.settle(risk, State::Absent)?;

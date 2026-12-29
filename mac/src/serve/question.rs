@@ -43,7 +43,7 @@ mod tests {
     use crate::consent::{Consent, Question, Step, TIME_TO_ANSWER};
     use crate::core::guard::{Mode, Risk};
 
-    const SENDING: Question<'_> = Question { risk: Risk::Send, times: 0, owner: "Ali'ye geliyorum yaz", people: &[], part: "", app: "WhatsApp", page: "Ali", control: "Gönder", written: &[], trail: &[] };
+    const SENDING: Question<'_> = Question { risk: Risk::Send, times: 0, owner: "Ali'ye geliyorum yaz", people: &[], part: "", app: "WhatsApp", page: "Ali", control: "Gönder", written: &[], trail: &[], page_says: None, is_his: false };
 
     /// Asks as the agent does. He says this after so long.
     async fn ask(is_given: bool, after: Duration) -> (Step, Result<Option<String>, String>) {

@@ -9,8 +9,8 @@ public struct OutsideState: Equatable, Sendable {
         case failed(String)
         /// Mobile data is the only network, where iOS opens no new way.
         case shutOut
-        /// The Mac has not told yet what to go in with.
-        case waitingForMac
+        /// Neither has the phone paired with itself nor has a Mac told what to go in with.
+        case notPaired
     }
 
     /// The owner's private network, which the tunnel joins in place of Tailscale's app.
@@ -25,6 +25,8 @@ public struct OutsideState: Equatable, Sendable {
     /// Whether the owner wants no Mac at all.
     public enum Alone: Equatable, Sendable {
         case off, on
+        /// It is on, and what is missing for it.
+        case incomplete(String)
         /// It is wanted, and the Mac has not left the phone yet, or not heard of it.
         case beginning(String)
         /// It is on, and why it cannot be switched off now.
@@ -33,8 +35,21 @@ public struct OutsideState: Equatable, Sendable {
         case impossible(String)
     }
 
+    /// Why the tunnel is off.
+    public enum OffReason: Equatable, Sendable {
+        case hisChoice
+        /// iOS runs one VPN at a time and switched ours off for another one.
+        case otherVPN
+        /// It is wanted, and iOS does not run it.
+        case stopped
+    }
+
     public var power: Power
+    /// Only looked at while it is off.
+    public var offBecause: OffReason
     public var door: Door
+    /// Whether the phone has paired with itself, so that no Mac is needed for the way in.
+    public var isPairedWithItself: Bool
     public var network: Network
     public var isMacThere: Bool
     /// Whether Tailscale's app brings this phone and the Mac together at the moment.
@@ -45,9 +60,11 @@ public struct OutsideState: Equatable, Sendable {
     /// What went wrong with the last thing the owner did here.
     public var problem: String?
 
-    public init(power: Power, door: Door, network: Network, isMacThere: Bool, hasOtherNetwork: Bool, alone: Alone, mind: String?, problem: String?) {
+    public init(power: Power, offBecause: OffReason, door: Door, isPairedWithItself: Bool, network: Network, isMacThere: Bool, hasOtherNetwork: Bool, alone: Alone, mind: String?, problem: String?) {
         self.power = power
+        self.offBecause = offBecause
         self.door = door
+        self.isPairedWithItself = isPairedWithItself
         self.network = network
         self.isMacThere = isMacThere
         self.hasOtherNetwork = hasOtherNetwork
@@ -63,7 +80,7 @@ public struct OutsideState: Equatable, Sendable {
     /// The private network leads to the Mac, so whoever wants none can do without it.
     var isAlone: Bool {
         switch alone {
-        case .on, .beginning, .kept: true
+        case .on, .incomplete, .beginning, .kept: true
         case .off, .impossible: false
         }
     }
@@ -76,7 +93,7 @@ public struct OutsideState: Equatable, Sendable {
 
     var canChangeAlone: Bool {
         switch alone {
-        case .on, .beginning, .off: true
+        case .on, .incomplete, .beginning, .off: true
         case .kept, .impossible: false
         }
     }
@@ -85,7 +102,7 @@ public struct OutsideState: Equatable, Sendable {
     var aloneNote: String? {
         switch alone {
         case .off, .on: nil
-        case let .beginning(why), let .kept(why), let .impossible(why): why
+        case let .incomplete(why), let .beginning(why), let .kept(why), let .impossible(why): why
         }
     }
 
@@ -104,14 +121,14 @@ public struct OutsideState: Equatable, Sendable {
         case .open, .opening: nil
         case .failed: "Telefonun bağlantısı tamamlanmadı"
         case .shutOut: "Telefonun kapısı kapalı"
-        case .waitingForMac: "Telefonun kapısı Mac'i bekliyor"
+        case .notPaired: "Telefonla eşleşmedim"
         }
     }
 
     var hero: Hero {
         switch power {
-        case .off where isAlone: Hero(glyph: .exclamation, title: "Ekrana ulaşamıyorum", detail: "Mac olmadan çalışmam için “Dışarıda da çalış” açık olmalı.", tone: .urgent)
-        case .off: Hero(glyph: .place, title: "Dışarıda çalışma kapalı", detail: hasOtherNetwork ? "Şimdi Tailscale uygulamasıyla ulaşıyorum. Dışarıda koparsa Wi-Fi beklerim." : "Şimdi yalnızca Mac'inle aynı Wi-Fi'de çalışırım.", tone: .calm)
+        case .off where isAlone && offBecause == .hisChoice: Hero(glyph: .exclamation, title: "Ekrana ulaşamıyorum", detail: "Mac olmadan çalışmam için “Dışarıda da çalış” açık olmalı.", tone: .urgent)
+        case .off: off
         case .turningOn: Hero(glyph: .place, title: "Açılıyor", detail: "iOS sorarsa “İzin Ver”i seç.", tone: .calm)
         case .turningOff: Hero(glyph: .place, title: "Kapanıyor", detail: "Birkaç saniye sürebilir.", tone: .calm)
         case .on:
@@ -124,6 +141,15 @@ public struct OutsideState: Equatable, Sendable {
             } else {
                 Hero(glyph: .place, title: "Dışarıda da hazırım", detail: "Wi-Fi olmadan da ekranı okur ve dokunurum.", tone: .calm)
             }
+        }
+    }
+
+    private var off: Hero {
+        let now = isAlone ? "Açılana kadar ekrana ulaşamıyorum." : hasOtherNetwork ? "Şimdi Tailscale uygulamasıyla ulaşıyorum. Dışarıda koparsa Wi-Fi beklerim." : "Şimdi yalnızca Mac'inle aynı Wi-Fi'de çalışırım."
+        return switch offBecause {
+        case .hisChoice: Hero(glyph: .place, title: "Dışarıda çalışma kapalı", detail: now, tone: .calm)
+        case .otherVPN: Hero(glyph: .exclamation, title: "Yerimi başka bir VPN aldı", detail: "iOS aynı anda tek VPN çalıştırıyor. \(now)", tone: .urgent)
+        case .stopped: Hero(glyph: .exclamation, title: "Dışarıda çalışma durdu", detail: "iOS tünelimi çalıştırmıyor, yeniden aç. \(now)", tone: .urgent)
         }
     }
 

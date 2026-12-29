@@ -16,8 +16,36 @@ extension OwnMind.Engine {
         },
         keep: { provider, key in key.withUnsafeBytes { freefall_here_key(provider.rawValue, $0.bindMemory(to: UInt8.self).baseAddress, $0.count) } },
         drop: { _ = freefall_here_key(nil, nil, 0) },
-        spent: { let cents = freefall_here_spent(); return cents < 0 ? nil : Int(cents) }
+        spent: { let cents = freefall_here_spent(); return cents < 0 ? nil : Int(cents) },
+        trouble: {
+            var line = ""
+            let isTold = withUnsafeMutablePointer(to: &line) { line in
+                freefall_here_trouble({ told, line in
+                    guard let told, let line else { return }
+                    line.assumingMemoryBound(to: String.self).pointee = String(cString: told)
+                }, line)
+            }
+            return isTold ? OwnKeyState.Trouble(ofRequest: line) : nil
+        }
     ) }
+}
+
+extension OwnKeyState.Trouble {
+    private struct Line: Decodable {
+        let kind: String
+        let status: Int?
+    }
+
+    /// Of what a request ran into, only that which stays until the owner does something about it. A server that is busy, or no network, is over by the time he reads it.
+    init?(ofRequest line: String) {
+        guard let told = try? JSONDecoder().decode(Line.self, from: Data(line.utf8)) else { return nil }
+        switch (told.kind, told.status) {
+        case ("status", 401), ("status", 403): self = .refused
+        case ("no_credit", _): self = .noCredit
+        case ("limit", _): self = .other("Hesabındaki kullanım sınırı dolmuş. Sınırı sağlayıcının sayfasından görebilirsin.")
+        default: return nil
+        }
+    }
 }
 
 extension OwnMind.Answer {

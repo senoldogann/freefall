@@ -6,6 +6,10 @@
 
 use chacha20poly1305::aead::{Aead, KeyInit, Payload};
 use chacha20poly1305::{XChaCha20Poly1305, XNonce};
+use hmac::{Hmac, Mac};
+use sha2::Sha256;
+
+use crate::core::along::Ink;
 
 const MARK: &[u8] = b"freefall sealed 1\n";
 const NONCE: usize = 24;
@@ -15,23 +19,33 @@ const NONCE: usize = 24;
 pub struct Broken;
 
 #[derive(Clone)]
-pub struct Seal(XChaCha20Poly1305);
+pub struct Seal {
+    lock: XChaCha20Poly1305,
+    ink: Ink,
+}
 
 impl Seal {
     pub fn new(key: &[u8; 32]) -> Self {
-        Self(XChaCha20Poly1305::new(key.into()))
+        let mut code = <Hmac<Sha256> as Mac>::new_from_slice(key).expect("any length will do");
+        code.update(b"freefall/prints");
+        Self { lock: XChaCha20Poly1305::new(key.into()), ink: Ink::new(code.finalize().into_bytes().into()) }
+    }
+
+    /// For prints that only whoever has the key can compare with anything.
+    pub fn ink(&self) -> &Ink {
+        &self.ink
     }
 
     /// `name` is part of the lock, so that no file can be put in the place of another.
     pub fn close(&self, name: &str, content: &[u8]) -> Result<Vec<u8>, Broken> {
         let nonce: [u8; NONCE] = rand::random();
-        let locked = self.0.encrypt(&XNonce::from(nonce), Payload { msg: content, aad: name.as_bytes() }).map_err(|_| Broken)?;
+        let locked = self.lock.encrypt(&XNonce::from(nonce), Payload { msg: content, aad: name.as_bytes() }).map_err(|_| Broken)?;
         Ok([MARK, &nonce, &locked].concat())
     }
 
     pub fn open(&self, name: &str, sealed: &[u8]) -> Result<Vec<u8>, Broken> {
         let (nonce, locked) = sealed.strip_prefix(MARK).and_then(|rest| rest.split_first_chunk::<NONCE>()).ok_or(Broken)?;
-        self.0.decrypt(&XNonce::from(*nonce), Payload { msg: locked, aad: name.as_bytes() }).map_err(|_| Broken)
+        self.lock.decrypt(&XNonce::from(*nonce), Payload { msg: locked, aad: name.as_bytes() }).map_err(|_| Broken)
     }
 }
 

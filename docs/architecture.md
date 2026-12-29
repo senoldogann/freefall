@@ -138,7 +138,7 @@ travels with every message to the lock screen and with every alarm, because thos
 
 | What | Where |
 |---|---|
-| facts, use, habits, plans, unfinished jobs, and how the home screen was before it was sorted | sealed files in `~/Library/Application Support/Freefall` on the Mac, kept out of backups |
+| facts, use, habits, how long requests were done (his words and the lines, for 90 days after they last helped), plans, unfinished jobs, and how the home screen was before it was sorted | sealed files in `~/Library/Application Support/Freefall` on the Mac, kept out of backups |
 | settings, the phone's address | files only the owner can read, in the same folder |
 | the passcode, his keys of other providers, the key of the sealed files, the key of the app, the key the phone knows this Mac by | the Mac's Keychain |
 | the last fifty requests and what came of them, without answers read off a page | the app's own folder on the phone, kept out of backups |
@@ -153,6 +153,7 @@ travels with every message to the lock screen and with every alarm, because thos
 To **whoever thinks**, which is Anthropic through the owner's own sign-in, or the provider he chose in its place:
 
 - what he says, also half a sentence while he is still speaking, and what was said and done just before;
+- how he had something like it done another day, his words of then included;
 - the facts that fit it, his plans, the names of his apps, and what Freefall knows of the pages of an app;
 - the visible text of the pages it works on, without the secrets above, and a picture of the screen where a page has no names to read. What others have written to
   him is in there, too.

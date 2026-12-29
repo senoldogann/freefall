@@ -55,7 +55,7 @@ pub enum Source {
 
 impl Source {
     /// What he says himself counts more than what he only agreed to, and that more than a guess.
-    fn weight(self) -> u8 {
+    pub(super) fn weight(self) -> u8 {
         match self {
             Self::Counted => 0,
             Self::Confirmed => 1,
@@ -94,7 +94,7 @@ pub struct Gone {
 }
 
 /// How long something that is over is kept, and how long something forgotten stays away.
-const DAYS_TO_GO: i64 = 30;
+pub(super) const DAYS_TO_GO: i64 = 30;
 /// More than anybody tells. The oldest go first.
 const MOST_FACTS: usize = 500;
 const MOST_ALWAYS_TOLD: usize = 25;
@@ -126,7 +126,7 @@ fn is_same_said(a: &Name, b: &Name) -> bool {
 }
 
 /// Whoever is called the same cannot be two people.
-fn is_about_the_same(fact: &Fact, slot: Option<&str>, name: Option<&Name>) -> bool {
+pub(super) fn is_about_the_same(fact: &Fact, slot: Option<&str>, name: Option<&Name>) -> bool {
     let is_other_meaning = matches!((&fact.name, name), (Some(a), Some(b)) if is_same_said(a, b) && fold(&a.means) != fold(&b.means));
     is_same_slot(fact.slot.as_deref(), slot) || is_other_meaning
 }
@@ -152,9 +152,14 @@ pub fn learned(memory: &Memory, new: &New, today: Date) -> Memory {
     let id = last_id + 1;
     let New { text, slot, name, quote, source, until, .. } = new.clone();
     facts.push(Fact { id, text, slot, name, quote, source, since: today, until, ended: None, is_locked: false });
+    Memory { facts: newest(facts), gone: gone.into_iter().filter(|gone| !marks.contains(&gone.mark)).collect(), last_id: id }
+}
+
+/// Without the oldest if they are more than anybody tells.
+pub(super) fn newest(facts: Vec<Fact>) -> Vec<Fact> {
     let surplus = facts.len().saturating_sub(MOST_FACTS);
     let oldest: Vec<u32> = facts.iter().filter(|fact| !fact.is_locked).take(surplus).map(|fact| fact.id).collect();
-    Memory { facts: facts.into_iter().filter(|fact| !oldest.contains(&fact.id)).collect(), gone: gone.into_iter().filter(|gone| !marks.contains(&gone.mark)).collect(), last_id: id }
+    facts.into_iter().filter(|fact| !oldest.contains(&fact.id)).collect()
 }
 
 /// The memory once these are no longer true. What was only counted has no past worth keeping.
@@ -272,7 +277,7 @@ fn mark(kind: &str, words: &str) -> String {
     Sha256::digest(format!("{kind}:{words}")).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-fn marks(slot: Option<&str>, name: Option<&Name>, text: &str) -> Vec<String> {
+pub(super) fn marks(slot: Option<&str>, name: Option<&Name>, text: &str) -> Vec<String> {
     let slot = slot.map(slot_words).filter(|words| !words.is_empty()).map(|words| mark("slot", &words.join(" ")));
     // "anne" and "annem" are one
     let name = name.map(|name| endings::words(&name.said).join(" ")).map(|said| mark("name", said.strip_suffix('m').unwrap_or(&said)));
@@ -345,7 +350,7 @@ static DEEDS: LazyLock<[(Vec<String>, Vec<String>); 2]> = LazyLock::new(|| {
 pub fn is_same_deed(fact: &Fact, said: &str) -> bool {
     let known = endings::words(&fact.text);
     let is_told = |verbs: &[String]| known.iter().any(|word| verbs.iter().any(|verb| word.starts_with(verb.as_str())));
-    let is_asked = |orders: &[String]| endings::words(said).iter().any(|word| orders.iter().any(|order| word == order || endings::is_asking_for(word, order)));
+    let is_asked = |orders: &[String]| endings::words(said).iter().any(|word| orders.iter().any(|order| endings::is_order(word, order)));
     DEEDS.iter().any(|(told, asked)| is_told(told) && is_asked(asked))
 }
 
@@ -487,7 +492,7 @@ pub fn is_secret(text: &str, slot: Option<&str>) -> bool {
 }
 
 /// How many digits stand in a row, single spaces and dashes between them left out. "2026-12-25" is a day and no number.
-fn longest_number(text: &str) -> usize {
+pub(super) fn longest_number(text: &str) -> usize {
     let runs = text.split(|c: char| !c.is_ascii_digit() && !matches!(c, ' ' | '-' | '\u{a0}')).flat_map(|run| run.split("  "));
     let digits = |run: &str| run.chars().filter(char::is_ascii_digit).count();
     runs.filter(|run| run.trim().parse::<Date>().is_err()).map(digits).max().unwrap_or(0)

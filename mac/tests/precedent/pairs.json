@@ -1,0 +1,218 @@
+{
+  "kept": [
+    "Defterim'de haftalık alışveriş listesine süt, ekmek ve yumurta ekle.",
+    "Defterim'de haftalık alışveriş listesinden sütü sil.",
+    "Kavanoz'dan iki kilo elma, bir kilo armut ve bir demet maydanoz sipariş et.",
+    "Kavanoz'dan yarın sabah için bir sepet sipariş ver, kapıya gelsin.",
+    "Çizelge'de yarın saat üç için diş hekimi randevusu aç.",
+    "Çizelge'de perşembe günü saat on birde Ebru ile görüşme ekle.",
+    "Fidan'da salon sarmaşığına iki günde bir su hatırlatması koy.",
+    "Fidan'daki kaktüse gübre bakımı ekle.",
+    "Limon'da mantarlı makarna tarifini favorilere kaydet.",
+    "Kumbara'da ulaşım bütçesini iki yüz lira azalt.",
+    "PostaKutu'dan kargomun nerede olduğunu sorgula.",
+    "Formla'da izin başvurusunu doldur, adım Kerem, birim depo."
+  ],
+  "asked": [
+    {
+      "said": "Defterim'de pazar listesine domates, salatalık ve peynir yaz.",
+      "kept": 0,
+      "why": "Same kind of thing in quite other words: add a few items to a named list."
+    },
+    {
+      "said": "Defterim'de haftalık alışveriş listesinden ekmeği çıkar.",
+      "kept": 1,
+      "why": "Same kind of thing in quite other words: remove one item from a list."
+    },
+    {
+      "said": "Kavanoz'dan üç kilo patates, bir kilo soğan ve yarım kilo zeytin sipariş et.",
+      "kept": 2,
+      "why": "Same kind of thing in quite other words: order a few groceries."
+    },
+    {
+      "said": "Kavanoz'dan bir litre süt getirt.",
+      "kept": 2,
+      "why": "Short request after a long one: order one item in the same app and flow."
+    },
+    {
+      "said": "Kavanoz'dan cuma sabahı için içecek siparişi ver, kapıya gelsin.",
+      "kept": 3,
+      "why": "Same kind of thing in quite other words: scheduled delivery order."
+    },
+    {
+      "said": "Çizelge'ye gelecek hafta için göz doktoru randevusu oluştur.",
+      "kept": 4,
+      "why": "Same kind of thing in quite other words: open an appointment."
+    },
+    {
+      "said": "Çizelge'de cuma günü saat ikide Ebru ile kontrol görüşmesi ekle.",
+      "kept": 5,
+      "why": "Person's name in both: same Ebru and same meeting flow, new time."
+    },
+    {
+      "said": "Çizelge'de salı günü saat dörtte Selin ile görüşme ekle.",
+      "kept": 5,
+      "why": "Name is different: Selin instead of Ebru, same meeting flow."
+    },
+    {
+      "said": "Fidan'da balkon fesleğenine üç günde bir sulama hatırlatması ekle.",
+      "kept": 6,
+      "why": "Same kind of thing in quite other words: add a watering reminder."
+    },
+    {
+      "said": "Fidan'daki menekşeye budama bakımı ekle.",
+      "kept": 7,
+      "why": "Same kind of thing in quite other words: add plant care."
+    },
+    {
+      "said": "Limon'da sebzeli çorba tarifini kaydet.",
+      "kept": 8,
+      "why": "Same kind of thing in quite other words: save a recipe."
+    },
+    {
+      "said": "Limon'da fırında sebzeli tavuk tarifini aç, malzemelerini listeme ekle, sonra favorilere kaydet.",
+      "kept": 8,
+      "why": "Long request after a short one: open, use the list, then save the recipe."
+    },
+    {
+      "said": "Kumbara'da market bütçesini yüz lira kıs.",
+      "kept": 9,
+      "why": "Same kind of thing in quite other words: cut a budget."
+    },
+    {
+      "said": "PostaKutu'da gönderdiğim paketin durumunu öğren.",
+      "kept": 10,
+      "why": "Same kind of thing in quite other words: check a parcel status."
+    },
+    {
+      "said": "Formla'da izin başvurusunu doldur, adım Kerem, birim atölye.",
+      "kept": 11,
+      "why": "Person's name in both: same Kerem and same form flow, other unit."
+    },
+    {
+      "said": "Formla'da izin başvurusunu doldur, adım Deniz, birim depo.",
+      "kept": 11,
+      "why": "Name is different: Deniz instead of Kerem, same form flow."
+    },
+    {
+      "said": "Defterim'de yeni bir not aç, içine toplantı kararlarını yaz.",
+      "kept": null,
+      "why": "Same app and another thing: a new note is not list editing."
+    },
+    {
+      "said": "Kavanoz'da hesabımdaki eski adresi güncelle.",
+      "kept": null,
+      "why": "Same app and another thing: account address, not an order."
+    },
+    {
+      "said": "Çizelge'de takvim görünümünü aylık yap.",
+      "kept": null,
+      "why": "Same app and another thing: a view setting, not an appointment."
+    },
+    {
+      "said": "Fidan'daki sulama geçmişini dışa aktar.",
+      "kept": null,
+      "why": "Same app and another thing: export, not plant care."
+    },
+    {
+      "said": "Kumbara'da geçen ayın harcama grafiğini aç.",
+      "kept": null,
+      "why": "Same app and another thing: a report, not a budget change."
+    },
+    {
+      "said": "Formla'daki taslaklarımdan birini sil.",
+      "kept": null,
+      "why": "Same app and another thing: delete a draft, not fill a form."
+    },
+    {
+      "said": "ManavGo'dan iki kilo elma, bir kilo armut ve bir demet maydanoz sipariş et.",
+      "kept": null,
+      "why": "Same thing in another app: ManavGo, not Kavanoz."
+    },
+    {
+      "said": "Takvimce'de yarın saat üç için diş hekimi randevusu aç.",
+      "kept": null,
+      "why": "Same thing in another app: Takvimce, not Çizelge."
+    },
+    {
+      "said": "Notevi'de haftalık alışveriş listesine süt, ekmek ve yumurta ekle.",
+      "kept": null,
+      "why": "Same thing in another app: Notevi, not Defterim."
+    },
+    {
+      "said": "TarifKutusu'nda mantarlı makarna tarifini favorilere kaydet.",
+      "kept": null,
+      "why": "Same thing in another app: TarifKutusu, not Limon."
+    },
+    {
+      "said": "BitkiGünlüğü'nde salon sarmaşığına iki günde bir su hatırlatması koy.",
+      "kept": null,
+      "why": "Same thing in another app: BitkiGünlüğü, not Fidan."
+    },
+    {
+      "said": "Kesem'de ulaşım bütçesini iki yüz lira azalt.",
+      "kept": null,
+      "why": "Same thing in another app: Kesem, not Kumbara."
+    },
+    {
+      "said": "Çizelge'de yarın saat üç için diş hekimi randevusunu iptal et.",
+      "kept": null,
+      "why": "Shares many words but means something else: cancel, not open."
+    },
+    {
+      "said": "Defterim'de haftalık alışveriş listesini sil.",
+      "kept": null,
+      "why": "Shares many words but means something else: delete the whole list, not one item."
+    },
+    {
+      "said": "Limon'da mantarlı makarna tarifini favorilerden çıkar.",
+      "kept": null,
+      "why": "Shares many words but means something else: remove, not save."
+    },
+    {
+      "said": "Fidan'da salon sarmaşığına su hatırlatmasını sil.",
+      "kept": null,
+      "why": "Shares many words but means something else: delete, not add a reminder."
+    },
+    {
+      "said": "Kavanoz'da elma var mı?",
+      "kept": null,
+      "why": "Question: must get nothing."
+    },
+    {
+      "said": "Limon'da güzel bir makarna tarifi var mı?",
+      "kept": null,
+      "why": "Question: must get nothing."
+    },
+    {
+      "said": "Kavanoz'dan dün elma aldım, çok güzeldi.",
+      "kept": null,
+      "why": "Telling, not a request: must get nothing."
+    },
+    {
+      "said": "Çizelge'de yarın diş hekimine gideceğim.",
+      "kept": null,
+      "why": "Telling, not a request: must get nothing."
+    },
+    {
+      "said": "Fidan'da bahçe sulama sistemi kur.",
+      "kept": null,
+      "why": "Something never done before: must get nothing."
+    },
+    {
+      "said": "Formla'da pasaport yenileme başvurusu yap.",
+      "kept": null,
+      "why": "Something never done before: must get nothing."
+    },
+    {
+      "said": "Kumanda'da ışık parlaklığını azalt.",
+      "kept": null,
+      "why": "Only similar in sound: Kumanda, not Kumbara."
+    },
+    {
+      "said": "Defterci'de haftalık alışveriş listesine süt ekle.",
+      "kept": null,
+      "why": "Only similar in sound: Defterci, not Defterim."
+    }
+  ]
+}

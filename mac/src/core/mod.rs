@@ -2,6 +2,8 @@
 
 pub mod account;
 pub mod action;
+pub mod agreed;
+pub mod along;
 pub mod atlas;
 pub mod catalog;
 pub mod command;
@@ -19,7 +21,9 @@ pub mod lesson;
 pub mod links;
 pub mod narrate;
 pub mod order;
+pub mod passed;
 pub mod page;
+pub mod precedent;
 pub mod prompt;
 pub mod public;
 pub mod proof;
@@ -32,4 +36,5 @@ pub mod settings;
 pub mod trial;
 pub mod usage;
 pub mod signin;
+pub mod stakes;
 pub mod words;

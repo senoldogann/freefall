@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Testing
 
@@ -304,5 +305,42 @@ struct HereTests {
             try await wait(for: "an end") { !assistant.phase.isBusy }
             #expect(assistant.phase == .failed)
         }
+    }
+
+    /// Everything in it is made up.
+    @Test("what a Mac has learned is taken over and let go of, and the Mac hears both")
+    func learned() async throws {
+        let here = assistant.here, real = here.place
+        let folder = URL.temporaryDirectory.appending(path: "learned-\(UUID().uuidString)")
+        defer { here.place = real }
+        here.place = { BookPlace(folder: folder, key: Data(repeating: 7, count: 32)) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let package = Data(#"{"origin":"a","habits":[{"pattern":"radyo aç","lines":["open \"Radyo\""],"failed":0,"last":"2026-12-01T09:00:00"}],"facts":{"facts":[],"gone":[],"last_id":0},"ways":[],"maps":{"maps":[]}}"#.utf8)
+        let id = SHA256.hash(data: package).map { String(format: "%02x", $0) }.joined()
+        let piece = #"{"type":"along","id":"\#(id)","part":0,"of":1,"text":"\#(package.base64EncodedString())"}"#
+        let letGo = #"{"type":"let_go","what":"what_came_along"}"#
+        #expect(Link.isLearned(Data(piece.utf8)) && Link.isLearned(Data(letGo.utf8)) && !Link.isLearned(Data(#"{"type":"leaving"}"#.utf8)))
+        #expect(Link.isPiece(piece) && !Link.isPiece(letGo))
+        // in the order in which they came, however long the first one takes
+        async let taken = here.learned(piece)
+        async let gone = here.learned(letGo)
+        let answers = try await (#require(taken), #require(gone))
+        #expect(answers.0.contains(#""went":"kept""#) && answers.0.contains(#""type":"took""#) && answers.0.contains(id), "\(answers.0)")
+        #expect(answers.1.contains(#""type":"has_let_go""#) && answers.1.contains(#""is_done":true"#), "\(answers.1)")
+        #expect(await here.learned(#"{"type":"leaving"}"#) == nil)
+    }
+
+    @Test("he reads that nothing came along until it has")
+    func leftBehind() throws {
+        defer { assistant.rehearseAlone(.no) }
+        assistant.rehearseAlone(Alone(isOn: true, hasMacHeard: false))
+        func says(_ line: String) throws { assistant.link.onMessage(try JSONDecoder().decode(FromMac.self, from: Data(line.utf8))) }
+        try says(#"{"type":"leaving","is_left_behind":true}"#)
+        // in a simulator without a Keychain nobody knows whether there is a Mac to call back, and that is what the page tells first
+        #expect(assistant.alone.missing?.contains("Kapatıp yeniden aç") == true && assistant.alone.hasMacHeard)
+        try says(#"{"type":"leaving"}"#)
+        #expect(assistant.alone.missing == nil && assistant.alone.hasMacHeard)
+        // saved by a version from before
+        #expect(try JSONDecoder().decode(Alone.self, from: Data(#"{"isOn":true,"hasMacHeard":true}"#.utf8)).isLeftBehind == nil)
     }
 }

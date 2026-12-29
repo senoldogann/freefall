@@ -22,8 +22,35 @@ const SEARCH: &str = "Ara";
 /// How long a name may take to appear where something else can be tried if it does not.
 const GLIMPSE: Duration = Duration::from_millis(300);
 
+/// So long a page counts as sliding on which only something was selected. A row of a list is selected for a moment, too, before its page comes. The
+/// number is a guess until a phone has shown it.
+const QUIET_IN_PLACE: Duration = Duration::from_millis(250);
+
 /// Scrolling for a name ends after this long: a list of settings is through by then, and a feed has no end.
 pub(super) const LONGEST_SEARCH: Duration = Duration::from_millis(2500);
+
+/// Whether nothing came and nothing went since the last press, so that at most something was selected.
+fn stays_in_place(before: &Screen, now: &Screen) -> bool {
+    let has_all = |one: &Screen, other: &Screen| one.items.iter().all(|item| other.items.iter().any(|there| there.object == item.object));
+    before.items.len() == now.items.len() && has_all(before, now) && has_all(now, before)
+}
+
+/// What came of looking for a name on the whole page.
+pub(super) enum Sought {
+    Here(Item),
+    /// It was looked through from its top to its end.
+    Nowhere,
+    /// Nobody saw the end of it, or what stands above.
+    NotSoFar,
+}
+
+/// A way down a page.
+struct Descent {
+    found: Option<Item>,
+    pages: usize,
+    /// There was nothing more below, and not only no more time.
+    has_ended: bool,
+}
 
 impl<D: Device, M: Mind> Agent<'_, D, M> {
     pub(super) async fn locate(&mut self, aim: &Aim, seen: &Screen, may_go_back: bool) -> Result<Item, Stop> {
@@ -66,10 +93,16 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 if may_go_back && let Some(item) = self.further_back(name, |_, _| true).await? {
                     return Ok(item);
                 }
-                if let Some(item) = self.search(name).await? {
-                    return Ok(item);
-                }
+                let has_seen_all = match self.search(name).await? {
+                    Sought::Here(item) => return Ok(item),
+                    Sought::Nowhere => true,
+                    Sought::NotSoFar => false,
+                };
                 self.only_in_other_order(name)?;
+                if !has_seen_all {
+                    // and its map does not learn that it is missing
+                    return refuse(format!("there is no \"{name}\" on the part of this page that was looked through, and the page goes on. If it should be there, use the app's own search, or read down 5"));
+                }
                 self.steps.push(Step::Missed(name.clone()));
                 refuse(format!("there is no \"{name}\" on this page, not even further down"))
             }
@@ -145,13 +178,21 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let start = Instant::now();
         let mut still_since = start;
         loop {
+            let found = screen::find_to_press(name, &self.now);
+            let stays = self.moving.as_ref().is_some_and(|moving| stays_in_place(&moving.from, &self.now));
+            let quiet = match &found {
+                // what cannot be undone is not pressed on a page that may still make way
+                Found::One(item) if stays && guard::risk_of_item(item, &self.now).is_none() => QUIET_IN_PLACE,
+                Found::None if stays => QUIET_IN_PLACE,
+                _ => QUIET,
+            };
             // while one page slides over the other, both can be read
-            let is_sliding = self.moving.as_ref().is_some_and(|moving| moving.since.elapsed() < QUIET);
+            let is_sliding = self.moving.as_ref().is_some_and(|moving| moving.since.elapsed() < quiet);
             let is_leaving = |item: &Item| is_sliding && self.moving.as_ref().is_some_and(|moving| moving.from.items.iter().any(|old| old.object == item.object));
             // an app that is still starting shows nothing, which does not mean that something is missing on its page
             let is_blank = self.now.items.is_empty() && self.moving.as_ref().is_some_and(|moving| moving.since.elapsed() < ARRIVAL);
             let is_over = (still_since.elapsed() >= hold && !self.now.is_loading && !is_blank) || start.elapsed() >= ARRIVAL;
-            match screen::find_to_press(name, &self.now) {
+            match found {
                 Found::One(item) if is_leaving(item) => {}
                 // "Sil" is not "Sil: Helsinki": what cannot be undone is pressed only under its own name
                 Found::One(item) if !screen::is_named(item, name) && guard::risk_of_item(item, &self.now).is_some_and(|risk| risk != Risk::Setting) => {
@@ -169,7 +210,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 Found::None if is_over => return Ok(None),
                 Found::None => {}
             }
-            let left = if is_sliding { QUIET.saturating_sub(self.moving.as_ref().map_or(QUIET, |moving| moving.since.elapsed())) } else { hold.saturating_sub(still_since.elapsed()) };
+            let left = if is_sliding { quiet.saturating_sub(self.moving.as_ref().map_or(quiet, |moving| moving.since.elapsed())) } else { hold.saturating_sub(still_since.elapsed()) };
             let next = self.glance_on(left).await?;
             let last = std::mem::replace(&mut self.now, next);
             if !screen::reads_the_same(&self.now, &last) {
@@ -179,45 +220,52 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     }
 
     /// Scrolls down for a name, and if it is nowhere there back to the top, and down from there if the page did not begin at its top.
-    pub(super) async fn search(&mut self, name: &str) -> Result<Option<Item>, Stop> {
+    async fn search(&mut self, name: &str) -> Result<Sought, Stop> {
+        let without = |has_ended: bool| if has_ended { Sought::Nowhere } else { Sought::NotSoFar };
         let is_searched_for = screen::is_searched_for(&self.now, name);
         if is_searched_for && finds_nothing(&self.now) {
-            return Ok(None);
+            return Ok(Sought::Nowhere);
         }
         let before = self.now.clone();
-        let (found, pages) = self.search_further_down(name).await?;
+        let Descent { found, pages, has_ended } = self.search_further_down(name).await?;
+        if let Some(item) = found {
+            return Ok(Sought::Here(item));
+        }
         // a talk opens at its end, and whoever reads it there must not find himself among old messages
         let is_talk = pages == 0 && self.now.items.iter().any(|item| item.role.takes_text() && item.role != Role::Search);
         // a finger on the bar above closes many a menu, so none goes there before something has moved
-        if found.is_some() || is_talk || !(pages > 0 || self.scroll(Direction::Up, false).await?) {
-            return Ok(found);
+        if is_talk || !(pages > 0 || self.scroll(Direction::Up, false).await?) {
+            return Ok(without(has_ended));
         }
         self.scroll_to_top().await?;
         if let Some(item) = self.appears(name, Duration::ZERO).await? {
-            return Ok(Some(item));
+            return Ok(Sought::Here(item));
         }
         // the results of a search are what they are: nobody goes through them twice
         if is_searched_for || screen::reads_much_the_same(&self.now, &before) {
-            return Ok(None);
+            return Ok(without(has_ended));
         }
-        let (found, _) = self.search_further_down(name).await?;
-        if found.is_none() {
-            self.scroll_to_top().await?;
+        let Descent { found, has_ended, .. } = self.search_further_down(name).await?;
+        if let Some(item) = found {
+            return Ok(Sought::Here(item));
         }
-        Ok(found)
+        self.scroll_to_top().await?;
+        Ok(without(has_ended))
     }
 
-    /// Returns on how many pages it was, too.
-    async fn search_further_down(&mut self, name: &str) -> Result<(Option<Item>, usize), Stop> {
+    async fn search_further_down(&mut self, name: &str) -> Result<Descent, Stop> {
         let start = Instant::now();
         let mut pages = 0;
-        while pages < MOST_PAGES && start.elapsed() < LONGEST_SEARCH && self.scroll(Direction::Down, pages == 0).await? {
+        while pages < MOST_PAGES && start.elapsed() < LONGEST_SEARCH {
+            if !self.scroll(Direction::Down, pages == 0).await? {
+                return Ok(Descent { found: None, pages, has_ended: true });
+            }
             pages += 1;
             if let Some(item) = self.appears(name, Duration::ZERO).await? {
-                return Ok((Some(item), pages));
+                return Ok(Descent { found: Some(item), pages, has_ended: false });
             }
         }
-        Ok((None, pages))
+        Ok(Descent { found: None, pages, has_ended: false })
     }
 
     /// iOS scrolls to the top when the status bar is touched.

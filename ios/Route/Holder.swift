@@ -45,6 +45,7 @@ actor Holder: RouteHolding {
 
     /// Where iOS mostly opens the door for whoever wants in.
     private static let usual: UInt16 = 49152
+    private static let afterBrokenMount: TimeInterval = 3600
 
     /// The interface of the tunnel. iOS leads what a tunnel sends past itself unless it names it.
     private let interface: Int
@@ -109,16 +110,84 @@ actor Holder: RouteHolding {
         let record: Data
     }
 
+    /// How the engine begins when he did not come in time (`InvitationError::TooLate`).
+    static let tooLate = "nobody agreed in time"
+
     enum Invited {
         case accepted(Data)
         case failed(String)
     }
 
     /// Returns what lets one in, once the owner has let the phone pair with itself.
-    static func invite() async -> Invited {
-        let answer = Data(await tell(#"{"do":"invite"}"#, with: nil).utf8)
+    static func invite(as name: String) async -> Invited {
+        let answer = Data(await tell(#"{"do":"invite","name":"\#(name)"}"#, with: nil).utf8)
         if let accepted = try? JSONDecoder().decode(Accepted.self, from: answer) { return .accepted(accepted.record) }
         return .failed((try? JSONDecoder().decode(Answer.self, from: answer))?.why ?? "unreadable")
+    }
+
+    /// What the engine says about Apple's developer image. Without a question it is there.
+    private struct Image: Decodable {
+        let question: Data?
+    }
+
+    private struct Mount: Encodable {
+        let `do` = "mount"
+        let path: String
+    }
+
+    enum Imaged {
+        case isThere
+        case failed(String)
+    }
+
+    /// Whether the image is there, and nothing is fetched if it is not. Nil if the phone does not say.
+    func hasImage() async -> Bool? {
+        let answer = Data(await Self.tell(#"{"do":"image"}"#, with: nil).utf8)
+        guard let said = try? JSONDecoder().decode(Answer.self, from: answer), said.kind == "image", let image = try? JSONDecoder().decode(Image.self, from: answer) else { return nil }
+        return image.question == nil
+    }
+
+    /// Sees to it that Apple's developer image is mounted. The way stays open meanwhile and afterwards.
+    func seeToImage() async -> Imaged {
+        let answer = Data(await Self.tell(#"{"do":"image"}"#, with: nil).utf8)
+        guard let said = try? JSONDecoder().decode(Answer.self, from: answer), said.kind == "image", let image = try? JSONDecoder().decode(Image.self, from: answer) else {
+            return .failed((try? JSONDecoder().decode(Answer.self, from: answer))?.why ?? "unreadable")
+        }
+        guard let question = image.question else { return .isThere }
+        // whoever was ended by iOS in the middle of it would be so again and again
+        guard Known.mountBegan.map({ Date.now.timeIntervalSince($0) > Self.afterBrokenMount }) ?? true else { return .failed("the last time was not finished") }
+        do {
+            let disk = try await DeveloperImage.fetched()
+            let ticket = try await DeveloperImage.ticket(for: question)
+            let wish = try JSONEncoder().encode(Mount(path: disk.path(percentEncoded: false)))
+            return await mount(String(decoding: wish, as: UTF8.self), with: ticket)
+        } catch let error as DeveloperImage.Trouble {
+            return .failed("\(error)")
+        } catch {
+            let error = error as NSError
+            return .failed("\(error.domain) \(error.code)")
+        }
+    }
+
+    private func mount(_ wish: String, with ticket: Data) async -> Imaged {
+        Diary.note("mounts Apple's image")
+        Known.mountBegan = .now
+        // iOS ends the tunnel at 50 MB, and this takes more than anything else
+        let watch = Task {
+            var most = 0
+            while !Task.isCancelled {
+                most = max(most, Diary.megabytes)
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+            return most
+        }
+        let mounted = await ask(wish, with: ticket)
+        watch.cancel()
+        Known.mountBegan = nil
+        Diary.note("Apple's image: \(mounted.kind), at most \(await watch.value) MB")
+        // it is needed again only if the phone could not take it
+        if mounted.kind != "failed" { DeveloperImage.forget() }
+        return mounted.kind == "mounted" ? .isThere : .failed(mounted.why ?? "what was fetched is not Apple's image")
     }
 
     /// Whether the phone lets one in with this record.

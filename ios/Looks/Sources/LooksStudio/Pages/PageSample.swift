@@ -43,5 +43,7 @@ public enum PageSamples {
         ("memory", MemorySamples.all(wearing:)),
         ("buttons", ButtonsSamples.all(wearing:)),
         ("outside", OutsideSamples.all(wearing:)),
+        ("pairing", PairingSamples.all(wearing:)),
+        ("setup", SetupSamples.all(wearing:)),
     ]
 }

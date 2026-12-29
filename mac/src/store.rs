@@ -4,6 +4,7 @@
 //! Plans and habits were in plain files before there were sealed ones. They stay there, where the version before finds
 //! them, until this one is installed in its place (`seal_up`), and go back there for a version before it (`unseal`).
 
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::net::Ipv4Addr;
@@ -19,6 +20,7 @@ use sha2::Sha256;
 use crate::brains::Kept;
 #[cfg(feature = "direct")]
 use crate::brain::{Count, Till};
+use crate::core::along::Prints;
 use crate::core::atlas::Atlas;
 use crate::core::catalog::App;
 use crate::core::fact::Memory;
@@ -374,11 +376,16 @@ pub struct Habits(Shelf<Vec<Habit>>);
 
 impl Habits {
     pub fn load(seal: &Seal) -> Result<Self, StoreError> {
-        Self::at(&folder(), seal)
+        Self::load_from(&folder(), seal)
     }
 
-    pub(crate) fn at(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
+    pub fn load_from(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
         Shelf::unseal(folder, "habits", seal).map(Self)
+    }
+
+    /// How long requests were done (`core::precedent`), each under his own words. They stand apart, because a Mac from before would carry them out like habits.
+    pub(crate) fn ways(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
+        Shelf::sealed(folder, "ways", seal).map(Self)
     }
 
     pub fn all(&self) -> &[Habit] {
@@ -403,6 +410,11 @@ impl Habits {
 
     pub fn forget(&mut self, pattern: &str) -> Result<(), StoreError> {
         self.0.replace(habit::forgotten(self.all(), pattern))
+    }
+
+    /// Puts these in the place of all.
+    pub fn take_over(&mut self, habits: Vec<Habit>) -> Result<(), StoreError> {
+        if habits == self.all() { Ok(()) } else { self.0.replace(habits) }
     }
 
     /// Leaves only these.
@@ -486,7 +498,7 @@ impl Apps {
 pub struct Facts(Shelf<Memory>);
 
 impl Facts {
-    pub(crate) fn at(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
+    pub fn load_from(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
         Shelf::sealed(folder, "facts", seal).map(Self)
     }
 
@@ -506,7 +518,7 @@ pub struct Maps {
 }
 
 impl Maps {
-    pub(crate) fn at(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
+    pub fn load_from(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
         Ok(Self { shelf: Shelf::sealed(folder, "maps", seal)?, is_written: true })
     }
 
@@ -536,6 +548,166 @@ impl Maps {
         self.is_written = done.is_ok();
         done
     }
+}
+
+/// What the phone has to let go of, because it was forgotten here. The greater one takes in the other.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LetGo {
+    #[default]
+    Nothing,
+    /// All that this Mac has handed over (`crate::along`), and not what the phone has learned by itself.
+    WhatCameAlong,
+    Everything,
+}
+
+/// What this Mac knows of the copies that lie on the phone.
+pub struct Copies(Shelf<Handed>);
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+struct Handed {
+    /// Which memory of his this is: a number made up the first time something is handed over. Files that begin anew, because their key is lost, are another one, and what is
+    /// not in them was not forgotten.
+    origin: Option<String>,
+    /// Something of it may lie on the phone.
+    is_there: bool,
+    owed: LetGo,
+}
+
+impl Copies {
+    pub(crate) fn at(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
+        Shelf::sealed(folder, "handed", seal).map(Self)
+    }
+
+    fn change(&mut self, handed: Handed) -> Result<(), StoreError> {
+        if handed == self.0.content { Ok(()) } else { self.0.replace(handed) }
+    }
+
+    /// Call before anything is handed over: nobody may hear whether it arrived. Returns the number of this memory.
+    pub fn hand_over(&mut self) -> Result<String, StoreError> {
+        let origin = self.0.content.origin.clone().unwrap_or_else(|| format!("{:032x}", rand::random::<u128>()));
+        self.change(Handed { origin: Some(origin.clone()), is_there: true, ..self.0.content.clone() })?;
+        Ok(origin)
+    }
+
+    /// Call before something is forgotten here: if this program ends in between, the phone lets go of something for nothing and gets it again.
+    pub fn owe(&mut self, what: LetGo) -> Result<(), StoreError> {
+        let Handed { origin, is_there, owed } = self.0.content.clone();
+        // whoever has worked alone once may have learned by himself since
+        let has_reason = is_there || (what == LetGo::Everything && origin.is_some());
+        self.change(Handed { origin, is_there, owed: if has_reason { owed.max(what) } else { owed } })
+    }
+
+    pub fn owed(&self) -> LetGo {
+        self.0.content.owed
+    }
+
+    /// The phone has let go of this.
+    pub fn let_go(&mut self, what: LetGo) -> Result<(), StoreError> {
+        if what < self.0.content.owed { Ok(()) } else { self.change(Handed { is_there: false, owed: LetGo::Nothing, ..self.0.content.clone() }) }
+    }
+
+    /// The phone has all that is known here now, and nothing else of it.
+    pub fn joined(&mut self) -> Result<(), StoreError> {
+        self.change(Handed { is_there: true, owed: LetGo::Nothing, ..self.0.content.clone() })
+    }
+}
+
+/// What the Mac had when the phone took it over last (`crate::along`), in prints of which nobody learns what it was.
+pub(crate) struct Taken(Shelf<Last>);
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+struct Last {
+    /// Of `origin`
+    from: String,
+    /// By the name of their file.
+    prints: BTreeMap<String, Prints>,
+    /// What a taking was about to write and did not come to its end with.
+    #[serde(default)]
+    begun: BTreeMap<String, Prints>,
+    /// The prints that stay once a kind is let go of, while that is not done yet.
+    #[serde(default)]
+    leaving: BTreeMap<String, Prints>,
+}
+
+impl Taken {
+    pub fn at(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
+        Shelf::sealed(folder, "taken", seal).map(Self)
+    }
+
+    /// Of one kind. Nothing if it was another memory, or never.
+    pub fn of(&self, origin: &str, kind: &str) -> Prints {
+        self.last(origin).prints.get(kind).cloned().unwrap_or_default()
+    }
+
+    /// The same of a taking that did not come to its end.
+    pub fn begun(&self, origin: &str, kind: &str) -> Prints {
+        self.last(origin).begun.get(kind).cloned().unwrap_or_default()
+    }
+
+    /// Call before anything of this is written: whatever of it lies here if that stops is from the Mac.
+    pub fn begin(&mut self, origin: &str, news: &BTreeMap<String, Prints>) -> Result<(), StoreError> {
+        let mut last = self.last(origin);
+        for (kind, prints) in news {
+            let known = last.prints.get(kind).cloned().unwrap_or_default();
+            last.begun.entry(kind.clone()).or_default().extend(prints.difference(&known).cloned());
+        }
+        last.begun.retain(|_, prints| !prints.is_empty());
+        self.write(last)
+    }
+
+    /// Call when all of this kind is written. The others stay as they were.
+    pub fn keep(&mut self, origin: &str, kind: &str, news: &BTreeMap<String, Prints>) -> Result<(), StoreError> {
+        let mut last = self.last(origin);
+        last.begun.remove(kind);
+        last.prints.insert(kind.to_owned(), news.get(kind).cloned().unwrap_or_default());
+        self.write(last)
+    }
+
+    /// All that is known of one kind, whichever memory it is from, and of a taking that did not come to its end.
+    pub fn of_any(&self, kind: &str) -> (Prints, Prints) {
+        let Last { prints, begun, .. } = &self.0.content;
+        [prints, begun].map(|of| of.get(kind).cloned().unwrap_or_default()).into()
+    }
+
+    /// Call before what came along is taken away, with the prints that stay of each kind.
+    pub fn begin_to_let_go(&mut self, stay: BTreeMap<String, Prints>) -> Result<(), StoreError> {
+        self.write(Last { leaving: stay, ..self.0.content.clone() })
+    }
+
+    /// The kinds that are being let go of.
+    pub fn leaving(&self) -> Vec<String> {
+        self.0.content.leaving.keys().cloned().collect()
+    }
+
+    /// Call when it is done for this kind.
+    pub fn has_let_go(&mut self, kind: &str) -> Result<(), StoreError> {
+        let mut last = self.0.content.clone();
+        if let Some(stay) = last.leaving.remove(kind) {
+            last.begun.remove(kind);
+            last.prints.insert(kind.to_owned(), stay);
+        }
+        self.write(last)
+    }
+
+    /// What is known of this memory, which is nothing if it was another one.
+    fn last(&self, origin: &str) -> Last {
+        if self.0.content.from == origin { self.0.content.clone() } else { Last { from: origin.to_owned(), ..Last::default() } }
+    }
+
+    fn write(&mut self, last: Last) -> Result<(), StoreError> {
+        if last == self.0.content { Ok(()) } else { self.0.replace(last) }
+    }
+}
+
+/// Takes away all that the phone has learned and taken over. What was taken goes last: if this ends in the middle, the rest still counts as forgotten.
+pub(crate) fn forget_everything(folder: &Path) -> Result<(), StoreError> {
+    for name in ["facts", "habits", "ways", "maps", "taken"] {
+        let (plain, sealed) = places(folder, name);
+        remove(&sealed)?;
+        remove(&plain)?;
+    }
+    Ok(())
 }
 
 /// Which app he used when.
@@ -868,7 +1040,7 @@ pub(crate) mod tests {
     }
 
     fn known(folder: &Folder) -> Vec<Habit> {
-        Habits::at(&folder.0, &seal()).expect("opened").all().to_vec()
+        Habits::load_from(&folder.0, &seal()).expect("opened").all().to_vec()
     }
 
     fn file(folder: &Folder, name: &str) -> Vec<u8> {
@@ -878,7 +1050,7 @@ pub(crate) mod tests {
     #[test]
     fn a_version_that_is_only_tried_leaves_the_files_to_the_one_before() {
         let folder = before();
-        let mut tried = Habits::at(&folder.0, &seal()).expect("opened");
+        let mut tried = Habits::load_from(&folder.0, &seal()).expect("opened");
         assert_eq!(tried.all(), habits());
         tried.learn("müzik aç", vec!["open \"Spotify\"".into()], DateTime::default()).expect("written");
         assert_eq!(folder.files(), PLAIN);
@@ -923,7 +1095,7 @@ pub(crate) mod tests {
     #[test]
     fn what_is_replaced_is_gone_from_the_file() {
         let folder = Folder::new();
-        let mut kept = Habits::at(&folder.0, &seal()).expect("empty");
+        let mut kept = Habits::load_from(&folder.0, &seal()).expect("empty");
         assert!(kept.all().is_empty() && folder.files().is_empty());
         kept.keep(habits()).expect("written");
         kept.keep(Vec::new()).expect("written");
@@ -954,7 +1126,7 @@ pub(crate) mod tests {
         let (folder, other) = (before(), Seal::new(&[8; 32]));
         seal_up(&folder.0, &seal()).expect("sealed");
         let sealed = file(&folder, "habits.sealed");
-        assert!(matches!(Habits::at(&folder.0, &other), Err(StoreError::Sealed { .. })));
+        assert!(matches!(Habits::load_from(&folder.0, &other), Err(StoreError::Sealed { .. })));
         assert!(matches!(unseal(&folder.0, &other), Err(StoreError::Sealed { .. })));
         assert_eq!((file(&folder, "habits.sealed"), folder.files()), (sealed, SEALED.map(str::to_owned).to_vec()));
         // only when the key is lost for good they step aside
@@ -962,6 +1134,6 @@ pub(crate) mod tests {
         assert_eq!(folder.files(), ["habits.lost", "plans.lost"]);
         // a damaged plain file is no reason to begin anew either
         std::fs::write(folder.0.join("habits.json"), "[{").expect("written");
-        assert!(matches!(Habits::at(&folder.0, &seal()), Err(StoreError::Damaged { .. })) && folder.files().contains(&"habits.json".to_owned()));
+        assert!(matches!(Habits::load_from(&folder.0, &seal()), Err(StoreError::Damaged { .. })) && folder.files().contains(&"habits.json".to_owned()));
     }
 }

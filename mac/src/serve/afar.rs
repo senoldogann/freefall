@@ -15,7 +15,7 @@ use super::asleep::{go_over, reach};
 use super::heed::within;
 use super::talk::Guess;
 use super::work::{Begun, Wish};
-use super::{now, BETWEEN_SEARCHES, SENTENCE, ServeError, Service, TICK, may_repair, next, pause, repair, rest};
+use super::{now, BETWEEN_SEARCHES, SENTENCE, ServeError, Service, TICK, Wanted, may_repair, next, pause, repair, rest};
 use crate::afar::{GOES_ON_LATER, Reach};
 use crate::bridge::{BridgeDevice, BridgeOp, BridgeSender, Pump};
 use crate::companion::{Companion, FromApp, ToApp};
@@ -180,6 +180,7 @@ impl Service {
         self.way = way;
         self.way.moves(store::anywhere(&self.udid)?);
         self.is_afar = false;
+        self.wanted = self.wanted.hung_up();
         // whoever was told that there is no screen would go on believing it
         if self.talk.last_used.is_some() || guess.is_some() {
             self.talk.start_over();
@@ -208,9 +209,11 @@ impl Service {
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut was_unknown = self.way.is_unknown();
         loop {
-            if self.is_sent_away {
-                self.take_leave(app.as_ref());
-                return Ok(None);
+            if self.wanted == Wanted::No {
+                if self.take_leave(app.as_mut()).await? {
+                    return Ok(None);
+                }
+                continue;
             }
             if std::mem::replace(&mut was_unknown, self.way.is_unknown()) != was_unknown {
                 self.show_notices(app.as_ref());
@@ -250,7 +253,7 @@ impl Service {
                     within_phone.seen = page;
                     continue;
                 }
-                phone = &mut search, if !is_ready || is_idle => return Ok(Some(phone)),
+                phone = &mut search, if self.wanted == Wanted::Yes && (!is_ready || is_idle) => return Ok(Some(phone)),
                 () = pause(&hearing), if !is_reading => {
                     if let Some((words, _)) = hearing.take() {
                         let page = within_phone.page(&words);

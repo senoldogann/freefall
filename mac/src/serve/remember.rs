@@ -46,6 +46,7 @@ impl Service {
     /// Everything that is remembered, for the page and for the ear of the app, and what it has to clear out itself.
     pub(super) fn show_memory(&mut self, app: Option<&Companion>) {
         if let Some(app) = app {
+            self.have_it_let_go(app);
             app.send(ToApp::Memory { page: self.keeper.page(&self.habits, now().date()), forgotten: self.keeper.owed.take() });
         }
     }
