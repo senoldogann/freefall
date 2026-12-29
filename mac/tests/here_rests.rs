@@ -285,6 +285,7 @@ async fn attend(world: &World, mut from: mpsc::UnboundedReceiver<ToApp>, to: mps
     seen
 }
 
+#[expect(clippy::too_many_arguments, reason = "each of them is another circumstance of a test")]
 async fn run_all(
     world: &World,
     wish: &Wish<'_>,

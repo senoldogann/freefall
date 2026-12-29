@@ -276,7 +276,12 @@ struct HereTests {
             #expect(assistant.phase == .landed && assistant.status == "Oranın %18,5." && assistant.job == nil, "\(assistant.phase) \(assistant.status)")
         }
         try await called([#"done "Oranın %18,5.""#]) { _ in
-            assistant.ask("Bitti")
+            // spoken, because a question is open
+            assistant.turnToOwner()
+            assistant.follow(AsyncThrowingStream { words in
+                words.yield("Bitti")
+                words.finish()
+            }, for: .seconds(1))
             try await wait(for: "an end") { !assistant.phase.isBusy }
             #expect(assistant.phase == .landed && assistant.status == "Oranın %18,5." && assistant.job == nil, "\(assistant.phase) \(assistant.status)")
         }
