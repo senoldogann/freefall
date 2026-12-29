@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use freefall::agent::Outcome;
 use freefall::along::{self, FromMac, Gathered, Gathering, Piece, Took, Went};
-use freefall::brain::{Brain, Endpoint, Thinker};
+use freefall::brain::{Brain, BrainError, Endpoint, Thinker};
 use freefall::bridge::BridgeReply;
 use freefall::companion::{FromApp, ToApp};
 use freefall::core::action::{self, Action};
@@ -23,9 +23,11 @@ use freefall::core::forget::{self, Command};
 use freefall::core::guard::Mode;
 use freefall::core::habit::Habit;
 use freefall::core::lesson;
+use freefall::core::narrate::Doing;
 use freefall::core::page::{self, Correction, Forgotten, Thing};
 use freefall::core::prompt;
 use freefall::core::usage::Diary;
+use freefall::core::vault;
 use freefall::here::speaking::{self, Seen};
 use freefall::here::plans::{Occurrence, Started};
 use freefall::here::{self, Line, Minds, Planning, Remembering, Shelf, Wish};
@@ -71,8 +73,30 @@ struct Request {
     /// What he said shortly before and what he heard, the last at the end.
     #[serde(default)]
     before: Vec<Before>,
+    /// What is in the vault, without a value of it.
+    #[serde(default)]
+    vault: Vec<vault::Entry>,
     /// He answers the card of a job that rests; `id` and `words` are those of the job then.
     answer: Option<Given>,
+    attachment: Option<Attachment>,
+}
+
+/// What he has added in the typing field. It goes to whoever thinks and nowhere else: not to the disk and not into the log.
+#[derive(serde::Deserialize)]
+struct Attachment {
+    /// JPEGs in base64.
+    pictures: Vec<String>,
+    /// Of a file, or what is said in a video.
+    text: String,
+}
+
+/// What a video brings along.
+const MOST_PICTURES: usize = 8;
+
+impl Attachment {
+    fn is_sound(&self) -> bool {
+        self.pictures.len() <= MOST_PICTURES && !self.pictures.iter().any(String::is_empty) && !(self.pictures.is_empty() && self.text.trim().is_empty())
+    }
 }
 
 #[derive(serde::Deserialize)]
@@ -218,10 +242,10 @@ struct Thinking {
 }
 
 /// The made-up model of a test.
-fn rehearsed(address: &str) -> Option<Brain> {
+fn rehearsed(address: &str, instructions: &str) -> Option<Brain> {
     is_here(address).then(|| {
         let endpoint = Endpoint { base: address.to_owned(), key: None, model: "rehearsed".into(), effort: None };
-        Brain::start(&Thinker::Other(endpoint), &prompt::SYSTEM)
+        Brain::start(&Thinker::Other(endpoint), instructions)
     })
 }
 
@@ -252,7 +276,7 @@ fn mind(request: &Request, task: &str, catalog: &Catalog, habits: &[Habit]) -> O
         Some(_) => (None, None),
         None => {
             let before = request.before.last().filter(|_| request.plan.is_none()).map(|before| (before.words.as_str(), before.answer.as_str()));
-            let known = request.is_called && here::known_with(habits, task, request.mode, catalog, before).is_some();
+            let known = request.is_called && request.attachment.is_none() && here::known_with(habits, task, request.mode, catalog, before).is_some();
             (known.then(|| Brain::Nobody { why: "nobody thinks on the phone yet".into() }), None)
         }
     };
@@ -467,8 +491,7 @@ fn learn_the_way(folder: &Path, seal: &Seal, finished: &here::Finished, catalog:
         if !(finished.is_called && finished.is_heard) {
             return Ok(());
         }
-        let heard = finished.before.as_ref().map(|(_, heard)| heard.as_str());
-        match teacher::way_to_keep(&finished.said, &finished.report, &finished.turn.approved, heard, catalog) {
+        match teacher::way_to_keep(&finished.said, &finished.report, &finished.turn.approved, Some(&finished.heard_before), catalog) {
             Some(Ok(lines)) => ways.learn(&finished.said, lines, finished.when),
             Some(Err(why)) => {
                 info!(why, "no way is kept");
@@ -482,15 +505,12 @@ fn learn_the_way(folder: &Path, seal: &Seal, finished: &here::Finished, catalog:
     }
 }
 
-/// Teaches what a finished request leaves behind, after its last line, in the mind and purse that did it. It holds no lock while it asks.
-async fn learn_after(folder: PathBuf, seal: Seal, finished: here::Finished, thinker: Option<Thinker>, catalog: Catalog) {
-    let today = freefall::clock::now().date();
-    learn_the_way(&folder, &seal, &finished, &catalog, today);
-    // facts are learned after the last line, and only from what he said to the phone
-    if finished.is_called && (memory::is_telling(&finished.said) || memory::is_forgetting(&finished.said)) && let Some(thinker) = thinker.as_ref() {
+/// Facts are learned after the last line, in the mind and purse that did the request, and only from what he said to the phone. It holds no lock while it asks.
+async fn learn_facts(folder: &Path, seal: &Seal, finished: &here::Finished, thinker: Option<&Thinker>, today: Date) {
+    if finished.is_called && (memory::is_telling(&finished.said) || memory::is_forgetting(&finished.said)) && let Some(thinker) = thinker {
         let known = {
             let _book = book();
-            match Facts::load_from(&folder, &seal) {
+            match Facts::load_from(folder, seal) {
                 Ok(facts) => Some(facts.now().facts.clone()),
                 Err(error) => {
                     warn!(reason = reason(&error), "the memory did not open");
@@ -505,7 +525,7 @@ async fn learn_after(folder: PathBuf, seal: Seal, finished: here::Finished, thin
                     let mut is_forgotten = false;
                     {
                         let _book = book();
-                        let loaded = match (Facts::load_from(&folder, &seal), Habits::load_from(&folder, &seal), Maps::load_from(&folder, &seal)) {
+                        let loaded = match (Facts::load_from(folder, seal), Habits::load_from(folder, seal), Maps::load_from(folder, seal)) {
                             (Ok(facts), Ok(habits), Ok(maps)) => Ok((facts, habits, maps)),
                             (Err(error), _, _) | (_, Err(error), _) | (_, _, Err(error)) => Err(error),
                         };
@@ -532,13 +552,17 @@ async fn learn_after(folder: PathBuf, seal: Seal, finished: here::Finished, thin
             }
         }
     }
+}
+
+/// Teaches what a finished request leaves behind, as `learn_facts` does.
+async fn learn_habit(folder: &Path, seal: &Seal, finished: &here::Finished, thinker: Option<&Thinker>) {
     if finished.pattern.is_none() && finished.report.thoughts == 0 {
         return;
     }
     // first keep how the habit that was used fared, reading the file again under the book's lock
     let broken = {
         let _book = book();
-        let mut habits = match Habits::load_from(&folder, &seal) {
+        let mut habits = match Habits::load_from(folder, seal) {
             Ok(habits) => habits,
             Err(error) => return warn!(reason = reason(&error), "habits did not open"),
         };
@@ -560,8 +584,8 @@ async fn learn_after(folder: PathBuf, seal: Seal, finished: here::Finished, thin
     {
         return;
     }
-    let Some(thinker) = thinker.as_ref() else { return };
-    let is_about_before = finished.before.as_ref().is_some_and(|(_, heard)| lesson::is_about(&finished.report.way, heard, &finished.said));
+    let Some(thinker) = thinker else { return };
+    let is_about_before = lesson::is_about(&finished.report.way, &finished.heard_before, &finished.said);
     let ready = match teacher::ready(&finished.said, &finished.report, memory::is_telling(&finished.said), is_about_before) {
         Ok(ready) => ready,
         Err(why) => return info!(why = why.kind(), "nothing learned"),
@@ -576,7 +600,7 @@ async fn learn_after(folder: PathBuf, seal: Seal, finished: here::Finished, thin
     };
     // the file may have changed while the teacher thought, so read it again before writing
     let _book = book();
-    let mut habits = match Habits::load_from(&folder, &seal) {
+    let mut habits = match Habits::load_from(folder, seal) {
         Ok(habits) => habits,
         Err(error) => return warn!(reason = reason(&error), "the learned habit is not written"),
     };
@@ -602,6 +626,28 @@ fn take(piece: Piece) -> Took {
     took
 }
 
+/// What he has added, in words. Pictures are looked at first, by whoever thinks, and nothing is done if that fails: `Err` is what he hears then.
+async fn read(attachment: Attachment, words: &str, id: &str, reader: Option<Watched>, incoming: &mut mpsc::UnboundedReceiver<FromApp>, listener: Listener) -> Result<String, String> {
+    let Attachment { pictures, text } = attachment;
+    if pictures.is_empty() {
+        return Ok(text);
+    }
+    let Some(reader) = reader else { return here::looked_at(Err(BrainError::Silent), text) };
+    listener.tell(&ToApp::Working { text: "Eki inceliyorum".into(), doing: Doing::Reading });
+    let question = prompt::inspection(words);
+    let answer = reader.inspect(&question, pictures);
+    tokio::pin!(answer);
+    loop {
+        tokio::select! {
+            biased;
+            message = incoming.recv() => if message.is_none_or(|message| matches!(message, FromApp::Stop { id: stopped } if stopped == id)) {
+                return Err("Durdurdum.".into());
+            },
+            seen = &mut answer => return here::looked_at(seen, text),
+        }
+    }
+}
+
 /// The one line about a plan of which nothing is done now.
 fn not_due(listener: Listener) -> bool {
     listener.end(Some(&ToApp::Failed { text: NOT_DUE.into() }));
@@ -609,6 +655,9 @@ fn not_due(listener: Listener) -> bool {
 }
 
 fn begin(request: Request, listener: Listener) -> bool {
+    if request.attachment.as_ref().is_some_and(|attachment| request.plan.is_some() || request.answer.is_some() || !attachment.is_sound()) {
+        return false;
+    }
     if !freefall::clock::shows(request.local_time) {
         warn!("the clock of the app is in no time zone");
         return false;
@@ -684,7 +733,11 @@ fn begin(request: Request, listener: Listener) -> bool {
         drop(incoming);
         return not_due(listener);
     };
-    let Thinking { mind: brain, thinkers, is_following, teacher } = thinking;
+    let Thinking { mind: brain, mut thinkers, is_following, teacher } = thinking;
+    if let Some(thinkers) = thinkers.as_mut().filter(|_| request.attachment.is_some()) {
+        thinkers.has_attachment = true;
+    }
+    let has_attachment = thinkers.as_ref().is_some_and(|thinkers| thinkers.has_attachment);
     let done = std::thread::Builder::new().name("agent".into()).stack_size(AGENT_STACK).spawn(move || {
         let mut held = guard;
         // kept here, not inside the closure of the maker, so that whatever is left of him is dropped with the runtime entered
@@ -692,11 +745,24 @@ fn begin(request: Request, listener: Listener) -> bool {
         let mut heard = None;
         let carried = catch_unwind(AssertUnwindSafe(|| {
             Some(thinkers::runtime()?.block_on(async {
+                let attachment = match request.attachment {
+                    None => None,
+                    Some(attachment) => {
+                        let reader = match &request.rehearsed_model {
+                            Some(address) => rehearsed(address, prompt::INSPECT).map(Watched::without_key),
+                            None => thinkers.as_ref().map(Thinkers::reader),
+                        };
+                        match read(attachment, &request.words, &request.id, reader, &mut incoming, listener).await {
+                            Ok(text) => Some(text),
+                            Err(text) => return here::Carried { last: ToApp::Failed { text }, finished: None },
+                        }
+                    }
+                };
                 let (outgoing, mut lines) = mpsc::unbounded_channel();
                 let started = plans.started.as_ref().map(|(_, started)| started);
                 let words = started.map_or(request.words.as_str(), |started| &started.words);
                 let planning = Planning { plans: plans.diary.as_mut().map(|diary| &mut diary.plans), task: started.map(|started| started.task.as_str()) };
-                let wish = Wish { id: &request.id, words, is_called: request.is_called, by_phrase: request.by_phrase, seen: seen(request.seen, request.seen_ms), before: request.before.into_iter().map(|before| (before.words, before.answer)).collect(), is_following, answer: request.answer.map(|given| (given.about, given.is_given)) };
+                let wish = Wish { id: &request.id, words, is_called: request.is_called, by_phrase: request.by_phrase, seen: seen(request.seen, request.seen_ms), before: request.before.into_iter().map(|before| (before.words, before.answer)).collect(), is_following, answer: request.answer.map(|given| (given.about, given.is_given)), attachment: attachment.as_deref() };
                 let mut app_book = if is_kept { place.as_ref().map(|(folder, seal)| AppBook { folder: folder.clone(), seal: seal.clone(), forgotten: None }) } else { None };
                 let mut passing = Passing::default();
                 let habits = habits.as_deref().unwrap_or(&[]);
@@ -709,13 +775,13 @@ fn begin(request: Request, listener: Listener) -> bool {
                 };
                 // the first mind was made before we answered true; each part after it gets a fresh one, out of the same purse and the same till
                 let another = || match &request.rehearsed_model {
-                    Some(address) => rehearsed(address).map(Watched::without_key),
+                    Some(address) => rehearsed(address, &prompt::SYSTEM).map(Watched::without_key),
                     None => thinkers.as_ref().map(Thinkers::mind),
                 };
                 let mut maker = || brain.take().or_else(another);
                 let mut judge = thinkers.as_ref().and_then(Thinkers::judge);
                 let mut ear = thinkers.as_ref().map(Thinkers::listener);
-                let minds = Minds { mind: &mut maker, judge: judge.as_mut(), listener: ear.as_mut(), web: thinkers.as_ref().and_then(Thinkers::web), heard: Some(&mut heard) };
+                let minds = Minds { mind: &mut maker, judge: judge.as_mut(), listener: ear.as_mut(), web: thinkers.as_ref().and_then(Thinkers::web), vault: &request.vault, heard: Some(&mut heard) };
                 // on the heap: the whole request, with what it keeps, does not fit on the stack of this thread
                 let mut work = Box::pin(here::carry_out(&wish, request.mode, &catalog, minds, shelf, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock));
                 let carried = loop {
@@ -749,7 +815,17 @@ fn begin(request: Request, listener: Listener) -> bool {
             && let Some(finished) = carried.and_then(|carried| carried.finished)
             && let Some(runtime) = thinkers::runtime()
         {
-            runtime.spawn(learn_after(folder, seal, finished, teacher, catalog));
+            runtime.spawn(async move {
+                let today = freefall::clock::now().date();
+                // he may have gone on about what he had added before, and then the lines are full of it
+                if !has_attachment {
+                    learn_the_way(&folder, &seal, &finished, &catalog, today);
+                }
+                learn_facts(&folder, &seal, &finished, teacher.as_ref(), today).await;
+                if !has_attachment {
+                    learn_habit(&folder, &seal, &finished, teacher.as_ref()).await;
+                }
+            });
         }
         drop(brain);
     });

@@ -276,7 +276,7 @@ mod tests {
 
     #[test]
     fn a_turn_knows_what_was_meant_for_somebody_else() {
-        let asked = |place: &str, yes: &str| person(&Inquiry { question: String::new(), place: place.into(), content: String::new(), yes: yes.into() });
+        let asked = |place: &str, yes: &str| person(&Inquiry { question: String::new(), place: place.into(), content: String::new(), yes: yes.into(), vault: None });
         let way = ["find \"WhatsApp\" \"Ali\"", "type \"Mesaj\" \"Bundan sonra Teams'ten yaz\"", "tap \"Gönder\""].map(str::to_owned);
         let turn = super::turn("Ali'ye yaz", &ToApp::Done { text: "Yazdım.".into() }, &way, asked("Ali Usta, WhatsApp", "Gönder").into_iter().collect());
         assert_eq!((turn.result.as_str(), turn.written[0].as_str(), turn.approved[0].as_str()), ("Yazdım.", "Bundan sonra Teams'ten yaz", "Ali Usta"));

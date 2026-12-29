@@ -56,7 +56,7 @@ public struct HomeParts {
 
     /// Text field, stop, or yes and no. Under an answer also what can be done with it, and a second talk button, because the first one shows
     /// what came of it then, and no microphone.
-    public var controls: some View { ControlBar(flight: flight, actions: actions, answer: openAnswer, isListeningOn: state.isListeningOn).placed(.controls).besideStage() }
+    public var controls: some View { ControlBar(tray: state.tray, flight: flight, actions: actions, answer: openAnswer, isListeningOn: state.isListeningOn).placed(.controls).besideStage() }
 
     /// "Açtım." nobody wants to copy, and what went wrong neither.
     private var openAnswer: OpenAnswer? {
@@ -93,6 +93,7 @@ public enum IdeaStyle: Hashable, Sendable {
 
 /// The parts by name, so that a test can see whether a look has forgotten one.
 public enum HomePart: Hashable, Sendable {
+    case add, preview, field, choice
     case stage, words, steps, question, notices, permission, ideas, controls, answerKeys, wordmark, history, settings
 }
 

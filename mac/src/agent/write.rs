@@ -90,7 +90,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     }
 
     /// Puts the cursor into a field and returns the field that has it: a search field often moves when it is used.
-    async fn focus(&mut self, item: &Item) -> Result<ObjectRef, Stop> {
+    pub(super) async fn focus(&mut self, item: &Item) -> Result<ObjectRef, Stop> {
         if item.is_focused {
             return Ok(item.object);
         }

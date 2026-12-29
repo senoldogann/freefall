@@ -49,7 +49,7 @@ fn apps() -> Catalog {
 }
 
 fn wish<'a>(id: &'a str, words: &'a str) -> Wish<'a> {
-    Wish { id, words, is_called: true, by_phrase: false, seen: None, before: Vec::new(), is_following: false, answer: None }
+    Wish { id, words, is_called: true, by_phrase: false, seen: None, before: Vec::new(), is_following: false, answer: None, attachment: None }
 }
 
 enum Reply {
@@ -305,7 +305,7 @@ async fn run_all(
     let mut maker = || Some(ScriptOrJudge::Script(scripts.make()));
     let mut judge = with_judge.then(AskedJudge::judge);
     let mut listener = ScriptOrJudge::Listener(None);
-    let minds = Minds { mind: &mut maker, judge: judge.as_mut(), listener: Some(&mut listener), web: None, heard: None };
+    let minds = Minds { mind: &mut maker, judge: judge.as_mut(), listener: Some(&mut listener), web: None, vault: &[], heard: None };
     let app_future = attend(world, from, to, app, start);
     let work = async {
         let outgoing = tell;
@@ -459,7 +459,7 @@ async fn what_nobody_called_for_is_asked_about_in_every_part() {
     ];
     let scripts = Scripts::new(PLAN, PARTS, &[]);
     let mut book = Passing::default();
-    let uncalled = Wish { id: "u1", words: "Tüm alarmları kapat ve Ali'ye toplantı iptal yaz", is_called: false, by_phrase: false, seen: None, before: Vec::new(), is_following: false, answer: None };
+    let uncalled = Wish { id: "u1", words: "Tüm alarmları kapat ve Ali'ye toplantı iptal yaz", is_called: false, by_phrase: false, seen: None, before: Vec::new(), is_following: false, answer: None, attachment: None };
 
     // Default Mode::Smart with Claude judge: uncalled speech MUST force Mode::Ask and judge=None,
     // and Order::Silence MUST require owner confirmation (`is_overheard`). Owner never approves (None).
@@ -906,7 +906,7 @@ title Alarmlar
         let mut maker = || Some(Brain::start(&thinker, &prompt::SYSTEM));
         let mut judge = Judge::new(Brain::start(&thinker.with_claude(consent::JUDGE_MODEL), consent::JUDGE));
         let mut listener = Brain::start(&thinker, handover::LISTENER);
-        let minds = Minds { mind: &mut maker, judge: Some(&mut judge), listener: Some(&mut listener), web: None, heard: None };
+        let minds = Minds { mind: &mut maker, judge: Some(&mut judge), listener: Some(&mut listener), web: None, vault: &[], heard: None };
         let work = async {
             let outgoing = tell;
             carry_out(wish, Mode::Smart, &apps(), minds, Shelf { jobs: book, lasting: Lasting::Kept, planning: Planning::default(), habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await.last

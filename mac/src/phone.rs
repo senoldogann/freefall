@@ -237,6 +237,10 @@ impl Phone {
         self.secrets.lock().unwrap_or_else(PoisonError::into_inner).contains(&field)
     }
 
+    pub fn hide(&self, field: ObjectRef, text: &str) {
+        self.secrets.lock().unwrap_or_else(PoisonError::into_inner).hide(field, text);
+    }
+
     /// What the screen shows, and hands that need no finger.
     pub fn eyes(&self) -> &Session {
         &self.eyes

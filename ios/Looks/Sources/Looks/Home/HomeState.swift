@@ -1,3 +1,5 @@
+import Foundation
+
 /// All that the main screen shows, as a plain value.
 public struct HomeState: Equatable, Sendable {
     public var flight: Flight
@@ -12,6 +14,7 @@ public struct HomeState: Equatable, Sendable {
     public var hasPlaces: Bool
     /// Whether he can go on speaking after the answer without calling again.
     public var isListeningOn: Bool
+    public var tray = AttachmentTray(items: [])
     /// Of a request that takes several.
     public var steps: [JobStep]
 
@@ -34,6 +37,8 @@ public struct HomeActions {
     /// Yes or no to the question.
     let answer: (Bool) -> Void
     let ask: (String) -> Void
+    let submit: (String) -> Void
+    let attach: (AttachmentTray.Action) -> Void
     let allow: () -> Void
     let endFullTrust: () -> Void
     /// Something he has read and does not want to see any more.
@@ -49,6 +54,7 @@ public struct HomeActions {
 
     public init(
         talk: @escaping () -> Void, beginWriting: @escaping () -> Void, stop: @escaping () -> Void, answer: @escaping (Bool) -> Void, ask: @escaping (String) -> Void,
+        submit: @escaping (String) -> Void, attach: @escaping (AttachmentTray.Action) -> Void,
         allow: @escaping () -> Void, endFullTrust: @escaping () -> Void, putAway: @escaping (Notice) -> Void, openSettings: @escaping () -> Void,
         openHistory: @escaping () -> Void, copy: @escaping (String) -> Void, readAloud: @escaping () -> Void, hush: @escaping () -> Void,
         showOnMap: @escaping () -> Void
@@ -58,6 +64,8 @@ public struct HomeActions {
         self.stop = stop
         self.answer = answer
         self.ask = ask
+        self.submit = submit
+        self.attach = attach
         self.allow = allow
         self.endFullTrust = endFullTrust
         self.putAway = putAway
@@ -71,7 +79,7 @@ public struct HomeActions {
 
     /// For a picture, which nobody can press.
     public static let none = HomeActions(
-        talk: {}, beginWriting: {}, stop: {}, answer: { _ in }, ask: { _ in }, allow: {}, endFullTrust: {}, putAway: { _ in }, openSettings: {}, openHistory: {}, copy: { _ in }, readAloud: {}, hush: {},
+        talk: {}, beginWriting: {}, stop: {}, answer: { _ in }, ask: { _ in }, submit: { _ in }, attach: { _ in }, allow: {}, endFullTrust: {}, putAway: { _ in }, openSettings: {}, openHistory: {}, copy: { _ in }, readAloud: {}, hush: {},
         showOnMap: {}
     )
 }

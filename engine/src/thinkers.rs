@@ -215,6 +215,17 @@ impl Watched {
         Self { brain, whose: None }
     }
 
+    pub async fn inspect(self, question: &str, pictures: Vec<String>) -> Result<String, BrainError> {
+        let answer = self.brain.inspect(question, pictures).await;
+        if let Some(whose) = self.whose {
+            match &answer {
+                Ok(_) => remember(&whose, None),
+                Err(error) => if let Some(why) = told(error) { remember(&whose, why) },
+            }
+        }
+        answer
+    }
+
     fn note(&self, went: Option<Option<Why>>) {
         if let Some((whose, why)) = self.whose.as_ref().zip(went) {
             remember(whose, why);
@@ -269,6 +280,8 @@ pub struct Thinkers {
     purse: Purse,
     thinker: Thinker,
     whose: Whose,
+    /// Something that he had added was in this talk, so no way is learned from it.
+    pub has_attachment: bool,
 }
 
 impl Thinkers {
@@ -288,7 +301,7 @@ impl Thinkers {
                 Thinker::Metered(Endpoint { base, key: Some(key), model, effort: Some(choice.effort.unwrap_or(Effort::Low)) }, purse.clone(), provider)
             }
         };
-        Some(Self { choice: choice.clone(), purse, thinker, whose })
+        Some(Self { choice: choice.clone(), purse, thinker, whose, has_attachment: false })
     }
 
     /// Whoever thought about the last request, if it was just now and the owner has chosen nobody else since. He has the whole limit of a request again.
@@ -307,6 +320,11 @@ impl Thinkers {
     /// He may go on about what was just done.
     pub fn listen_on(self, mind: Watched, now: Duration) {
         *locked(&TALK) = Some(Talk { mind, thinkers: self, at: now });
+    }
+
+    /// Looks at the pictures that he has added, once.
+    pub fn reader(&self) -> Watched {
+        self.watched(Brain::start(&self.thinker, prompt::INSPECT))
     }
 
     /// A talk of its own each time, out of the same purse.

@@ -11,7 +11,8 @@ struct HereTests {
     private let assistant = Assistant.shared
 
     private func wait(for what: Comment, _ isTrue: () -> Bool) async throws {
-        for _ in 0..<300 where !isTrue() { try await Task.sleep(for: .milliseconds(50)) }
+        // what takes a tenth of a second here took more than 15 s once on a busy machine of GitHub (2026-12-29)
+        for _ in 0..<1200 where !isTrue() { try await Task.sleep(for: .milliseconds(50)) }
         try #require(isTrue(), what)
     }
 
@@ -46,6 +47,29 @@ struct HereTests {
             assistant.here.isAlone = { false }
             let beginning = await assistant.here.begin(Errand(text: "Telefonu kilitle", isCalled: true, byPhrase: false), mode: .smart)
             #expect(beginning == .notAlone && hands.asked.isEmpty && assistant.here.request == nil)
+        }
+    }
+
+    @Test("a request with an attachment is read first, then done and kept like any other, and never goes to a Mac")
+    func attachments() async throws {
+        let hands = Hands(), model = try RehearsedModel(says: ["Fişte 84,50 yazıyor", #"answer "Deneme yanıtı.""#], after: .zero)
+        defer { model.end() }
+        let address = try #require(await model.address())
+        try await with(hands, model: address) {
+            let attachment = Attachment(pictures: [Data([255, 216, 1])], text: "")
+            assistant.ask("Saat kaç", with: attachment)
+            try await wait(for: "the look at it") { assistant.status == "Eki inceliyorum" || !assistant.phase.isBusy }
+            try await wait(for: "an answer") { !assistant.phase.isBusy && assistant.here.request == nil }
+            #expect(assistant.status == "Deneme yanıtı." && model.questions == 2 && !hands.asked.isEmpty)
+            #expect(assistant.past.first?.request == "Saat kaç" && assistant.past.first?.answer == "Deneme yanıtı.")
+            assistant.here.isReady = { false }
+            assistant.ask("Bunu not al", with: attachment)
+            try await wait(for: "a refusal") { !assistant.phase.isBusy }
+            assistant.here.isReady = { true }
+            assistant.here.isAlone = { false }
+            assistant.ask("Bunu not al", with: attachment)
+            try await wait(for: "a refusal") { !assistant.phase.isBusy }
+            #expect(assistant.status == Assistant.needsPhone && model.questions == 2)
         }
     }
 

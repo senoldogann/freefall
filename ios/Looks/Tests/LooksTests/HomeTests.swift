@@ -10,7 +10,7 @@ struct HomeTests {
     func parts(look: Look, phase: Phase) throws {
         var expected: Set<HomePart> = [.stage, .notices, .controls, .wordmark, .history, .settings]
         expected.formUnion(phase == .asking ? [.question] : [.words])
-        if !phase.isBusy { expected.insert(.permission) }
+        if !phase.isBusy { expected.formUnion([.permission, .add, .field]) }
         // an answer can be copied and heard again, whether it is a long one or not
         if phase == .landed { expected.insert(.answerKeys) }
         // only for whoever has not asked anything yet; the icon-first looks have their signs instead
@@ -19,6 +19,30 @@ struct HomeTests {
         #expect(expected.subtracting(found.keys).isEmpty, "missing: \(expected.subtracting(found.keys))")
         #expect(Set(found.keys).subtracting(expected).isEmpty, "nothing to show, but there: \(Set(found.keys).subtracting(expected))")
         for (part, frames) in found { #expect(frames.count == 1, "\(part) is there \(frames.count) times") }
+    }
+
+    @Test("the field, choices and removable previews fit", arguments: Look.all, Model.allCases)
+    func attachments(look: Look, model: Model) throws {
+        try Fonts.register()
+        let taste = Taste(look: look.id, family: nil, size: .system)
+        for size in [DynamicTypeSize.large, .accessibility5] {
+            for items: [AttachmentTray.Item] in [[], Array(repeating: .photo(Data()), count: 4), [.file(String(repeating: "deneme", count: 30) + ".pdf")]] {
+                var state = Samples.used
+                state.tray.items = items
+                if items.isEmpty { state.tray.mode = .choosing }
+                let found = Survey.parts(of: state, wearing: taste, at: size, on: model)
+                let bar = try #require(found[.controls]?.first), field = try #require(found[.field]?.first)
+                let keys = found[items.isEmpty ? .choice : .preview] ?? []
+                #expect(keys.count == (items.isEmpty ? 3 : items.count))
+                #expect(field.width >= 120 && bar.maxY <= model.size.height + 0.5)
+                for frame in keys + [field] + (found[.add] ?? []) {
+                    #expect(frame.width >= 44 && frame.height >= 44 && frame.minX >= -0.5 && frame.maxX <= model.size.width + 0.5)
+                    #expect(bar.insetBy(dx: -0.5, dy: -0.5).contains(frame))
+                }
+                #expect(keys.allSatisfy { !$0.intersects(field) })
+                #expect(!(try #require(found[.stage]?.first)).intersects(bar))
+            }
+        }
     }
 
     @Test("the steps of a job are there in every look, below the words or the question", arguments: Look.all, [Phase.working, .asking])

@@ -761,7 +761,7 @@ mod tests {
         assert_eq!(read(&crate::along::has_let_go(true)), Some(FromApp::HasLetGo { is_done: true }));
         assert_eq!(serde_json::to_string(&ToApp::Leaving { is_left_behind: false }).ok().as_deref(), Some(r#"{"type":"leaving"}"#));
         assert_eq!(serde_json::to_string(&ToApp::Expired { about: "Göndereyim mi?\nAli, WhatsApp\nGeliyorum".into() }).ok().as_deref(), Some(r#"{"type":"expired","about":"Göndereyim mi?\nAli, WhatsApp\nGeliyorum"}"#));
-        let need = Inquiry { question: "Giriş yapman gerekiyor".into(), place: "Trendyol".into(), content: "Bitince devam ederim.".into(), yes: "Devam".into() };
+        let need = Inquiry { question: "Giriş yapman gerekiyor".into(), place: "Trendyol".into(), content: "Bitince devam ederim.".into(), yes: "Devam".into(), vault: None };
         let line = |need| JobLine { id: "a1".into(), request: "Siparişimi bul".into(), steps: vec![job::Line { title: "Siparişi bul".into(), state: "parked" }], progress: None, need };
         let job = |job| serde_json::to_string(&ToApp::Job { job }).unwrap_or_default();
         assert_eq!(job(None), r#"{"type":"job","job":null}"#);

@@ -29,6 +29,8 @@ pub trait Device: Sized {
     fn reopen_eyes(&mut self) -> impl Future<Output = Result<(), PhoneError>>;
     fn conceal(&self, elements: Vec<Element>, may_show_codes: bool) -> Concealed;
     fn is_secret(&self, field: ObjectRef) -> bool;
+    /// From now on nobody who reads the screen sees what stands in this field, nor this text wherever else a page shows it.
+    fn hide(&self, field: ObjectRef, text: &str);
     /// Reads the screen in front without its secrets. Overridden by `BridgeDevice` so the whole AX tree walk and secret
     /// redaction happen locally on the phone in one round trip.
     fn read_front(&self, owner: &str, last: &Screen) -> impl Future<Output = Result<Screen, AxError>> {
@@ -72,6 +74,10 @@ pub trait Device: Sized {
     fn slide(&mut self, start: Spot, end: Spot) -> impl Future<Output = Result<(), PhoneError>>;
     fn prepare_typing(&mut self, text: &str) -> impl Future<Output = Result<Self::Typing, PhoneError>> + use<Self>;
     fn paste(&mut self, typing: Self::Typing, field: ObjectRef, text: &str) -> impl Future<Output = Result<(), PhoneError>>;
+    /// Has our app fill a field from its vault, where it is that app that thinks. Everywhere else there is no vault.
+    fn fill(&mut self, _field: ObjectRef, _entry: &str, _part: &str) -> impl Future<Output = Result<(), PhoneError>> {
+        async { Err(PhoneError::OutOfReach) }
+    }
     fn take_back(&mut self, typing: Self::Typing) -> impl Future<Output = Result<(), PhoneError>>;
     fn let_go(&mut self);
     fn press_return(&mut self) -> impl Future<Output = Result<(), PhoneError>>;
@@ -118,6 +124,10 @@ impl Device for Phone {
 
     fn is_secret(&self, field: ObjectRef) -> bool {
         self.is_secret(field)
+    }
+
+    fn hide(&self, field: ObjectRef, text: &str) {
+        self.hide(field, text);
     }
 
     async fn apps(&mut self) -> Result<Vec<App>, PhoneError> {

@@ -26,6 +26,7 @@ public struct SettingsScreen: View {
                 LinkRow(RowLabel("Beyin").sign(.brain).value(state.brain), to: state.connection.isAlone ? SettingsPlace.ownKey : .brain)
                 LinkRow(RowLabel("Hafıza").sign(.memory).value(state.remembered == 0 ? nil : "\(state.remembered) kayıt"), to: SettingsPlace.memory)
                 LinkRow(asking, to: SettingsPlace.trust)
+                LinkRow(RowLabel("Kasa").sign(.vault), to: SettingsPlace.vault)
             }
             PageGroup(missing.isEmpty ? "Başlatma ve izinler" : "Başlatma") {
                 LinkRow(RowLabel("Düğmelerle başlat").sign(.button), to: SettingsPlace.buttons)

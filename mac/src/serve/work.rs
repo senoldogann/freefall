@@ -294,7 +294,7 @@ impl Service {
             Some(Share { part, proof: None, .. }) => Book::new(&mut self.jobs, wish.id, wish.words, Some(*part)),
             Some(Share { part, proof: Some(_), .. }) => Book::shut(&mut self.jobs, wish.id, wish.words, *part),
         };
-        let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, layouts: &mut self.layouts, facts, before, way: told.as_ref().map(|way| prompt::way(&way.pattern, &way.lines)).unwrap_or_default(), atlas: self.keeper.maps.now(), told: &mut self.talk.told, his: self.keeper.his(), is_following, is_called: wish.is_called, known: lines, limits, consent, book, hands, web, stopped };
+        let task = Task { request: wish.request, words: wish.words, plans: &mut self.plans, layouts: &mut self.layouts, facts, before, way: told.as_ref().map(|way| prompt::way(&way.pattern, &way.lines)).unwrap_or_default(), atlas: self.keeper.maps.now(), told: &mut self.talk.told, his: self.keeper.his(), is_following, is_called: wish.is_called, known: lines, limits, consent, book, hands, web, vault: &[], stopped };
         let mut open_question: Option<OpenQuestion> = None;
         let mut open_order: Option<(String, OrderReply)> = None;
         let outcome = {

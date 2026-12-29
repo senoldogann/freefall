@@ -115,6 +115,11 @@ final class Assistant {
     @ObservationIgnored let ownWay = OwnWay()
     /// Where no Mac was ever paired, the agent works in this app.
     @ObservationIgnored let here = Here()
+    /// What he keeps for forms and pages to sign in. Only the agent in this app is told of it, never a Mac.
+    @ObservationIgnored var vault = Vault(shelf: .keychain)
+    /// Why his face was not taken for the question that stands there.
+    private(set) var vaultTrouble: String?
+    @ObservationIgnored private var isOpeningVault = false
     /// Who thinks for it.
     @ObservationIgnored let mind = OwnMind(engine: .here, shelf: .keychain, defaults: .standard)
     @ObservationIgnored private var locked: ContinuousClock.Instant?
@@ -246,6 +251,13 @@ final class Assistant {
         here.apps = { [ownWay] in await ownWay.apps() }
         here.place = { try BookPlace.open(folder: .applicationSupportDirectory.appending(path: "Agent"), entry: .keychain) }
         here.thinker = { [mind] in mind.prepare() }
+        here.vault = { [weak self] in
+            self?.vault.look()
+            return self?.vault.wire ?? []
+        }
+        here.take = { [weak self] in self?.vault.take($0, of: $1, for: $2) }
+        here.onEnd = { [weak self] in self?.vault.close() }
+        vault.onNote = { [link] in link.send(.note($0)) }
         here.justNow = { [weak self] in
             Turn.lately(self?.past ?? [], at: .now)
         }
@@ -272,6 +284,10 @@ final class Assistant {
                     if !isLocked { self?.mind.look() }
                     // whoever finds the locked phone must not agree to what its owner was asked
                     if isLocked, let self, self.isAskedHere, self.phase == .asking { self.answer(false) }
+                    if isLocked {
+                        self?.vault.close()
+                        self?.vault.shut()
+                    }
                     self?.link.send(.note("iOS says that it is \(isLocked ? "about to be locked" : "open"), its lock state is \(LockState.raw.map(String.init) ?? "not told")"))
                     self?.ownWayChanged()
                 }
@@ -598,7 +614,11 @@ final class Assistant {
         begin(Errand(text: task, plan: time), saying: task)
     }
 
-    func ask(_ request: String) {
+    static let needsPhone = "Ekler yalnızca Mac olmadan çalışırken kullanılabilir."
+
+    func ask(_ request: String) { ask(request, with: nil) }
+
+    func ask(_ request: String, with attachment: Attachment?) {
         let request = request.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !request.isEmpty, !phase.isBusy else { return }
         turnToOwner()
@@ -606,7 +626,17 @@ final class Assistant {
         ear.release()
         mouth.holdBreath()
         heard = request
-        hearing = Task { handOver() }
+        guard let attachment else {
+            hearing = Task { handOver() }
+            return
+        }
+        // what was added only somebody who thinks can use
+        steps = 0
+        hands.people.hear([request])
+        hands.beginRequest()
+        var question = Errand(text: request, isCalled: true, byPhrase: false)
+        question.attachment = attachment
+        begin(question, saying: request)
     }
 
     /// Lets a voice say who it is, for whoever is choosing one, and returns when it is silent again.
@@ -829,6 +859,33 @@ final class Assistant {
         mouth.hush()
         if deciding != nil { return settle(isGiven) }
         if goOn(isGiven) { return }
+        if isGiven, let entry = inquiry?.vault { return openVault(entry) }
+        pass(isGiven)
+    }
+
+    /// What he is asked about the vault, for the page on which he shows his face.
+    var vaultRequest: VaultRequest? {
+        guard phase == .asking, isAskedHere, let inquiry, inquiry.vault != nil else { return nil }
+        return VaultRequest(question: inquiry.question, place: inquiry.place, parts: inquiry.content, request: heard)
+    }
+
+    /// To the vault only his face says yes, wherever he has pressed. A Mac has nothing to ask of it.
+    private func openVault(_ entry: String) {
+        guard let inquiry, let request = askedBy, isAskedHere, !isLocked else { return pass(false) }
+        guard !isOpeningVault else { return }
+        (isOpeningVault, vaultTrouble) = (true, nil)
+        Task {
+            defer { isOpeningVault = false }
+            do {
+                guard try await vault.open(entry, for: request) else { return }
+                // nobody may wait for the answer any more
+                guard phase == .asking, self.inquiry == inquiry, askedBy == request, isAskedHere else { return vault.close() }
+                pass(true)
+            } catch { vaultTrouble = error.localizedDescription }
+        }
+    }
+
+    private func pass(_ isGiven: Bool) {
         if let inquiry { send(.consent(isGiven, to: inquiry.id), about: askedBy) }
         agreedTo = isGiven ? inquiry?.id : nil
         inquiry = nil
@@ -1123,7 +1180,10 @@ final class Assistant {
         (self.errand, wasSent, wasTaken, lostAt) = (errand, false, false, nil)
         mouth.holdBreath()
         show(.working, status)
-        if alone.isOn || here.isAlone() { doHere(errand) } else if link.isConnected { hand(errand) } else { waitForMac() }
+        if alone.isOn || here.isAlone() { doHere(errand) }
+        else if errand.attachment != nil { finish(.failed, Self.needsPhone) }
+        else if link.isConnected { hand(errand) }
+        else { waitForMac() }
     }
 
     /// Longer than anything the hands do (`OwnWay.patience`).
@@ -1161,6 +1221,7 @@ final class Assistant {
     /// Why a request was not begun here. A Mac may have it if there is one.
     private func sayWhyNot(_ beginning: Here.Beginning, _ errand: Errand) {
         switch beginning {
+        case .notAlone where errand.attachment != nil: finish(.failed, Self.needsPhone)
         case .notAlone where alone.isOn: finish(.failed, Alone.Lack.macStillThere.text)
         // a Mac was paired in this moment. Nothing was done yet, so it may have it
         case .notAlone: if link.isConnected { hand(errand) } else { waitForMac() }
@@ -1339,7 +1400,7 @@ final class Assistant {
             if phase == .listening { link.send(.listening) }
         }
         // no request waits for one that is not wanted
-        if alone.isOn { return }
+        if alone.isOn || errand?.attachment != nil { return }
         job?.need = nil
         // what the phone does or asks by itself has no need of the Mac, even while a job of the Mac is under way
         guard here.request == nil, phase == .working || phase == .asking, errand != nil || shownJob != nil else { return }
@@ -1725,6 +1786,7 @@ final class Assistant {
     }
 
     fileprivate func put(_ inquiry: Inquiry) {
+        vaultTrouble = nil
         self.inquiry = inquiry
         show(.asking, inquiry.question)
         // the lock is read when the words are about to be said, not when the question arrived

@@ -70,6 +70,17 @@ pub struct Turning {
     pub wanted: String,
 }
 
+/// Something of the vault on its way into a field. It is never printed.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Hidden(pub String);
+
+impl std::fmt::Debug for Hidden {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("(hidden)")
+    }
+}
+
 /// One operation the Mac asks the phone's local Rust engine to execute.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
@@ -92,6 +103,10 @@ pub enum BridgeOp {
     Touch { spot: Spot, hold_ms: u64 },
     Drag { start: Spot, end: Spot, ms: u64, #[serde(default)] rests: bool },
     TypeText { field: ObjectRef, text: String },
+    /// Fills a field from the vault of the app. The app alone does this: it puts `TypeHidden` in its place, and nobody else ever sees what that holds.
+    Fill { field: ObjectRef, entry: String, part: String },
+    /// Like `TypeText`, and from then on nobody who reads the page sees what was written.
+    TypeHidden { field: ObjectRef, text: Hidden },
     LetGo,
     PressReturn,
     Picture,
@@ -115,7 +130,7 @@ impl BridgeOp {
             Self::ReadOn { .. } => "reading on",
             Self::Open { .. } => "opening",
             Self::GoTo { .. } => "going to an app",
-            Self::TypeText { .. } => "typing",
+            Self::TypeText { .. } | Self::Fill { .. } | Self::TypeHidden { .. } => "typing",
             Self::Perform { .. } => "a command",
             Self::Picture => "a picture",
             Self::AxAsk { turning: Some(_), .. } => "turning a wheel",
@@ -240,6 +255,14 @@ fn decode<T>(reply: Result<BridgeReply, PhoneError>, error: fn(String) -> PhoneE
     }
 }
 
+fn typed(reply: Result<BridgeReply, PhoneError>) -> Result<(), PhoneError> {
+    decode(reply, PhoneError::Keyboard, |reply| match reply {
+        BridgeReply::Ok => Some(Ok(())),
+        BridgeReply::NotTyped => Some(Err(PhoneError::NotTyped)),
+        _ => None,
+    })?
+}
+
 fn done(reply: Result<BridgeReply, PhoneError>, error: fn(String) -> PhoneError) -> Result<(), PhoneError> {
     decode(reply, error, |reply| (reply == BridgeReply::Ok).then_some(()))
 }
@@ -339,6 +362,10 @@ impl Device for BridgeDevice {
         self.secrets.lock().unwrap_or_else(PoisonError::into_inner).contains(&field)
     }
 
+    fn hide(&self, field: ObjectRef, _text: &str) {
+        self.record_secrets(vec![field]);
+    }
+
     async fn read_front(&self, owner: &str, last: &Screen) -> Result<Screen, AxError> {
         Ok(self.look(owner, last, Wait::Not).await?.screen)
     }
@@ -429,11 +456,11 @@ impl Device for BridgeDevice {
 
     async fn paste(&mut self, _typing: (), field: ObjectRef, text: &str) -> Result<(), PhoneError> {
         let op = BridgeOp::TypeText { field, text: text.to_owned() };
-        decode(self.sender.call(op).await, PhoneError::Keyboard, |reply| match reply {
-            BridgeReply::Ok => Some(Ok(())),
-            BridgeReply::NotTyped => Some(Err(PhoneError::NotTyped)),
-            _ => None,
-        })?
+        typed(self.sender.call(op).await)
+    }
+
+    async fn fill(&mut self, field: ObjectRef, entry: &str, part: &str) -> Result<(), PhoneError> {
+        typed(self.sender.call(BridgeOp::Fill { field, entry: entry.to_owned(), part: part.to_owned() }).await)
     }
 
     async fn take_back(&mut self, _typing: ()) -> Result<(), PhoneError> {

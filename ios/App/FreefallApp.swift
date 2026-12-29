@@ -29,6 +29,7 @@ struct FreefallApp: App {
                     case let page where page.hasPrefix("page:brain:"):
                         if let provider = Provider(rawValue: page.replacing("page:brain:", with: "")) { NavigationStack { ProviderPage(provider: provider, brains: Assistant.shared.brains) }.id(provider) }
                     case "page:setup": NavigationStack { SetupPage(ownWay: Assistant.shared.ownWay, mind: Assistant.shared.mind) }
+                    case "page:vault": NavigationStack { VaultPage(assistant: .shared) }
                     case "page:look": NavigationStack { AppearanceView() }
                     case "page:buttons": NavigationStack { ButtonsPage() }
                     default: EmptyView()
@@ -52,6 +53,8 @@ struct FreefallApp: App {
         }
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { Assistant.shared.cameToFront() }
+            if phase == .active { Assistant.shared.vault.appCame() }
+            if phase == .background { Assistant.shared.vault.appLeft() }
         }
     }
 

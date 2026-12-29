@@ -447,7 +447,7 @@ impl<'a> Team<'a> {
         };
         let limits = Limits { may_change: !matches!(aim, Aim::Proof(..)), apps: None };
         let consent = Consent { mode: Mode::Smart, judge: Some(&mut self.judge), owner: Some(ask) };
-        let task = Task { request: &request, words, plans: &mut self.plans, layouts: &mut self.layouts, facts: Vec::new(), before: String::new(), way: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known, limits, consent, book, hands: Some(hands), web: None, stopped };
+        let task = Task { request: &request, words, plans: &mut self.plans, layouts: &mut self.layouts, facts: Vec::new(), before: String::new(), way: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known, limits, consent, book, hands: Some(hands), web: None, vault: &[], stopped };
         let (world, fate, unheard, asked, says_yes, facts) = (self.world, self.fate, &mut self.unheard, &mut self.asked, self.says_yes, self.scenario.facts);
         let app = async {
             while let Some(errand) = orders.recv().await {
@@ -1158,7 +1158,7 @@ async fn walk(world: &World, lines: &[&str]) -> (Vec<Duration>, Option<String>) 
     let known = lines.iter().map(|line| (*line).to_owned()).chain(["done \"Oldu.\"".to_owned()]).collect();
     let consent = Consent { mode: Mode::Smart, judge: Some(&mut team.judge), owner: None };
     let book = Book::new(&mut team.disk, "a1", scenario.said, None);
-    let task = Task { request: scenario.said, words: scenario.said, plans: &mut team.plans, layouts: &mut team.layouts, facts: Vec::new(), before: String::new(), way: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known, limits: Limits { may_change: true, apps: None }, consent, book, hands: None, web: None, stopped };
+    let task = Task { request: scenario.said, words: scenario.said, plans: &mut team.plans, layouts: &mut team.layouts, facts: Vec::new(), before: String::new(), way: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known, limits: Limits { may_change: true, apps: None }, consent, book, hands: None, web: None, vault: &[], stopped };
     let mut nobody = Claude::new(scenario, false, false, 0);
     let end = Agent::run(&mut phone, &mut nobody, &catalog, task, Start::Blank, &tell).await;
     let (steps, problem) = steps.into_inner().unwrap_or_else(PoisonError::into_inner);
@@ -1187,7 +1187,7 @@ async fn a_yes_belongs_only_to_the_card_he_saw() {
     let (scenario, world, fate, catalog) = (&SCENARIOS[1], World::new(), Fate::new(&[]), catalog());
     let mut team = Team::new(scenario, &world, &Arc::default(), &fate, &catalog, Claude::new(scenario, true, false, 0));
     let now = team.now();
-    let card = |content: &str| Inquiry { question: "Göndereyim mi?".into(), place: "Ali, WhatsApp".into(), content: content.into(), yes: "Gönder".into() };
+    let card = |content: &str| Inquiry { question: "Göndereyim mi?".into(), place: "Ali, WhatsApp".into(), content: content.into(), yes: "Gönder".into(), vault: None };
     let (first, second) = (card("15:00"), card("Yarın görüşürüz"));
     let parked = job(scenario, "a1", now)
         .begun(1)
@@ -1219,7 +1219,7 @@ async fn a_card_by_hand_is_answered_when_its_content_has_changed() {
     let now = team.now();
     let gate = Gate {
         need: Need::Hand,
-        card: Inquiry { question: "Bunu senin yapman gerekiyor".into(), place: "Safari".into(), content: "Ali'ye yaz. Bitince devam ederim.".into(), yes: "Devam".into() },
+        card: Inquiry { question: "Bunu senin yapman gerekiyor".into(), place: "Safari".into(), content: "Ali'ye yaz. Bitince devam ederim.".into(), yes: "Devam".into(), vault: None },
         apps: vec!["com.apple.mobilesafari".into()],
         page: Vec::new(),
         since: now,

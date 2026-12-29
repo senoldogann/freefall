@@ -5,12 +5,16 @@ import SwiftUI
 public struct PageSample {
     /// What iOS shows above a page.
     public enum Bar: Sendable {
+        /// It lies over everything and has buttons of its own.
+        case nothing
         /// The first page of a sheet, with "Bitti".
         case done
         /// A page behind it, with the way back.
         case back
         /// A page behind it that is saved.
         case backAndSave
+        /// A page behind it to which something can be added.
+        case backAndAdd
         /// A list behind it, before and while it is edited.
         case backAndEdit, backAndEditing
     }
@@ -45,5 +49,6 @@ public enum PageSamples {
         ("outside", OutsideSamples.all(wearing:)),
         ("pairing", PairingSamples.all(wearing:)),
         ("setup", SetupSamples.all(wearing:)),
+        ("vault", VaultSamples.all(wearing:)),
     ]
 }

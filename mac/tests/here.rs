@@ -169,7 +169,7 @@ struct Request<'a> {
 
 /// He called for it in the usual mode, and his yes is needed for nothing.
 fn said(words: &str) -> Request<'_> {
-    Request { wish: Wish { id: "a1", words, is_called: true, by_phrase: false, seen: None, before: Vec::new(), is_following: false, answer: None }, mode: Mode::Smart, lasting: Lasting::Kept, owner: Owner::Nothing, trouble: Trouble::Nothing }
+    Request { wish: Wish { id: "a1", words, is_called: true, by_phrase: false, seen: None, before: Vec::new(), is_following: false, answer: None, attachment: None }, mode: Mode::Smart, lasting: Lasting::Kept, owner: Owner::Nothing, trouble: Trouble::Nothing }
 }
 
 async fn done<M: Mind>(world: &World, request: &Request<'_>, mind: &mut M, book: &mut dyn Keep) -> End {
@@ -479,7 +479,7 @@ async fn whoever_thinks_hears_how_it_was_called_for() {
     for (is_called, by_phrase, addition) in [(true, true, prompt::BY_PHRASE), (false, false, prompt::NOT_CALLED), (true, false, "Now: ")] {
         let world = World::new();
         let mut mind = Voice::new(&["fail \"\""]);
-        let wish = Wish { id: "a1", words: "Oraya bir bak", is_called, by_phrase, seen: None, before: Vec::new(), is_following: false, answer: None };
+        let wish = Wish { id: "a1", words: "Oraya bir bak", is_called, by_phrase, seen: None, before: Vec::new(), is_following: false, answer: None, attachment: None };
         let end = done(&world, &Request { wish, ..said("") }, &mut mind, &mut Passing::default()).await;
         assert_eq!((end.kind.as_str(), end.text.as_str()), ("failed", ""));
         assert!(mind.asked[0].contains(addition));
@@ -489,7 +489,7 @@ async fn whoever_thinks_hears_how_it_was_called_for() {
     // nobody called for it, so it is thought about, and he is asked for what would be free otherwise
     let world = World::new();
     let mut mind = Voice::new(&["switch \"El Feneri\" on"]);
-    let wish = Wish { id: "a1", words: "Feneri aç", is_called: false, by_phrase: false, seen: None, before: Vec::new(), is_following: false, answer: None };
+    let wish = Wish { id: "a1", words: "Feneri aç", is_called: false, by_phrase: false, seen: None, before: Vec::new(), is_following: false, answer: None, attachment: None };
     let end = done(&world, &Request { wish, mode: Mode::Full, owner: Owner::Yes, ..said("") }, &mut mind, &mut Passing::default()).await;
     assert!(end.seen.asked.len() == 1 && mind.asked.len() == 1 && world.is_on("El Feneri"), "{end:?}");
 }
@@ -581,4 +581,17 @@ async fn what_he_has_just_heard_is_told_with_his_next_words() {
     let mut mind = Voice::new(&["done \"Yazdım.\""]);
     done(&World::new(), &Request { wish: Wish { before, ..said("Anneme yaz o saatte gelsin").wish }, ..said("Anneme yaz o saatte gelsin") }, &mut mind, &mut Passing::default()).await;
     assert!(mind.asked[0].contains("<before>\nhe said: Annemin treni kaçta\nhe heard: 19:40'ta.\nhe said: Trende rötar var mı\nhe heard: 19:52'de iniyorsun.\n</before>"), "{}", mind.asked[0]);
+}
+
+/// "yarın" belongs to a question of a quarter of an hour ago, and the alarm of now is for today.
+#[tokio::test(start_paused = true)]
+async fn a_day_of_an_older_question_does_not_send_an_alarm_back() {
+    let world = World::new();
+    for (old, thoughts) in [([("Yarın hava nasıl", "Yağmurlu."), ("Pil kaç", "Yüzde kırk.")], 1), ([("Pil kaç", "Yüzde kırk."), ("Yarın ilk toplantım kaçta", "Üçte.")], 2)] {
+        let before = old.map(|(words, answer)| (words.to_owned(), answer.to_owned())).to_vec();
+        let mut mind = Voice::new(&["alarm \"14:00\"", "done \"Kurdum.\""]);
+        mind.then(&["alarm \"2030-01-02 14:00\"", "done \"Kurdum.\""]);
+        done(&world, &Request { wish: Wish { before, ..said("Buna bir saat kala alarm kur").wish }, ..said("Buna bir saat kala alarm kur") }, &mut mind, &mut Passing::default()).await;
+        assert_eq!(mind.asked.len(), thoughts, "{:?}", mind.asked.last());
+    }
 }

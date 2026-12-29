@@ -128,7 +128,7 @@ pub fn for_owner(question: &Question) -> Inquiry {
         Some(given) => format!("{content} · {given}"),
         None => content.to_owned(),
     };
-    Inquiry { question: what.into(), place, content, yes: yes.into() }
+    Inquiry { question: what.into(), place, content, yes: yes.into(), vault: None }
 }
 
 fn read(answer: &str) -> Opinion {
@@ -305,8 +305,8 @@ impl<M: Mind> Consent<'_, M> {
         }
     }
 
-    /// `None` if nobody is there or nobody answers.
-    async fn ask_owner(&self, card: Inquiry) -> Option<bool> {
+    /// `None` if nobody is there or nobody answers. No mode and no judge stands between him and a card that is put to him with this, as for the vault.
+    pub async fn ask_owner(&self, card: Inquiry) -> Option<bool> {
         let (reply, answer) = oneshot::channel();
         self.owner.as_ref()?.send((card, reply)).ok()?;
         tokio::time::timeout(TIME_TO_ANSWER, answer).await.ok()?.ok()

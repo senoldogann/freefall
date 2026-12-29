@@ -14,6 +14,7 @@ struct HomeView: View {
     @Binding var sheet: Sheet?
     /// What iOS has not asked for yet.
     @State private var missing: [Permission] = []
+    @State private var draft = Draft()
     @State private var problem: String?
     @AppStorage("putAway") private var putAway = PutAway(since: [:])
     @Environment(\.scenePhase) private var scenePhase
@@ -23,6 +24,14 @@ struct HomeView: View {
         TimelineView(.everyMinute) { timeline in
             HomeScreen(state: state(at: timeline.date), level: { Double(assistant.level) }, actions: actions)
         }
+        .modifier(AttachmentPickers(draft: draft))
+        .overlay {
+            if let request = assistant.vaultRequest {
+                VaultApprovalScreen(request: request, trouble: assistant.vaultTrouble, answer: assistant.answer).accessibilityAddTraits(.isModal)
+            }
+        }
+        // or it would lie over the question
+        .onChange(of: assistant.vaultRequest) { if $1 != nil { sheet = nil } }
         .sheet(item: $sheet) { sheet in
             Group {
                 switch sheet {
@@ -61,6 +70,7 @@ struct HomeView: View {
             needsPermission: !missing.isEmpty,
             hasPast: !assistant.past.isEmpty
         )
+        state.tray = draft.tray
         state.steps = assistant.shownJob?.steps ?? []
         state.isReading = assistant.isReading
         state.hasPlaces = assistant.hasPlaces
@@ -89,6 +99,8 @@ struct HomeView: View {
             stop: assistant.stop,
             answer: assistant.answer,
             ask: assistant.ask,
+            submit: { assistant.ask($0, with: draft.take()) },
+            attach: draft.act,
             allow: { Task { await allow() } },
             endFullTrust: { assistant.trust = assistant.trust.with(.smart, until: nil) },
             putAway: { putAway = putAway.with($0, at: .now, shown: notices(at: .now)) },

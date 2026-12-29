@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Everything one can do right now, on glass that flows from one shape into the next.
 struct ControlBar: View {
+    let tray: AttachmentTray
     let flight: Flight
     let actions: HomeActions
     /// Nil if there is none, or nothing that can be done with it.
@@ -21,6 +22,9 @@ struct ControlBar: View {
         let row = textSize.isAccessibilitySize && flight.phase == .asking ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
         VStack(spacing: 2) {
             if let answer { AnswerKeys(answer: answer, actions: actions).placed(.answerKeys).transition(.opacity) }
+            if !flight.phase.isBusy {
+                Attachments(tray: tray, act: actions.attach)
+            }
             GlassEffectContainer(spacing: 10) { row {
                 switch flight.phase {
                 case .asking:
@@ -32,14 +36,33 @@ struct ControlBar: View {
                 case .listening, .working:
                     wide("Durdur", .stop, action: actions.stop).surface(.control, in: shape).glassEffectID("first", in: glass)
                 case .idle, .landed, .failed:
+                    if tray.canAdd {
+                        Button {
+                            isWriting = false
+                            actions.beginWriting()
+                            actions.attach(.menu)
+                        } label: {
+                            Sign(tray.mode == .choosing ? .close : .plus)
+                                .typeset(\.heading)
+                                .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+                                .foregroundStyle(.signalText)
+                                .frame(width: Self.height, height: Self.height)
+                                .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(tray.mode == .choosing ? "Kapat" : "Ek ekle")
+                        .surface(.control, in: shape)
+                        .placed(.add)
+                    }
                     WritingField(text: $text, isListeningOn: isListeningOn, send: send, isWriting: $isWriting)
                         .padding(.horizontal, 18)
                         .padding(.vertical, 6)
                         .frame(maxWidth: .infinity, minHeight: Self.height, alignment: .leading)
+                        .placed(.field)
                         .surface(.field, in: shape)
                         .glassEffectID("first", in: glass)
-                    if !text.isEmpty {
-                        key("Gönder", .send, action: send).surface(.main, in: shape).glassEffectID("second", in: glass)
+                    if !text.isEmpty || !tray.items.isEmpty {
+                        key("Gönder", .send, action: send).disabled(!canSend).surface(.main, in: shape).glassEffectID("second", in: glass)
                     } else if flight.phase != .idle {
                         key("Konuş", .microphone, action: actions.talk).surface(.main, in: shape).glassEffectID("second", in: glass)
                     }
@@ -83,8 +106,11 @@ struct ControlBar: View {
         .accessibilityLabel(name)
     }
 
+    private var canSend: Bool { tray.mode != .loading && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+
     private func send() {
-        actions.ask(text)
+        guard canSend else { return }
+        actions.submit(text)
         text = ""
     }
 }
@@ -104,7 +130,7 @@ private struct WritingField: View {
     var body: some View {
         let hint = Text(isListeningOn ? "Dinliyorum, devam et" : "Ya da yaz").foregroundStyle(.soft)
         if isPicture {
-            hint
+            hint.lineLimit(1).minimumScaleFactor(0.5)
         } else {
             TextField("Ne yapayım?", text: $text, prompt: hint)
                 .textFieldStyle(.plain)

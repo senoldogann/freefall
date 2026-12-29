@@ -45,12 +45,13 @@ private struct DrawnBar: View {
 
     var body: some View {
         HStack {
-            if bar != .done { Sign(.forward).rotationEffect(.degrees(180)).frame(width: 44, height: 44).background(.card, in: .circle) }
+            if bar != .done, bar != .nothing { Sign(.forward).rotationEffect(.degrees(180)).frame(width: 44, height: 44).background(.card, in: .circle) }
             Spacer()
             switch bar {
-            case .back: EmptyView()
+            case .back, .nothing: EmptyView()
             case .done: Sign(.close).frame(width: 44, height: 44).background(.card, in: .circle)
             case .backAndSave: Sign(.check).foregroundStyle(.onDeep).frame(width: 44, height: 44).background(.deep, in: .circle)
+            case .backAndAdd: Sign(.plus).frame(width: 44, height: 44).background(.card, in: .circle)
             case .backAndEdit: word("Düzenle")
             case .backAndEditing: word("Bitti")
             }

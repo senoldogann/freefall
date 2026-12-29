@@ -11,6 +11,9 @@ pub struct Inquiry {
     pub content: String,
     /// What the button for yes says.
     pub yes: String,
+    /// The entry of the vault in the app that this opens. A yes to it needs his face.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vault: Option<String>,
 }
 
 impl Inquiry {

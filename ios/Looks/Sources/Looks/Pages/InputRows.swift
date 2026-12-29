@@ -77,6 +77,26 @@ public struct FieldRow: View {
     }
 }
 
+/// Something to write that stays letter by letter as it was written, such as a user name or an address.
+public struct ExactRow: View {
+    private let name: String
+    @Binding private var text: String
+
+    public init(_ name: String, text: Binding<String>) {
+        self.name = name
+        _text = text
+    }
+
+    public var body: some View {
+        TextField(name, text: $text, prompt: Text(name).foregroundStyle(.soft))
+            #if os(iOS)
+            .textInputAutocapitalization(.never)
+            #endif
+            .autocorrectionDisabled()
+            .modifier(Writing())
+    }
+}
+
 /// Something to write that nobody may read over the owner's shoulder, such as a key.
 public struct SecretRow: View {
     private let name: String
