@@ -461,3 +461,27 @@ async fn a_button_named_with_our_tag_is_pressed_by_the_name_shown() {
     assert_eq!(asked.matches("</screen>").count(), asked.matches("\n<screen>").count(), "{asked}");
     assert_eq!((report.outcome, world.count("pressed")), (Outcome::Failed("bitti".into()), 1));
 }
+
+/// A page that comes piece by piece: whoever has seen that it is not there yet and waits gets it whole, with one thought and not one for each piece.
+#[tokio::test(start_paused = true)]
+async fn whoever_waits_for_a_page_gets_it_when_it_is_there() {
+    let scene = "== com.apple.mobilesafari Safari\n# boş\ntitle Haberler\n[>2] text Manşetler\n[>2.4] button İlk haber -> haber\n# haber\ntitle İlk haber\n";
+    let world = World::staged(Scene::read(scene), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let mut team = Team::new(&["open \"Safari\"", "look"], &[]);
+    team.claude.then(&["wait", "look"]);
+    team.claude.then(&["tap \"İlk haber\"", "done \"Açtım.\""]);
+    let report = carry_out(&world, "Safari'de ilk haberi aç", Vec::new(), &mut team).await;
+    assert!(!team.claude.asked[1].contains("Manşetler") && team.claude.asked[2].contains("İlk haber"), "{:?}", team.claude.asked);
+    assert_eq!((report.outcome, report.thoughts), (Outcome::Done("Açtım.".into()), 3));
+}
+
+/// Nothing more comes, and he hears that instead of waiting again and again.
+#[tokio::test(start_paused = true)]
+async fn whoever_waits_for_nothing_is_told_so() {
+    let world = World::staged(Scene::read("== com.apple.mobilesafari Safari\n# boş\ntitle Haberler\n"), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let mut team = Team::new(&["open \"Safari\"", "look"], &[]);
+    team.claude.then(&["wait", "look"]);
+    team.claude.then(&["fail \"Haber yok.\""]);
+    carry_out(&world, "Safari'de ilk haberi aç", Vec::new(), &mut team).await;
+    assert!(team.claude.asked[2].contains("nothing has changed"), "{}", team.claude.asked[2]);
+}

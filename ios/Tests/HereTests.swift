@@ -199,9 +199,22 @@ struct HereTests {
             try await wait(for: "an answer") { !assistant.phase.isBusy }
             #expect(assistant.phase == .landed && assistant.status == "Bu sayfa boş.", "\(assistant.status)")
             // his next words may be about it
-            #expect(assistant.here.justNow()?.words == "Bu sayfada ne yazıyor" && assistant.here.justNow()?.answer == "Bu sayfa boş.")
+            #expect(assistant.here.justNow().last == Here.Before(words: "Bu sayfada ne yazıyor", answer: "Bu sayfa boş."))
             #expect(model.questions == 1)
         }
+    }
+
+    @Test("half an hour later he may still speak of the last three requests, also of one that came to nothing")
+    func lately() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let turn = { (request: String, minutes: Double, hasWorked: Bool, answer: String?) in
+            Turn(id: UUID(), request: request, result: "Yapıldı.", hasWorked: hasWorked, date: now.addingTimeInterval(-60 * minutes), answer: answer)
+        }
+        let turns = [turn("d", 2, false, "Bulamadım."), turn("c", 20, true, nil), turn("b", 29, true, "Üç kişi."), turn("a", 29.5, true, nil)]
+        #expect(Turn.lately(turns, at: now).map(\.words) == ["b", "c", "d"])
+        #expect(Turn.lately(turns, at: now).last?.answer == "Bulamadım.")
+        #expect(Turn.lately(turns, at: now.addingTimeInterval(120)).map(\.words) == ["c", "d"])
+        #expect(Turn.lately(turns, at: now.addingTimeInterval(1800)).isEmpty)
     }
 
     @Test("whoever stops it hears nothing of it any more, and the next request is done")

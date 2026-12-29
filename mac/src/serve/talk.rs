@@ -19,7 +19,10 @@ use crate::core::screen::Screen;
 use crate::web::{Ahead, Searcher};
 
 /// After this long a new request starts a new conversation.
-const MEMORY: Duration = Duration::from_secs(180);
+const MEMORY: Duration = Duration::from_secs(300);
+
+/// So long what he heard last goes along with it, as on the phone (`Turn.lately`).
+const TOLD: Duration = Duration::from_secs(1800);
 
 /// So many searches are begun for one request at most: he may pause, go on and pause again.
 const MOST_AHEAD: u8 = 2;
@@ -52,11 +55,11 @@ impl Conversation {
 
     /// That, as long as he may still be speaking of it.
     pub(super) fn just_now(&self) -> Option<(&str, &str)> {
-        self.before.as_ref().filter(|(_, _, at)| at.elapsed() < MEMORY).map(|(words, answer, _)| (words.as_str(), answer.as_str()))
+        self.before.as_ref().filter(|(_, _, at)| at.elapsed() < TOLD).map(|(words, answer, _)| (words.as_str(), answer.as_str()))
     }
 
     pub(super) fn said_before(&self) -> String {
-        self.just_now().map(|(words, answer)| prompt::before(words, answer)).unwrap_or_default()
+        prompt::before(self.just_now().as_slice())
     }
 
     /// Whether the next request belongs to what was just talked about. If not, or if nobody is left who heard it, a new
