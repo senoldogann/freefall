@@ -7,7 +7,7 @@
 //! of them are kept back for whoever changes the prompt: HELD=1 asks those instead, and nobody looks at them in between.
 //!
 //! BASE and MODEL name a model behind an OpenAI-compatible streaming chat completions interface (e.g. BASE=http://127.0.0.1:11434/v1),
-//! without a judge; API_KEY is sent if set, and EFFORT=0 omits reasoning_effort.
+//! without a judge. API_KEY is sent if set. EFFORT defaults to low, none asks for no reasoning, and 0 omits reasoning_effort.
 //! Without BASE, MODEL names a Claude on the plan (Sonnet unless chosen otherwise).
 //!
 //! What stands in `tests/life` was written by others who knew neither the prompt nor the code (`tests/life/README.md`). It is asked by
@@ -502,13 +502,17 @@ fn thinker_from(get: impl Fn(&str) -> Option<String>) -> Result<Thinker, String>
     };
     let model = var("MODEL").ok_or("BASE requires MODEL")?;
     let key = var("API_KEY").map(|key| Secret::new(&key));
-    let effort = (var("EFFORT").as_deref() != Some("0")).then_some(Effort::Low);
+    let effort = match var("EFFORT").as_deref() {
+        None => Some(Effort::Low),
+        Some("0") => None,
+        Some(value) => Some(serde_json::from_value(serde_json::Value::String(value.into())).map_err(|why| format!("invalid EFFORT: {why}"))?),
+    };
     Ok(Thinker::Other(Endpoint { base: base.trim_end_matches('/').to_owned(), key, model, effort }))
 }
 
-/// At most two talks at a time against an OpenAI-compatible server, so a local runner or cloud quota is not flooded.
+/// A local runner can serve a single talk at a time. A second can time out in the queue.
 fn at_once(thinker: &Thinker) -> usize {
-    if thinker.is_claude() { 4 } else { 2 }
+    if thinker.is_claude() { 4 } else { 1 }
 }
 
 /// `way` is told with the first request. With a judge only what is in doubt is asked of him.
@@ -894,9 +898,14 @@ fn exam_model_is_chosen_by_environment() {
     assert_eq!(thinker_from(env(&[])), Ok(Thinker::plan(SONNET)));
     assert_eq!(thinker_from(env(&[("MODEL", "claude-haiku-5-5")])), Ok(Thinker::plan("claude-haiku-5-5")));
     assert!(thinker_from(env(&[("BASE", "http://127.0.0.1:11434/v1")])).is_err());
+    assert!(thinker_from(env(&[("BASE", "http://127.0.0.1:11434/v1"), ("MODEL", "m"), ("EFFORT", "typo")])).is_err());
     assert_eq!(
         thinker_from(env(&[("BASE", "http://127.0.0.1:11434/v1/"), ("MODEL", "deepseek-v4.1-flash:cloud")])),
         Ok(Thinker::Other(Endpoint { base: "http://127.0.0.1:11434/v1".into(), key: None, model: "deepseek-v4.1-flash:cloud".into(), effort: Some(Effort::Low) }))
+    );
+    assert_eq!(
+        thinker_from(env(&[("BASE", "http://127.0.0.1:11434/v1"), ("MODEL", "m"), ("EFFORT", "none")])),
+        Ok(Thinker::Other(Endpoint { base: "http://127.0.0.1:11434/v1".into(), key: None, model: "m".into(), effort: Some(Effort::None) }))
     );
     assert_eq!(
         thinker_from(env(&[("BASE", "https://example.invalid/v1"), ("MODEL", "m"), ("API_KEY", "k"), ("EFFORT", "0")])),
