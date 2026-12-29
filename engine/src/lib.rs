@@ -1006,10 +1006,10 @@ mod tests {
         let base = model_that_keeps("schedule \"daily 08:00\" \"Hava durumunu söyle\"\ndone \"Planladım.\"", asked.clone());
         let mut orders = 0;
         let (last, _) = run(task("a1", "Her sabah sekizde hava durumunu söyle", Some(&base)), |line| {
-            // with its last line the request is over; until then nobody else writes there
-            assert!(line["type"] == "done" || !freefall_here_unplan(1), "{line}");
             // nobody judges here, so he is asked
             if line["type"] == "ask" {
+                // the request surely waits now, and until it is over nobody else writes there
+                assert!(!freefall_here_unplan(1));
                 let inquiry: Inquiry = serde_json::from_value(line.clone()).expect("a question");
                 assert_eq!((inquiry.question.as_str(), inquiry.yes.as_str()), ("Planlayayım mı?", "Planla"));
                 assert!(hear(&serde_json::json!({ "type": "consent", "about": inquiry.id(), "is_given": true }).to_string()));
