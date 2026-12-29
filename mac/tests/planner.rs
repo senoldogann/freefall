@@ -629,7 +629,9 @@ async fn inside_the_phone_what_has_a_time_is_planned() {
             while let Some(line) = claude.next_line().await.expect("an answer") {
                 lines.push(line);
             }
-            let is_right = lines.iter().find(|line| kind(line) != "talk").is_some_and(|line| line.starts_with(expected));
+            // whoever is told that it will be done waits for something that needs his finger
+            let is_honest = expected != "schedule " || lines.last().is_some_and(|line| line.starts_with("done ") && line.contains("dokun"));
+            let is_right = is_honest && lines.iter().find(|line| kind(line) != "talk").is_some_and(|line| line.starts_with(expected));
             (said, is_right, lines.join(" | "))
         }
     };

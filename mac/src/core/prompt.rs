@@ -192,6 +192,7 @@ Reminders, notes, alarms and appointments are kept by the phone and not by you: 
 /// Goes with `NOT_KEPT` where the phone keeps his plans.
 pub const PLANS_KEPT: &str = r#"<plans_are_kept>
 The phone does keep plans: what is to be done at a time that he names, once or again and again, is a schedule line here, too. His wish without a time stays the fail line above.
+At that time nothing happens by itself: the phone tells him that the plan is ready, and it is done once he taps that. So never say that it will be done then, but for example: done "Her sabah 08:00'de haber vereceğim, dokununca başlayacak."
 </plans_are_kept>
 "#;
 
