@@ -35,6 +35,8 @@ final class Here {
     /// Whether the engine has it. Before that it can still be taken back without a word.
     @ObservationIgnored private var hasBegun = false
     @ObservationIgnored private var hasBook = false
+    /// His next words are not about a plan that he has started.
+    @ObservationIgnored private var wasPlan = false
     /// What the hands did last. One thing after the other, also from one request to the next.
     @ObservationIgnored private var hands: Task<Void, Never>?
     /// What was done last with what a Mac has learned.
@@ -113,7 +115,7 @@ final class Here {
             local_time: WireSettings.local(.now), rehearsed_model: rehearsedModel,
             // a made-up model answers for nothing, and then no key is touched
             thinker: rehearsedModel == nil ? thinker() : nil,
-            plan: errand.plan, before: justNow(), answer: errand.answer
+            plan: errand.plan, before: wasPlan ? nil : justNow(), answer: errand.answer
         )
         guard let head = (try? JSONEncoder().encode(wish)).map({ String(decoding: $0, as: UTF8.self) }), head.hasSuffix("}") else { return .beyondIt }
         openBook()
@@ -124,7 +126,7 @@ final class Here {
             context.release()
             return .beyondIt
         }
-        hasBegun = true
+        (hasBegun, wasPlan) = (true, errand.plan != nil)
         Task {
             for await line in lines { take(line, about: id) }
             request = nil

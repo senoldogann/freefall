@@ -18,6 +18,8 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use freefall::consent::Inquiry;
+use freefall::core::schedule::When;
+use freefall::here::plans::Diary;
 use freefall::core::job::{self, Job, State as PartState};
 use freefall::core::ledger::{Entry, State, Step};
 use freefall::core::screen::Screen;
@@ -435,4 +437,110 @@ fn whoever_did_the_last_request_hears_the_next_one() {
     assert!(asked[1].contains(FIRST_WORDS) && asked[1].contains("Bir öğretmen.") && asked[1].contains(NEXT_WORDS), "{}", asked[1]);
     assert!(!asked[2].contains(FIRST_WORDS) && !asked[2].contains("Bir öğretmen."), "{}", asked[2]);
     let _ = std::fs::remove_dir_all(&folder);
+}
+
+// Plans
+
+const TASK: &str = "Hava durumunu söyle";
+const PLANNED: &str = "Her sabah sekizde hava durumunu söyle";
+
+/// He starts a plan that came due five minutes ago, and what he hears of it.
+fn started(folder: &Path, id: &str, port: u16) -> Vec<Value> {
+    let now = jiff::Zoned::now().datetime();
+    let mut diary = Diary::load_from(folder, &Seal::new(&SEAL)).expect("the plans");
+    diary.plans.add(When::Once { at: now - jiff::Span::new().minutes(5) }, TASK, PLANNED, now - jiff::Span::new().hours(1)).expect("written");
+    let due = serde_json::to_value(diary.page(now)).expect("written")["due"][0].clone();
+    let mut request: Value = serde_json::from_str(&request_for(id, "", port)).expect("json");
+    request["plan"] = json!({ "plan": due["plan"], "at": due["at"] });
+    request["before"] = json!({ "words": "Ayşe kim", "answer": "Kuzenin." });
+    run(&request.to_string(), |_| {})
+}
+
+fn planned(folder: &Path) -> Vec<String> {
+    Diary::load_from(folder, &Seal::new(&SEAL)).expect("the plans").plans.all().iter().map(|plan| plan.task.clone()).collect()
+}
+
+#[test]
+fn a_plan_that_he_starts_is_no_part_of_a_talk() {
+    let _serial = one_at_a_time();
+    let folder = folder();
+    let server = Server::new(vec![says("answer \"Kuzenin.\""), says("answer \"On iki derece.\""), says("answer \"Perşembe.\"")]);
+    assert!(open(&folder) && keep_key());
+    assert_eq!(only_last(&run(&request_for("first", "Ayşe kim", server.port), |_| {}))["type"], "answer");
+    assert_eq!(only_last(&started(&folder, "plan", server.port))["text"], "On iki derece.");
+    assert_eq!(only_last(&run(&request_for("next", "Bugün günlerden ne", server.port), |_| {}))["type"], "answer");
+    let asked = server.asked.lock().expect("the list").clone();
+    assert!(asked[1].contains(TASK) && !asked[1].contains("Kuzenin"), "the plan knows nothing of the talk before it: {}", asked[1]);
+    assert!(!asked[2].contains("On iki derece") && !asked[2].contains(TASK) && !asked[2].contains("Kuzenin"), "and nobody talks about the plan after it: {}", asked[2]);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn a_plan_that_waits_for_a_sign_in_is_shown_again_and_goes_on() {
+    let _serial = one_at_a_time();
+    let folder = folder();
+    let server = Server::new(vec![says("need login \"Giriş yap\""), says("done \"On iki derece.\"")]);
+    assert!(open(&folder) && keep_key());
+    let card = card(&started(&folder, "plan", server.port));
+    // iOS has ended the app meanwhile
+    assert!(open(&folder));
+    assert_eq!(waiting()["job"]["need"], serde_json::to_value(&card).expect("written"));
+    assert_eq!(only_last(&run(&answer("plan", server.port, &card, true), |_| {}))["text"], "On iki derece.");
+    let asked = server.asked.lock().expect("the list").clone();
+    assert!(asked[1].contains(&format!("YOUR PART: {TASK}")), "{}", asked[1]);
+    assert_eq!((waiting(), planned(&folder)), (Value::Null, Vec::new()));
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn a_part_that_plans_something_is_asked_about_again_after_the_app_was_ended() {
+    let _serial = one_at_a_time();
+    let folder = folder();
+    let plans = || says(&format!("schedule \"daily 08:00\" \"{TASK}\"\ndone \"Planladım.\""));
+    let server = Server::new(vec![says(&PLAN.join("\n")), says(&format!("done \"{FIRST}\"")), plans(), plans()]);
+    assert!(open(&folder) && keep_key());
+    let card = card(&run(&request("job", server.port), |_| {}));
+    assert_eq!((card.question.as_str(), planned(&folder)), ("Planlayayım mı?", Vec::new()));
+    assert!(open(&folder));
+    assert_eq!(waiting()["job"]["need"], serde_json::to_value(&card).expect("written"));
+    let last = only_last(&run(&answer("job", server.port, &card, true), |line| assert!(line["type"] != "job" || line["job"]["need"].is_null(), "asked once: {line}"))).clone();
+    assert_eq!((last["type"].as_str(), planned(&folder)), (Some("done"), vec![TASK.to_owned()]), "{last}");
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+/// A plain request does not rest with that question. If iOS ends the app then, nothing is planned, nothing waits, and the same words ask once more.
+#[test]
+fn a_plan_that_nobody_said_yes_to_is_not_there_after_the_app_was_ended() {
+    let _serial = one_at_a_time();
+    let (folder, left) = (folder(), folder());
+    let plans = || says(&format!("schedule \"daily 08:00\" \"{TASK}\"\ndone \"Planladım.\""));
+    // after a no he hears one word more
+    let server = Server::new(vec![plans(), says("fail \"Peki.\""), plans()]);
+    assert!(open(&folder) && keep_key());
+    let mut questions = Vec::new();
+    let mut decide = |line: &Value, is_yes: bool| {
+        if line["type"] != "ask" {
+            return;
+        }
+        let inquiry: Inquiry = serde_json::from_value(line.clone()).expect("a question");
+        questions.push(inquiry.question.clone());
+        assert!(hear(&json!({ "type": "consent", "about": inquiry.id(), "is_given": is_yes })));
+    };
+    run(&request_for("a1", PLANNED, server.port), |line| {
+        // what is on the disk while the question is open is all that a new app has
+        if line["type"] == "ask" {
+            for file in std::fs::read_dir(&folder).expect("the folder") {
+                let file = file.expect("a file");
+                std::fs::copy(file.path(), left.join(file.file_name())).expect("copied");
+            }
+        }
+        decide(line, false);
+    });
+    assert!(open(&left));
+    assert_eq!((waiting(), planned(&left)), (Value::Null, Vec::new()));
+    assert_eq!(only_last(&run(&request_for("a2", PLANNED, server.port), |line| decide(line, true)))["type"], "done");
+    assert_eq!((planned(&left), questions), (vec![TASK.to_owned()], vec!["Planlayayım mı?".to_owned(); 2]));
+    for folder in [folder, left] {
+        let _ = std::fs::remove_dir_all(&folder);
+    }
 }

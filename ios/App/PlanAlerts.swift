@@ -20,6 +20,9 @@ struct PlanAlert: Equatable, Sendable {
         }
     }
 
+    /// The number of the plan in the name of an alert.
+    static func plan(in id: String) -> Int? { id.hasPrefix(prefix) ? id.dropFirst(prefix.count).split(separator: "-").first.flatMap { Int($0) } : nil }
+
     init?(_ slot: KeptPlans.Slot, of plan: KeptPlans.Row) {
         var time = DateComponents(hour: slot.hour, minute: slot.minute)
         switch slot.kind {
@@ -39,12 +42,27 @@ struct PlanAlert: Equatable, Sendable {
     }
 }
 
-/// Has iOS announce the plans.
+/// Has iOS announce the plans, and hears when he touches what it said.
 @MainActor
-struct PlanBell {
+final class PlanBell: NSObject, UNUserNotificationCenterDelegate {
     enum Leave { case given, refused, notAsked }
 
     private let center = UNUserNotificationCenter.current()
+    var onTouch: (Int) -> Void = { _ in }
+
+    /// Before the app has started, or iOS does not tell which touch has started it.
+    override init() {
+        super.init()
+        center.delegate = self
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        guard let plan = PlanAlert.plan(in: response.notification.request.identifier) else { return }
+        await onTouch(plan)
+    }
+
+    /// Also while he looks at the app.
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions { [.banner, .list, .sound] }
 
     func leave() async -> Leave {
         switch await center.notificationSettings().authorizationStatus {
@@ -62,7 +80,10 @@ struct PlanBell {
         let waiting = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(PlanAlert.prefix) }
         center.removePendingNotificationRequests(withIdentifiers: waiting.filter { id in !alerts.contains { $0.id == id } })
         for alert in alerts where !waiting.contains(alert.id) {
-            try await center.add(UNNotificationRequest(identifier: alert.id, content: Self.content, trigger: UNCalendarNotificationTrigger(dateMatching: alert.time, repeats: alert.repeats)))
+            let trigger = UNCalendarNotificationTrigger(dateMatching: alert.time, repeats: alert.repeats)
+            // one for a single time stays in the list until it is started or too late
+            guard trigger.nextTriggerDate() != nil else { continue }
+            try await center.add(UNNotificationRequest(identifier: alert.id, content: Self.content, trigger: trigger))
         }
     }
 
@@ -75,7 +96,7 @@ struct PlanBell {
     private static var content: UNNotificationContent {
         let content = UNMutableNotificationContent()
         content.title = "Bir planın hazır"
-        content.body = "Başlatmak için dokun."
+        content.body = "Başlatmak için dokun"
         content.sound = .default
         return content
     }

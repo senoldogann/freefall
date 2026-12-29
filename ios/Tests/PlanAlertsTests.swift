@@ -1,4 +1,5 @@
 import Foundation
+import Looks
 import Testing
 
 @testable import Freefall
@@ -46,5 +47,23 @@ struct PlanAlertsTests {
     func moved() throws {
         let ids = try ["8", "9"].map { hour in try PlanAlert.all(for: [plan(1, #"{"kind":"daily","hour":\#(hour),"minute":0}"#)]).alerts.map(\.id) }
         #expect(ids[0] != ids[1])
+    }
+
+    @Test("whoever touches what iOS said about a plan starts just that plan")
+    func touched() throws {
+        let alert = try #require(PlanAlert.all(for: [plan(12, #"{"kind":"once","date":"2027-02-03","hour":18,"minute":30}"#)]).alerts.first)
+        #expect(PlanAlert.plan(in: alert.id) == 12 && PlanAlert.plan(in: "something else") == nil)
+    }
+
+    @Test("the page shows what the engine tells, with a plan that is due and one that was missed")
+    func page() throws {
+        let kept = try JSONDecoder().decode(KeptPlans.self, from: Data(#"""
+            {"plans":[{"id":3,"task":"Hava durumunu söyle","when":"Her gün 08:00","slots":[]}],"due":[{"plan":3,"at":"2026-01-05T08:00:00","until":"2026-01-05T08:30:00"}],
+             "troubles":[{"plan":2,"at":"2026-01-04T18:05:00","task":"Notu aç","is_uncertain":false}]}
+            """#.utf8))
+        let state = PhonePlansState(kept, atTheMac: [], canTell: true)
+        let plan = PhonePlan(id: "3", task: "Hava durumunu söyle", when: "Her gün 08.00")
+        #expect(state.plans == [plan] && state.due == [DuePlan(plan: plan, until: "08.30")])
+        #expect(state.troubles.map(\.at) == ["4 Ocak 2026 18.05"] && state.troubles.map(\.kind) == [.missed])
     }
 }
