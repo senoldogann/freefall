@@ -13,7 +13,7 @@ struct AnswerBlocks: View {
                 case let .prose(text): Text(text).typeset(\.body).lineSpacing(5).fixedSize(horizontal: false, vertical: true).wholeInSight()
                 case let .text(text): Text(text).typeset(\.body).lineSpacing(5).fixedSize(horizontal: false, vertical: true).wholeInSight()
                 case let .points(points): AnswerPoints(points: points)
-                case let .code(text): Text(text).font(.callout.monospaced()).fixedSize(horizontal: false, vertical: true).wholeInSight()
+                case let .code(text): Text(text).typeset(Cut(.mono, .callout, .regular)).fixedSize(horizontal: false, vertical: true).wholeInSight()
                 }
             }
         }

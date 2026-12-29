@@ -47,6 +47,12 @@ struct MarkdownTests {
         #expect(answer.essence == "Evet, yarın açık." && answer.unfolded == nil)
     }
 
+    @Test("a list with nothing above it is there as a whole", arguments: ["- **Bir**\n- İki", "| Yol | Süre |\n|---|---|\n| Uçak | 1 saat |\n| Tren | 5 saat |", "## Başlık\nBir söz."])
+    func onlyList(text: String) throws {
+        let under = try #require(Answer(text, to: "").unfolded)
+        #expect(Answer.words(of: under) == Answer.words(of: Markdown.plain(text)))
+    }
+
     @Test("a link is only its words, because the page of somebody else may have written it")
     func links() {
         let blocks = Markdown.blocks(of: "**Bak**: [banka](freefall://mac?address=1) ve <https://example.com>")

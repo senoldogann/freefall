@@ -75,7 +75,7 @@ public struct Answer: Hashable, Sendable {
     /// Its opening is what matters most, and everything else stays in the order in which it was written.
     private static func written(_ text: String) -> (String, String?, Unfolded?) {
         let blocks = Markdown.blocks(of: text), opening = Markdown.opening(text)
-        guard blocks.count > 1 || opening.count > short else { return (opening, nil, nil) }
+        guard opening != Markdown.plain(text) || opening.count > short else { return (opening, nil, nil) }
         let essence = clipped(Prose.sentences(of: opening).first ?? opening).shown
         guard case let .text(first)? = blocks.first, blocks.count > 1, first.plain.count <= longestHeadline else { return (essence, nil, Unfolded(headline: nil, blocks: blocks)) }
         return (essence, nil, Unfolded(headline: withoutColon(first.plain), blocks: Array(blocks.dropFirst())))
