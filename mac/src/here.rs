@@ -198,6 +198,13 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
     last
 }
 
+/// The job that waits for him in the book, as the app shows it after iOS has ended it meanwhile. One that broke off without a question asks whether to go on.
+pub fn waiting(jobs: &dyn Keep, now: DateTime) -> Option<ToApp> {
+    let job = jobs.all().iter().rfind(|job| !job.parts.is_empty() && job.end.is_none() && !job.is_old(now))?;
+    let card = job.parts.iter().find_map(|part| job.gate(part.number)).map_or_else(|| job.renewal(), |gate| job::on_his_word(&gate.card));
+    Some(ToApp::Job { job: Some(JobLine::of(job, Some(card))) })
+}
+
 /// What a request has to do with a job that stands still.
 enum About {
     /// It goes on.

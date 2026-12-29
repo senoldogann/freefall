@@ -452,6 +452,23 @@ pub unsafe extern "C" fn freefall_here_ahead(hearing: *const c_char, tell: Tell,
 }
 
 /// # Safety
+/// `local_time` ends with a zero; `tell` can be called with `context` until this returns.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn freefall_here_waiting(local_time: *const c_char, tell: Tell, context: *mut c_void) -> bool {
+    // SAFETY: see above.
+    let local_time = unsafe { CStr::from_ptr(local_time) };
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(now) = local_time.to_str().ok().and_then(|time| time.parse::<DateTime>().ok()) else { return false };
+        let line = match &*book() {
+            Slot::Loaded(jobs) => here::waiting(jobs, now).and_then(|message| serde_json::to_string(&message).ok()),
+            Slot::Empty | Slot::Held => None,
+        };
+        line.map(|line| Listener(tell, context).say(&line)).is_some()
+    }))
+    .unwrap_or(false)
+}
+
+/// # Safety
 /// `line` ends with a zero; `tell` can be called with `context` until this returns.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn freefall_here_learned(line: *const c_char, tell: Tell, context: *mut c_void) -> bool {
