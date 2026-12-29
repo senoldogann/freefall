@@ -61,6 +61,11 @@ bool freefall_here_waiting(const char *local_time, freefall_here_tell tell, void
 /// sent goes into a log line.
 bool freefall_here_learned(const char *line, freefall_here_tell tell, void *context);
 
+/// What the owner asked on the memory page, done while no request runs. `correction` is a `Correction` as JSON ({"do":"forget","id":"fact:12"}), as in
+/// `FromApp::Memory`. True: `tell` was called exactly once before this returns, with the new page and what was forgotten. False: it was no such correction, the book is
+/// not open, or the disk refused; nothing was told. It writes to the disk, so call it from a thread where nobody waits, and one correction after the other.
+bool freefall_here_correct(const char *correction, freefall_here_tell tell, void *context);
+
 /// The plans that this phone keeps by itself, in the folder of `freefall_here_open`. `local_time` is what the clock of the phone shows ("2026-12-29T08:05:00"). True: `tell` was
 /// called exactly once before this returns, with {"plans":[{"id":1,"task":"...","when":"Her gün 08:00","slots":[...]}],"due":[{"plan":1,"at":"...","until":"..."}],"troubles":[{"plan":1,
 /// "at":"...","task":"...","is_uncertain":false}]}. `slots` are the times for iOS to announce: {"kind":"once","date":"2026-12-29","hour":8,"minute":0}, {"kind":"daily","hour":8,"minute":0} or

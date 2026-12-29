@@ -1,9 +1,10 @@
 //! Turns a task that worked into a habit, while nobody waits for it.
 
+use crate::agent::{Outcome, Report};
 use crate::brain::{Brain, BrainError, Thinker};
 use crate::core::action::{self, Action, Aim};
 use crate::core::fact::{self, Fact, Name};
-use crate::core::habit;
+use crate::core::habit::{self, Habit};
 use crate::core::lesson::{self, Nothing};
 use crate::core::{links, prompt};
 use crate::core::rephrase;
@@ -55,6 +56,30 @@ pub async fn rephrase(thinker: &Thinker, pattern: &str, lines: &[String]) -> Res
 /// Said of a way of which only the beginning can be the same the next time, or he misses the rest of it and learns nothing.
 const UNTIL_A_LOOK: &str = "\nThe rest is thought about anew each time, whoever does that has the request before him. Only the way there is to be learned, so end with look, too.";
 
+/// What can be taught from a finished report, before a thought is spent on it.
+pub struct Ready {
+    pub way: Vec<String>,
+    pub is_cut: bool,
+    pub result: String,
+    pub page: String,
+}
+
+/// The part of teaching that hangs on neither a service nor a habit store.
+pub fn ready(said: &str, report: &Report, is_telling: bool, is_elsewhere: bool) -> Result<Ready, Nothing> {
+    let result = match &report.outcome {
+        Outcome::Done(text) | Outcome::Answer(text) => text.clone(),
+        _ => return Err(Nothing::Unfinished),
+    };
+    if is_telling {
+        return Err(Nothing::Telling);
+    }
+    if is_elsewhere || lesson::is_to_an_unsaid_place(&report.way, said) {
+        return Err(Nothing::Elsewhere);
+    }
+    let lesson::Stretch { lines: way, is_cut } = lesson::stretch(&report.way, report.gap)?;
+    Ok(Ready { way, is_cut, result, page: report.page.clone() })
+}
+
 /// What is known about a finished task.
 pub struct Finished<'a> {
     pub said: &'a str,
@@ -84,6 +109,15 @@ pub async fn learn(thinker: &Thinker, task: &Finished<'_>) -> Result<Result<(Str
         lines.push(line);
     }
     Ok(read(&lines, task))
+}
+
+/// Asks for a habit and puts it where it belongs among the habits it may replace.
+pub async fn lesson(thinker: &Thinker, said: &str, names: &[Name], facts: &[Fact], ready: &Ready, broken: Option<&Habit>) -> Result<Result<(String, lesson::Stretch), Nothing>, BrainError> {
+    let learned = learn(thinker, &Finished { said, way: &ready.way, result: &ready.result, page: &ready.page, names, facts }).await?;
+    Ok(learned.and_then(|(pattern, lines)| {
+        let pattern = habit::place(broken, said, names, &pattern, &lines)?;
+        Ok((pattern, lesson::Stretch { lines, is_cut: ready.is_cut }))
+    }))
 }
 
 /// A habit is taken only if it fits the very request it came from, leads to the very steps that worked, and every line of

@@ -240,7 +240,7 @@ async fn run(world: &World, wish: &Wish<'_>, scripts: &Scripts, book: &mut dyn K
     let app_future = attend(world, from, to, app, start, kill);
     let work = async {
         let outgoing = tell;
-        carry_out(wish, Mode::Smart, &apps(), minds, Shelf { jobs: book, lasting, planning: Planning::default() }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await
+        carry_out(wish, Mode::Smart, &apps(), minds, Shelf { jobs: book, lasting, planning: Planning::default(), habits: &[], facts: &[], memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await.last
     };
     let (last, seen) = {
         tokio::pin!(work);

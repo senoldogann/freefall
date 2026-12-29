@@ -244,7 +244,14 @@ final class Assistant {
         mind.openBook = { [here] in here.openBook() }
         here.onNote = { [link] in link.send(.note($0)) }
         ownWay.onStanding = { [link] in link.send(.note("own way: \($0.rawValue)")) }
-        memory.onCorrection = { [weak self] in self?.link.send(.memory($0)) }
+        memory.onCorrection = { [weak self] correction in
+            guard let self else { return }
+            if self.here.isAlone() {
+                Task { if let message = await self.here.correct(correction) { self.take(message) } }
+            } else {
+                self.link.send(.memory(correction))
+            }
+        }
         brains.onWish = { [weak self] in self?.link.send(.brain($0)) }
         mouth.onNote = { [link] in link.send(.note($0)) }
         // when the first of them comes iOS may still say that it is open
