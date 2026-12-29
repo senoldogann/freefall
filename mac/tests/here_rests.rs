@@ -784,6 +784,50 @@ async fn a_second_job_does_not_touch_the_one_that_waits() {
     assert_eq!((world.count("not: Zeynep"), world.count("alarm: 14:00")), (1, 1));
 }
 
+/// A card of the job stays on the screen until the app hears of its end under this very request.
+#[tokio::test(start_paused = true)]
+async fn a_word_that_ends_it_takes_its_card_away() {
+    for said in ["Vazgeç", "Durdur"] {
+        let world = World::staged(phone::scene::Scene::read(BANK), &[], &[], phone::Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+        let scripts = Scripts::new(TO_THE_BANK, &[], &[]);
+        let mut book = Passing::default();
+        let _ = run_judged(&world, &wish("v1", TAX), Mode::Smart, &scripts, &mut book, PhoneApp::default()).await;
+        let (last, seen) = run_judged(&world, &wish("v2", said), Mode::Smart, &scripts, &mut book, PhoneApp::default()).await;
+        assert_eq!(last_line(&last).0, "failed", "{said}: {last}");
+        assert!(seen.lines.iter().any(|line| line["type"] == "job" && line["job"]["id"] == "v1"), "{said}: the app knows which job it was: {:?}", seen.lines);
+        assert_eq!((scripts.made(), book.all().iter().filter(|job| job.end.is_none() && !job.parts.is_empty()).count()), (1, 0), "{said}");
+    }
+}
+
+/// One that broke off in the middle has no card, and a word ends it all the same.
+#[tokio::test(start_paused = true)]
+async fn a_job_without_a_card_ends_by_a_word_and_an_old_one_asks_first() {
+    let lines = ["part 1 \"Notlar'a Zeynep için not yaz\" in \"Notlar\" proof \"Zeynep\"", "part 2 \"Saat'e 14:00 alarmı kur\" in \"Saat\" after 1"].map(str::to_owned);
+    const WORDS: &str = "Zeynep notunu yaz, 14:00 alarmını kur";
+    let left = |hours: i64| {
+        let since = freefall::clock::now().saturating_sub(jiff::Span::new().hours(hours));
+        Job::new("a1", WORDS, false, job::read(&lines, &|name| apps().find(name).is_some()).expect("two parts"), since).told(1, "Notu yazdım.").proven(1)
+    };
+    let world = World::new();
+    let scripts = Scripts::new(&["done \"Saat on.\""], &[(ALARM, Reply::Lines(ALARM_LINES))], &[]);
+
+    let mut book = Passing::default();
+    jobs::save(&mut book, left(0)).expect("saved");
+    let (last, seen) = run_judged(&world, &wish("b1", "durdur"), Mode::Smart, &scripts, &mut book, PhoneApp::default()).await;
+    assert_eq!((last_line(&last).0, scripts.made(), seen.lines.iter().filter(|line| line["type"] == "job").count()), ("failed", 0, 1), "{last}");
+
+    // yesterday's makes way for something else, and the same words ask whether he still wants it
+    jobs::save(&mut book, left(13)).expect("saved");
+    let (last, _) = run_judged(&world, &wish("b2", "Saat kaç, bir de günlerden ne"), Mode::Smart, &scripts, &mut book, PhoneApp::default()).await;
+    assert_eq!(last_line(&last), ("done", "Saat on."));
+    assert!(jobs::find(&book, "a1").is_none());
+    jobs::save(&mut book, left(13)).expect("saved");
+    let (last, seen) = run_judged(&world, &wish("b3", WORDS), Mode::Smart, &scripts, &mut book, PhoneApp::default()).await;
+    assert_eq!((last_line(&last).0, seen.job_cards[0].question.as_str(), world.count("alarm")), ("rests", "Devam edeyim mi?", 0));
+    let (last, _) = answered(&world, "a1", WORDS, &seen, true, &scripts, &mut book).await;
+    assert_eq!((last_line(&last), world.count("alarm: 14:00"), world.count("not:")), (("done", "Alarmı kurdum."), 1, 0));
+}
+
 /// The same with the real Claude: cargo test --features live-eval --test here_rests -- --ignored --nocapture
 #[cfg(feature = "live-eval")]
 mod live {

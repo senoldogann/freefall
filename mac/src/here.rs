@@ -157,7 +157,13 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
     };
     let mut page = wish.seen.as_ref();
     let standing = match about {
-        About::ItsEnd(text) => return ToApp::Failed { text },
+        About::ItsEnd(job, text) => {
+            // the app has its card on the screen, and hears with this whose end the last line tells
+            if let Some(job) = job {
+                let _ = outgoing.send(ToApp::Job { job: Some(JobLine::of(&job, None)) });
+            }
+            return ToApp::Failed { text };
+        }
         About::Going(id) => Some(id),
         About::SomethingElse => {
             // the same words again may be what was done already, before the app could hear of it
@@ -242,7 +248,7 @@ enum About {
     /// It goes on.
     Going(String),
     /// He does not want it any more, and hears this.
-    ItsEnd(String),
+    ItsEnd(Option<Box<Job>>, String),
     SomethingElse,
 }
 
@@ -257,7 +263,7 @@ async fn about_standing<M: Mind>(jobs: &mut dyn Keep, wish: &Wish<'_>, listener:
     if let Some((about, is_yes)) = &wish.answer {
         jobs::answer(jobs, wish.id, about, *is_yes, now)?;
         // an answer that came too late begins it all the same: it shows what it waits for now
-        return Ok(if jobs::find(jobs, wish.id).is_some() { About::Going(wish.id.to_owned()) } else { About::ItsEnd(LEFT.into()) });
+        return Ok(if jobs::find(jobs, wish.id).is_some() { About::Going(wish.id.to_owned()) } else { About::ItsEnd(None, LEFT.into()) });
     }
     let Some(job) = jobs.all().iter().rfind(|job| !job.parts.is_empty() && job.end.is_none()).cloned() else { return Ok(About::SomethingElse) };
     let is_same = fold(&job.words) == fold(wish.words);
@@ -291,7 +297,7 @@ async fn about_standing<M: Mind>(jobs: &mut dyn Keep, wish: &Wish<'_>, listener:
             (Some(Reply::Stop), _) => {
                 let text = stopped(&job);
                 jobs::give_up(jobs, &job.id)?;
-                About::ItsEnd(text)
+                About::ItsEnd(Some(Box::new(job)), text)
             }
             _ => About::SomethingElse,
         });
