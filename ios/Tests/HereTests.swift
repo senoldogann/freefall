@@ -249,6 +249,31 @@ struct HereTests {
         #expect(FileManager.default.fileExists(atPath: folder.appending(path: "jobs.sealed").path))
     }
 
+    @Test("what he asks for later is planned on this phone, and one that is not due does nothing")
+    func plans() async throws {
+        let folder = URL.temporaryDirectory.appending(path: "plans-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let hands = Hands(), model = try RehearsedModel(says: ["schedule \"daily 08:00\" \"Hava durumunu söyle\"\ndone \"Planladım.\""], after: .zero)
+        defer { model.end() }
+        let address = await model.address(), here = Here()
+        var ends: [FromMac] = []
+        (here.isAlone, here.isReady, here.work, here.apps, here.rehearsedModel) = ({ true }, { true }, { hands.work($0) }, { #"[{"bundle_id":"com.apple.mobilenotes","name":"Notes","schemes":[]}]"# }, address)
+        here.place = { BookPlace(folder: folder, key: Data(repeating: 7, count: 32)) }
+        here.onMessage = { if [.done, .answer, .failed].contains($0.type) { ends.append($0) } }
+        #expect(await here.begin(Errand(text: "Her sabah sekizde hava durumunu söyle", isCalled: true, byPhrase: false), mode: .smart) == .begun)
+        try await wait(for: "its end") { here.request == nil }
+        let plan = try #require(here.plans()?.plans.first)
+        #expect(plan.task == "Hava durumunu söyle" && plan.when == "Her gün 08:00" && ends.last?.text == "Planladım.")
+        #expect(PlanAlert.all(for: [plan]).alerts.map(\.repeats) == [true])
+        // as if an old page stood there
+        let late = Errand(text: plan.task, isCalled: true, byPhrase: false, plan: .init(plan: plan.id, at: "2026-01-05T08:00:00"))
+        #expect(await here.begin(late, mode: .smart) == .begun)
+        try await wait(for: "its end") { here.request == nil }
+        #expect(ends.last?.type == .failed && ends.last?.text?.contains("zamanı geçmiş") == true)
+        #expect(here.unplan(plan.id) && here.plans()?.plans == [])
+    }
+
     private static let lock = Errand(text: "Telefonu kilitle", isCalled: true, byPhrase: false)
 
     @Test("while the list of apps is on its way the request is taken: a Mac that is paired meanwhile gets it whole, and a stop takes it back")

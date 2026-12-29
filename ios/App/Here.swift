@@ -72,6 +72,7 @@ final class Here {
         let local_time: String
         let rehearsed_model: String?
         let thinker: OwnMind.Wire?
+        let plan: KeptPlans.Time?
     }
 
     /// Whether it does this. Unless it has begun, nothing was done.
@@ -101,7 +102,8 @@ final class Here {
             id: id, words: errand.text, is_called: errand.isCalled, by_phrase: errand.byPhrase, mode: mode,
             local_time: WireSettings.local(.now), rehearsed_model: rehearsedModel,
             // a made-up model answers for nothing, and then no key is touched
-            thinker: rehearsedModel == nil ? thinker() : nil
+            thinker: rehearsedModel == nil ? thinker() : nil,
+            plan: errand.plan
         )
         guard let head = (try? JSONEncoder().encode(wish)).map({ String(decoding: $0, as: UTF8.self) }), head.hasSuffix("}") else { return .beyondIt }
         openBook()
@@ -219,6 +221,19 @@ final class Here {
         } catch {
             onNote("the book of the agent has no place: \(error)")
         }
+    }
+
+    /// What is planned on this phone, after what nobody started in its time was written down. Nil if the book is shut.
+    func plans() -> KeptPlans? {
+        openBook()
+        let page = Self.told { tell, context in freefall_here_plans(WireSettings.local(.now), tell, context) }
+        return page.flatMap { try? JSONDecoder().decode(KeptPlans.self, from: Data($0.utf8)) }
+    }
+
+    /// Takes a plan away. False: it is still there, because a request is being done or the disk refuses.
+    func unplan(_ plan: Int) -> Bool {
+        openBook()
+        return UInt32(exactly: plan).map { freefall_here_unplan($0) } ?? false
     }
 
     /// Has the engine do what a Mac says about what it has learned, and tells what to answer. Nil if it was no such line. Beside the main thread, because it writes to the

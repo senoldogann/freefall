@@ -130,6 +130,8 @@ struct Errand: Equatable {
     let isCalled: Bool
     /// Whether he called with a phrase. iOS hears it in other talk, too, so whoever thinks looks first whether this was meant for us.
     let byPhrase: Bool
+    /// The plan of this phone that he has started. `text` is what he reads of it meanwhile.
+    var plan: KeptPlans.Time?
 }
 
 /// Work for later, as the Mac keeps it.
