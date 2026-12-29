@@ -1188,7 +1188,7 @@ final class Assistant {
             waiting?.cancel()
             errand = nil
             // The former Mac may have executed the request; do not make a new Mac do it again.
-            finish(.failed, "Önceki Mac'teki işlemin sonucu bilinmiyor. Gerekirse yeniden iste.")
+            finish(.failed, "Bunun olup olmadığını göremedim. Yeniden istemeden önce olmuş mu, bak.")
         }
         // An errand not yet given to any Mac stays here, as does locally composed text.
     }
