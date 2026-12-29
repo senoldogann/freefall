@@ -52,6 +52,15 @@ struct Request {
     /// The page that was read while he spoke, as the tunnel told it, and how many milliseconds ago that began.
     seen: Option<BridgeReply>,
     seen_ms: Option<u64>,
+    /// He answers the card of a job that rests; `id` and `words` are those of the job then.
+    answer: Option<Given>,
+}
+
+/// Which card he answered, and how.
+#[derive(serde::Deserialize)]
+struct Given {
+    about: String,
+    is_given: bool,
 }
 
 /// A sentence that is still being said.
@@ -103,7 +112,7 @@ impl Listener {
 }
 
 fn is_last(message: &ToApp) -> bool {
-    matches!(message, ToApp::Done { .. } | ToApp::Answer { .. } | ToApp::Failed { .. })
+    matches!(message, ToApp::Done { .. } | ToApp::Answer { .. } | ToApp::Failed { .. } | ToApp::Rests)
 }
 
 /// To the request that is being done.
@@ -174,6 +183,14 @@ fn is_here(address: &str) -> bool {
 }
 
 /// Whoever thinks for this request, and with a key also who made him. `None` if it cannot be begun.
+/// The made-up model of a test.
+fn rehearsed(address: &str) -> Option<Brain> {
+    is_here(address).then(|| {
+        let endpoint = Endpoint { base: address.to_owned(), key: None, model: "rehearsed".into(), takes_effort: false };
+        Brain::start(&Thinker::Other(endpoint), &prompt::SYSTEM)
+    })
+}
+
 fn mind(request: &Request, catalog: &Catalog) -> Option<(Watched, Option<Thinkers>)> {
     // a test that names a made-up model must never reach a real one
     if request.thinker.is_some() && request.rehearsed_model.is_some() {
@@ -183,11 +200,7 @@ fn mind(request: &Request, catalog: &Catalog) -> Option<(Watched, Option<Thinker
         return Some((thinkers.mind(), Some(thinkers)));
     }
     let brain = match &request.rehearsed_model {
-        Some(address) if is_here(address) => {
-            let endpoint = Endpoint { base: address.clone(), key: None, model: "rehearsed".into(), takes_effort: false };
-            Some(Brain::start(&Thinker::Other(endpoint), &prompt::SYSTEM))
-        }
-        Some(_) => None,
+        Some(address) => rehearsed(address),
         None => (request.is_called && here::known(&request.words, request.mode, catalog).is_some()).then(|| Brain::Nobody { why: "nobody thinks on the phone yet".into() }),
     };
     brain.map(|brain| (Watched::without_key(brain), None))
@@ -303,16 +316,21 @@ fn begin(request: Request, listener: Listener) -> bool {
         let last = catch_unwind(AssertUnwindSafe(|| {
             Some(thinkers::runtime()?.block_on(async {
                 let (outgoing, mut lines) = mpsc::unbounded_channel();
-                let wish = Wish { id: &request.id, words: &request.words, is_called: request.is_called, by_phrase: request.by_phrase, seen: seen(request.seen, request.seen_ms) };
+                let wish = Wish { id: &request.id, words: &request.words, is_called: request.is_called, by_phrase: request.by_phrase, seen: seen(request.seen, request.seen_ms), answer: request.answer.map(|given| (given.about, given.is_given)) };
                 let mut passing = Passing::default();
                 let shelf = match held.0.as_mut() {
                     Some(jobs) => Shelf { jobs: jobs as &mut dyn Keep, lasting: Lasting::Kept },
                     None => Shelf { jobs: &mut passing, lasting: Lasting::Lost },
                 };
                 // the first mind was made before we answered true; each part after it gets a fresh one, out of the same purse and the same till
-                let mut maker = || brain.take().or_else(|| thinkers.as_ref().map(Thinkers::mind));
+                let another = || match &request.rehearsed_model {
+                    Some(address) => rehearsed(address).map(Watched::without_key),
+                    None => thinkers.as_ref().map(Thinkers::mind),
+                };
+                let mut maker = || brain.take().or_else(another);
                 let mut judge = thinkers.as_ref().and_then(Thinkers::judge);
-                let minds = Minds { mind: &mut maker, judge: judge.as_mut(), web: thinkers.as_ref().and_then(Thinkers::web) };
+                let mut ear = thinkers.as_ref().map(Thinkers::listener);
+                let minds = Minds { mind: &mut maker, judge: judge.as_mut(), listener: ear.as_mut(), web: thinkers.as_ref().and_then(Thinkers::web) };
                 // on the heap: the whole request, with what it keeps, does not fit on the stack of this thread
                 let mut work = Box::pin(here::carry_out(&wish, request.mode, &catalog, minds, shelf, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock));
                 let last = {

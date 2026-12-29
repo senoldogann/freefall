@@ -67,6 +67,25 @@ pub fn find<'a>(jobs: &'a dyn Keep, id: &str) -> Option<&'a Job> {
     jobs.all().iter().find(|job| job.id == id)
 }
 
+/// His answer to a card of this job, however long ago whoever showed it came to an end. False: nothing waits for that answer any more.
+pub fn answer(jobs: &mut dyn Keep, id: &str, about: &str, is_yes: bool, now: DateTime) -> Result<bool, StoreError> {
+    let Some(job) = find(jobs, id).cloned() else { return Ok(false) };
+    if about == job.renewal().id() {
+        return if is_yes { save(jobs, job.renewed(now)) } else { remove(jobs, id) }.map(|()| true);
+    }
+    let Some(number) = job.asked_in(about) else { return Ok(false) };
+    let answered = job.answered(number, is_yes);
+    save(jobs, if is_yes { answered.renewed(now) } else { answered }).map(|()| true)
+}
+
+/// He does not want it any more. What was done for good stays known for a while, or the same words would do it once more.
+pub fn give_up(jobs: &mut dyn Keep, id: &str) -> Result<(), StoreError> {
+    match find(jobs, id).filter(|job| may_have_done(job).is_some()).cloned() {
+        Some(job) => save(jobs, Job { parts: Vec::new(), ..job }),
+        None => remove(jobs, id),
+    }
+}
+
 /// The plan that began with the same words and is not done yet.
 pub fn unfinished<'a>(jobs: &'a dyn Keep, words: &str) -> Option<&'a Job> {
     jobs.all().iter().find(|job| !job.parts.is_empty() && job.is_planned && fold(&job.words) == fold(words))
@@ -549,6 +568,8 @@ struct Watch {
 /// Does jobs. Between two parts it comes back, so that whoever calls it can listen to the owner.
 #[derive(Debug, Default)]
 pub struct Runner {
+    /// The job it does, and nothing of the others in the book. `None`: whichever is at hand.
+    only: Option<String>,
     waiting: Option<Call>,
     watch: Watch,
     /// How often in a row it could not go on, and until when it does not try again.
@@ -571,6 +592,10 @@ const WATCH: i64 = 10;
 const GLANCE: i64 = 10;
 
 impl Runner {
+    pub fn of(id: &str) -> Self {
+        Self { only: Some(id.to_owned()), ..Self::default() }
+    }
+
     /// The job that can go on, and what comes next in it. What the owner asked for last comes first. Nobody is at it, so
     /// whatever was running was broken off. How a job ended is told when somebody is there to hear it.
     fn at_hand(&self, jobs: &dyn Keep, app: &str, is_heard: bool, now: DateTime) -> Option<(Job, Next)> {
@@ -578,7 +603,7 @@ impl Runner {
             return None;
         }
         // what broke off goes on only while he can stop it: he may have done that while the line was gone
-        for job in jobs.all().iter().rev().filter(|job| !job.parts.is_empty() && (job.broke.is_none() || is_heard && !job.is_quiet())).map(Job::picked_up) {
+        for job in jobs.all().iter().rev().filter(|job| self.only.as_ref().is_none_or(|only| *only == job.id)).filter(|job| !job.parts.is_empty() && (job.broke.is_none() || is_heard && !job.is_quiet())).map(Job::picked_up) {
             let next = job.next(app, now);
             // the screen is his until he is done, or until there is something else to do in this job
             let has_page = |number: usize| job.gate(number).is_some_and(|gate| gate.need.is_by_hand());
@@ -673,15 +698,12 @@ impl Runner {
         Some((job, card))
     }
 
-    /// Whether he answered the card that is open, and not one before it with the same question. Where he does something himself, the rest of the
-    /// card says who goes on when he is done, and that may just have changed.
+    /// Whether he answered the card that is open, and not one before it with the same question.
     pub fn belongs_to_open(&self, jobs: &dyn Keep, about: &str) -> bool {
-        let Some((_, card)) = self.open_call(jobs) else { return false };
-        if self.open_gate(jobs).is_some() {
-            let mut lines = about.split('\n');
-            lines.next() == Some(card.question.as_str()) && lines.next() == Some(card.place.as_str())
-        } else {
-            about == card.id()
+        let Some((job, card)) = self.open_call(jobs) else { return false };
+        match self.waiting.as_ref().and_then(|call| job.gate(call.part?)) {
+            Some(gate) => gate.is_asked_in(about),
+            None => about == card.id(),
         }
     }
 

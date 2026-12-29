@@ -451,6 +451,11 @@ fn lines(screen: &Screen) -> Vec<String> {
     screen::lines(screen).into_iter().take(40).collect()
 }
 
+/// The card as he reads it where nobody looks whether he is done.
+pub fn on_his_word(card: &Inquiry) -> Inquiry {
+    Inquiry { content: card.content.replace(NOTICED, ON_HIS_WORD), ..card.clone() }
+}
+
 impl Gate {
     /// `what` is what the owner has to do, in his language. When he is done, the work goes on in the app of this name.
     pub fn by_hand(need: Need, what: &str, name: &str, bundle_id: &str, screen: &Screen, now: DateTime) -> Self {
@@ -480,8 +485,16 @@ impl Gate {
 
     /// Nobody looks any more whether he is done, and he has to know that.
     fn on_his_word(self) -> Self {
-        let content = self.card.content.replace(NOTICED, ON_HIS_WORD);
-        Self { card: Inquiry { content, ..self.card }, ..self }
+        Self { card: on_his_word(&self.card), ..self }
+    }
+
+    /// Whether an answer is one to this card. Where he does something himself the rest of it says who goes on when he is done, and that may have changed.
+    pub fn is_asked_in(&self, about: &str) -> bool {
+        if !self.need.is_by_hand() {
+            return about == self.card.id();
+        }
+        let mut lines = about.split('\n');
+        lines.next() == Some(self.card.question.as_str()) && lines.next() == Some(self.card.place.as_str())
     }
 
     /// A code runs out and a payment sheet closes when somebody looks elsewhere, so for a while nothing else is done.
@@ -556,6 +569,16 @@ impl Job {
             State::Parked { gate } => Some(gate),
             _ => None,
         }
+    }
+
+    /// The part that waits for the owner with this card.
+    pub fn asked_in(&self, about: &str) -> Option<usize> {
+        self.parts.iter().map(|part| part.number).find(|number| self.gate(*number).is_some_and(|gate| gate.is_asked_in(about)))
+    }
+
+    /// Whether what he says is a yes or a no to what a part waits for, and to which card.
+    pub fn answered_by(&self, said: &str) -> Option<(String, bool)> {
+        self.parts.iter().filter_map(|part| self.gate(part.number)).find_map(|gate| Some((gate.card.id(), gate.need.answer(said)?)))
     }
 
     /// Whether so much time has passed that the owner may not want it any more.

@@ -153,6 +153,8 @@ pub enum ToApp {
     /// Nobody waits for the answer to the question with this `Inquiry::id` any more, and what it was about was not done. An app from before
     /// 2026-12-28 passes over it and goes on showing the question.
     Expired { about: String },
+    /// The last word about a request that waits for the owner now (`JobLine::need`). It rests in the book, and his answer begins it again.
+    Rests,
     /// This Mac has heard that the phone works alone, and is out of it from now on (`Settings::works_alone`).
     /// `is_left_behind`: what it has learned did not come along, or not all of it.
     Leaving {

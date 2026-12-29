@@ -840,6 +840,11 @@ impl World {
         world
     }
 
+    /// From now on the pages of the scene show what they show with this flag.
+    pub fn raise(&self, flag: &str) {
+        lock(&self.0).flags.insert(flag.to_owned());
+    }
+
     /// Something that happened outside of the pages.
     pub fn note_down(&self, fact: String) {
         lock(&self.0).facts.push(fact);

@@ -25,14 +25,13 @@ use crate::core::catalog::Catalog;
 use crate::core::guard::{self, Limits, Mode, Rule};
 use crate::core::narrate::Doing;
 use crate::core::inquiry::Inquiry;
-use crate::core::job::{End, Gate, Job, State as PartState};
-use crate::core::ledger::Entry;
+use crate::core::job::{self, End, Gate, Job, Need};
 use crate::core::order::{self, Order};
 use crate::core::prompt;
 use crate::core::provider::Trouble;
 use crate::core::screen::Screen;
 use crate::core::words::fold;
-use crate::handover::Verdict;
+use crate::handover::{self, Reply, Verdict};
 use crate::jobs::{self, Book, Broken, Crew, Lasting, Runner};
 use crate::phone::PhoneError;
 use crate::ports::Mind;
@@ -49,6 +48,8 @@ pub struct Wish<'a> {
     pub by_phrase: bool,
     /// What was read while he spoke.
     pub seen: Option<speaking::Seen>,
+    /// He answers the card of the job with this id: which card, and yes or no.
+    pub answer: Option<(String, bool)>,
 }
 
 /// Where it is written down what cannot be undone, and whether that is still there after iOS has ended the app.
@@ -69,6 +70,8 @@ pub struct Minds<'m, 'j, M> {
     pub mind: &'m mut dyn FnMut() -> Option<M>,
     /// One for the whole request: the same judge sees every part.
     pub judge: Option<&'j mut Judge<M>>,
+    /// Whoever tells what he means while a job waits for him, begun with `handover::LISTENER`. Without one only words that can mean nothing else count.
+    pub listener: Option<&'j mut M>,
     /// One for the whole request.
     pub web: Option<Web>,
 }
@@ -76,7 +79,7 @@ pub struct Minds<'m, 'j, M> {
 impl<'m, 'j, M> Minds<'m, 'j, M> {
     /// Nobody judges and nothing is looked up, as in a test or an app without a key.
     pub fn alone(mind: &'m mut dyn FnMut() -> Option<M>) -> Self {
-        Self { mind, judge: None, web: None }
+        Self { mind, judge: None, listener: None, web: None }
     }
 }
 
@@ -92,6 +95,7 @@ const ABSENT: &str = "Bunun için düşünmem gerekiyor, telefon tek başına he
 const ASK_AGAIN: &str = "Bunu daha önce yapmış olabilirim. Yine de yapayım mı?";
 const ASK_AGAIN_PLACE: &str = "Yarım kalan iş";
 const ASK_AGAIN_YES: &str = "Yine de yap";
+const LEFT: &str = "Peki, bıraktım.";
 const REPLACED: &str = "Aynı istek yeniden yapıldı.";
 
 /// The lines of a request that needs neither a thought nor a yes.
@@ -109,68 +113,56 @@ fn is_free(line: &str, mode: Mode) -> bool {
     }
 }
 
-/// Does it and returns the one last line for the owner; everything before that goes over the line. A fresh mind is made for the
-/// request and for each part of a job (`Minds`); where there is nobody yet, that is `Brain::Nobody`. `clock` has to go on while the
-/// phone sleeps, as the timers here do not: an open question ends by it.
-pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, catalog: &'a Catalog, minds: Minds<'m, 'j, M>, shelf: Shelf<'a>, line: Line<'a>, clock: &'a dyn Fn() -> Duration) -> ToApp {
-    let Shelf { jobs, lasting } = shelf;
-    // the app asks again for what it has not heard the end of
-    if let Some(job) = jobs::find(jobs, wish.id) {
+/// Does it and returns the one last line for the owner; everything before that goes over the line. A fresh mind is made for the request and for each part of a
+/// job (`Minds`); where there is nobody yet, that is `Brain::Nobody`. `clock` has to go on while the phone sleeps, as the timers here do not: an open question ends
+/// by it, and it may count from any moment.
+pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, catalog: &'a Catalog, mut minds: Minds<'m, 'j, M>, shelf: Shelf<'a>, line: Line<'a>, clock: &'a dyn Fn() -> Duration) -> ToApp {
+    let (Shelf { jobs, lasting }, Line { incoming, outgoing }) = (shelf, line);
+    let begun = (clock::now(), clock());
+    // the app asks again for what it has not heard the end of. An answer is for a job that rests
+    if let Some(job) = jobs::find(jobs, wish.id).filter(|job| wish.answer.is_none() || job.end.is_some()) {
         return left_over(job);
     }
-    let Line { incoming, outgoing } = line;
-    // a job that stands still: the same words want it to go on, and an open final step is asked about once
-    let mut resume: Option<String> = None;
-    if let Some(job) = jobs.all().iter().rev().find(|job| !job.parts.is_empty() && job.end.is_none()).cloned() {
-        let open = job.ledger.iter().rev().find_map(|entry| (entry.step.is_final && entry.is_open()).then_some(entry.step.part?));
-        if lasting == Lasting::Kept && fold(&job.words) == fold(wish.words) && let Some(number) = open {
-            let title = job.ledger.iter().rev().find(|entry| entry.step.part == Some(number) && entry.step.is_final && entry.is_open()).map(Entry::title).unwrap_or_default();
-            let inquiry = Inquiry { question: ASK_AGAIN.into(), place: ASK_AGAIN_PLACE.into(), content: title.clone(), yes: ASK_AGAIN_YES.into() };
-            if ask_again(wish.id, inquiry, &mut *incoming, outgoing, clock).await {
-                resume = Some(job.id.clone());
-            } else {
-                return ToApp::Failed { text: not_done(&title) };
-            }
-        } else {
-            return standing(&job);
-        }
-    }
-    let mut page = wish.seen.as_ref();
-    // the same words again may be what was done already, before the app could hear of it
-    if resume.is_none()
-        && lasting == Lasting::Kept
-        && let Some((old_id, title)) = may_have_done(jobs, wish.words)
-    {
-        let inquiry = Inquiry { question: ASK_AGAIN.into(), place: ASK_AGAIN_PLACE.into(), content: title.clone(), yes: ASK_AGAIN_YES.into() };
-        if ask_again(wish.id, inquiry, &mut *incoming, outgoing, clock).await {
-            // he may have gone anywhere while he was asked
-            page = None;
-            if let Err(error) = jobs::end(jobs, &old_id, REPLACED, false) {
-                warn!(%error, "how it ended is not in the book");
-            }
-        } else {
-            // the old one stays open: nothing keeps his answer, and the app may send the same line again
-            return ToApp::Failed { text: not_done(&title) };
-        }
-    }
-    let base = jiff::Zoned::now().datetime();
-    if let Some(id) = resume.as_deref() {
-        let Some(job) = jobs::find(jobs, id).cloned() else { return ToApp::Failed { text: BROKE_OFF.into() } };
-        let number = job.ledger.iter().rev().find_map(|entry| (entry.step.is_final && entry.is_open()).then_some(entry.step.part?)).unwrap_or(1);
-        let job = job.doubted(number, base).answered(number, true);
-        if let Err(error) = jobs::save(jobs, job) {
-            warn!(%error, "the job that goes on is not in the book");
+    let is_known = known(wish.words, mode, catalog).is_some();
+    let about = match about_standing(jobs, wish, minds.listener.take().filter(|_| !is_known), begun.0).await {
+        Ok(about) => about,
+        Err(error) => {
+            warn!(%error, "what he wants of a job that stands still is not in the book");
             return ToApp::Failed { text: BROKE_OFF.into() };
         }
-    }
+    };
+    let mut page = wish.seen.as_ref();
+    let standing = match about {
+        About::ItsEnd(text) => return ToApp::Failed { text },
+        About::Going(id) => Some(id),
+        About::SomethingElse => {
+            // the same words again may be what was done already, before the app could hear of it
+            if lasting == Lasting::Kept
+                && let Some((old_id, title)) = may_have_done(jobs, wish.words)
+            {
+                let inquiry = Inquiry { question: ASK_AGAIN.into(), place: ASK_AGAIN_PLACE.into(), content: title.clone(), yes: ASK_AGAIN_YES.into() };
+                if !ask_again(wish.id, inquiry, &mut *incoming, outgoing, clock).await {
+                    // the old one stays open: nothing keeps his answer, and the app may send the same line again
+                    return ToApp::Failed { text: not_done(&title) };
+                }
+                // he may have gone anywhere while he was asked
+                page = None;
+                if let Err(error) = jobs::end(jobs, &old_id, REPLACED, false) {
+                    warn!(%error, "how it ended is not in the book");
+                }
+            }
+            None
+        }
+    };
+    let words = standing.as_deref().and_then(|id| jobs::find(jobs, id)).map_or_else(|| wish.words.to_owned(), |job| job.words.clone());
     let (sender, pump) = BridgeSender::new();
     let (stop, stopped) = watch::channel(false);
     let mut app = App {
-        id: resume.as_deref().unwrap_or(wish.id), request_id: wish.id, words: wish.words, mode, catalog, minds, page, jobs, lasting,
-        incoming, outgoing, clock, base, sender, pump, stop, stopped,
+        id: standing.clone().unwrap_or_else(|| wish.id.to_owned()), request_id: wish.id, words, mode, catalog, minds, page, jobs, lasting,
+        incoming, outgoing, clock, begun, sender, pump, stop, stopped,
         is_heard: true, mind: None, last_app: String::new(), was_told_locked: false, terminal: None, result: None, pending: VecDeque::new(),
     };
-    if resume.is_some() {
+    if standing.is_some() {
         return app.run_job().await;
     }
     let Some(first) = (app.minds.mind)() else { return ToApp::Failed { text: ABSENT.into() } };
@@ -178,15 +170,16 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
     let effective = if wish.is_called { mode } else { Mode::Ask };
     let first_lines = if wish.is_called { known(wish.words, effective, catalog).unwrap_or_default() } else { Vec::new() };
     let outcome = app.do_agent(wish.words, wish.is_called, wish.by_phrase, first_lines, Scope::Plain, None).await;
-    if lasting == Lasting::Kept && matches!(&outcome, Ok(Outcome::Parts(_))) {
-        let made = outcome.as_ref().ok().and_then(|outcome| jobs::made_of(app.jobs, wish.id, wish.words, !wish.is_called, outcome, app.time()));
-        if let Some(job) = made {
-            if let Err(error) = jobs::save(app.jobs, job) {
-                warn!(%error, "a job is not in the book");
-                return ToApp::Failed { text: BROKE_OFF.into() };
-            }
-            return app.run_job().await;
+    // where only he can go on it becomes a job of one part, as on the Mac: he may be done in a minute or in an hour
+    if lasting == Lasting::Kept
+        && let Ok(outcome) = &outcome
+        && let Some(job) = jobs::made_of(app.jobs, wish.id, wish.words, !wish.is_called, outcome, app.time())
+    {
+        if let Err(error) = jobs::save(app.jobs, job) {
+            warn!(%error, "a job is not in the book");
+            return ToApp::Failed { text: BROKE_OFF.into() };
         }
+        return app.run_job().await;
     }
     let last = told(outcome);
     let ended = match &last {
@@ -201,6 +194,70 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
         warn!(%error, "how it ended is not in the book");
     }
     last
+}
+
+/// What a request has to do with a job that stands still.
+enum About {
+    /// It goes on.
+    Going(String),
+    /// He does not want it any more, and hears this.
+    ItsEnd(String),
+    SomethingElse,
+}
+
+/// A job rests in the book as long as only he can go on, and after the app was ended in the middle of it. Whatever else he wants is done meanwhile.
+async fn about_standing<M: Mind>(jobs: &mut dyn Keep, wish: &Wish<'_>, listener: Option<&mut M>, now: DateTime) -> Result<About, StoreError> {
+    if let Some((about, is_yes)) = &wish.answer {
+        jobs::answer(jobs, wish.id, about, *is_yes, now)?;
+        // an answer that came too late begins it all the same: it shows what it waits for now
+        return Ok(if jobs::find(jobs, wish.id).is_some() { About::Going(wish.id.to_owned()) } else { About::ItsEnd(LEFT.into()) });
+    }
+    let Some(job) = jobs.all().iter().rfind(|job| !job.parts.is_empty() && job.end.is_none()).cloned() else { return Ok(About::SomethingElse) };
+    let is_same = fold(&job.words) == fold(wish.words);
+    if job::goes_on(wish.words) || is_same || !job.is_old(now) {
+        if let Some((about, is_yes)) = job.answered_by(wish.words) {
+            jobs::answer(jobs, &job.id, &about, is_yes, now)?;
+            return Ok(About::Going(job.id));
+        }
+        if job::goes_on(wish.words) {
+            jobs::save(jobs, job.renewed(now))?;
+            return Ok(About::Going(job.id));
+        }
+        // whether he still wants something from yesterday the runner asks
+        if is_same {
+            return Ok(About::Going(job.id));
+        }
+        let gate = job.parts.iter().filter_map(|part| job.gate(part.number)).find(|gate| gate.need.is_by_hand());
+        let meant = match (gate, listener) {
+            _ if Need::Hand.answer(wish.words) == Some(false) => Some(Reply::Stop),
+            // whether "onayladım, girdik" is about it no list of words can tell
+            (Some(gate), Some(listener)) if wish.is_called => handover::understood_by(listener, gate, wish.words).await,
+            _ => None,
+        };
+        return Ok(match (meant, gate.map(|gate| gate.card.id())) {
+            (Some(Reply::Done), Some(about)) => {
+                jobs::answer(jobs, &job.id, &about, true, now)?;
+                About::Going(job.id)
+            }
+            // it shows him once more what it waits for
+            (Some(Reply::Later), Some(_)) => About::Going(job.id),
+            (Some(Reply::Stop), _) => {
+                let text = stopped(&job);
+                jobs::give_up(jobs, &job.id)?;
+                About::ItsEnd(text)
+            }
+            _ => About::SomethingElse,
+        });
+    }
+    jobs::remove(jobs, &job.id)?;
+    Ok(About::SomethingElse)
+}
+
+/// What he hears of a job that he has stopped: what was done, and what may have been.
+fn stopped(job: &Job) -> String {
+    let (done, _) = job.result();
+    let unsure = jobs::may_have_done(job).filter(|entry| entry.is_open()).map(|entry| format!("Bunu yapmış olabilirim: {}.", entry.title()));
+    ["Durdurdum.".to_owned()].into_iter().chain((!done.trim().is_empty()).then_some(done)).chain(unsure).collect::<Vec<_>>().join(" ")
 }
 
 /// The request in the book that may have done the same thing already: not ended, the same words, no older than an hour,
@@ -257,18 +314,11 @@ fn left_over(job: &Job) -> ToApp {
     match &job.end {
         Some(End { text, has_worked: true }) => ToApp::Done { text: text.clone() },
         Some(End { text, has_worked: false }) => ToApp::Failed { text: text.clone() },
-        None if !job.parts.is_empty() => standing(job),
         None => {
             let open = job.ledger.iter().rfind(|entry| entry.is_open());
             ToApp::Failed { text: open.map_or_else(|| BROKE_OFF.to_owned(), |entry| format!("Yarıda kaldım. Bunu yapmış olabilirim, bir daha yapmadım: {}.", entry.title())) }
         }
     }
-}
-
-/// One sentence about a job that stands still in the book, and how far it got.
-fn standing(job: &Job) -> ToApp {
-    let done = job.parts.iter().filter(|part| part.state == PartState::Proven).count();
-    ToApp::Failed { text: format!("Yarım kalan bir iş var ve {}/{} adım tamam: {}. Bitince yeniden söyle.", done, job.parts.len(), job.words) }
 }
 
 fn told(outcome: Result<Outcome, AgentError>) -> ToApp {
@@ -356,10 +406,11 @@ enum Scope {
 /// The request, the job it became and the way to the app. It is also the `Crew` that `jobs::Runner` drives.
 struct App<'a, 'm, 'j, M: Mind> {
     /// The id of the job in the book, or of the request when no job stands.
-    id: &'a str,
+    id: String,
     /// The id the app gave this request; a standing job may be another one.
     request_id: &'a str,
-    words: &'a str,
+    /// What he said in the first place.
+    words: String,
     mode: Mode,
     catalog: &'a Catalog,
     minds: Minds<'m, 'j, M>,
@@ -370,7 +421,8 @@ struct App<'a, 'm, 'j, M: Mind> {
     incoming: &'a mut mpsc::UnboundedReceiver<FromApp>,
     outgoing: &'a mpsc::UnboundedSender<ToApp>,
     clock: &'a dyn Fn() -> Duration,
-    base: DateTime,
+    /// What the clock on the wall showed when this began, and `clock` in the same moment.
+    begun: (DateTime, Duration),
     sender: BridgeSender,
     pump: Pump,
     stop: watch::Sender<bool>,
@@ -386,7 +438,8 @@ struct App<'a, 'm, 'j, M: Mind> {
 
 impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
     fn time(&self) -> DateTime {
-        self.base.saturating_add(i64::try_from((self.clock)().as_secs()).unwrap_or(i64::MAX).seconds())
+        let (then, at) = self.begun;
+        then.saturating_add(i64::try_from((self.clock)().saturating_sub(at).as_secs()).unwrap_or(i64::MAX).seconds())
     }
 
     fn tell(&self, message: ToApp) {
@@ -427,7 +480,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
             return Err(PhoneError::OutOfReach);
         }
         let App { sender, pump, incoming, outgoing, stop, id, request_id, is_heard, pending, .. } = self;
-        let (id, request_id) = (*id, *request_id);
+        let (id, request_id) = (id.as_str(), *request_id);
         let call = sender.call(op);
         tokio::pin!(call);
         loop {
@@ -456,9 +509,8 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
             Scope::Part(number) | Scope::Proof(number) => Some(number),
         };
         let is_shut = matches!(scope, Scope::Proof(_));
-        let App { id, request_id, words, mode, catalog, jobs, lasting, incoming, outgoing, clock, base: _, sender, pump, stop, stopped, is_heard, mind, minds, page, pending, .. } = self;
-        let (id, request_id) = (*id, *request_id);
-        let words = *words;
+        let App { id, request_id, words, mode, catalog, jobs, lasting, incoming, outgoing, clock, begun: _, sender, pump, stop, stopped, is_heard, mind, minds, page, pending, .. } = self;
+        let (id, request_id, words) = (id.as_str(), *request_id, words.as_str());
         let effective = if is_called { *mode } else { Mode::Ask };
         let catalog: &Catalog = catalog;
         let jobs = &mut **jobs;
@@ -473,7 +525,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
         let (mut plans, mut layouts, mut heard) = (Plans::none(), Layouts::none(), Told::new());
         let tell = |message: ToApp| drop(outgoing.send(message));
         let notify = |event: Event| if let Some(message) = shown(event) { tell(message) };
-        let before = match (is_called, by_phrase) {
+        let before = match (is_called || !plain, by_phrase) {
             (false, _) => prompt::NOT_CALLED,
             (true, true) => prompt::BY_PHRASE,
             (true, false) => "",
@@ -580,9 +632,12 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
         }
         let line = match runner.open_call(self.jobs) {
             Some((job, card)) => Some(JobLine::of(job, Some(card))),
-            None => self.jobs.all().iter().rfind(|job| !job.parts.is_empty() && !job.is_quiet()).map(|job| JobLine::of(job, None)),
+            None => jobs::find(self.jobs, &self.id).filter(|job| job.end.is_none()).map(|job| JobLine::of(job, None)),
         };
-        self.tell(ToApp::Job { job: line });
+        // what became of it the last line says, and without a job the app would take it for stopped
+        if line.is_some() {
+            self.tell(ToApp::Job { job: line });
+        }
     }
 
     /// What came in between two runs of `Runner`: the owner's answer on the card, or his stop.
@@ -596,7 +651,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
                         self.show_job(runner);
                     }
                 }
-                                    FromApp::Stop { id } if id == self.id || id == self.request_id => { self.stop.send_replace(true); }
+                FromApp::Stop { id } if id == self.id || id == self.request_id => { self.stop.send_replace(true); }
                 _ => {}
             }
         }
@@ -615,88 +670,79 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
         }
     }
 
-    /// What the last line says when the owner stopped a job in the middle: what was done before that.
-    fn finish_stopped(&mut self, runner: &mut Runner) -> ToApp {
-        let (done, has_worked) = jobs::find(self.jobs, self.id).map(Job::result).unwrap_or_default();
-        let text = if done.trim().is_empty() {
-            "Durdurdum.".to_owned()
-        } else if has_worked {
-            done
-        } else {
-            format!("Durdurdum. {done}")
-        };
-        if let Err(error) = runner.stop(self.jobs, self.id) {
+    /// He has stopped it in the middle.
+    fn finish_stopped(&mut self) -> ToApp {
+        let text = jobs::find(self.jobs, &self.id).map_or_else(|| "Durdurdum.".to_owned(), stopped);
+        if let Err(error) = jobs::give_up(self.jobs, &self.id) {
             warn!(%error, "the stopped job is still in the book");
         }
-        self.tell(ToApp::Job { job: None });
-        self.stop.send_replace(true);
-        if has_worked { ToApp::Done { text } } else { ToApp::Failed { text } }
+        ToApp::Failed { text }
     }
 
-    /// Drives the job part after part, as long as the runner's limits allow, until it is over, stopped or the app is gone.
+    /// Drives the job part after part until it is over, stopped, waits for him, or the app is gone.
     async fn run_job(&mut self) -> ToApp {
-        let mut runner = Runner::default();
+        let mut runner = Runner::of(&self.id);
         self.show_job(&runner);
         loop {
             if let Err(error) = self.take_words(&mut runner) {
                 warn!(%error, "the job broke off");
-                self.tell(ToApp::Job { job: None });
                 return ToApp::Failed { text: BROKE_OFF.into() };
             }
             if let Some((text, has_worked)) = self.result.take() {
-                self.tell(ToApp::Job { job: None });
                 return if has_worked { ToApp::Done { text } } else { ToApp::Failed { text } };
             }
             if self.is_stopped() {
-                return self.finish_stopped(&mut runner);
+                return self.finish_stopped();
             }
             if let Some(mut last) = self.terminal.take() {
                 if let ToApp::Failed { text } = &mut last {
-                    let (done, _) = jobs::find(self.jobs, self.id).map(Job::result).unwrap_or_default();
+                    let (done, _) = jobs::find(self.jobs, &self.id).map(Job::result).unwrap_or_default();
                     if !done.trim().is_empty() {
                         *text = format!("{done} {text}");
                     }
                 }
-                self.tell(ToApp::Job { job: None });
                 return last;
             }
             if !self.is_heard {
                 return ToApp::Failed { text: BROKE_OFF.into() };
             }
-            let Some(job) = jobs::find(self.jobs, self.id).cloned() else {
+            let Some(job) = jobs::find(self.jobs, &self.id).cloned() else {
                 return ToApp::Failed { text: BROKE_OFF.into() };
             };
             if let Some(end) = &job.end {
-                self.tell(ToApp::Job { job: None });
                 return if end.has_worked { ToApp::Done { text: end.text.clone() } } else { ToApp::Failed { text: end.text.clone() } };
             }
             if runner.has_work(self.jobs, &self.last_app, self.is_heard, self.time()) {
                 if let Err(error) = runner.go_on(self).await {
                     warn!(%error, "the job broke off");
-                    self.tell(ToApp::Job { job: None });
                     return ToApp::Failed { text: BROKE_OFF.into() };
                 }
                 continue;
             }
+            // nobody waits here for him: iOS may put the app to sleep or end it while he is in another one, and he may want something else meanwhile
+            if runner.open_call(self.jobs).is_some() {
+                return ToApp::Rests;
+            }
             self.wait().await;
+            if self.was_told_locked && matches!(self.lock_check(false).await, Ok(false)) {
+                runner.wake();
+            }
         }
     }
 
-    /// Looks at what a part did, with the same mind that did it, or a fresh one if there is none.
+    /// Looks at what a part did, with a mind that did not do it.
     async fn check_proof(&mut self, job: &Job, number: usize) -> Result<bool, Broken> {
         let Some(proof) = Proof::of(job, number) else { return Ok(false) };
         if self.lock_check(true).await? {
             return Err(Broken::NotNow);
         }
-        if self.mind.is_none() {
-            self.mind = (self.minds.mind)();
-        }
+        self.mind = (self.minds.mind)();
         if self.mind.is_none() {
             self.terminal = Some(ToApp::Failed { text: ABSENT.into() });
             return Err(Broken::PutOff);
         }
         let request = proof.request();
-        let outcome = self.do_agent(&request, true, false, Vec::new(), Scope::Proof(number), Some(&proof)).await;
+        let outcome = self.do_agent(&request, !job.is_planned, false, Vec::new(), Scope::Proof(number), Some(&proof)).await;
         match outcome {
             Ok(Outcome::Done(_)) => Ok(true),
             Ok(Outcome::Stopped) => Err(Broken::PutOff),
@@ -747,7 +793,8 @@ impl<'m, 'j, M: Mind> Crew for App<'_, 'm, 'j, M> {
         };
         self.mind = Some(mind);
         let brief = job.brief(number);
-        let outcome = self.do_agent(&brief, true, false, Vec::new(), Scope::Part(number), None).await;
+        // what nobody had called for is asked about in every part, too
+        let outcome = self.do_agent(&brief, !job.is_planned, false, Vec::new(), Scope::Part(number), None).await;
         match outcome {
             Ok(Outcome::Stopped) => Err(Broken::PutOff),
             Ok(outcome) => Ok(outcome),
@@ -769,7 +816,7 @@ impl<'m, 'j, M: Mind> Crew for App<'_, 'm, 'j, M> {
         if !self.is_heard {
             return None;
         }
-        let (job_id, request_id) = (self.id, self.request_id);
+        let (job_id, request_id) = (self.id.clone(), self.request_id);
         let App { incoming, outgoing, stop, pending, .. } = self;
         let _ = outgoing.send(ToApp::Order { id: key.to_owned(), order: order.clone() });
         let answer = async {
@@ -820,7 +867,7 @@ impl<'m, 'j, M: Mind> Crew for App<'_, 'm, 'j, M> {
         if !self.is_heard {
             return;
         }
-        self.tell(ToApp::Job { job: Some(JobLine::of(job, card.cloned())) });
+        self.tell(ToApp::Job { job: Some(JobLine::of(job, card.map(job::on_his_word))) });
     }
 
     fn conclude(&mut self, job: &Job, text: &str, has_worked: bool) {

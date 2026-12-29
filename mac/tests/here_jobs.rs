@@ -60,7 +60,7 @@ fn apps() -> Catalog {
 }
 
 fn wish<'a>(id: &'a str, words: &'a str) -> Wish<'a> {
-    Wish { id, words, is_called: true, by_phrase: false, seen: None }
+    Wish { id, words, is_called: true, by_phrase: false, seen: None, answer: None }
 }
 
 /// A mind that answers from a script: the plan, each part by what that part is about, and what a look at the proof says.
@@ -140,8 +140,6 @@ impl Scripts {
 /// What the owner and the app do while the crew works.
 #[derive(Debug, Clone, Default)]
 struct PhoneApp {
-    /// What he says on a card of a job. `None`: he says nothing.
-    owner: Option<bool>,
     /// The phone is locked for this long, beginning with the IsLocked call with this number.
     lock_at: Option<(usize, Duration)>,
     /// He presses stop when the first part is done and the next is at hand.
@@ -207,13 +205,10 @@ async fn attend(world: &World, mut from: mpsc::UnboundedReceiver<ToApp>, to: mps
                 let first_done = steps.first().is_some_and(|step| step["state"] == "done");
                 let has_next = steps.len() > 1;
                 if let Some(need) = job.get("need").filter(|need| !need.is_null())
-                    && let Some(answer) = app.owner
                 {
                     let inquiry: Asked = serde_json::from_value(need.clone()).expect("a question");
-                    let about = inquiry.id();
-                    if answered.insert(about.clone()) {
+                    if answered.insert(inquiry.id()) {
                         seen.cards.push(inquiry);
-                        sent(&to, &json!({ "type": "consent", "about": about, "is_given": answer }));
                     }
                 }
                 if first_done && has_next && app.stop_when_done && !stopped {
@@ -291,7 +286,7 @@ async fn parts_become_a_job_and_each_part_gets_a_fresh_mind() {
     );
 
     // a fresh mind for the plan and one for each part; none of them saw another part
-    assert_eq!(scripts.made(), 3, "a mind per part, not one for all");
+    assert_eq!(scripts.made(), 4, "one for the plan, one for each part, and one that would look at the proof if the phone did not find it");
     let asks = scripts.asks();
     let ids: HashSet<usize> = asks.iter().map(|(id, _)| *id).collect();
     assert_eq!(ids.len(), 3);
@@ -323,7 +318,11 @@ async fn his_no_at_a_gate_ends_the_job_without_doing_the_next_part() {
     let world = World::new();
     let scripts = Scripts::new(GATE_PARTS, GATE_SCRIPTS, &[]);
     let mut book = Passing::default();
-    let (last, seen) = run(&world, &wish("a1", "Sepeti sipariş et ve Zeynep için not yaz"), &scripts, &mut book, Lasting::Kept, PhoneApp { owner: Some(false), ..PhoneApp::default() }).await;
+    let (last, seen) = run(&world, &wish("a1", "Sepeti sipariş et ve Zeynep için not yaz"), &scripts, &mut book, Lasting::Kept, PhoneApp::default()).await;
+    assert_eq!(last_line(&last.expect("the last line")).0, "rests");
+    let card = seen.cards.first().expect("the card went out with the job").id();
+    let no = Wish { answer: Some((card, false)), ..wish("a1", "Sepeti sipariş et ve Zeynep için not yaz") };
+    let (last, _seen) = run(&world, &no, &scripts, &mut book, Lasting::Kept, PhoneApp::default()).await;
     let last = last.expect("the last line");
     assert_eq!(last_line(&last).0, "failed", "{last}");
     assert!(last_line(&last).1.contains("vazgeçtin") || last_line(&last).1.contains("Olmadı"), "{last}");
@@ -369,16 +368,14 @@ async fn an_app_that_ends_between_two_parts_leaves_the_job_standing() {
     assert_eq!(world.count("not: Zeynep için not"), 1);
     assert_eq!(world.count("alarm: 14:00"), 0);
 
-    // the next request does not begin on top of it unseen: nothing is done, and nothing a second time
+    // the same words go on with what is left, and nothing is done a second time
     let later = Scripts::new(TWO_PARTS, TWO_SCRIPTS, &[]);
     let (last, _seen) = run(&world, &wish("a2", WORDS), &later, &mut book, Lasting::Kept, PhoneApp::default()).await;
     let last = last.expect("the last line");
-    assert_eq!(last_line(&last).0, "failed", "{last}");
-    let text = last_line(&last).1;
-    assert!(text.contains("Yarım kalan") && text.contains("1/2") && text.contains(WORDS), "one sentence says a job stands still and how far it got: {last}");
-    assert_eq!(later.made(), 0, "no mind was asked for the next request");
+    assert_eq!(last_line(&last).0, "done", "{last}");
+    assert!(later.asks().iter().all(|(_, kind)| kind != "plan" && !kind.contains(NOTE)), "{:?}", later.asks());
     assert_eq!(world.count("not: Zeynep için not"), 1, "nothing was done a second time");
-    assert_eq!(world.count("alarm: 14:00"), 0);
+    assert_eq!(world.count("alarm: 14:00"), 1);
     drop(std::fs::remove_dir_all(&folder));
 }
 

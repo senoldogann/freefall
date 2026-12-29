@@ -97,8 +97,12 @@ pub fn look_meanwhile(thinker: &Thinker, words: &str, gate: &Gate, screen: &Scre
 
 /// What he means. `None` if nobody can tell now.
 pub async fn understand(thinker: &Thinker, gate: &Gate, said: &str) -> Option<Reply> {
-    let mut mind = Brain::start(thinker, LISTENER);
-    let reply = in_time(listen(&mut mind, gate, said)).await.flatten();
+    understood_by(&mut Brain::start(thinker, LISTENER), gate, said).await
+}
+
+/// The same with a mind that was begun with `LISTENER`.
+pub async fn understood_by(mind: &mut impl Mind, gate: &Gate, said: &str) -> Option<Reply> {
+    let reply = in_time(listen(mind, gate, said)).await.flatten();
     info!(?reply, "heard while the owner is called");
     reply
 }

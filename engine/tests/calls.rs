@@ -151,6 +151,28 @@ fn request(id: &str, port: u16) -> String {
     request_for(id, WORDS, port)
 }
 
+/// His answer to the card of the job with this id.
+fn answer(id: &str, port: u16, card: &Inquiry, is_given: bool) -> String {
+    let mut request: Value = serde_json::from_str(&request(id, port)).expect("json");
+    request["answer"] = json!({ "about": card.id(), "is_given": is_given });
+    request.to_string()
+}
+
+/// The card with which a job rests.
+fn card(seen: &[Value]) -> Inquiry {
+    assert_eq!(only_last(seen)["type"], "rests", "{seen:?}");
+    let need = seen.iter().rev().map(|line| &line["job"]["need"]).find(|need| !need.is_null()).expect("a card");
+    serde_json::from_value(need.clone()).expect("a question")
+}
+
+/// The same with the made-up model of a test, for which there is no key.
+fn rehearsed_for(id: &str, words: &str, port: u16) -> String {
+    let mut request: Value = serde_json::from_str(&request_for(id, words, port)).expect("json");
+    request["thinker"] = Value::Null;
+    request["rehearsed_model"] = json!(format!("http://127.0.0.1:{port}"));
+    request.to_string()
+}
+
 fn request_for(id: &str, words: &str, port: u16) -> String {
     json!({
         "id": id, "words": words, "is_called": true, "by_phrase": false, "mode": "smart",
@@ -173,7 +195,7 @@ fn hear(line: &Value) -> bool {
 }
 
 fn is_last(line: &Value) -> bool {
-    matches!(line["type"].as_str(), Some("done" | "answer" | "failed"))
+    matches!(line["type"].as_str(), Some("done" | "answer" | "failed" | "rests"))
 }
 
 /// Drives one request through the C calls. Every bridge call is answered as a
@@ -313,64 +335,23 @@ fn death_between_the_press_and_the_note_asks_before_part_two_and_keeps_part_one(
     let server = Server::new(vec![says(&format!("done \"{SECOND}\""))]);
     assert!(open(&folder) && keep_key());
     let seal = Seal::new(&SEAL);
-    let ask_again_card = |line: &Value| {
-        if line["type"] != "ask" {
-            return false;
-        }
-        let inquiry: Inquiry = serde_json::from_value(line.clone()).expect("a card");
-        assert_eq!(inquiry.question, "Bunu daha önce yapmış olabilirim. Yine de yapayım mı?");
-        assert_eq!(inquiry.yes, "Yine de yap");
-        assert!(inquiry.content.contains("İkinci not"), "{inquiry:?}");
-        true
-    };
-    // No answer, then no: nothing is pressed and the standing job stays as it was.
-    for (id, answer) in [("silent", None), ("no", Some(false))] {
-        let mut cards = 0;
-        let seen = run(&request(id, server.port), |line| {
-            if ask_again_card(line) {
-                let inquiry: Inquiry = serde_json::from_value(line.clone()).expect("a card");
-                let reply = match answer {
-                    Some(is_given) => json!({ "type": "consent", "about": inquiry.id(), "is_given": is_given }),
-                    None => json!({ "type": "stop", "id": id }),
-                };
-                assert!(hear(&reply));
-                cards += 1;
-            }
-            assert!(line["type"] != "job" || line["job"]["need"].is_null(), "no other card before the answer: {line}");
-        });
-        assert_eq!(cards, 1, "asked once before part two: {seen:?}");
-        let last = only_last(&seen);
-        assert_eq!(last["type"], "failed", "{last}");
-        assert!(last["text"].as_str().is_some_and(|text| text.contains("bir daha yapmadım")), "{last}");
+    // the same words show what may have been done, and as long as he says nothing it stays as it was
+    for id in ["first", "again"] {
+        let card = card(&run(&request(id, server.port), |line| assert_ne!(line["type"], "ask", "{line}")));
+        assert_eq!((card.question.as_str(), card.yes.as_str()), ("Bir daha yapayım mı?", "Bir daha yap"));
         assert_eq!(server.count(), 0, "nothing of part two was asked of a mind: {:?}", server.asked);
         let book = Jobs::load_from(&folder, &seal).expect("the book is still there");
         assert_eq!(book.all().len(), 1, "one job: {:?}", book.all());
         let job = jobs::find(&book, "old").expect("the old job");
         assert!(job.end.is_none() && job.parts[0].state == PartState::Proven && job.parts[1].state != PartState::Proven, "{job:?}");
-        assert_eq!(job.ledger[0].state, State::Unknown, "nothing was pressed or settled: {:?}", job.ledger);
     }
-    // Other words with the job standing: one sentence says that it stands, and nothing is asked.
-    let other = request_for("other", "Safari'de başka bir şey yap", server.port);
-    let seen = run(&other, |line| {
-        assert!(line["type"] != "ask" && (line["type"] != "job" || line["job"]["need"].is_null()), "nothing is asked for other words: {line}");
-    });
-    let last = only_last(&seen);
-    assert_eq!(last["type"], "failed", "{last}");
-    assert!(last["text"].as_str().is_some_and(|text| text.contains("Yarım kalan") && text.contains("1/2")), "{last}");
-    assert_eq!(server.count(), 0, "no mind for other words either: {:?}", server.asked);
+    // Other words are done as if nothing stood there.
+    let other = Server::new(vec![says("done \"Baktım.\"")]);
+    let seen = run(&request_for("other", "Safari'de başka bir şey yap", other.port), |line| assert_ne!(line["type"], "job", "{line}"));
+    assert_eq!((only_last(&seen)["type"].as_str(), other.count()), (Some("done"), 1), "{seen:?}");
     // Yes: the old job goes on at part two under its old id, and part one is not done again.
-    let mut cards = 0;
-    let seen = run(&request("yes", server.port), |line| {
-        if ask_again_card(line) {
-            let inquiry: Inquiry = serde_json::from_value(line.clone()).expect("a card");
-            assert!(hear(&json!({ "type": "consent", "about": inquiry.id(), "is_given": true })));
-            cards += 1;
-        }
-        if line["type"] == "job" && !line["job"]["need"].is_null() {
-            cards += 1;
-        }
-    });
-    assert_eq!(cards, 1, "asked once, not once more at part two: {seen:?}");
+    let card = card(&run(&request("later", server.port), |_| {}));
+    let seen = run(&answer("old", server.port, &card, true), |line| assert!(line["type"] != "job" || line["job"]["need"].is_null(), "asked once: {line}"));
     let last = only_last(&seen);
     assert_eq!(last["type"], "done", "{last}");
     let text = last["text"].as_str().unwrap_or_default();
@@ -379,10 +360,9 @@ fn death_between_the_press_and_the_note_asks_before_part_two_and_keeps_part_one(
     let asked = server.asked.lock().expect("the list").clone();
     assert!(asked[0].contains("YOUR PART: ikinci notu bul") && !asked[0].contains("YOUR PART: ilk notu bul"), "part one was not asked again: {asked:?}");
     let book = Jobs::load_from(&folder, &seal).expect("the lasting book");
-    assert_eq!(book.all().len(), 1, "it stays one job: {:?}", book.all());
     let job = jobs::find(&book, "old").expect("under its old id");
     assert!(job.end.is_some() && job.parts.iter().all(|part| part.state == PartState::Proven), "{job:?}");
-    assert!(jobs::find(&book, "yes").is_none(), "no second job under the new id");
+    assert!(jobs::find(&book, "later").is_none(), "no second job under the new id");
     let _ = std::fs::remove_dir_all(&folder);
 }
 
@@ -397,19 +377,23 @@ fn a_gate_question_answered_then_the_job_finishes_with_one_last_line() {
         says(&format!("done \"{SECOND}\"")),
     ]);
     assert!(open(&folder) && keep_key());
-    let mut cards = 0;
-    let seen = run(&request("gate", server.port), |line| {
-        if line["type"] == "job" && line["job"].get("need").is_some_and(|need| !need.is_null()) {
-            let inquiry: Inquiry = serde_json::from_value(line["job"]["need"].clone()).expect("a question");
-            assert!(hear(&json!({ "type": "consent", "about": inquiry.id(), "is_given": true })));
-            cards += 1;
-        }
-    });
-    assert_eq!(cards, 1, "the owner was asked once: {seen:?}");
+    let card = card(&run(&request("gate", server.port), |_| {}));
+    let seen = run(&answer("gate", server.port, &card, true), |line| assert!(line["type"] != "job" || line["job"]["need"].is_null(), "asked once: {line}"));
     let last = only_last(&seen);
     assert_eq!(last["type"], "done", "{last}");
     let text = last["text"].as_str().unwrap_or_default();
     assert!(text.contains(FIRST) && text.contains(SECOND), "{last}");
     assert_eq!(server.count(), 4, "{:?}", server.asked);
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn a_made_up_model_does_every_part_too() {
+    let _serial = one_at_a_time();
+    let folder = folder();
+    let server = Server::new(vec![says(&PLAN.join("\n")), says(&format!("done \"{FIRST}\"")), says(&format!("done \"{SECOND}\""))]);
+    assert!(open(&folder));
+    let seen = run(&rehearsed_for("made-up", WORDS, server.port), |_| {});
+    assert_eq!((only_last(&seen)["type"].as_str(), server.count()), (Some("done"), 3), "{seen:?}");
     let _ = std::fs::remove_dir_all(&folder);
 }
