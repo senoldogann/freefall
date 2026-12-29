@@ -408,10 +408,13 @@ as fast as the Mac at home, and whoever has no Mac in between needs none that is
       with the complete traffic searched for the password.
 - [ ] P2 Opens an account at the owner's request with a strong password that iOS makes and keeps. CAPTCHAs, terms and
       identity checks stay with the owner. Needs P1, J3.
-- [ ] P3 A vault inside Freefall: logins, cards and the owner's own data, opened by his face, on the phone only. Claude and the Mac hear
+- [~] P3 A vault inside Freefall: logins, cards and the owner's own data, opened by his face, on the phone only. Claude and the Mac hear
       the name of an entry and never what is in it; the engine writes it into the field, and paying always asks. What is in Passwords comes
       in by Apple's credential exchange, once, by his hand (research_notes/2026-12-25-passwords.md). First the pages as pictures and a
-      review of the design by two others. His yes to the pages: 2026-12-27. Not begun, it has its place in "Now".
+      review of the design by two others. His yes to the pages: 2026-12-27.
+      Built 2026-12-29, much smaller, because the agent runs in the app: logins and his own data, filled by the line `fill`, his face for each request and place, nothing for a Mac.
+      Proof, on the phone, with invented entries: a login in Safari and one in an app, both refused in another place and on a locked phone, and the values searched for in the log.
+      Not known until then: how Safari tells its address. If it is not the field "Adres", nothing is ever filled there. No cards, import, plans or backup yet.
 
 ## 10 Without the Mac
 
