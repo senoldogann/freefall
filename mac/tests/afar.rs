@@ -256,6 +256,17 @@ async fn a_step_costs_few_round_trips() {
     }
 }
 
+/// What the Mac has read after a press is the first of the two looks that have to agree, wherever the second one is taken. A page takes 60 ms as on the phone.
+#[tokio::test(start_paused = true)]
+async fn a_page_that_holds_still_is_not_looked_at_once_more() {
+    let world = phone::World::paced(phone::Pace { answer: std::time::Duration::from_millis(20), blank: std::time::Duration::ZERO });
+    let known = ["open \"mobiletimer\"", "tap \"Alarmlar\"", "open \"Preferences\"", "tap \"Genel\"", "tap \"Hakkında\"", "look"];
+    let (outcome, took, _) = over_a_long_line(&world, "Oraya git", &known, &["done \"Açık.\""]).await;
+    println!("three presses and a look: {} readings, {} ms", world.looks(), took.as_millis());
+    // 6 readings and 1,900 ms before
+    assert_eq!((outcome, world.looks()), (Outcome::Done("Açık.".into()), 5));
+}
+
 /// A page with three wheels, as for a pause between exercises.
 const WHEELS: &str = "== com.apple.mobiletimer Saat\n# salon\ntitle Antrenman\nwheel Isınma = 0 dakika\nwheel Mola = 5 dakika\nwheel Esneme = 40 dakika\n";
 

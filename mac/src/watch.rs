@@ -22,6 +22,8 @@ pub enum Wait {
     ForChange(Duration),
     /// Two looks in a row read much the same, and nothing is loading.
     ForRest(Duration),
+    /// The same for whoever has read the page a moment ago: that was the first of the two looks.
+    ForRestSince(Duration),
 }
 
 /// The same on its way to the phone, which has not kept the page from before.
@@ -30,7 +32,8 @@ pub enum Wait {
 pub enum Until {
     Now,
     Change { unlike: u64, ms: u64 },
-    Rest { ms: u64 },
+    /// `like` is the page of the look before this one, if that counts. An app from before 2026-12-29 looks twice all the same.
+    Rest { ms: u64, #[serde(default, skip_serializing_if = "Option::is_none")] like: Option<u64> },
 }
 
 impl Until {
@@ -39,7 +42,8 @@ impl Until {
         match wait {
             Wait::Not => Self::Now,
             Wait::ForChange(time) => Self::Change { unlike: digest(last), ms: ms(time) },
-            Wait::ForRest(time) => Self::Rest { ms: ms(time) },
+            Wait::ForRest(time) => Self::Rest { ms: ms(time), like: None },
+            Wait::ForRestSince(time) => Self::Rest { ms: ms(time), like: Some(digest(last)) },
         }
     }
 }
@@ -76,17 +80,22 @@ pub async fn look_until(phone: &impl Device, owner: &str, last: &Screen, until: 
     let mut before: Option<Screen> = None;
     loop {
         let screen = match phone.read_front(owner, before.as_ref().unwrap_or(last)).await {
-            Err(AxError::Refused { .. }) if matches!(until, Until::Change { ms, .. } | Until::Rest { ms } if !is_over(*ms)) => {
+            Err(AxError::Refused { .. }) if matches!(until, Until::Change { ms, .. } | Until::Rest { ms, .. } if !is_over(*ms)) => {
                 tokio::time::sleep(Duration::from_millis(20)).await;
                 continue;
             }
             screen => screen?,
         };
-        let is_still = before.as_ref().is_some_and(|before| !screen.is_loading && !screen.items.is_empty() && screen::reads_much_the_same(&screen, before));
+        let reads_like_before = match (&before, until) {
+            (Some(before), _) => screen::reads_much_the_same(&screen, before),
+            (None, Until::Rest { like: Some(like), .. }) => digest(&screen) == *like,
+            (None, _) => false,
+        };
+        let is_still = reads_like_before && !screen.is_loading && !screen.items.is_empty();
         let is_done = match until {
             Until::Now => true,
             Until::Change { unlike, ms } => digest(&screen) != *unlike || is_over(*ms),
-            Until::Rest { ms } => is_still || is_over(*ms),
+            Until::Rest { ms, .. } => is_still || is_over(*ms),
         };
         if is_done {
             return Ok(Looked { screen, is_still });
