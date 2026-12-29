@@ -1,4 +1,4 @@
-//! Looks something up on the internet, with a Claude of its own that can do nothing but search. What it says goes to the owner or, as content and never as an
+//! Looks something up on the internet, with a model of its own that can do nothing but search. What it says goes to the owner or, as content and never as an
 //! instruction, to the Claude that has the phone.
 //!
 //! Measured on 2026-12-26 (research_notes/2026-12-26-web.md): most of the time went into Claude Code's own search tool, in which a second model
@@ -98,10 +98,9 @@ pub struct Searcher {
 }
 
 impl Searcher {
-    /// Nobody but Claude searches.
     pub fn new(thinker: &Thinker) -> Option<Self> {
         let thinker = thinker.with_claude(MODEL);
-        thinker.is_claude().then(|| Self::with(start(&thinker), thinker))
+        (!matches!(thinker, Thinker::Other(_))).then(|| Self::with(start(&thinker), thinker))
     }
 
     pub(crate) fn with(waiting: Brain, thinker: Thinker) -> Self {
@@ -132,7 +131,7 @@ impl Searcher {
             let Found { text, sources } = tokio::time::timeout(LONGEST, answer).await.map_err(|_| BrainError::Silent)??;
             info!(ms = start.elapsed().as_millis(), letters = text.len(), sources = sources.len(), "looked up on the internet");
             if is_not_for_the_internet(&text) {
-                return Err(BrainError::Refused("this is about somebody the owner knows or about his own things, and nobody looks that up".into()));
+                return Err(BrainError::PrivateQuestion);
             }
             Ok(Found { text: text.split_whitespace().collect::<Vec<_>>().join(" "), sources })
         }
@@ -143,6 +142,8 @@ async fn ask(searcher: Brain, question: &str) -> Result<Found, BrainError> {
     let mut searcher = match searcher {
         #[cfg(feature = "direct")]
         Brain::Direct(claude) => return claude.look_up(question).await,
+        #[cfg(feature = "direct")]
+        Brain::Other(chat) => return chat.look_up(question).await,
         searcher => searcher,
     };
     searcher.ask(question, None).await?;
@@ -167,7 +168,7 @@ fn sentence(found: &str) -> Option<String> {
 fn start(thinker: &Thinker) -> Brain {
     let search = match thinker {
         #[cfg(feature = "direct")]
-        Thinker::Direct { .. } => DIRECTLY,
+        Thinker::Direct { .. } | Thinker::Metered(..) => DIRECTLY,
         _ => BY_CLAUDE_CODE,
     };
     Brain::start_searcher(thinker, &format!("{search}\n{ANSWER}"))

@@ -37,6 +37,9 @@ pub enum BrainError {
     Start(std::io::Error),
     #[error("the model stopped before answering: {0}")]
     Stopped(String),
+    /// Whoever searches has said so.
+    #[error("this is about somebody the owner knows or about his own things, and nobody looks that up")]
+    PrivateQuestion,
     /// It answered, and was not done when it had said as much as it may.
     #[error("the answer was cut off")]
     CutOff,
@@ -66,6 +69,7 @@ impl BrainError {
             Self::Status { trouble, .. } => trouble.clone(),
             Self::Costs(_) => Trouble::Costs,
             Self::Start(_) => Trouble::Absent,
+            Self::PrivateQuestion => Trouble::Declined,
             #[cfg(feature = "direct")]
             Self::Spent(span) => Trouble::Spent(*span),
             #[cfg(feature = "direct")]
@@ -87,7 +91,7 @@ pub enum Thinker {
     Other(Endpoint),
     /// The same out of a purse: by what the provider says that an answer has cost, or by an estimate.
     #[cfg(feature = "direct")]
-    Metered(Endpoint, Purse),
+    Metered(Endpoint, Purse, Provider),
 }
 
 impl Thinker {
@@ -147,17 +151,19 @@ impl Brain {
             Thinker::Direct { model, key, place, purse } => direct::Direct::new(*place, model, key, purse, instructions, None).map(|claude| Self::Direct(Box::new(claude))),
             Thinker::Other(endpoint) => chat::Chat::new(endpoint.clone(), instructions, None).map(Self::Other),
             #[cfg(feature = "direct")]
-            Thinker::Metered(endpoint, purse) => chat::Chat::new(endpoint.clone(), instructions, None).map(|chat| Self::Other(chat.out_of(purse))),
+            Thinker::Metered(endpoint, purse, provider) => chat::Chat::new(endpoint.clone(), instructions, None).map(|chat| Self::Other(chat.out_of(purse, *provider))),
         })
     }
 
-    /// A Claude that can search the internet, and nothing else.
+    /// A fresh talk for a search, without the agent's history.
     pub fn start_searcher(thinker: &Thinker, instructions: &str) -> Self {
         Self::or_nobody(match thinker {
             Thinker::Claude { model, key } => claude::ClaudeCode::start_with("WebSearch", model, key.as_ref(), instructions, &[]).map(Self::Claude),
             #[cfg(feature = "direct")]
             Thinker::Direct { model, key, place, purse } => direct::Direct::new(*place, model, key, purse, instructions, None).map(|claude| Self::Direct(Box::new(claude))),
-            _ => Err(BrainError::Refused("only Claude can search the internet here".into())),
+            #[cfg(feature = "direct")]
+            Thinker::Metered(..) => return Self::start(thinker, instructions),
+            Thinker::Other(_) => Err(BrainError::Refused("no search for this provider on the Mac".into())),
         })
     }
 
@@ -221,8 +227,8 @@ impl Brain {
                 chat.whole().await
             }
             #[cfg(feature = "direct")]
-            Thinker::Metered(endpoint, purse) => {
-                let mut chat = chat::Chat::new(endpoint.clone(), instructions, Some(schema))?.out_of(purse);
+            Thinker::Metered(endpoint, purse, provider) => {
+                let mut chat = chat::Chat::new(endpoint.clone(), instructions, Some(schema))?.out_of(purse, *provider);
                 chat.ask(message, None);
                 chat.whole().await
             }
