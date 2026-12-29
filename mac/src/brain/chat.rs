@@ -54,7 +54,7 @@ enum Held {}
 #[cfg(feature = "direct")]
 const LONGEST_ANSWER: u64 = 8_000;
 #[cfg(feature = "direct")]
-const LEAST_ANSWER: u64 = 1_000;
+pub(super) const LEAST_ANSWER: u64 = 1_000;
 /// Of a picture. A guess: the providers count them each in their own way.
 #[cfg(feature = "direct")]
 const PICTURE: u64 = 4_784;
@@ -337,7 +337,7 @@ impl Answer {
 const EFFORT: &str = "reasoning_effort";
 
 /// Which models do not take that they are to think only a little, by where they are asked and their name, for as long as this program runs.
-fn dislikers() -> MutexGuard<'static, HashSet<(String, String)>> {
+pub(super) fn dislikers() -> MutexGuard<'static, HashSet<(String, String)>> {
     static KNOWN: LazyLock<Mutex<HashSet<(String, String)>>> = LazyLock::new(Mutex::default);
     KNOWN.lock().unwrap_or_else(PoisonError::into_inner)
 }

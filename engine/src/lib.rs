@@ -10,20 +10,31 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
+use freefall::agent::Outcome;
 use freefall::along::{self, FromMac, Gathered, Gathering, Piece, Took, Went};
 use freefall::brain::{Brain, Endpoint, Thinker};
 use freefall::bridge::BridgeReply;
 use freefall::companion::{FromApp, ToApp};
+use freefall::core::action::{self, Action};
+use freefall::core::atlas;
 use freefall::core::catalog::{App, Catalog};
+use freefall::core::fact::{self, Fact};
+use freefall::core::forget::{self, Command};
 use freefall::core::guard::Mode;
+use freefall::core::habit::Habit;
+use freefall::core::lesson;
+use freefall::core::page::{self, Correction, Forgotten, Thing};
 use freefall::core::prompt;
+use freefall::core::usage::Diary;
 use freefall::here::speaking::{self, Seen};
 use freefall::here::plans::{Occurrence, Started};
-use freefall::here::{self, Line, Minds, Planning, Shelf, Wish};
+use freefall::here::{self, Line, Minds, Planning, Remembering, Shelf, Wish};
 use freefall::jobs::Lasting;
+use freefall::keeper;
 use freefall::seal::Seal;
-use freefall::store::{self, Jobs, Keep, Passing, StoreError};
-use jiff::civil::DateTime;
+use freefall::store::{self, Facts, Habits, Jobs, Keep, Maps, Passing, StoreError};
+use freefall::{memory, teacher};
+use jiff::civil::{Date, DateTime};
 use tokio::sync::mpsc::{self, UnboundedSender};
 use tracing::{info, warn};
 
@@ -201,6 +212,8 @@ struct Thinking {
     thinkers: Option<Thinkers>,
     /// He has thought about the last request, too.
     is_following: bool,
+    /// The same mind and purse, for what the request leaves to teach.
+    teacher: Option<Thinker>,
 }
 
 /// The made-up model of a test.
@@ -212,7 +225,7 @@ fn rehearsed(address: &str) -> Option<Brain> {
 }
 
 /// `task` is what is to be done. `None` if it cannot be begun.
-fn mind(request: &Request, task: &str, catalog: &Catalog) -> Option<Thinking> {
+fn mind(request: &Request, task: &str, catalog: &Catalog, habits: &[Habit]) -> Option<Thinking> {
     // a test that names a made-up model must never reach a real one
     if request.thinker.is_some() && request.rehearsed_model.is_some() {
         return None;
@@ -222,16 +235,27 @@ fn mind(request: &Request, task: &str, catalog: &Catalog) -> Option<Thinking> {
         thinkers::forget_talk();
     }
     if let Some((mind, thinkers)) = request.thinker.as_ref().and_then(|choice| Thinkers::who_heard(choice, clock())) {
-        return Some(Thinking { mind, thinkers: Some(thinkers), is_following: true });
+        let teacher = thinkers.thinker();
+        return Some(Thinking { mind, thinkers: Some(thinkers), is_following: true, teacher: Some(teacher) });
     }
     if let Some(thinkers) = request.thinker.as_ref().and_then(Thinkers::new) {
-        return Some(Thinking { mind: thinkers.mind(), thinkers: Some(thinkers), is_following: false });
+        let teacher = thinkers.thinker();
+        return Some(Thinking { mind: thinkers.mind(), thinkers: Some(thinkers), is_following: false, teacher: Some(teacher) });
     }
-    let brain = match &request.rehearsed_model {
-        Some(address) => rehearsed(address),
-        None => (request.is_called && here::known(task, request.mode, catalog).is_some()).then(|| Brain::Nobody { why: "nobody thinks on the phone yet".into() }),
+    let (brain, teacher) = match &request.rehearsed_model {
+        Some(address) if is_here(address) => {
+            let endpoint = Endpoint { base: address.clone(), key: None, model: "rehearsed".into(), takes_effort: false };
+            let thinker = Thinker::Other(endpoint);
+            (Some(Brain::start(&thinker, &prompt::SYSTEM)), Some(thinker))
+        }
+        Some(_) => (None, None),
+        None => {
+            let before = request.before.as_ref().filter(|_| request.plan.is_none()).map(|before| (before.words.as_str(), before.answer.as_str()));
+            let known = request.is_called && here::known_with(habits, task, request.mode, catalog, before).is_some();
+            (known.then(|| Brain::Nobody { why: "nobody thinks on the phone yet".into() }), None)
+        }
     };
-    brain.map(|brain| Thinking { mind: Watched::without_key(brain), thinkers: None, is_following: false })
+    brain.map(|brain| Thinking { mind: Watched::without_key(brain), thinkers: None, is_following: false, teacher })
 }
 
 /// # Safety
@@ -254,7 +278,12 @@ pub unsafe extern "C" fn freefall_here_open(folder: *const c_char, key: *const u
         let (folder, seal) = (Path::new(folder), Seal::new(&secret));
         thinkers::open_till(folder, &seal);
         *PLACE.lock().unwrap_or_else(PoisonError::into_inner) = Some((folder.to_owned(), seal.clone()));
-        match Jobs::load_from(folder, &seal) {
+        let opened = Jobs::load_from(folder, &seal).and_then(|jobs| {
+            Habits::load_from(folder, &seal)?;
+            Facts::load_from(folder, &seal)?;
+            Ok(jobs)
+        });
+        match opened {
             Ok(jobs) => {
                 *slot = Slot::Loaded(jobs);
                 true
@@ -286,6 +315,7 @@ fn take_in(package: &along::Package) -> Option<Vec<String>> {
 fn let_go() -> bool {
     catch_unwind(|| {
         *COMING.lock().unwrap_or_else(PoisonError::into_inner) = Gathering::new();
+        *FRESH.lock().unwrap_or_else(PoisonError::into_inner) = Vec::new();
         thinkers::forget_talk();
         let _book = book();
         let place = PLACE.lock().unwrap_or_else(PoisonError::into_inner);
@@ -293,6 +323,235 @@ fn let_go() -> bool {
         store::forget_everything(folder).inspect(|()| info!("everything is forgotten")).inspect_err(|error| warn!(reason = reason(error), "not everything is forgotten")).is_ok()
     })
     .unwrap_or(false)
+}
+
+/// The facts he has said just now, for "bunu unut", until another thing is learned.
+static FRESH: Mutex<Vec<u32>> = Mutex::new(Vec::new());
+
+/// Nothing of what was just talked about is to be remembered by whoever thought.
+fn forget_fresh() {
+    *FRESH.lock().unwrap_or_else(PoisonError::into_inner) = Vec::new();
+    thinkers::forget_talk();
+}
+
+/// The book's memory for the app, as `here::Remembering`: each call takes the lock of the book, reads the files again
+/// and writes only through `Facts`, `Habits` and `Maps`. It never touches the diary or `taken`, and never recounts.
+struct AppBook {
+    folder: PathBuf,
+    seal: Seal,
+    forgotten: Option<Forgotten>,
+}
+
+impl AppBook {
+    fn stores(&self) -> Result<(Facts, Habits, Maps), StoreError> {
+        Ok((Facts::load_from(&self.folder, &self.seal)?, Habits::load_from(&self.folder, &self.seal)?, Maps::load_from(&self.folder, &self.seal)?))
+    }
+
+    fn correct(&mut self, correction: &Correction, catalog: &Catalog, today: Date) -> Result<Option<ToApp>, StoreError> {
+        let _book = book();
+        let (mut facts, mut habits, mut maps) = self.stores()?;
+        let thing = match correction {
+            Correction::Forget { id } | Correction::Change { id, .. } | Correction::Lock { id, .. } => Thing::read(id),
+            Correction::ForgetEverything => None,
+        };
+        let mut changed = true;
+        let after = match (correction, thing) {
+            (Correction::Forget { .. }, Some(Thing::Fact(id))) => {
+                let forgotten = keeper::words_of(&facts.now().facts, &[id], today);
+                self.forgotten = Some(forgotten);
+                Some(fact::forgotten(facts.now(), &[id], today))
+            }
+            (Correction::Forget { .. }, Some(Thing::Habit(pattern))) => {
+                habits.forget(&pattern)?;
+                None
+            }
+            (Correction::Forget { .. }, Some(Thing::Map(app))) => {
+                maps.forget(atlas::forgotten(maps.now(), &app))?;
+                None
+            }
+            (Correction::ForgetEverything, None) => {
+                let ids: Vec<u32> = facts.now().facts.iter().map(|fact| fact.id).collect();
+                habits.keep(Vec::new())?;
+                maps.forget(atlas::Atlas::default())?;
+                Habits::ways(&self.folder, &self.seal)?.keep(Vec::new())?;
+                self.forgotten = Some(Forgotten { words: Vec::new(), is_everything: true });
+                Some(fact::forgotten(facts.now(), &ids, today))
+            }
+            (Correction::Change { text, .. }, Some(Thing::Fact(id))) => {
+                let text = text.trim();
+                let is_allowed = facts.now().facts.iter().any(|fact| fact.id == id && fact::is_live(fact, today) && fact.text != text) && !text.is_empty() && !fact::is_secret(text, facts.now().facts.iter().find(|fact| fact.id == id).and_then(|fact| fact.slot.as_deref()));
+                changed = is_allowed;
+                is_allowed.then(|| fact::changed(facts.now(), id, text, today))
+            }
+            (Correction::Lock { is_locked, .. }, Some(Thing::Fact(id))) => Some(fact::locked(facts.now(), id, *is_locked)),
+            _ => {
+                changed = false;
+                None
+            }
+        };
+        if let Some(after) = after {
+            keeper::change_stores(&mut facts, &mut habits, &mut maps, after, today)?;
+        } else if !changed {
+            return Ok(None);
+        }
+        let rows = page::page(facts.now(), habits.all(), &[], maps.now(), &Diary::default(), catalog, today);
+        let forgot = changed && matches!(correction, Correction::Forget { .. } | Correction::ForgetEverything);
+        drop(_book);
+        if forgot {
+            forget_fresh();
+        }
+        Ok(Some(ToApp::Memory { page: rows, forgotten: self.forgotten.take() }))
+    }
+}
+
+impl Remembering for AppBook {
+    fn welcome(&mut self, catalog: &Catalog, today: Date) -> Result<Option<ToApp>, StoreError> {
+        let _book = book();
+        let (facts, habits, maps) = self.stores()?;
+        let forgotten = self.forgotten.take();
+        let rows = page::page(facts.now(), habits.all(), &[], maps.now(), &Diary::default(), catalog, today);
+        if rows.rows.is_empty() && forgotten.is_none() {
+            return Ok(None);
+        }
+        Ok(Some(ToApp::Memory { page: rows, forgotten }))
+    }
+
+    fn command(&mut self, said: &str, catalog: &Catalog, today: Date) -> Result<Option<Vec<ToApp>>, StoreError> {
+        let _book = book();
+        let (mut facts, mut habits, mut maps) = self.stores()?;
+        let Some(command) = forget::command(said, &facts.now().facts, today) else { return Ok(None) };
+        let (ids, forgotten) = match command {
+            Command::Show => {
+                let rows = page::page(facts.now(), habits.all(), &[], maps.now(), &Diary::default(), catalog, today);
+                return Ok(Some(vec![ToApp::Memory { page: rows, forgotten: None }, ToApp::Done { text: "Tamam.".into() }]));
+            }
+            Command::ForgetThis => {
+                let ids = std::mem::take(&mut *FRESH.lock().unwrap_or_else(PoisonError::into_inner));
+                let forgotten = keeper::words_of(&facts.now().facts, &ids, today);
+                (ids, Some(forgotten))
+            }
+            Command::Forget(ids) => {
+                let forgotten = keeper::words_of(&facts.now().facts, &ids, today);
+                (ids, Some(forgotten))
+            }
+            Command::ForgetEverything => {
+                let ids: Vec<u32> = facts.now().facts.iter().map(|fact| fact.id).collect();
+                habits.keep(Vec::new())?;
+                maps.forget(atlas::Atlas::default())?;
+                Habits::ways(&self.folder, &self.seal)?.keep(Vec::new())?;
+                (ids, Some(Forgotten { words: Vec::new(), is_everything: true }))
+            }
+        };
+        let memory = fact::forgotten(facts.now(), &ids, today);
+        keeper::change_stores(&mut facts, &mut habits, &mut maps, memory, today)?;
+        let rows = page::page(facts.now(), habits.all(), &[], maps.now(), &Diary::default(), catalog, today);
+        drop(_book);
+        forget_fresh();
+        Ok(Some(vec![ToApp::Memory { page: rows, forgotten }, ToApp::Done { text: "Tamam.".into() }]))
+    }
+}
+
+/// Teaches what a finished request leaves behind, after its last line, in the mind and purse that did it. It holds no lock while it asks.
+async fn learn_after(folder: PathBuf, seal: Seal, finished: here::Finished, thinker: Option<Thinker>) {
+    let today = freefall::clock::now().date();
+    // facts are learned after the last line, and only from what he said to the phone
+    if finished.is_called && (memory::is_telling(&finished.said) || memory::is_forgetting(&finished.said)) && let Some(thinker) = thinker.as_ref() {
+        let known = {
+            let _book = book();
+            match Facts::load_from(&folder, &seal) {
+                Ok(facts) => Some(facts.now().facts.clone()),
+                Err(error) => {
+                    warn!(reason = reason(&error), "the memory did not open");
+                    None
+                }
+            }
+        };
+        if let Some(known) = known {
+            let refs: Vec<&Fact> = known.iter().collect();
+            match memory::learn(thinker, std::slice::from_ref(&finished.turn), &refs, today).await {
+                Ok(lesson) => {
+                    let mut is_forgotten = false;
+                    {
+                        let _book = book();
+                        let loaded = match (Facts::load_from(&folder, &seal), Habits::load_from(&folder, &seal), Maps::load_from(&folder, &seal)) {
+                            (Ok(facts), Ok(habits), Ok(maps)) => Ok((facts, habits, maps)),
+                            (Err(error), _, _) | (_, Err(error), _) | (_, _, Err(error)) => Err(error),
+                        };
+                        match loaded {
+                            Ok((mut facts, mut habits, mut maps)) => {
+                                let taken = keeper::lesson_taken(facts.now(), &[], &lesson, today);
+                                if let Err(error) = keeper::change_stores(&mut facts, &mut habits, &mut maps, taken.memory, today) {
+                                    warn!(reason = reason(&error), "the memory is not kept");
+                                } else {
+                                    if !taken.added.is_empty() {
+                                        *FRESH.lock().unwrap_or_else(PoisonError::into_inner) = taken.added.clone();
+                                    }
+                                    is_forgotten = taken.forgotten.is_some();
+                                }
+                            }
+                            Err(error) => warn!(reason = reason(&error), "the memory is not kept"),
+                        }
+                    }
+                    if is_forgotten {
+                        forget_fresh();
+                    }
+                }
+                Err(error) => warn!(%error, "what he said about himself was not understood"),
+            }
+        }
+    }
+    if finished.pattern.is_none() && finished.report.thoughts == 0 {
+        return;
+    }
+    // first keep how the habit that was used fared, reading the file again under the book's lock
+    let broken = {
+        let _book = book();
+        let mut habits = match Habits::load_from(&folder, &seal) {
+            Ok(habits) => habits,
+            Err(error) => return warn!(reason = reason(&error), "habits did not open"),
+        };
+        if let Some(pattern) = finished.pattern.as_deref()
+            && let Err(error) = habits.use_one(pattern, !finished.report.is_out_of_date, finished.when)
+        {
+            return warn!(reason = reason(&error), "the habit's use is not kept");
+        }
+        finished.pattern.as_deref().and_then(|pattern| habits.all().iter().find(|habit| habit.pattern == pattern).cloned())
+    };
+    let is_cut = finished.broken.as_ref().is_some_and(|habit| habit.is_cut);
+    let is_new = finished.pattern.is_none() || finished.report.is_out_of_date || (is_cut && finished.report.gap.is_none());
+    if !(is_new && finished.is_heard && finished.report.thoughts > 0) {
+        return;
+    }
+    // an answer alone is not a way to do again
+    if matches!(finished.report.outcome, Outcome::Answer(_))
+        && finished.report.way.iter().all(|line| matches!(action::parse(line), Ok(Action::Answer(_))))
+    {
+        return;
+    }
+    let Some(thinker) = thinker.as_ref() else { return };
+    let is_about_before = finished.before.as_ref().is_some_and(|(_, heard)| lesson::is_about(&finished.report.way, heard, &finished.said));
+    let ready = match teacher::ready(&finished.said, &finished.report, memory::is_telling(&finished.said), is_about_before) {
+        Ok(ready) => ready,
+        Err(why) => return info!(why = why.kind(), "nothing learned"),
+    };
+    let learned = match teacher::lesson(thinker, &finished.said, &[], &[], &ready, broken.as_ref()).await {
+        Ok(learned) => learned,
+        Err(error) => return warn!(%error, "the teacher failed"),
+    };
+    let (pattern, stretch) = match learned {
+        Ok(learned) => learned,
+        Err(why) => return info!(why = why.kind(), "nothing learned"),
+    };
+    // the file may have changed while the teacher thought, so read it again before writing
+    let _book = book();
+    let mut habits = match Habits::load_from(&folder, &seal) {
+        Ok(habits) => habits,
+        Err(error) => return warn!(reason = reason(&error), "the learned habit is not written"),
+    };
+    let written = if stretch.is_cut { habits.learn_so_far(&pattern, stretch.lines, finished.when) } else { habits.learn(&pattern, stretch.lines, finished.when) };
+    if let Err(error) = written {
+        warn!(reason = reason(&error), "the learned habit is not written");
+    }
 }
 
 /// What to answer to a piece.
@@ -333,22 +592,48 @@ fn begin(request: Request, listener: Listener) -> bool {
     };
     let catalog = Catalog::new(request.apps.clone());
     let task = planned.as_ref().map_or(request.words.as_str(), |Started { task, .. }| task);
-    let Some(Thinking { mind: brain, thinkers, is_following }) = mind(&request, task, &catalog) else { return false };
     let (say, mut incoming) = mpsc::unbounded_channel();
-    let held = {
+    let (held, habits, facts, thinking, place, is_kept) = {
         let mut open = open();
         // its receiver is gone as soon as the last request is over
         if open.as_ref().is_some_and(|open| !open.is_closed()) {
             return false;
         }
         let mut slot = book();
+        if matches!(&*slot, Slot::Held) {
+            return false;
+        }
+        let place = PLACE.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        // the book must still open now; if its habits no longer do, the request may go on without them, but learns nothing
+        let habits = match &*slot {
+            Slot::Loaded(_) => place.as_ref().map(|(folder, seal)| match Habits::load_from(folder, seal) {
+                Ok(habits) => Some(habits.all().to_vec()),
+                Err(error) => {
+                    warn!(reason = reason(&error), "habits did not open");
+                    None
+                }
+            }).unwrap_or(None),
+            Slot::Empty | Slot::Held => None,
+        };
+        let facts = match &*slot {
+            Slot::Loaded(_) => place.as_ref().map(|(folder, seal)| match Facts::load_from(folder, seal) {
+                Ok(facts) => facts.now().facts.clone(),
+                Err(error) => {
+                    warn!(reason = reason(&error), "facts did not open");
+                    Vec::new()
+                }
+            }).unwrap_or_default(),
+            Slot::Empty | Slot::Held => Vec::new(),
+        };
+        let Some(thinking) = mind(&request, task, &catalog, habits.as_deref().unwrap_or(&[])) else { return false };
         let held = match std::mem::replace(&mut *slot, Slot::Held) {
             Slot::Loaded(jobs) => Some(jobs),
             Slot::Empty => None,
             Slot::Held => return false,
         };
+        let is_kept = held.is_some();
         *open = Some(say);
-        held
+        (held, habits, facts, thinking, place, is_kept)
     };
     if held.is_none() {
         warn!(reason = "not_open", "the book is not open");
@@ -360,23 +645,28 @@ fn begin(request: Request, listener: Listener) -> bool {
         drop(incoming);
         return not_due(listener);
     };
+    let Thinking { mind: brain, thinkers, is_following, teacher } = thinking;
     let done = std::thread::Builder::new().name("agent".into()).stack_size(AGENT_STACK).spawn(move || {
         let mut held = guard;
         // kept here, not inside the closure of the maker, so that whatever is left of him is dropped with the runtime entered
         let mut brain = Some(brain);
         let mut heard = None;
-        let last = catch_unwind(AssertUnwindSafe(|| {
+        let carried = catch_unwind(AssertUnwindSafe(|| {
             Some(thinkers::runtime()?.block_on(async {
                 let (outgoing, mut lines) = mpsc::unbounded_channel();
                 let started = plans.started.as_ref().map(|(_, started)| started);
                 let words = started.map_or(request.words.as_str(), |started| &started.words);
                 let planning = Planning { plans: plans.diary.as_mut().map(|diary| &mut diary.plans), task: started.map(|started| started.task.as_str()) };
                 let wish = Wish { id: &request.id, words, is_called: request.is_called, by_phrase: request.by_phrase, seen: seen(request.seen, request.seen_ms), before: request.before.map(|before| (before.words, before.answer)), is_following, answer: request.answer.map(|given| (given.about, given.is_given)) };
+                let mut app_book = if is_kept { place.as_ref().map(|(folder, seal)| AppBook { folder: folder.clone(), seal: seal.clone(), forgotten: None }) } else { None };
                 let mut passing = Passing::default();
+                let habits = habits.as_deref().unwrap_or(&[]);
+                let facts: &[Fact] = &facts;
+                let memory = app_book.as_mut().map(|book| book as &mut dyn Remembering);
                 let shelf = match held.0.as_mut() {
-                    Some(jobs) => Shelf { jobs: jobs as &mut dyn Keep, lasting: Lasting::Kept, planning },
+                    Some(jobs) => Shelf { jobs: jobs as &mut dyn Keep, lasting: Lasting::Kept, planning, habits, facts, memory },
                     // what is not in a book that lasts is not planned either
-                    None => Shelf { jobs: &mut passing, lasting: Lasting::Lost, planning: Planning::default() },
+                    None => Shelf { jobs: &mut passing, lasting: Lasting::Lost, planning: Planning::default(), habits, facts, memory },
                 };
                 // the first mind was made before we answered true; each part after it gets a fresh one, out of the same purse and the same till
                 let another = || match &request.rehearsed_model {
@@ -389,21 +679,21 @@ fn begin(request: Request, listener: Listener) -> bool {
                 let minds = Minds { mind: &mut maker, judge: judge.as_mut(), listener: ear.as_mut(), web: thinkers.as_ref().and_then(Thinkers::web), heard: Some(&mut heard) };
                 // on the heap: the whole request, with what it keeps, does not fit on the stack of this thread
                 let mut work = Box::pin(here::carry_out(&wish, request.mode, &catalog, minds, shelf, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock));
-                let last = loop {
+                let carried = loop {
                     tokio::select! {
                         biased;
                         Some(message) = lines.recv() => listener.tell(&message),
-                        last = &mut work => break last,
+                        carried = &mut work => break carried,
                     }
                 };
                 while let Ok(message) = lines.try_recv() {
                     listener.tell(&message);
                 }
-                last
+                carried
             }))
         }));
-        let last = last.ok().flatten();
-        if last.is_some() {
+        let carried = carried.ok().flatten();
+        if carried.is_some() {
             plans.ended();
         }
         // the book is back before the app may begin the next request with the last line
@@ -413,9 +703,15 @@ fn begin(request: Request, listener: Listener) -> bool {
         }
         // whoever hears the last line may begin the next request at once
         incoming.close();
-        listener.end(last.as_ref());
-        // what the thinking cost is heard to its end in there
+        listener.end(carried.as_ref().map(|carried| &carried.last));
+        // what the thinking cost is heard to its end in there, and what the request leaves to learn goes on without waiting
         let _runtime = thinkers::runtime().map(tokio::runtime::Runtime::enter);
+        if let Some((folder, seal)) = place
+            && let Some(finished) = carried.and_then(|carried| carried.finished)
+            && let Some(runtime) = thinkers::runtime()
+        {
+            runtime.spawn(learn_after(folder, seal, finished, teacher));
+        }
         drop(brain);
     });
     done.is_ok()
@@ -539,6 +835,40 @@ pub unsafe extern "C" fn freefall_here_learned(line: *const c_char, tell: Tell, 
 }
 
 /// # Safety
+/// `correction` ends with a zero and is a `Correction` as JSON; `tell` can be called with `context` until this returns.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn freefall_here_correct(correction: *const c_char, tell: Tell, context: *mut c_void) -> bool {
+    if correction.is_null() {
+        return false;
+    }
+    // SAFETY: the pointer was checked, and the caller keeps the string readable until this returns.
+    let correction = unsafe { CStr::from_ptr(correction) };
+    catch_unwind(AssertUnwindSafe(|| {
+        let Ok(correction) = serde_json::from_slice::<Correction>(correction.to_bytes()) else { return false };
+        let place = PLACE.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        let Some((folder, seal)) = place else { return false };
+        let mut app_book = AppBook { folder, seal, forgotten: None };
+        let catalog = Catalog::new(Vec::new());
+        let today = freefall::clock::now().date();
+        match app_book.correct(&correction, &catalog, today) {
+            Ok(Some(line)) => match serde_json::to_string(&line) {
+                Ok(line) => {
+                    Listener(tell, context).say(&line);
+                    true
+                }
+                Err(_) => false,
+            },
+            Ok(None) => false,
+            Err(error) => {
+                warn!(reason = reason(&error), "what he asked on the page is not done");
+                false
+            }
+        }
+    }))
+    .unwrap_or(false)
+}
+
+/// # Safety
 /// `local_time` ends with a zero; `tell` can be called with `context` until this returns.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn freefall_here_plans(local_time: *const c_char, tell: Tell, context: *mut c_void) -> bool {
@@ -611,7 +941,7 @@ mod tests {
     }
 
     fn task(id: &str, words: &str, model: Option<&str>) -> String {
-        serde_json::json!({ "id": id, "words": words, "is_called": true, "by_phrase": false, "mode": "smart", "local_time": jiff::Zoned::now().datetime(), "rehearsed_model": model,
+        serde_json::json!({ "id": id, "words": words, "is_called": true, "by_phrase": false, "mode": "smart", "local_time": freefall::clock::now(), "rehearsed_model": model,
             "apps": [{ "bundle_id": "com.apple.Preferences", "name": "Settings", "schemes": [] }] }).to_string()
     }
 
@@ -717,7 +1047,7 @@ mod tests {
     fn seed_open_job(folder: &Path, key: &[u8; 32], words: &str) {
         let seal = Seal::new(key);
         let mut book = Jobs::load_from(folder, &seal).expect("an empty book");
-        let now = jiff::Zoned::now().datetime();
+        let now = freefall::clock::now();
         let mut job = Job::new("a1", words, false, Vec::new(), now);
         job.ledger = vec![Entry {
             key: "k1".into(),
@@ -739,7 +1069,7 @@ mod tests {
         let folder = temp_folder();
         assert!(open_book(&folder, &[7u8; 32]));
         let (told, lines) = std::sync::mpsc::channel::<String>();
-        let now = jiff::Zoned::now().datetime();
+        let now = freefall::clock::now();
         let next = || serde_json::from_str::<serde_json::Value>(&lines.recv_timeout(Duration::from_secs(10)).expect("a line")).expect("json");
         assert!(!hear(r#"{"type":"stop","id":"a1"}"#), "nothing is being done");
         for (why, nothing) in [
@@ -780,12 +1110,12 @@ mod tests {
         let _serial = one_at_a_time();
         let folder = temp_folder();
         assert!(open_book(&folder, &[7u8; 32]));
-        let shown = jiff::Zoned::now().datetime() + jiff::Span::new().hours(3);
+        let shown = freefall::clock::now() + jiff::Span::new().hours(3);
         let mut orders = 0;
         let (last, _) = run(request(ALARM, shown, Some(&model_answers(ALARM_LINE))), |line| answer_phone(line, &mut orders));
         assert_eq!((last["type"].as_str(), orders), (Some("done"), 1), "{last}");
         assert!(freefall::clock::now().duration_until(shown).abs() < jiff::SignedDuration::from_secs(60), "and for everything that is asked and written down after it");
-        assert!(freefall::clock::shows(jiff::Zoned::now().datetime()));
+        assert!(freefall::clock::shows(freefall::clock::now()));
         let _ = std::fs::remove_dir_all(&folder);
     }
 
@@ -1005,7 +1335,7 @@ mod tests {
     #[test]
     fn a_plan_that_he_starts_does_what_it_asks_for_once() {
         let _serial = one_at_a_time();
-        let (folder, now) = (temp_folder(), jiff::Zoned::now().datetime());
+        let (folder, now) = (temp_folder(), freefall::clock::now());
         let due = a_plan_that_is_due(&folder, now);
         let asked = std::sync::Arc::<Mutex<Vec<String>>>::default();
         let base = model_that_keeps(ALARM_LINE, asked.clone());
@@ -1030,7 +1360,7 @@ mod tests {
     #[test]
     fn a_plan_that_nobody_can_do_now_goes_on_waiting() {
         let _serial = one_at_a_time();
-        let (folder, now) = (temp_folder(), jiff::Zoned::now().datetime());
+        let (folder, now) = (temp_folder(), freefall::clock::now());
         let due = a_plan_that_is_due(&folder, now);
         let (told, _lines) = std::sync::mpsc::channel::<String>();
         // nobody thinks there
@@ -1042,7 +1372,7 @@ mod tests {
     #[test]
     fn what_he_asks_for_later_is_planned_here_and_can_be_taken_away() {
         let _serial = one_at_a_time();
-        let (folder, now) = (temp_folder(), jiff::Zoned::now().datetime());
+        let (folder, now) = (temp_folder(), freefall::clock::now());
         assert!(open_book(&folder, &[7u8; 32]));
         let asked = std::sync::Arc::<Mutex<Vec<String>>>::default();
         let base = model_that_keeps("schedule \"daily 08:00\" \"Hava durumunu söyle\"\ndone \"Planladım.\"", asked.clone());

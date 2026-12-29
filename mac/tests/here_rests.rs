@@ -308,7 +308,7 @@ async fn run_all(
     let app_future = attend(world, from, to, app, start);
     let work = async {
         let outgoing = tell;
-        carry_out(wish, mode, &apps(), minds, Shelf { jobs: book, lasting: Lasting::Kept, planning: Planning { plans: None, task } }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await
+        carry_out(wish, mode, &apps(), minds, Shelf { jobs: book, lasting: Lasting::Kept, planning: Planning { plans: None, task }, habits: &[], facts: &[], memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await.last
     };
     let (last, seen) = tokio::join!(work, app_future);
     let last = serde_json::from_str(&serde_json::to_string(&last).expect("written")).expect("read");
@@ -908,7 +908,7 @@ title Alarmlar
         let minds = Minds { mind: &mut maker, judge: Some(&mut judge), listener: Some(&mut listener), web: None, heard: None };
         let work = async {
             let outgoing = tell;
-            carry_out(wish, Mode::Smart, &apps(), minds, Shelf { jobs: book, lasting: Lasting::Kept, planning: Planning::default() }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await
+            carry_out(wish, Mode::Smart, &apps(), minds, Shelf { jobs: book, lasting: Lasting::Kept, planning: Planning::default(), habits: &[], facts: &[], memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await.last
         };
         let (last, seen) = tokio::join!(work, attend(world, from, to, PhoneApp::default(), start));
         (serde_json::from_str(&serde_json::to_string(&last).expect("written")).expect("read"), seen)

@@ -302,6 +302,11 @@ impl Thinkers {
         self.watched(Brain::start(&self.thinker, &prompt::SYSTEM))
     }
 
+    /// The same thinker and purse, for what the request leaves to teach.
+    pub fn thinker(&self) -> Thinker {
+        self.thinker.clone()
+    }
+
     fn watched(&self, brain: Brain) -> Watched {
         Watched { brain, whose: Some(self.whose.clone()) }
     }
@@ -345,6 +350,7 @@ fn search_failed(provider: Provider, error: &BrainError) -> String {
     match error {
         BrainError::PrivateQuestion => "Bu kişisel bir soru, internete göndermedim.".into(),
         BrainError::Refused(_) if matches!(provider, Provider::Gemini | Provider::Xai) => "Bu sağlayıcıda aramayı tek sorguyla sınırlayamadığım için internete bakmadım.".into(),
+        BrainError::Refused(why) if why.contains("before it can decline") => "Bu model soruyu görmeden internette arıyor. Ayarlar'da Beyin sayfasından başka bir model seç.".into(),
         BrainError::Refused(_) => "Bu soruya internette bir cevap bulamadım.".into(),
         BrainError::CutOff => "İnternetteki aramanın yanıtı yarıda kaldı.".into(),
         _ => explain_on_the_phone(provider, error.trouble()),

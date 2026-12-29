@@ -96,28 +96,20 @@ impl Service {
 
     /// Has a habit made of what just worked, while nobody waits for it. `broken` is the one that did not lead there any more.
     fn teach(&self, said: &str, report: &Report, broken: Option<Habit>) -> Result<(), Nothing> {
-        let result = match &report.outcome {
-            Outcome::Done(text) | Outcome::Answer(text) => text.clone(),
-            _ => return Err(Nothing::Unfinished),
-        };
         // what he only wants known is no work to do again
-        if memory::is_telling(said) {
-            return Err(Nothing::Telling);
-        }
-        if lesson::is_to_an_unsaid_place(&report.way, said) || self.talk.just_now().is_some_and(|(_, heard)| lesson::is_about(&report.way, heard, said)) {
-            return Err(Nothing::Elsewhere);
-        }
-        let Stretch { lines: way, is_cut } = lesson::stretch(&report.way, report.gap)?;
-        let (said, page, tell) = (said.to_owned(), report.page.clone(), self.lessons.0.clone());
+        let elsewhere = self.talk.just_now().is_some_and(|(_, heard)| lesson::is_about(&report.way, heard, said));
+        let ready = teacher::ready(said, report, memory::is_telling(said), elsewhere)?;
+        let (said, tell) = (said.to_owned(), self.lessons.0.clone());
         let (thinker, names, facts) = (self.talk.thinker.clone(), self.keeper.names(now().date()), self.keeper.about(&said, now().date()));
         tokio::spawn(async move {
-            let learned = match teacher::learn(&thinker, &teacher::Finished { said: &said, way: &way, result: &result, page: &page, names: &names, facts: &facts }).await {
+            let learned = match teacher::lesson(&thinker, &said, &names, &facts, &ready, broken.as_ref()).await {
                 Ok(learned) => learned,
                 Err(error) => return warn!(%error, "the teacher failed"),
             };
-            match learned.and_then(|(pattern, lines)| Ok((habit::place(broken.as_ref(), &said, &names, &pattern, &lines)?, lines))) {
-                Ok((pattern, lines)) => {
-                    drop(tell.send(Lesson::Habit { pattern: pattern.clone(), stretch: Stretch { lines: lines.clone(), is_cut } }));
+            match learned {
+                Ok((pattern, stretch)) => {
+                    let lines = stretch.lines.clone();
+                    drop(tell.send(Lesson::Habit { pattern: pattern.clone(), stretch }));
                     rephrase(&thinker, pattern, &lines, &tell).await;
                 }
                 Err(why) => info!(why = why.kind(), "nothing learned"),

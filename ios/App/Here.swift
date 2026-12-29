@@ -2,6 +2,7 @@ import Foundation
 import FreefallHere
 import Looks
 import Observation
+import Reflex
 
 /// The agent inside this app (`mac/src/here.rs`), for a phone that no Mac has ever been paired with. It speaks the lines of the Mac, so the
 /// assistant hears from it as it hears from a Mac, and its hands are the tunnel. One request at a time.
@@ -267,6 +268,20 @@ final class Here {
         }
         learning = mine
         return await mine.value
+    }
+
+    /// Does what the owner asked on the memory page, also while no request runs, and tells the new page. Nil if it was not done.
+    func correct(_ correction: Correction) async -> FromMac? {
+        openBook()
+        guard let data = try? JSONEncoder().encode(correction) else { return nil }
+        let correction = String(decoding: data, as: UTF8.self)
+        let before = learning
+        let mine = Task.detached { () -> String? in
+            _ = await before?.value
+            return Self.told { tell, context in freefall_here_correct(correction, tell, context) }
+        }
+        learning = mine
+        return await mine.value.flatMap { try? JSONDecoder().decode(FromMac.self, from: Data($0.utf8)) }
     }
 
     /// The one line that the engine tells before such a call returns.

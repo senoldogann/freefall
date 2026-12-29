@@ -10,12 +10,12 @@ use std::collections::VecDeque;
 use std::time::Duration;
 
 use jiff::ToSpan;
-use jiff::civil::DateTime;
+use jiff::civil::{Date, DateTime};
 use tokio::sync::{mpsc, oneshot, watch};
 use tracing::warn;
 
 use crate::abilities::{self, Deed, Work};
-use crate::agent::{Agent, AgentError, Errand, Event, OrderReply, Outcome, Proof, Start, Task};
+use crate::agent::{Agent, AgentError, Errand, Event, OrderReply, Outcome, Proof, Report, Start, Task};
 use crate::brain::BrainError;
 use crate::bridge::{BridgeDevice, BridgeOp, BridgeReply, BridgeSender, Pump};
 use crate::clock;
@@ -24,6 +24,8 @@ use crate::consent::{Consent, Judge, TIME_TO_ANSWER};
 use crate::core::action::{self, Action};
 use crate::core::atlas::{Atlas, Told};
 use crate::core::catalog::Catalog;
+use crate::core::fact::{self, Fact};
+use crate::core::habit::{self, Habit};
 use crate::core::guard::{self, Limits, Mode, Rule};
 use crate::core::narrate::Doing;
 use crate::core::inquiry::Inquiry;
@@ -35,6 +37,8 @@ use crate::core::screen::Screen;
 use crate::core::words::fold;
 use crate::handover::{self, Reply, Verdict};
 use crate::jobs::{self, Book, Broken, Crew, Lasting, Runner};
+use crate::keeper;
+use crate::memory::{self, Turn};
 use crate::phone::PhoneError;
 use crate::ports::Mind;
 use crate::serve::question::{OpenQuestion, expired};
@@ -63,6 +67,9 @@ pub struct Shelf<'a> {
     pub jobs: &'a mut dyn Keep,
     pub lasting: Lasting,
     pub planning: Planning<'a>,
+    pub habits: &'a [Habit],
+    pub facts: &'a [Fact],
+    pub memory: Option<&'a mut dyn Remembering>,
 }
 
 /// What is planned on this phone.
@@ -116,10 +123,60 @@ const ASK_AGAIN_YES: &str = "Yine de yap";
 const LEFT: &str = "Peki, bıraktım.";
 const REPLACED: &str = "Aynı istek yeniden yapıldı.";
 
+/// What a request can do without a thought, and the habit it came from if any.
+pub struct Known {
+    pub lines: Vec<String>,
+    pub pattern: Option<String>,
+}
+
+/// What a request used and what came of it, for whoever keeps habits and facts.
+pub struct Finished {
+    pub said: String,
+    pub report: Report,
+    pub pattern: Option<String>,
+    pub broken: Option<Habit>,
+    pub is_heard: bool,
+    pub is_called: bool,
+    pub when: DateTime,
+    /// What he said, what came of it, and what was written or agreed to on the way, for the memory.
+    pub turn: Turn,
+    /// What he said and heard just before, for the habit check.
+    pub before: Option<(String, String)>,
+}
+
+/// What the app has to do in its book for what is remembered. Both calls take the lock of the book and read the files
+/// again; nothing is written to `taken` and no usage is recounted.
+pub trait Remembering {
+    /// What is remembered now, for the page of the app, and what was forgotten while it was away.
+    fn welcome(&mut self, catalog: &Catalog, today: Date) -> Result<Option<ToApp>, StoreError>;
+    /// Does what he said about the memory itself, if it is that at all. The last line ends the request.
+    fn command(&mut self, said: &str, catalog: &Catalog, today: Date) -> Result<Option<Vec<ToApp>>, StoreError>;
+}
+
+/// The last line, and what the request leaves to learn while nobody waits.
+pub struct Carried {
+    pub last: ToApp,
+    pub finished: Option<Finished>,
+}
+
 /// The lines of a request that needs neither a thought nor a yes.
 pub fn known(words: &str, mode: Mode, catalog: &Catalog) -> Option<Vec<String>> {
-    let lines = abilities::known(words, &[], catalog).or_else(|| abilities::opening(words, &[], catalog))?;
-    lines.iter().all(|line| is_free(line, mode)).then_some(lines)
+    known_with(&[], words, mode, catalog, None).map(|known| known.lines)
+}
+
+/// What the phone knows at once, then what was learned before, then what an app opens by itself.
+pub fn known_with(habits: &[Habit], words: &str, mode: Mode, catalog: &Catalog, before: Option<(&str, &str)>) -> Option<Known> {
+    if let Some(lines) = abilities::known(words, &[], catalog) {
+        if lines.iter().all(|line| is_free(line, mode)) {
+            return Some(Known { lines, pattern: None });
+        }
+        return habit::recall_after(habits, words, &[], before).map(|(pattern, lines)| Known { lines, pattern: Some(pattern) });
+    }
+    if let Some((pattern, lines)) = habit::recall_after(habits, words, &[], before) {
+        return Some(Known { lines, pattern: Some(pattern) });
+    }
+    let lines = abilities::opening(words, &[], catalog)?;
+    lines.iter().all(|line| is_free(line, mode)).then_some(Known { lines, pattern: None })
 }
 
 fn is_free(line: &str, mode: Mode) -> bool {
@@ -134,15 +191,16 @@ fn is_free(line: &str, mode: Mode) -> bool {
 /// Does it and returns the one last line for the owner; everything before that goes over the line. A fresh mind is made for the request and for each part of a
 /// job (`Minds`); where there is nobody yet, that is `Brain::Nobody`. `clock` has to go on while the phone sleeps, as the timers here do not: an open question ends
 /// by it, and it may count from any moment.
-pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, catalog: &'a Catalog, mut minds: Minds<'m, 'j, M>, shelf: Shelf<'a>, line: Line<'a>, clock: &'a dyn Fn() -> Duration) -> ToApp {
-    let (Shelf { jobs, lasting, planning: Planning { plans, task } }, Line { incoming, outgoing }) = (shelf, line);
+pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, catalog: &'a Catalog, mut minds: Minds<'m, 'j, M>, shelf: Shelf<'a>, line: Line<'a>, clock: &'a dyn Fn() -> Duration) -> Carried {
+    let (Shelf { jobs, lasting, planning: Planning { plans, task }, habits, facts, mut memory }, Line { incoming, outgoing }) = (shelf, line);
     let request = task.unwrap_or(wish.words);
     let begun = (clock::now(), clock());
     // the app asks again for what it has not heard the end of. An answer is for a job that rests
     if let Some(job) = jobs::find(jobs, wish.id).filter(|job| wish.answer.is_none() || job.end.is_some()) {
-        return left_over(job);
+        return Carried { last: left_over(job), finished: None };
     }
-    let is_known = known(request, mode, catalog).is_some();
+    let before = wish.before.as_ref().filter(|_| task.is_none()).map(|(words, answer)| (words.as_str(), answer.as_str()));
+    let is_known = known_with(habits, request, mode, catalog, before).is_some();
     let about = match task {
         // his tap says nothing about another job
         Some(_) => leave_the_last_time(jobs, wish.words).map(|()| About::SomethingElse),
@@ -152,7 +210,7 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
         Ok(about) => about,
         Err(error) => {
             warn!(%error, "what he wants of a job that stands still is not in the book");
-            return ToApp::Failed { text: BROKE_OFF.into() };
+            return Carried { last: ToApp::Failed { text: BROKE_OFF.into() }, finished: None };
         }
     };
     let mut page = wish.seen.as_ref();
@@ -162,7 +220,7 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
             if let Some(job) = job {
                 let _ = outgoing.send(ToApp::Job { job: Some(JobLine::of(&job, None)) });
             }
-            return ToApp::Failed { text };
+            return Carried { last: ToApp::Failed { text }, finished: None };
         }
         About::Going(id) => Some(id),
         About::SomethingElse => {
@@ -173,7 +231,7 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
                 let inquiry = Inquiry { question: ASK_AGAIN.into(), place: ASK_AGAIN_PLACE.into(), content: title.clone(), yes: ASK_AGAIN_YES.into() };
                 if !ask_again(wish.id, inquiry, &mut *incoming, outgoing, clock).await {
                     // the old one stays open: nothing keeps his answer, and the app may send the same line again
-                    return ToApp::Failed { text: not_done(&title) };
+                    return Carried { last: ToApp::Failed { text: not_done(&title) }, finished: None };
                 }
                 // he may have gone anywhere while he was asked
                 page = None;
@@ -184,6 +242,32 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
             None
         }
     };
+    if standing.is_none() {
+        if task.is_none() && wish.is_called && let Some(book) = memory.as_deref_mut() {
+            match book.command(wish.words, catalog, clock::now().date()) {
+                Ok(Some(lines)) => {
+                    if let Some((last, earlier)) = lines.split_last() {
+                        for line in earlier {
+                            let _ = outgoing.send(line.clone());
+                        }
+                        return Carried { last: last.clone(), finished: None };
+                    }
+                }
+                Ok(None) => {}
+                Err(error) => warn!(%error, "what he said about the memory cannot be done, and the request goes on"),
+            }
+        }
+        if let Some(book) = memory.as_deref_mut() {
+            match book.welcome(catalog, clock::now().date()) {
+                Ok(Some(line)) => {
+                    let _ = outgoing.send(line);
+                }
+                Ok(None) => {}
+                Err(error) => warn!(%error, "what is remembered is not told to the app"),
+            }
+        }
+    }
+    let facts_are_kept = memory.is_some() && lasting == Lasting::Kept;
     let words = standing.as_deref().and_then(|id| jobs::find(jobs, id)).map_or_else(|| wish.words.to_owned(), |job| job.words.clone());
     let (sender, pump) = BridgeSender::new();
     let (stop, stopped) = watch::channel(false);
@@ -191,14 +275,17 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
         id: standing.clone().unwrap_or_else(|| wish.id.to_owned()), request_id: wish.id, words, earlier: wish.before.as_ref().filter(|_| task.is_none()).map(|(words, answer)| prompt::before(words, answer)).unwrap_or_default(), is_following: wish.is_following && task.is_none(), has_thought: false, mode, catalog, minds, page, jobs, lasting, plans,
         incoming, outgoing, clock, begun, sender, pump, stop, stopped,
         is_heard: true, mind: None, last_app: String::new(), was_told_locked: false, terminal: None, result: None, pending: VecDeque::new(),
+        facts, facts_are_kept, report: None, used_pattern: None, approved: Vec::new(),
     };
     if standing.is_some() {
-        return app.run_job().await;
+        return Carried { last: app.run_job().await, finished: None };
     }
-    let Some(first) = (app.minds.mind)() else { return ToApp::Failed { text: ABSENT.into() } };
+    let Some(first) = (app.minds.mind)() else { return Carried { last: ToApp::Failed { text: ABSENT.into() }, finished: None } };
     app.mind = Some(first);
     let effective = if wish.is_called { mode } else { Mode::Ask };
-    let first_lines = if wish.is_called { known(request, effective, catalog).unwrap_or_default() } else { Vec::new() };
+    let known_now = if wish.is_called { known_with(habits, request, effective, catalog, before) } else { None };
+    let first_lines = known_now.as_ref().map(|known| known.lines.clone()).unwrap_or_default();
+    app.used_pattern = known_now.and_then(|known| known.pattern);
     let outcome = app.do_agent(request, wish.is_called, wish.by_phrase, first_lines, Scope::Plain, None).await;
     // where only he can go on it becomes a job of one part, as on the Mac: he may be done in a minute or in an hour
     if lasting == Lasting::Kept
@@ -211,9 +298,9 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
         }
         if let Err(error) = jobs::save(app.jobs, job) {
             warn!(%error, "a job is not in the book");
-            return ToApp::Failed { text: BROKE_OFF.into() };
+            return Carried { last: ToApp::Failed { text: BROKE_OFF.into() }, finished: None };
         }
-        return app.run_job().await;
+        return Carried { last: app.run_job().await, finished: None };
     }
     // his next words are not about a plan that he has started
     let is_talk = task.is_none() && matches!(outcome, Ok(Outcome::Done(_) | Outcome::Answer(_) | Outcome::Failed(_)));
@@ -222,6 +309,16 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
         *heard = app.mind.take();
     }
     let last = told(outcome);
+    let finished = if task.is_none() && wish.answer.is_none() {
+        app.report.take().map(|report| {
+            let pattern = app.used_pattern.take();
+            let broken = pattern.as_deref().and_then(|pattern| habits.iter().find(|habit| habit.pattern == pattern).cloned());
+            let turn = memory::turn(wish.words, &last, &report.way, app.approved.clone());
+            Finished { said: wish.words.to_owned(), report, pattern, broken, is_heard: app.is_heard, is_called: wish.is_called, when: app.time(), turn, before: wish.before.clone() }
+        })
+    } else {
+        None
+    };
     let ended = match &last {
         ToApp::Done { text } | ToApp::Answer { text } => jobs::end(app.jobs, wish.id, text, true),
         // something was done for good before that. He hears that it failed and may say it again, so the book goes on knowing of it
@@ -233,7 +330,7 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
     if let Err(error) = ended {
         warn!(%error, "how it ended is not in the book");
     }
-    last
+    Carried { last, finished }
 }
 
 /// The job that waits for him in the book, as the app shows it after iOS has ended it meanwhile. One that broke off without a question asks whether to go on.
@@ -494,6 +591,14 @@ struct App<'a, 'm, 'j, M: Mind> {
     terminal: Option<ToApp>,
     result: Option<(String, bool)>,
     pending: VecDeque<FromApp>,
+    /// What is remembered, for the prompt of the request.
+    facts: &'a [Fact],
+    /// Whether the book is open and keeps facts, so the prompt does not say nothing can be remembered.
+    facts_are_kept: bool,
+    report: Option<Report>,
+    used_pattern: Option<String>,
+    /// Whom and what the owner agreed to write to or call in this request.
+    approved: Vec<String>,
 }
 
 impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
@@ -569,7 +674,8 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
             Scope::Part(number) | Scope::Proof(number) => Some(number),
         };
         let is_shut = matches!(scope, Scope::Proof(_));
-        let App { id, request_id, words, earlier, is_following, has_thought, mode, catalog, jobs, lasting, plans, incoming, outgoing, clock, begun: _, sender, pump, stop, stopped, is_heard, mind, minds, page, pending, .. } = self;
+        let today = self.time().date();
+        let App { id, request_id, words, earlier, is_following, has_thought, mode, catalog, jobs, lasting, plans, incoming, outgoing, clock, begun: _, sender, pump, stop, stopped, is_heard, mind, minds, page, pending, report: recorded, facts, facts_are_kept, approved, .. } = self;
         let (id, request_id, words) = (id.as_str(), *request_id, words.as_str());
         let effective = if is_called { *mode } else { Mode::Ask };
         let catalog: &Catalog = catalog;
@@ -590,7 +696,10 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
             (true, true) => prompt::BY_PHRASE,
             (true, false) => "",
         };
-        let before = format!("{}{}{}{before}", if plain { earlier.as_str() } else { "" }, prompt::NOT_KEPT, if plans.is_some() { prompt::PLANS_KEPT } else { "" });
+        let before = format!("{}{}{}{before}", if plain { earlier.as_str() } else { "" }, if *facts_are_kept { "" } else { prompt::NOT_KEPT }, if plans.is_some() { prompt::PLANS_KEPT } else { "" });
+        let known_facts: &[Fact] = facts;
+        let facts_told: Vec<String> = fact::fitting(known_facts, request, today).into_iter().map(fact::as_told).collect();
+        let his = keeper::facts_as_his(known_facts);
         // one judge and one way to the web for the request; only a fresh mind is asked for again at each part
         let judge = minds.judge.as_deref_mut().filter(|_| is_called);
         let web = minds.web.clone();
@@ -602,7 +711,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
         // only Claude has shown that it can judge, so the owner decides himself; a part asks on the card of the job
         let owner = plain.then_some(ask);
         let task = Task {
-            request, words, plans: plans.as_deref_mut().unwrap_or(&mut nowhere), layouts: &mut layouts, facts: Vec::new(), is_called, before: before.to_owned(), way: String::new(), atlas: &Atlas::default(), told: &mut heard, his: Vec::new(), is_following: plain && *is_following,
+            request, words, plans: plans.as_deref_mut().unwrap_or(&mut nowhere), layouts: &mut layouts, facts: facts_told, is_called, before: before.to_owned(), way: String::new(), atlas: &Atlas::default(), told: &mut heard, his, is_following: plain && *is_following,
             known,
             limits: Limits { may_change: proof.is_none(), apps: None },
             consent: Consent { mode: effective, judge, owner },
@@ -612,13 +721,16 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
         let mut asked = Asked { question: None, at: Duration::ZERO };
         let mut open_order: Option<(String, OrderReply)> = None;
         let thoughts = Cell::new(0);
-        let outcome = {
+        let went = {
             let work = async {
                 if plain && device.is_locked().await? {
-                    return Ok(Outcome::Failed(LOCKED.into()));
+                    return Ok((Outcome::Failed(LOCKED.into()), None));
                 }
                 match proof {
-                    Some(proof) => Agent::prove(&mut device, brain, catalog, task, proof, &notify).await.map(|report| report.outcome),
+                    Some(proof) => Agent::prove(&mut device, brain, catalog, task, proof, &notify).await.map(|report| {
+                        let outcome = report.outcome.clone();
+                        (outcome, Some(report))
+                    }),
                     None => {
                         // the page he looks at while he speaks is for the request itself, never for a part of a job
                         let start = match page.filter(|_| plain).and_then(|seen| Some((seen, seen.page(words)?))) {
@@ -630,7 +742,8 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
                         };
                         Agent::run(&mut device, brain, catalog, task, start, &notify).await.map(|report| {
                             thoughts.set(report.thoughts);
-                            report.outcome
+                            let outcome = report.outcome.clone();
+                            (outcome, Some(report))
                         })
                     }
                 }
@@ -664,10 +777,15 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
                         Some(FromApp::Consent { about, is_given }) => {
                             // the phone may have slept since, and the clock is looked at only now
                             let is_late = asked.is_late(clock);
-                            if let Some(question) = asked.question.take_if(|question| question.inquiry.id() == about)
-                                && (is_late || question.answer(is_given).is_err())
-                            {
-                                tell(ToApp::Expired { about });
+                            if let Some(question) = asked.question.take_if(|question| question.inquiry.id() == about) {
+                                if is_late {
+                                    tell(ToApp::Expired { about });
+                                } else {
+                                    match question.answer(is_given) {
+                                        Ok(person) => approved.extend(person),
+                                        Err(about) => tell(ToApp::Expired { about }),
+                                    }
+                                }
                             }
                         }
                         Some(FromApp::Stop { id: stop_id }) if stop_id == id || stop_id == request_id => {
@@ -687,7 +805,12 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
             (number, op) = pump.next() => tell(ToApp::Bridge { id: number, op }),
         }
         *has_thought = thoughts.get() > 0;
-        outcome
+        let (outcome, report) = match went {
+            Ok(went) => went,
+            Err(error) => return Err(error),
+        };
+        *recorded = report;
+        Ok(outcome)
     }
 
     /// Shows the open card, or the job that is at hand, as the lines the app already knows.

@@ -161,7 +161,7 @@ fn a_request_that_is_being_done_does_not_keep_it_away() {
     assert!(open(&folder.0));
     // whoever thinks takes the question and never answers
     let model = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
-    let request = json!({ "id": "a1", "words": "Bu sayfada ne yazıyor", "is_called": true, "by_phrase": false, "mode": "smart", "local_time": jiff::Zoned::now().datetime(),
+    let request = json!({ "id": "a1", "words": "Bu sayfada ne yazıyor", "is_called": true, "by_phrase": false, "mode": "smart", "local_time": freefall::clock::now(),
         "rehearsed_model": format!("http://{}/v1", model.local_addr().expect("an address")), "apps": [] });
     let (request, (told, lines)) = (CString::new(request.to_string()).expect("no zero"), channel::<String>());
     let told = Box::leak(Box::new(told));
