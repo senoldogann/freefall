@@ -48,7 +48,7 @@ public struct ButtonsScreen: View {
     }
 }
 
-/// The owner is asked for the camera here and nowhere else.
+/// Camera permission for the hardware button.
 private struct CameraAccess: View {
     let answer: PermissionState.Answer
     let allow: () -> Void

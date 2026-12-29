@@ -72,6 +72,12 @@ struct Request {
     before: Option<Before>,
     /// He answers the card of a job that rests; `id` and `words` are those of the job then.
     answer: Option<Given>,
+    attachment: Option<Attachment>,
+}
+
+#[derive(serde::Deserialize)]
+struct Attachment {
+    pictures: Vec<String>,
 }
 
 #[derive(serde::Deserialize)]
@@ -231,7 +237,7 @@ fn mind(request: &Request, task: &str, catalog: &Catalog, habits: &[Habit]) -> O
         return None;
     }
     // a plan that he starts is not what they were just talking about
-    if request.plan.is_some() {
+    if request.plan.is_some() || request.attachment.is_some() {
         thinkers::forget_talk();
     }
     if let Some((mind, thinkers)) = request.thinker.as_ref().and_then(|choice| Thinkers::who_heard(choice, clock())) {
@@ -240,15 +246,18 @@ fn mind(request: &Request, task: &str, catalog: &Catalog, habits: &[Habit]) -> O
     }
     if let Some(thinkers) = request.thinker.as_ref().and_then(Thinkers::new) {
         let teacher = thinkers.thinker();
-        return Some(Thinking { mind: thinkers.mind(), thinkers: Some(thinkers), is_following: false, teacher: Some(teacher) });
+        let mind = if request.attachment.is_some() { thinkers.reader() } else { thinkers.mind() };
+        return Some(Thinking { mind, thinkers: Some(thinkers), is_following: false, teacher: Some(teacher) });
     }
     let (brain, teacher) = match &request.rehearsed_model {
         Some(address) if is_here(address) => {
             let endpoint = Endpoint { base: address.clone(), key: None, model: "rehearsed".into(), effort: None };
             let thinker = Thinker::Other(endpoint);
-            (Some(Brain::start(&thinker, &prompt::SYSTEM)), Some(thinker))
+            let instructions = if request.attachment.is_some() { prompt::INSPECT } else { &prompt::SYSTEM };
+            (Some(Brain::start(&thinker, instructions)), Some(thinker))
         }
         Some(_) => (None, None),
+        None if request.attachment.is_some() => return None,
         None => {
             let before = request.before.as_ref().filter(|_| request.plan.is_none()).map(|before| (before.words.as_str(), before.answer.as_str()));
             let known = request.is_called && here::known_with(habits, task, request.mode, catalog, before).is_some();
@@ -608,6 +617,11 @@ fn not_due(listener: Listener) -> bool {
 }
 
 fn begin(request: Request, listener: Listener) -> bool {
+    if let Some(attachment) = &request.attachment
+        && (request.plan.is_some() || request.answer.is_some() || !(1..=4).contains(&attachment.pictures.len()) || attachment.pictures.iter().any(String::is_empty))
+    {
+        return false;
+    }
     if !freefall::clock::shows(request.local_time) {
         warn!("the clock of the app is in no time zone");
         return false;
@@ -691,6 +705,24 @@ fn begin(request: Request, listener: Listener) -> bool {
         let mut heard = None;
         let carried = catch_unwind(AssertUnwindSafe(|| {
             Some(thinkers::runtime()?.block_on(async {
+                if let Some(attachment) = request.attachment {
+                    let Some(reader) = brain.take() else { return here::inspected(Err(freefall::brain::BrainError::Silent)) };
+                    let question = prompt::inspection(&request.words);
+                    let answer = reader.inspect(&question, attachment.pictures);
+                    tokio::pin!(answer);
+                    loop {
+                        tokio::select! {
+                            biased;
+                            message = incoming.recv() => match message {
+                                Some(FromApp::Stop { id }) if id == request.id => break,
+                                None => break,
+                                _ => continue,
+                            },
+                            result = &mut answer => return here::inspected(result),
+                        }
+                    }
+                    return here::Carried { last: ToApp::Failed { text: "Durdurdum.".into() }, finished: None };
+                }
                 let (outgoing, mut lines) = mpsc::unbounded_channel();
                 let started = plans.started.as_ref().map(|(_, started)| started);
                 let words = started.map_or(request.words.as_str(), |started| &started.words);
@@ -1140,6 +1172,32 @@ mod tests {
         assert!(lines.recv_timeout(Duration::from_millis(300)).is_err(), "the last line is the last one");
         assert!(!hear(r#"{"type":"stop","id":"a1"}"#), "it is over");
         let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn attachments_reach_only_the_chosen_model_even_for_known_words() {
+        let _serial = one_at_a_time();
+        let folder = temp_folder();
+        assert!(open_book(&folder, &[7u8; 32]));
+        let asked = std::sync::Arc::<Mutex<Vec<String>>>::default();
+        let base = model_that_keeps("Bir deneme.", asked.clone());
+        let mut question: Value = serde_json::from_str(&task("photo", "Telefonu kilitle", Some(&base))).expect("request");
+        question["attachment"] = serde_json::json!({"pictures":["/9gB", "/9gC"]});
+        let (last, seen) = run(question.to_string(), |line| {
+            if line["type"] == "bridge" {
+                let reply = serde_json::json!({ "type":"bridge_result", "id":line["id"], "reply":{"kind":"error","text":"closed"} });
+                hear(&reply.to_string());
+            }
+        });
+        assert_eq!(last["type"], "answer");
+        assert_eq!(last["text"], "Bir deneme.");
+        assert!(seen.iter().all(|line| line["type"] != "bridge" && line["type"] != "order"));
+        let calls = asked.lock().expect("calls");
+        assert_eq!(calls.len(), 1);
+        assert!(calls[0].contains("Telefonu kilitle") && calls[0].matches("image_url").count() == 4);
+        assert!(calls[0].contains("/9gB") && calls[0].contains("/9gC"));
+        assert!(!folder.join("jobs.sealed").exists());
+        std::fs::remove_dir_all(folder).expect("removed");
     }
 
     /// On an iPhone the engine takes UTC for the time of its owner, and refused every request (2026-12-29).

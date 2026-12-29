@@ -80,6 +80,13 @@ final class Here {
         let plan: KeptPlans.Time?
         let before: Before?
         let answer: Errand.Given?
+        let attachment: Attachment?
+
+        @concurrent func encoded() async throws -> String {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .withoutEscapingSlashes
+            return String(decoding: try encoder.encode(self), as: UTF8.self)
+        }
     }
 
     /// What he said last and what he heard.
@@ -104,26 +111,40 @@ final class Here {
 
     private func start(_ errand: Errand, _ id: String, _ mode: TrustMode) async -> Beginning {
         guard isAlone() else { return .notAlone }
-        guard isReady(), let apps = await apps() else { return .notReady }
+        let catalog: String
+        if errand.attachment == nil {
+            guard isReady(), let apps = await apps() else { return .notReady }
+            catalog = apps
+        } else { catalog = "[]" }
         // the page that is just being read, or the app that is just being opened, is the one he speaks about
         await hands?.value
         // all of it may have changed meanwhile
         guard request == id else { return .takenBack }
         guard isAlone() else { return .notAlone }
-        guard isReady() else { return .notReady }
+        guard errand.attachment != nil || isReady() else { return .notReady }
         let wish = Request(
             id: id, words: errand.text, is_called: errand.isCalled, by_phrase: errand.byPhrase, mode: mode,
             local_time: WireSettings.local(.now), rehearsed_model: rehearsedModel,
             // a made-up model answers for nothing, and then no key is touched
             thinker: rehearsedModel == nil ? thinker() : nil,
-            plan: errand.plan, before: wasPlan ? nil : justNow(), answer: errand.answer
+            plan: errand.plan, before: wasPlan || errand.attachment != nil ? nil : justNow(), answer: errand.answer, attachment: errand.attachment
         )
-        guard let head = (try? JSONEncoder().encode(wish)).map({ String(decoding: $0, as: UTF8.self) }), head.hasSuffix("}") else { return .beyondIt }
+        let head: String
+        do {
+            if errand.attachment != nil {
+                head = try await wish.encoded()
+                guard request == id else { return .takenBack }
+                guard isAlone() else { return .notAlone }
+            } else {
+                head = String(decoding: try JSONEncoder().encode(wish), as: UTF8.self)
+            }
+        } catch { return .beyondIt }
+        guard head.hasSuffix("}") else { return .beyondIt }
         openBook()
-        let seen = seenPage
+        let seen = errand.attachment == nil ? seenPage : ""
         let (lines, told) = AsyncStream<String>.makeStream()
         let context = Unmanaged.passRetained(Told(told))
-        guard freefall_here_begin(String(head.dropLast()) + #","apps":\#(apps)\#(seen)}"#, tell, context.toOpaque()) else {
+        guard freefall_here_begin(String(head.dropLast()) + #","apps":\#(catalog)\#(seen)}"#, tell, context.toOpaque()) else {
             context.release()
             return .beyondIt
         }

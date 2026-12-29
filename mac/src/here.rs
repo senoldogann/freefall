@@ -498,6 +498,17 @@ fn told(outcome: Result<Outcome, AgentError>) -> ToApp {
     }
 }
 
+/// The attachment and its answer belong to no job, conversation or lesson.
+pub fn inspected(result: Result<String, BrainError>) -> Carried {
+    let last = match result {
+        Ok(text) if !text.trim().is_empty() => ToApp::Answer { text },
+        Ok(_) => ToApp::Failed { text: "Ek hakkında yanıt alamadım.".into() },
+        Err(BrainError::Unseen) => ToApp::Failed { text: "Seçtiğin model görselleri göremiyor, Beyin sayfasından başka bir model seç.".into() },
+        Err(error) => ToApp::Failed { text: silent(&error) },
+    };
+    Carried { last, finished: None }
+}
+
 fn silent(error: &BrainError) -> String {
     let words = match error.trouble() {
         Trouble::Absent => "Bunun için düşünmem gerekiyor. Ayarlar'da Beyin sayfasından anahtarına bak.",

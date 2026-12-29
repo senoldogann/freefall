@@ -173,9 +173,8 @@ impl Chat {
         let Some((purse, provider)) = &self.purse else { return Ok(None) };
         // no token is shorter than a byte, and a picture is told in tokens and not in its letters
         let letters = |message: &Value| message["content"].as_str().or_else(|| message["content"][0]["text"].as_str()).map_or(0, str::len) as u64;
-        // the last picture goes along with every question after it
-        let has_picture = self.messages.iter().any(|message| message["content"][1].is_object());
-        let size = self.messages.iter().map(letters).sum::<u64>() + self.form.as_ref().map_or(0, |form| form.to_string().len() as u64) + if has_picture { PICTURE } else { 0 };
+        let pictures: usize = self.messages.iter().filter_map(|message| message["content"].as_array()).map(|parts| parts.len().saturating_sub(1)).sum();
+        let size = self.messages.iter().map(letters).sum::<u64>() + self.form.as_ref().map_or(0, |form| form.to_string().len() as u64) + PICTURE * pictures as u64;
         let held = purse.hold(price::UNKNOWN.question(size), price::UNKNOWN.answer(size), LEAST_ANSWER, self.endpoint.effort.unwrap_or(Effort::Low).room(LONGEST_ANSWER))?;
         body["stream_options"] = json!({ "include_usage": true });
         // OpenAI counts into it what it thinks before the answer (developers.openai.com, api/reference/resources/chat, read 2026-12-28) and refuses the older name with
@@ -203,10 +202,26 @@ impl Chat {
     /// Only sends the question off. Whoever waited here until the server began to answer would not hear meanwhile that the owner goes
     /// on speaking. What went wrong is told by `next_line`.
     pub fn ask(&mut self, message: &str, picture: Option<&[u8]>) {
-        let mut body = self.question(message, picture);
+        let body = self.question(message, picture);
+        self.begin(body, Vision::Optional);
+    }
+
+    #[cfg(feature = "direct")]
+    pub(super) fn inspect(&mut self, message: &str, pictures: Vec<String>) -> Result<(), BrainError> {
+        if is_blind(&self.endpoint) {
+            return Err(BrainError::Unseen);
+        }
+        let mut parts = vec![json!({ "type": "text", "text": message })];
+        parts.extend(pictures.into_iter().map(image));
+        let body = self.body(Value::Array(parts));
+        self.begin(body, Vision::Required);
+        Ok(())
+    }
+
+    fn begin(&mut self, mut body: Value, vision: Vision) {
         let held = self.hold(&mut body);
         let (client, endpoint) = (self.client.clone(), self.endpoint.clone());
-        let asked = Asked(tokio::spawn(async move { send(client, endpoint, body, held?).await }));
+        let asked = Asked(tokio::spawn(async move { send(client, endpoint, body, held?, vision).await }));
         self.answer = Some(Answer { asked: Some(asked), response: None, raw: Vec::new(), pending: String::new(), all: String::new(), is_over: false, held: None, #[cfg(feature = "direct")] told: None, #[cfg(feature = "direct")] is_rest: false });
     }
 
@@ -222,12 +237,13 @@ impl Chat {
             None => json!(message),
             Some(jpeg) => {
                 self.forget_old_pictures(GONE);
-                json!([
-                    { "type": "text", "text": message },
-                    { "type": "image_url", "image_url": { "url": format!("data:image/jpeg;base64,{}", BASE64.encode(jpeg)) } }
-                ])
+                Value::Array(vec![json!({ "type": "text", "text": message }), image(BASE64.encode(jpeg))])
             }
         };
+        self.body(content)
+    }
+
+    fn body(&mut self, content: Value) -> Value {
         self.messages.push(json!({ "role": "user", "content": content }));
         let mut body = json!({ "model": self.endpoint.model, "messages": self.messages, "stream": true });
         if let Some(effort) = self.endpoint.effort.filter(|_| !dislikers().contains(&(self.endpoint.base.clone(), self.endpoint.model.clone()))) {
@@ -462,7 +478,17 @@ impl Tries {
     }
 }
 
-async fn send(client: Client, endpoint: Endpoint, mut body: Value, held: Option<Held>) -> Result<Begun, BrainError> {
+fn image(jpeg: String) -> Value {
+    json!({ "type": "image_url", "image_url": { "url": format!("data:image/jpeg;base64,{jpeg}") } })
+}
+
+enum Vision {
+    Optional,
+    #[cfg(feature = "direct")]
+    Required,
+}
+
+async fn send(client: Client, endpoint: Endpoint, mut body: Value, held: Option<Held>, vision: Vision) -> Result<Begun, BrainError> {
     let mut pauses = PAUSES.iter();
     let mut held = Tries::new(held);
     loop {
@@ -484,7 +510,14 @@ async fn send(client: Client, endpoint: Endpoint, mut body: Value, held: Option<
                     && body["messages"].as_array_mut().is_some_and(|messages| without_pictures(messages, UNSEEN))
                 {
                     blind().insert((endpoint.base.clone(), endpoint.model.clone()));
-                    continue;
+                    match vision {
+                        Vision::Optional => continue,
+                        #[cfg(feature = "direct")]
+                        Vision::Required => {
+                            held.lost(false);
+                            return Err(BrainError::Unseen);
+                        }
+                    }
                 }
                 let may_pass = error.trouble().may_pass();
                 (error, may_pass, false)
@@ -545,7 +578,9 @@ async fn refusal(response: Response) -> BrainError {
     // whoever refuses a key likes to repeat it; the body is read for its documented fields and kept out of the log
     let body = tokio::time::timeout(TIME_TO_EXPLAIN, response.text()).await.map(Result::unwrap_or_default).unwrap_or_default();
     let trouble = provider::refusal(status, &body, retry_after);
-    let body = if [401, 403].contains(&status) { String::new() } else { body.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(400).collect() };
+    // A provider can quote any part of the question. Keep only the two hints used for retries.
+    let lower = body.to_lowercase();
+    let body = ["reasoning", "image"].into_iter().filter(|hint| lower.contains(hint)).collect::<Vec<_>>().join(" ");
     BrainError::Status { status, body, trouble }
 }
 
@@ -781,6 +816,20 @@ mod tests {
         let pictures: Vec<bool> = asked.iter().map(|body| body.contains("image_url")).collect();
         assert_eq!(pictures, [true, false, false], "it is found out once");
         assert!(asked[1].contains(UNSEEN) && asked[2].contains(UNSEEN) && asked[0].contains(r#""reasoning_effort":"high""#));
+    }
+
+    #[cfg(feature = "direct")]
+    #[tokio::test]
+    async fn an_attachment_is_never_retried_without_its_pictures() {
+        let words = "No endpoints found that support image input: private-echo";
+        let refused = format!("HTTP/1.1 404 Not Found\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{words}", words.len());
+        let (base, asked) = server(vec![refused]).await;
+        let endpoint = Endpoint { base, key: None, model: "text".into(), effort: None };
+        let mut chat = Chat::new(endpoint, "rules", None).expect("a chat");
+        chat.inspect("read", vec!["/9gB".into()]).expect("first try");
+        assert!(matches!(chat.whole().await, Err(BrainError::Unseen)));
+        assert!(matches!(chat.inspect("read", vec!["/9gC".into()]), Err(BrainError::Unseen)));
+        assert_eq!(asked.await.expect("asked").len(), 1);
     }
 
     /// The form is that of openrouter.ai/api/v1/models, read 2026-12-29.

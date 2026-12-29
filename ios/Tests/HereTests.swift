@@ -49,6 +49,25 @@ struct HereTests {
         }
     }
 
+    @Test("an attachment bypasses local answers and stays out of history and the Mac")
+    func attachments() async throws {
+        let hands = Hands(), model = try RehearsedModel(says: ["Deneme yanıtı."], after: .zero)
+        defer { model.end() }
+        let address = try #require(await model.address())
+        try await with(hands, model: address) {
+            let past = assistant.past
+            let attachment = Attachment(pictures: [Data([255, 216, 1])])
+            assistant.ask("Saat kaç", with: attachment)
+            try await wait(for: "an answer") { !assistant.phase.isBusy && assistant.here.request == nil }
+            #expect(assistant.status == "Deneme yanıtı." && assistant.past == past)
+            assistant.here.isAlone = { false }
+            assistant.ask("Saat kaç", with: attachment)
+            try await wait(for: "a refusal") { !assistant.phase.isBusy }
+            #expect(assistant.status == Assistant.needsPhone && assistant.past == past)
+            #expect(model.questions == 1 && hands.asked.isEmpty)
+        }
+    }
+
     @Test("what needs no thought is done without a Mac")
     func known() async throws {
         let hands = Hands()

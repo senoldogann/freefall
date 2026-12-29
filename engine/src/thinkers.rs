@@ -215,6 +215,17 @@ impl Watched {
         Self { brain, whose: None }
     }
 
+    pub async fn inspect(self, question: &str, pictures: Vec<String>) -> Result<String, BrainError> {
+        let answer = self.brain.inspect(question, pictures).await;
+        if let Some(whose) = self.whose {
+            match &answer {
+                Ok(_) => remember(&whose, None),
+                Err(error) => if let Some(why) = told(error) { remember(&whose, why) },
+            }
+        }
+        answer
+    }
+
     fn note(&self, went: Option<Option<Why>>) {
         if let Some((whose, why)) = self.whose.as_ref().zip(went) {
             remember(whose, why);
@@ -309,6 +320,10 @@ impl Thinkers {
     }
 
     /// A talk of its own each time, out of the same purse.
+    pub fn reader(&self) -> Watched {
+        self.watched(Brain::start(&self.thinker, prompt::INSPECT))
+    }
+
     pub fn mind(&self) -> Watched {
         self.watched(Brain::start(&self.thinker, &prompt::SYSTEM))
     }

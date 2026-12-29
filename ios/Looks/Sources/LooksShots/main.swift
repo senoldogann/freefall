@@ -7,6 +7,7 @@ import SwiftUI
 //
 // usage: swift run LooksShots [look...]
 //        swift run LooksShots pages [page...] [look...]
+//        swift run LooksShots attachments
 //        swift run LooksShots emblems     the thing of every 2027 look alone, for tools/looks/icons.py
 //
 // The second one takes pictures of the pages of the settings only, which the first one takes along, too: `pages/<page>-light.png`,
@@ -19,6 +20,27 @@ import SwiftUI
 // `job.png` and `job-asking.png` with the steps of a longer request, `motion-*.png` with the stage from loud to quiet and step by step, and `island.png`.
 
 private let started = ContinuousClock.now
+if CommandLine.arguments.dropFirst().first == "attachments" {
+    try Fonts.register()
+    let camera = try Camera()
+    let folder = URL.homeDirectory.appending(path: "Library/Caches/freefall/looks-work/attachments")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let taste = Taste(look: Look.altimeter.id, family: nil, size: .system)
+    let sample = try camera.photograph(Emblem(look: .glacier, phase: .listening, level: 0.6), size: CGSize(width: 120, height: 120), scale: 1, isDark: true)
+    guard let jpeg = NSBitmapImageRep(cgImage: sample).representation(using: .jpeg, properties: [:]) else { throw NoStage(look: taste.look) }
+    var album = Album()
+    for name in ["empty", "photo", "file", "menu"] {
+        var state = Samples.used
+        if name == "photo" { state.tray.items = [.photo(jpeg)] }
+        if name == "file" { state.tray.items = [.file("Yürüyüş rotası.pdf")] }
+        if name == "menu" { state.tray.mode = .choosing }
+        for scheme in [ColorScheme.light, .dark] {
+            album.add(try screen(state, taste, .large, scheme, .usual, camera), folder.appending(path: "\(name)-\(scheme).png"))
+        }
+    }
+    try await album.write()
+    exit(0)
+}
 if CommandLine.arguments.dropFirst().first == "emblems" {
     try drawEmblems()
     exit(0)

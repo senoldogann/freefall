@@ -37,7 +37,7 @@ struct ButtonsPage: View {
     }
 }
 
-/// Only an app that may use the camera can be chosen for Camera Control. Freefall never opens it.
+/// Only an app that may use the camera can be chosen for Camera Control.
 private enum CameraPermission {
     static var answer: PermissionState.Answer {
         switch AVCaptureDevice.authorizationStatus(for: .video) {

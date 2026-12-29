@@ -140,6 +140,7 @@ struct Errand: Equatable {
     /// The plan of this phone that he has started.
     let plan: KeptPlans.Time?
     let answer: Given?
+    var attachment: Attachment?
 
     /// What he has just said.
     init(text: String, isCalled: Bool, byPhrase: Bool) {

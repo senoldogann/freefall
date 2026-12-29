@@ -262,6 +262,7 @@ final class Assistant {
                     // iOS may have started the app before anybody had unlocked the phone, and until then the Keychain says nothing
                     if !isLocked { self?.mind.look() }
                     // whoever finds the locked phone must not agree to what its owner was asked
+                    if isLocked, let self, self.errand?.attachment != nil { self.stop() }
                     if isLocked, let self, self.isAskedHere, self.phase == .asking { self.answer(false) }
                     self?.link.send(.note("iOS says that it is \(isLocked ? "about to be locked" : "open"), its lock state is \(LockState.raw.map(String.init) ?? "not told")"))
                     self?.ownWayChanged()
@@ -589,7 +590,11 @@ final class Assistant {
         begin(Errand(text: task, plan: time), saying: task)
     }
 
-    func ask(_ request: String) {
+    static let needsPhone = "Ekler yalnızca Mac olmadan çalışırken kullanılabilir."
+
+    func ask(_ request: String) { ask(request, with: nil) }
+
+    func ask(_ request: String, with attachment: Attachment?) {
         let request = request.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !request.isEmpty, !phase.isBusy else { return }
         turnToOwner()
@@ -597,7 +602,14 @@ final class Assistant {
         ear.release()
         mouth.holdBreath()
         heard = request
-        hearing = Task { handOver() }
+        guard let attachment else {
+            hearing = Task { handOver() }
+            return
+        }
+        steps = 0
+        var question = Errand(text: request, isCalled: true, byPhrase: false)
+        question.attachment = attachment
+        begin(question, saying: "Eki inceliyorum")
     }
 
     /// Lets a voice say who it is, for whoever is choosing one, and returns when it is silent again.
@@ -1114,7 +1126,10 @@ final class Assistant {
         (self.errand, wasSent, wasTaken, lostAt) = (errand, false, false, nil)
         mouth.holdBreath()
         show(.working, status)
-        if alone.isOn || here.isAlone() { doHere(errand) } else if link.isConnected { hand(errand) } else { waitForMac() }
+        if alone.isOn || here.isAlone() { doHere(errand) }
+        else if errand.attachment != nil { finish(.failed, Self.needsPhone) }
+        else if link.isConnected { hand(errand) }
+        else { waitForMac() }
     }
 
     /// So many seconds he may still be speaking of what he has just heard, as on the Mac (`MEMORY` in mac/src/serve/talk.rs).
@@ -1134,6 +1149,7 @@ final class Assistant {
                 if ContinuousClock.now - start > .seconds(1), status == errand.text { show(.working, "Öncekini bitiriyorum") }
             }
             guard !Task.isCancelled, self.errand == errand else { return }
+            if errand.attachment != nil, isLocked { return finish(.failed, "Telefon kilitli. Kilidini açıp yeniden dene.") }
             let beginning = await here.begin(errand, mode: mode)
             guard self.errand == errand else {
                 // he has asked for something else meanwhile
@@ -1155,6 +1171,8 @@ final class Assistant {
     /// Why a request was not begun here. A Mac may have it if there is one.
     private func sayWhyNot(_ beginning: Here.Beginning, _ errand: Errand) {
         switch beginning {
+        case .notAlone where errand.attachment != nil: finish(.failed, Self.needsPhone)
+        case .beyondIt where errand.attachment != nil: finish(.failed, (mind.canThink ? Alone.Lack.beginning : .thought).text)
         case .notAlone where alone.isOn: finish(.failed, Alone.Lack.macStillThere.text)
         // a Mac was paired in this moment. Nothing was done yet, so it may have it
         case .notAlone: if link.isConnected { hand(errand) } else { waitForMac() }
@@ -1172,6 +1190,7 @@ final class Assistant {
     }
 
     private func hand(_ errand: Errand) {
+        guard errand.attachment == nil else { return finish(.failed, Self.needsPhone) }
         wasSent = true
         link.send(.task(errand))
         watching?.cancel()
@@ -1333,7 +1352,7 @@ final class Assistant {
             if phase == .listening { link.send(.listening) }
         }
         // no request waits for one that is not wanted
-        if alone.isOn { return }
+        if alone.isOn || errand?.attachment != nil { return }
         job?.need = nil
         // what the phone does or asks by itself has no need of the Mac, even while a job of the Mac is under way
         guard here.request == nil, phase == .working || phase == .asking, errand != nil || shownJob != nil else { return }
@@ -1543,8 +1562,16 @@ final class Assistant {
     /// `kept` is what the list of past requests says about it once the app has been gone.
     private func finish(_ result: Phase, _ text: String, kept: String) {
         guard phase == .working || phase == .asking else { return }
+        let isPrivate = errand?.attachment != nil
         errand = nil
         waiting?.cancel()
+        if isPrivate {
+            phase = result
+            status = text
+            island.end(after: .zero)
+            mouth.breatheOut()
+            return
+        }
         show(result, text)
         remember(heard, text, kept: kept, result == .landed)
         // an answer that is being said once more would close the loudspeaker under this one

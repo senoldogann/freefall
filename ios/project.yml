@@ -46,7 +46,7 @@ targets:
         UIBackgroundModes: [audio, location]
         NSSupportsLiveActivities: true
         NSMicrophoneUsageDescription: Ne yapmasını istediğini duymak için. Ses telefonda yazıya çevrilir, kaydedilmez. Yazısı Mac'ine ve gerekirse seçtiğin yapay zekâya gider.
-        NSCameraUsageDescription: &camera Kamera Denetimi düğmesiyle dinleyebilmem için iOS bu izni istiyor. Kamerayı hiç açmam.
+        NSCameraUsageDescription: &camera Fotoğraf çekip isteğine ekleyebilmen ve Kamera Denetimi düğmesiyle beni çağırabilmen için. Eklediğin fotoğraf seçtiğin yapay zekâya gider.
         NSSpeechRecognitionUsageDescription: Söylediğini telefonda yazıya çevirmek için.
         NSAlarmKitUsageDescription: "\"Yarın yediye alarm kur\" dediğinde alarmı hemen kurmak için."
         NSCalendarsFullAccessUsageDescription: Randevularını hemen eklemek ve sorduğunda okumak için. Okunanlar Mac'ine ve gerekirse seçtiğin yapay zekâya gider.
