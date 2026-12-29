@@ -17,6 +17,7 @@ mod write;
 
 use std::collections::HashSet;
 use std::time::Duration;
+use crate::language::{Both, Language, both};
 
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::Instant;
@@ -437,7 +438,7 @@ pub async fn scan_panel(phone: &impl Device, owner: &str, panel: Place) -> Resul
     if app? == HOME_SCREEN {
         return read(phone, owner, &Screen::default()).await.map(Some);
     }
-    let (name, (columns, rows)) = if panel == Place::Controls { ("Denetim Merkezi", CONTROLS) } else { ("Bildirimler", LIST) };
+    let (name, (columns, rows)) = if panel == Place::Controls { (both("Denetim Merkezi", "Control Center"), CONTROLS) } else { (both("Bildirimler", "Notifications"), LIST) };
     let elements = ax::scan(phone.eyes(), below.frame, columns, rows).await?;
     let is_of_ios = |element: &&Element| element.object.pid != root.pid;
     if !elements.iter().any(|element| is_of_ios(&element)) {
@@ -445,7 +446,7 @@ pub async fn scan_panel(phone: &impl Device, owner: &str, panel: Place) -> Resul
     }
     let elements = std::iter::once(below).chain(elements.iter().filter(is_of_ios).cloned()).collect();
     let conceal::Concealed { elements, has_secret, has_masked_number } = phone.conceal(elements, conceal::asks_for_code(owner));
-    Ok(Some(Screen { bundle_id: HOME_SCREEN.into(), has_secret, has_masked_number, ..screen::encode(name, &elements) }))
+    Ok(Some(Screen { bundle_id: HOME_SCREEN.into(), has_secret, has_masked_number, ..screen::encode(name.now(), &elements) }))
 }
 
 /// The map of the app a request names, or else of the one on the screen, if this conversation has not heard it yet, and which it has
@@ -465,7 +466,7 @@ pub fn first_message(request: &str, is_following: bool, catalog: &Catalog, plans
     let view = shown.as_deref().map_or(View::Nothing, View::Screen);
     let around = prompt::Surroundings { now: &now, plans: plans.all(), facts, before, maps, view };
     let (apps, links) = if shown.is_some() { (catalog.names(), catalog.links()) } else { (Vec::new(), Vec::new()) };
-    if is_following { prompt::following(request, &around) } else { prompt::opening(request, "Turkish", &apps, &links, &around) }
+    if is_following { prompt::following(request, &around) } else { prompt::opening(request, Language::now().name(), &apps, &links, &around) }
 }
 
 /// What was done while the owner was still speaking.
@@ -572,7 +573,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 return Ok(self.report(outcome, thoughts, is_out_of_date));
             }
             if is_last {
-                return Ok(self.report(Outcome::Failed(format!("{thoughts} kez baktım, tamamlayamadım")), thoughts, is_out_of_date));
+                return Ok(self.report(Outcome::Failed(say!("{thoughts} kez baktım, tamamlayamadım", "I looked {thoughts} times and couldn't finish")), thoughts, is_out_of_date));
             }
             self.rest().await?;
             self.survey();
@@ -624,7 +625,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         self.is_unseen = false;
         let mut asked = matches!(lines, Lines::Model(_)).then(Instant::now);
         if asked.is_some() {
-            (self.notify)(Event::Starting { what: "Düşünüyorum".into(), doing: Doing::Thinking });
+            (self.notify)(Event::Starting { what: say!("Düşünüyorum", "Thinking"), doing: Doing::Thinking });
         }
         let mut walk = Walk { results: Vec::new(), end: None, wants_picture: false, does_not_fit: false };
         // what our app said, as long as nothing else came after it
@@ -768,7 +769,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         }
         // somebody who got no yes twice is on a wrong way, or on a page that wants something of him
         if self.denials >= MOST_DENIALS {
-            return Ok(Next::End(Outcome::Failed("Onayın olmadan yapamayacağım bir adıma gelip durdum.".into())));
+            return Ok(Next::End(Outcome::Failed(say!("Onayın olmadan yapamayacağım bir adıma gelip durdum.", "I reached a step I can't take without your yes, so I stopped."))));
         }
         self.task.book.sees(&self.now)?;
         if let Some(next) = self.job_line(&action).await? {
@@ -909,11 +910,11 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
 
 /// What the owner hears of a line for which the app of the phone has nobody yet: it would have to keep a plan or how his home screen was, or search
 /// the internet. It is said before anything is asked, and nothing of it is done.
-fn not_here(action: &Action, has_web: bool, has_plans: bool) -> Option<&'static str> {
+fn not_here(action: &Action, has_web: bool, has_plans: bool) -> Option<Both> {
     match action {
-        Action::Schedule { .. } | Action::Unschedule(_) if !has_plans => Some("Mac olmadan planlarına ulaşamıyorum, planlarına dokunmadım. Mac'i açınca isteğini tekrar söyle."),
-        Action::Deed(Deed { work: Work::Icons(_), .. }) => Some("Ana ekranın eski hâlini Mac olmadan saklayamıyorum, düzenlemedim. Mac'i açınca isteğini tekrar söyle."),
-        Action::Web(_) if !has_web => Some("İnternet arama aracım Mac olmadan yok, isteğini tamamlayamadım. Safari'de aramamı istersen söyle."),
+        Action::Schedule { .. } | Action::Unschedule(_) if !has_plans => Some(both("Mac olmadan planlarına ulaşamıyorum, planlarına dokunmadım. Mac'i açınca isteğini tekrar söyle.", "I can't reach your plans right now, so I didn't touch them. Try again in a moment.")),
+        Action::Deed(Deed { work: Work::Icons(_), .. }) => Some(both("Ana ekranın eski hâlini Mac olmadan saklayamıyorum, düzenlemedim. Mac'i açınca isteğini tekrar söyle.", "I can't keep how your Home Screen was, so I didn't rearrange it. I can only do that together with a Mac.")),
+        Action::Web(_) if !has_web => Some(both("İnternet arama aracım Mac olmadan yok, isteğini tamamlayamadım. Safari'de aramamı istersen söyle.", "I can't search the internet with the AI you chose, so I couldn't finish. I can search in Safari if you like.")),
         _ => None,
     }
 }

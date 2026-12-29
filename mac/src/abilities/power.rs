@@ -3,11 +3,12 @@
 use super::{Ability, Deed, Saying, Work, tell};
 use crate::core::command::Command;
 use crate::core::guard::Risk;
+use crate::language::{Both, both};
 
 pub const LOCK: Ability = Ability {
     verb: "lock",
     manual: &[("lock", "turn the screen off and lock the phone")],
-    read: |rest| rest.is_empty().then(|| tell(Command::Lock, "Kilitleniyor", "Kilitledim.")),
+    read: |rest| rest.is_empty().then(|| tell(Command::Lock, both("Kilitleniyor", "Locking"), both("Kilitledim.", "Locked."))),
     sayings: &[Saying { said: &["Telefonu kilitle", "Telefonumu kilitle", "Ekranı kilitle", "Ekranı kapat", "Kilitle"], lines: &["lock"] }],
     fillers: &["telefonun"],
 };
@@ -25,10 +26,10 @@ pub const POWER: Ability = Ability {
 };
 
 fn power(rest: &str) -> Option<Deed> {
-    let deed = |command: Command, what: &str, doing: &str, done: &str| Deed { work: Work::Tell(command), doing: doing.to_owned(), done: done.to_owned(), risk: Some((Risk::Connection, what.to_owned())) };
+    let deed = |command: Command, what: Both, doing: Both, done: Both| Deed { work: Work::Tell(command), doing: doing.into(), done: done.into(), risk: Some((Risk::Connection, what.into())) };
     Some(match rest {
-        "restart" => deed(Command::Restart, "Telefonu yeniden başlat", "Yeniden başlatılıyor", "Telefonu yeniden başlatıyorum."),
-        "off" => deed(Command::PowerOff, "Telefonu tamamen kapat", "Kapatılıyor", "Telefonu kapatıyorum."),
+        "restart" => deed(Command::Restart, both("Telefonu yeniden başlat", "Restart the phone"), both("Yeniden başlatılıyor", "Restarting"), both("Telefonu yeniden başlatıyorum.", "I'm restarting the phone.")),
+        "off" => deed(Command::PowerOff, both("Telefonu tamamen kapat", "Turn the phone off"), both("Kapatılıyor", "Turning off"), both("Telefonu kapatıyorum.", "I'm turning the phone off.")),
         _ => return None,
     })
 }

@@ -93,9 +93,9 @@ impl Entry {
 
     /// What he agrees to with his face: which entry, where, and all that may be written there.
     pub fn card(&self, place: &str) -> Inquiry {
-        let question = if self.is_login() { format!("{} girişini yapayım mı?", self.name) } else { format!("{} bilgisini yazayım mı?", self.name) };
+        let question = if self.is_login() { say!("{} girişini yapayım mı?", "Sign in with {}?", self.name) } else { say!("{} bilgisini yazayım mı?", "Fill in {}?", self.name) };
         let parts: Vec<&str> = self.parts.iter().map(|part| part.name.as_str()).collect();
-        Inquiry { question, place: place.to_owned(), content: parts.join(", "), yes: "Face ID ile onayla".into(), vault: Some(self.name.clone()) }
+        Inquiry { question, place: place.to_owned(), content: parts.join(", "), yes: say!("Face ID ile onayla", "Confirm with Face ID"), vault: Some(self.name.clone()) }
     }
 }
 

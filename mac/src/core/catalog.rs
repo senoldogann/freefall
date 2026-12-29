@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::{links, words};
+use crate::language::{Both, both};
 
 /// App names are written with capitals inside, such as WhatsApp, but are one word.
 fn fold(name: &str) -> String {
@@ -19,54 +20,54 @@ pub struct App {
 
 /// Apple's apps are listed by their English names, whatever language the phone speaks. Those that are not here are
 /// parts of iOS that nobody opens.
-const APPLE: [(&str, &str); 47] = [
-    ("com.apple.AppStore", "App Store"),
-    ("com.apple.Bridge", "Watch"),
-    ("com.apple.DocumentsApp", "Dosyalar"),
-    ("com.apple.Fitness", "Fitness"),
-    ("com.apple.Health", "Sağlık"),
-    ("com.apple.Home", "Ev"),
-    ("com.apple.Keynote", "Keynote"),
-    ("com.apple.Magnifier", "Büyüteç"),
-    ("com.apple.Maps", "Harita"),
-    ("com.apple.MobileAddressBook", "Kişiler"),
-    ("com.apple.MobileSMS", "Mesajlar"),
-    ("com.apple.MobileStore", "iTunes Store"),
-    ("com.apple.Music", "Müzik"),
-    ("com.apple.Numbers", "Numbers"),
-    ("com.apple.Pages", "Pages"),
-    ("com.apple.Passbook", "Cüzdan"),
-    ("com.apple.Passwords", "Parolalar"),
-    ("com.apple.Preferences", "Ayarlar"),
-    ("com.apple.Preview", "Önizleme"),
-    ("com.apple.TestFlight", "TestFlight"),
-    ("com.apple.Translate", "Çeviri"),
-    ("com.apple.VoiceMemos", "Ses Kayıtları"),
-    ("com.apple.calculator", "Hesap Makinesi"),
-    ("com.apple.camera", "Kamera"),
-    ("com.apple.compass", "Pusula"),
-    ("com.apple.facetime", "FaceTime"),
-    ("com.apple.findmy", "Bul"),
-    ("com.apple.freeform", "Freeform"),
-    ("com.apple.games", "Oyunlar"),
-    ("com.apple.iBooks", "Kitaplar"),
-    ("com.apple.iMovie", "iMovie"),
-    ("com.apple.journal", "Günlük"),
-    ("com.apple.measure", "Ölçüm"),
-    ("com.apple.mobilecal", "Takvim"),
-    ("com.apple.mobilegarageband", "GarageBand"),
-    ("com.apple.mobilemail", "Mail"),
-    ("com.apple.mobilenotes", "Notlar"),
-    ("com.apple.mobilephone", "Telefon"),
-    ("com.apple.mobilesafari", "Safari"),
-    ("com.apple.mobileslideshow", "Fotoğraflar"),
-    ("com.apple.mobiletimer", "Saat"),
-    ("com.apple.podcasts", "Podcast'ler"),
-    ("com.apple.reminders", "Anımsatıcılar"),
-    ("com.apple.shortcuts", "Kestirmeler"),
-    ("com.apple.stocks", "Borsa"),
-    ("com.apple.tips", "İpuçları"),
-    ("com.apple.weather", "Hava Durumu"),
+const APPLE: [(&str, Both); 47] = [
+    ("com.apple.AppStore", both("App Store", "App Store")),
+    ("com.apple.Bridge", both("Watch", "Watch")),
+    ("com.apple.DocumentsApp", both("Dosyalar", "Files")),
+    ("com.apple.Fitness", both("Fitness", "Fitness")),
+    ("com.apple.Health", both("Sağlık", "Health")),
+    ("com.apple.Home", both("Ev", "Home")),
+    ("com.apple.Keynote", both("Keynote", "Keynote")),
+    ("com.apple.Magnifier", both("Büyüteç", "Magnifier")),
+    ("com.apple.Maps", both("Harita", "Maps")),
+    ("com.apple.MobileAddressBook", both("Kişiler", "Contacts")),
+    ("com.apple.MobileSMS", both("Mesajlar", "Messages")),
+    ("com.apple.MobileStore", both("iTunes Store", "iTunes Store")),
+    ("com.apple.Music", both("Müzik", "Music")),
+    ("com.apple.Numbers", both("Numbers", "Numbers")),
+    ("com.apple.Pages", both("Pages", "Pages")),
+    ("com.apple.Passbook", both("Cüzdan", "Wallet")),
+    ("com.apple.Passwords", both("Parolalar", "Passwords")),
+    ("com.apple.Preferences", both("Ayarlar", "Settings")),
+    ("com.apple.Preview", both("Önizleme", "Preview")),
+    ("com.apple.TestFlight", both("TestFlight", "TestFlight")),
+    ("com.apple.Translate", both("Çeviri", "Translate")),
+    ("com.apple.VoiceMemos", both("Ses Kayıtları", "Voice Memos")),
+    ("com.apple.calculator", both("Hesap Makinesi", "Calculator")),
+    ("com.apple.camera", both("Kamera", "Camera")),
+    ("com.apple.compass", both("Pusula", "Compass")),
+    ("com.apple.facetime", both("FaceTime", "FaceTime")),
+    ("com.apple.findmy", both("Bul", "Find My")),
+    ("com.apple.freeform", both("Freeform", "Freeform")),
+    ("com.apple.games", both("Oyunlar", "Games")),
+    ("com.apple.iBooks", both("Kitaplar", "Books")),
+    ("com.apple.iMovie", both("iMovie", "iMovie")),
+    ("com.apple.journal", both("Günlük", "Journal")),
+    ("com.apple.measure", both("Ölçüm", "Measure")),
+    ("com.apple.mobilecal", both("Takvim", "Calendar")),
+    ("com.apple.mobilegarageband", both("GarageBand", "GarageBand")),
+    ("com.apple.mobilemail", both("Mail", "Mail")),
+    ("com.apple.mobilenotes", both("Notlar", "Notes")),
+    ("com.apple.mobilephone", both("Telefon", "Phone")),
+    ("com.apple.mobilesafari", both("Safari", "Safari")),
+    ("com.apple.mobileslideshow", both("Fotoğraflar", "Photos")),
+    ("com.apple.mobiletimer", both("Saat", "Clock")),
+    ("com.apple.podcasts", both("Podcast'ler", "Podcasts")),
+    ("com.apple.reminders", both("Anımsatıcılar", "Reminders")),
+    ("com.apple.shortcuts", both("Kestirmeler", "Shortcuts")),
+    ("com.apple.stocks", both("Borsa", "Stocks")),
+    ("com.apple.tips", both("İpuçları", "Tips")),
+    ("com.apple.weather", both("Hava Durumu", "Weather")),
 ];
 
 const EVERYDAY: [&str; 14] =
@@ -79,7 +80,7 @@ pub struct Catalog {
 
 impl Catalog {
     pub fn new(installed: Vec<App>) -> Self {
-        let known = |app: &App| APPLE.iter().find(|(bundle_id, _)| *bundle_id == app.bundle_id).map(|(_, name)| *name);
+        let known = |app: &App| APPLE.iter().find(|(bundle_id, _)| *bundle_id == app.bundle_id).map(|(_, name)| name.now());
         let apps = installed.into_iter().map(|app| (known(&app), app));
         Self { apps: apps.filter(|(name, app)| name.is_some() || !app.bundle_id.starts_with("com.apple.")).map(|(name, app)| (app, name)).collect() }
     }

@@ -10,6 +10,7 @@ use super::fact::Traces;
 use super::habit::Habit;
 use super::words::fold;
 use super::{conceal, endings, fact, guard, links, usage};
+use crate::language::Language;
 
 use jiff::civil::Date;
 
@@ -20,6 +21,7 @@ pub const LONG: usize = 6;
 const SHARED: usize = 2;
 /// Whoever wants something gone does not want it done as it was made.
 const UNDOING: [&str; 9] = ["sil", "çıkar", "kaldır", "iptal", "vazgeç", "boşalt", "temizle", "bırak", "geri"];
+const UNDOING_IN_ENGLISH: [&str; 14] = ["delete", "deleting", "remove", "removing", "cancel", "canceling", "cancelling", "clear", "empty", "undo", "erase", "drop", "discard", "back"];
 /// A longer row of digits is the number of somebody or something.
 const LONGEST_NUMBER: usize = 4;
 /// What only closes a page that an app shows once, after it was opened.
@@ -109,6 +111,10 @@ pub fn most_like<'a>(ways: &'a [Habit], said: &str, catalog: &Catalog) -> Option
 
 /// Whether he wants something taken away, by the last thing he orders or wants: "sil", "siler misin", "silmek istiyorum".
 fn undoes(said: &str) -> bool {
+    // in English the order stands first or anywhere, and its form never changes
+    if Language::now() == Language::English {
+        return fold(said).split_whitespace().any(|word| UNDOING_IN_ENGLISH.contains(&word));
+    }
     let orders: Vec<String> = UNDOING.iter().flat_map(|order| endings::words(order)).collect();
     let is_wanted = |word: &str, order: &str| word.strip_prefix(order).is_some_and(|ending| WANTED.iter().any(|wanted| ending.starts_with(wanted)));
     endings::words(said).iter().rev().take(LAST_WORDS).any(|word| orders.iter().any(|order| word == order || endings::is_asking_for(word, order) || is_wanted(word, order)))

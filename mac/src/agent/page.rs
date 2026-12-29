@@ -40,7 +40,7 @@ fn contains_page(new: &Screen, old: &Screen) -> bool {
 pub(super) fn value_of(screen: &Screen, name: &str) -> Option<String> {
     let Found::One(item) = screen::find_to_read(name, screen) else { return None };
     if item.role == Role::Switch && ["0", "1"].contains(&item.value.as_str()) {
-        return Some(if item.value == "1" { "Açık" } else { "Kapalı" }.to_owned());
+        return Some(if item.value == "1" { say!("Açık", "On") } else { say!("Kapalı", "Off") });
     }
     if !item.value.is_empty() {
         return Some(item.full_value().to_owned());

@@ -18,6 +18,7 @@ use super::{Ability, Deed, Saying, Trouble, Work};
 use crate::core::action::all_quoted;
 use crate::core::catalog::Catalog;
 use crate::core::endings;
+use crate::language::Language;
 use crate::ports::Device;
 
 const ALL: [&App; 10] = [&settings::SETTINGS, &photos::PHOTOS, &camera::CAMERA, &phone::PHONE, &contacts::CONTACTS, &notes::NOTES, &store::STORE, &fitness::FITNESS, &health::HEALTH, &find_my::FIND_MY];
@@ -30,12 +31,22 @@ pub struct App {
 /// "Kamera ayarları" is written with its second word, because "Kamera" alone is an app.
 struct Page {
     /// First what iOS calls it, then what people do.
-    names: &'static [&'static str],
+    turkish: &'static [&'static str],
+    english: &'static [&'static str],
     link: &'static str,
 }
 
-const fn page(names: &'static [&'static str], link: &'static str) -> Page {
-    Page { names, link }
+const fn page(turkish: &'static [&'static str], english: &'static [&'static str], link: &'static str) -> Page {
+    Page { turkish, english, link }
+}
+
+impl Page {
+    fn names(&self) -> &'static [&'static str] {
+        match Language::now() {
+            Language::Turkish => self.turkish,
+            Language::English => self.english,
+        }
+    }
 }
 
 pub const PAGE: Ability = Ability {
@@ -46,8 +57,8 @@ pub const PAGE: Ability = Ability {
     )],
     read: |rest| match &all_quoted(rest)[..] {
         [name] => {
-            let title = find(name).map_or(name.as_str(), |(_, page)| page.names[0]);
-            Some(Deed { work: Work::Page(name.clone()), doing: format!("{title} açılıyor"), done: format!("{title} açık."), risk: None })
+            let title = find(name).map_or(name.as_str(), |(_, page)| page.names()[0]);
+            Some(Deed { work: Work::Page(name.clone()), doing: say!("{title} açılıyor", "Opening {title}"), done: say!("{title} açık.", "{title} is open."), risk: None })
         }
         _ => None,
     },
@@ -67,13 +78,22 @@ pub const PAGE: Ability = Ability {
     fillers: &["fotograflardaki", "fotograflarda", "fitnesstaki", "telefonun", "telefonumun", "telefondaki", "telefonda", "telefonumda", "iphone un"],
 };
 
-/// Say that a page is meant and nothing about which one.
+/// Say that a page is meant and nothing about which one, as `endings::words` writes them.
 const PAGE_WORDS: [&str; 5] = ["ayarlari", "ayari", "sayfasi", "bolumu", "menusu"];
+const ENGLISH_PAGE_WORDS: [&str; 4] = ["seddings", "bage", "secdion", "menu"];
 
 /// The words of a name without "ayarları", and whether that was there.
 pub(super) fn parts(name: &str) -> (Vec<String>, bool) {
     let mut words = endings::words(name);
-    let is_page = words.len() > 1 && words.last().is_some_and(|last| PAGE_WORDS.contains(&last.as_str()));
+    let page_words: &[&str] = match Language::now() {
+        Language::Turkish => &PAGE_WORDS,
+        Language::English => {
+            // "Sounds and Haptics" is "Sounds & Haptics"
+            words.retain(|word| word != "and");
+            &ENGLISH_PAGE_WORDS
+        }
+    };
+    let is_page = words.len() > 1 && words.last().is_some_and(|last| page_words.contains(&last.as_str()));
     words.truncate(words.len() - usize::from(is_page));
     (words, is_page)
 }
@@ -87,7 +107,7 @@ pub(super) fn is_meant(name: &str, said: &str) -> bool {
 
 /// The page that is called so, and the app it belongs to.
 fn find(said: &str) -> Option<(&'static App, &'static Page)> {
-    ALL.into_iter().find_map(|app| app.pages.iter().find(|page| page.names.iter().any(|name| is_meant(name, said))).map(|page| (app, page)))
+    ALL.into_iter().find_map(|app| app.pages.iter().find(|page| page.names().iter().any(|name| is_meant(name, said))).map(|page| (app, page)))
 }
 
 /// Whether such a page is there. An app of Apple's can be removed.
@@ -112,7 +132,7 @@ mod tests {
 
     #[test]
     fn a_page_is_found_by_all_that_people_call_it() {
-        let first = |said: &str| find(said).map(|(_, page)| page.names[0]);
+        let first = |said: &str| find(said).map(|(_, page)| page.names()[0]);
         for (said, expected) in [
             ("pil sağlığı", Some("Pil Sağlığı")),
             ("Pil Sağlığım", Some("Pil Sağlığı")),
@@ -136,11 +156,25 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_page_is_found_by_its_english_names() {
+        let first = |said: &str| Language::English.within(|| find(said).map(|(_, page)| page.names()[0]));
+        for (said, expected) in [
+            ("Battery Health", Some("Battery Health")), ("battery health settings", Some("Battery Health")), ("Sounds and Haptics", Some("Sounds & Haptics")), ("auto-lock", Some("Auto-Lock")),
+            ("Camera settings", Some("Camera settings")), ("Camera", None), ("Safari", None), ("settings", None), ("Pil Sağlığı", None),
+        ] {
+            assert_eq!(first(said), expected, "{said}");
+        }
+    }
+
     /// Whoever adds one is told here what does not fit.
     #[test]
     fn no_name_stands_for_two_pages() {
         for (app, one) in ALL.into_iter().flat_map(|app| app.pages.iter().map(move |page| (app, page))) {
-            assert!(one.names.iter().all(|name| find(name).is_some_and(|(_, found)| found.link == one.link)), "{:?} of {} is somebody else, too", one.names, app.bundle_id);
+            for language in [Language::Turkish, Language::English] {
+                let is_it_alone = || !one.names().is_empty() && one.names().iter().all(|name| find(name).is_some_and(|(_, found)| found.link == one.link));
+                assert!(language.within(is_it_alone), "{:?} of {} is somebody else, too", language.within(|| one.names()), app.bundle_id);
+            }
             assert!(one.link.contains(':'), "{}", one.link);
         }
         let leads_there = |link: &str| link.starts_with("prefs:root=") || link.starts_with("settings-navigation://com.apple.Settings.");

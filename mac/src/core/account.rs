@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use jiff::{Timestamp, ToSpan, Zoned};
 use serde::Deserialize;
 
-use super::schedule::TURKISH_MONTHS;
+use super::schedule::month;
 
 /// How the Mac is signed in, as `claude auth status` tells it (Claude Code 2.1.358).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
@@ -85,7 +85,7 @@ pub fn notices(sign_in: &SignIn, allowance: &Allowance, now: &Zoned) -> Vec<Stri
 
 fn day(time: Timestamp, now: &Zoned) -> String {
     let time = time.to_zoned(now.time_zone().clone());
-    format!("{} {}", time.day(), TURKISH_MONTHS[time.month() as usize - 1])
+    format!("{} {}", time.day(), month(time.month()))
 }
 
 /// "14.30", or "3 Ocak 14.30" if that is not today.

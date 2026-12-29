@@ -45,7 +45,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let lines = std::mem::take(&mut self.parts);
         match job::read(&lines, &|name| self.catalog.find(name).is_some()) {
             Ok(parts) => walk.end = Some(Outcome::Parts(parts)),
-            Err(_) if self.misfits >= MOST_MISFITS => walk.end = Some(Outcome::Failed("Bunu adımlara bölemedim.".into())),
+            Err(_) if self.misfits >= MOST_MISFITS => walk.end = Some(Outcome::Failed(say!("Bunu adımlara bölemedim.", "I couldn't split this into steps."))),
             Err(why) => {
                 self.misfits += 1;
                 walk.results = vec![format!("These parts do not fit together:\n{why}\nWrite all part lines again.")];

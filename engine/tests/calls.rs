@@ -177,7 +177,7 @@ fn rehearsed_for(id: &str, words: &str, port: u16) -> String {
 
 fn request_for(id: &str, words: &str, port: u16) -> String {
     json!({
-        "id": id, "words": words, "is_called": true, "by_phrase": false, "mode": "smart",
+        "language": "tr", "id": id, "words": words, "is_called": true, "by_phrase": false, "mode": "smart",
         "local_time": freefall::clock::now(), "thinker": thinker(port),
         "apps": [{ "bundle_id": "com.apple.mobilesafari", "name": "Safari", "schemes": [] }]
     })
@@ -201,7 +201,7 @@ fn waiting() -> Value {
     let (told, lines) = channel::<String>();
     let now = CString::new(freefall::clock::now().to_string()).expect("no zero");
     // SAFETY: both live until this returns, and it tells before that.
-    let is_told = unsafe { freefall_here_waiting(now.as_ptr(), tell, std::ptr::from_ref(&told).cast_mut().cast()) };
+    let is_told = unsafe { freefall_here_waiting(now.as_ptr(), c"tr".as_ptr(), tell, std::ptr::from_ref(&told).cast_mut().cast()) };
     assert_eq!(is_told, lines.try_recv().map(|line| told.send(line)).is_ok());
     if is_told { serde_json::from_str(&lines.recv().expect("a line")).expect("json") } else { Value::Null }
 }

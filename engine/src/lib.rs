@@ -32,10 +32,11 @@ use freefall::here::speaking::{self, Seen};
 use freefall::here::plans::{Occurrence, Started};
 use freefall::here::{self, Line, Minds, Planning, Remembering, Shelf, Wish};
 use freefall::jobs::Lasting;
+use freefall::language::{Both, Language, both};
 use freefall::keeper;
 use freefall::seal::Seal;
 use freefall::store::{self, Facts, Habits, Jobs, Keep, Maps, Passing, StoreError};
-use freefall::{memory, teacher};
+use freefall::{memory, say, teacher};
 use jiff::civil::{Date, DateTime};
 use tokio::sync::mpsc::{self, UnboundedSender};
 use tracing::{info, warn};
@@ -46,12 +47,13 @@ pub use freefall_voice::*;
 
 type Tell = extern "C" fn(*const c_char, *mut c_void);
 
-const BROKE: &str = "Bir aksilik oldu, işin bitip bitmediğini bilmiyorum. Sonucu kontrol edip gerekirse yeniden söyle.";
-const NOT_DUE: &str = "Bu plan başlatılmış ya da zamanı geçmiş. Planlananlar sayfasına bak.";
+const NOT_DUE: Both = both("Bu plan başlatılmış ya da zamanı geçmiş. Planlananlar sayfasına bak.", "This plan was started already, or its time is over. Have a look at the Plans page.");
 
 /// One request, as the app has it.
 #[derive(serde::Deserialize)]
 struct Request {
+    /// That of the app: in it he is answered, and the model is told of it.
+    language: Language,
     id: String,
     words: String,
     is_called: bool,
@@ -115,6 +117,7 @@ struct Given {
 /// A sentence that is still being said.
 #[derive(serde::Deserialize)]
 struct Hearing {
+    language: Language,
     words: String,
     mode: Mode,
     apps: Vec<App>,
@@ -151,7 +154,7 @@ impl Listener {
     /// Once, whatever came of it. A line that could not be written would leave the owner waiting for ever.
     fn end(self, message: Option<&ToApp>) {
         let line = message.filter(|message| is_last(message)).and_then(|message| serde_json::to_string(message).ok());
-        self.say(&line.unwrap_or_else(|| format!(r#"{{"type":"failed","text":"{BROKE}"}}"#)));
+        self.say(&line.unwrap_or_else(|| format!(r#"{{"type":"failed","text":"{}"}}"#, here::BROKE_OFF)));
     }
 
     fn say(self, line: &str) {
@@ -271,7 +274,7 @@ fn mind(request: &Request, task: &str, catalog: &Catalog, habits: &[Habit]) -> O
         Some(address) if is_here(address) => {
             let endpoint = Endpoint { base: address.clone(), key: None, model: "rehearsed".into(), effort: None };
             let thinker = Thinker::Other(endpoint);
-            (Some(Brain::start(&thinker, &prompt::SYSTEM)), Some(thinker))
+            (Some(Brain::start(&thinker, prompt::system())), Some(thinker))
         }
         Some(_) => (None, None),
         None => {
@@ -281,6 +284,16 @@ fn mind(request: &Request, task: &str, catalog: &Catalog, habits: &[Habit]) -> O
         }
     };
     brain.map(|brain| Thinking { mind: Watched::without_key(brain), thinkers: None, is_following: false, teacher })
+}
+
+/// "tr" or "en". `None` if it is neither.
+///
+/// # Safety
+/// `language` ends with a zero.
+unsafe fn spoken(language: *const c_char) -> Option<Language> {
+    // SAFETY: see above.
+    let language = unsafe { CStr::from_ptr(language) };
+    serde_json::from_value(language.to_str().ok()?.into()).ok()
 }
 
 /// # Safety
@@ -448,7 +461,7 @@ impl Remembering for AppBook {
         let (ids, forgotten) = match command {
             Command::Show => {
                 let rows = page::page(facts.now(), habits.all(), &[], maps.now(), &Diary::default(), catalog, today);
-                return Ok(Some(vec![ToApp::Memory { page: rows, forgotten: None }, ToApp::Done { text: "Tamam.".into() }]));
+                return Ok(Some(vec![ToApp::Memory { page: rows, forgotten: None }, ToApp::Done { text: say!("Tamam.", "Done.") }]));
             }
             Command::ForgetThis => {
                 let ids = std::mem::take(&mut *FRESH.lock().unwrap_or_else(PoisonError::into_inner));
@@ -472,7 +485,7 @@ impl Remembering for AppBook {
         let rows = page::page(facts.now(), habits.all(), &[], maps.now(), &Diary::default(), catalog, today);
         drop(_book);
         forget_fresh();
-        Ok(Some(vec![ToApp::Memory { page: rows, forgotten }, ToApp::Done { text: "Tamam.".into() }]))
+        Ok(Some(vec![ToApp::Memory { page: rows, forgotten }, ToApp::Done { text: say!("Tamam.", "Done.") }]))
     }
 }
 
@@ -633,7 +646,7 @@ async fn read(attachment: Attachment, words: &str, id: &str, reader: Option<Watc
         return Ok(text);
     }
     let Some(reader) = reader else { return here::looked_at(Err(BrainError::Silent), text) };
-    listener.tell(&ToApp::Working { text: "Eki inceliyorum".into(), doing: Doing::Reading });
+    listener.tell(&ToApp::Working { text: say!("Eki inceliyorum", "Looking at what you added"), doing: Doing::Reading });
     let question = prompt::inspection(words);
     let answer = reader.inspect(&question, pictures);
     tokio::pin!(answer);
@@ -641,7 +654,7 @@ async fn read(attachment: Attachment, words: &str, id: &str, reader: Option<Watc
         tokio::select! {
             biased;
             message = incoming.recv() => if message.is_none_or(|message| matches!(message, FromApp::Stop { id: stopped } if stopped == id)) {
-                return Err("Durdurdum.".into());
+                return Err(here::STOPPED.into());
             },
             seen = &mut answer => return here::looked_at(seen, text),
         }
@@ -738,7 +751,8 @@ fn begin(request: Request, listener: Listener) -> bool {
         thinkers.has_attachment = true;
     }
     let has_attachment = thinkers.as_ref().is_some_and(|thinkers| thinkers.has_attachment);
-    let done = std::thread::Builder::new().name("agent".into()).stack_size(AGENT_STACK).spawn(move || {
+    let language = request.language;
+    let work = move || {
         let mut held = guard;
         // kept here, not inside the closure of the maker, so that whatever is left of him is dropped with the runtime entered
         let mut brain = Some(brain);
@@ -775,7 +789,7 @@ fn begin(request: Request, listener: Listener) -> bool {
                 };
                 // the first mind was made before we answered true; each part after it gets a fresh one, out of the same purse and the same till
                 let another = || match &request.rehearsed_model {
-                    Some(address) => rehearsed(address, &prompt::SYSTEM).map(Watched::without_key),
+                    Some(address) => rehearsed(address, prompt::system()).map(Watched::without_key),
                     None => thinkers.as_ref().map(Thinkers::mind),
                 };
                 let mut maker = || brain.take().or_else(another);
@@ -815,21 +829,22 @@ fn begin(request: Request, listener: Listener) -> bool {
             && let Some(finished) = carried.and_then(|carried| carried.finished)
             && let Some(runtime) = thinkers::runtime()
         {
-            runtime.spawn(async move {
+            runtime.spawn(language.during(async move {
                 let today = freefall::clock::now().date();
                 // he may have gone on about what he had added before, and then the lines are full of it
                 if !has_attachment {
                     learn_the_way(&folder, &seal, &finished, &catalog, today);
                 }
                 learn_facts(&folder, &seal, &finished, teacher.as_ref(), today).await;
-                if !has_attachment {
+                // a habit is known again by Turkish endings (`here::known_with`)
+                if !has_attachment && language == Language::Turkish {
                     learn_habit(&folder, &seal, &finished, teacher.as_ref()).await;
                 }
-            });
+            }));
         }
         drop(brain);
-    });
-    done.is_ok()
+    };
+    std::thread::Builder::new().name("agent".into()).stack_size(AGENT_STACK).spawn(move || language.within(work)).is_ok()
 }
 
 /// # Safety
@@ -852,18 +867,20 @@ pub unsafe extern "C" fn freefall_here_key(provider: *const c_char, key: *const 
 }
 
 /// # Safety
-/// `provider` ends with a zero; `key` points to `length` readable bytes. Both live until this returns. `tell` can be called with `context` from any thread
+/// `provider` and `language` end with a zero; `key` points to `length` readable bytes. All live until this returns. `tell` can be called with `context` from any thread
 /// until its one line.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn freefall_here_models(provider: *const c_char, key: *const u8, length: usize, tell: Tell, context: *mut c_void) -> bool {
+pub unsafe extern "C" fn freefall_here_models(provider: *const c_char, key: *const u8, length: usize, language: *const c_char, tell: Tell, context: *mut c_void) -> bool {
     catch_unwind(AssertUnwindSafe(|| {
         if provider.is_null() {
             return false;
         }
+        // SAFETY: see above.
+        let Some(language) = (unsafe { spoken(language) }) else { return false };
         // SAFETY: both pointers were checked, and the caller keeps them readable until this returns. An empty field may come without a place.
         let (provider, bytes) = unsafe { (CStr::from_ptr(provider), if key.is_null() { &[] } else { std::slice::from_raw_parts(key, length) }) };
         let listener = Listener(tell, context);
-        provider.to_str().is_ok_and(|provider| thinkers::check_key(provider, std::str::from_utf8(bytes).ok(), None, move |line| listener.say(line)))
+        provider.to_str().is_ok_and(|provider| thinkers::check_key(provider, std::str::from_utf8(bytes).ok(), None, language, move |line| listener.say(line)))
     }))
     .unwrap_or(false)
 }
@@ -894,7 +911,8 @@ pub unsafe extern "C" fn freefall_here_begin(request: *const c_char, tell: Tell,
     // SAFETY: see above.
     let request = unsafe { CStr::from_ptr(request) };
     // a panic must not run into Swift: it would end the app
-    catch_unwind(AssertUnwindSafe(|| serde_json::from_slice(request.to_bytes()).is_ok_and(|request| begin(request, Listener(tell, context))))).unwrap_or(false)
+    let begin = |request: Request| request.language.within(|| begin(request, Listener(tell, context)));
+    catch_unwind(AssertUnwindSafe(|| serde_json::from_slice(request.to_bytes()).is_ok_and(begin))).unwrap_or(false)
 }
 
 /// # Safety
@@ -904,10 +922,10 @@ pub unsafe extern "C" fn freefall_here_ahead(hearing: *const c_char, tell: Tell,
     // SAFETY: see above.
     let hearing = unsafe { CStr::from_ptr(hearing) };
     catch_unwind(AssertUnwindSafe(|| {
-        let Ok(Hearing { words, mode, apps, seen: reply, seen_ms, looked_ms, opened }) = serde_json::from_slice(hearing.to_bytes()) else { return false };
+        let Ok(Hearing { language, words, mode, apps, seen: reply, seen_ms, looked_ms, opened }) = serde_json::from_slice(hearing.to_bytes()) else { return false };
         let seen = seen(reply, seen_ms);
         let hearing = speaking::Hearing { words: &words, mode, seen: seen.as_ref(), since_look: looked_ms.map(Duration::from_millis), opened: opened.as_deref() };
-        let Ok(line) = serde_json::to_string(&speaking::next(&hearing, &Catalog::new(apps))) else { return false };
+        let Ok(line) = serde_json::to_string(&language.within(|| speaking::next(&hearing, &Catalog::new(apps)))) else { return false };
         Listener(tell, context).say(&line);
         true
     }))
@@ -915,15 +933,16 @@ pub unsafe extern "C" fn freefall_here_ahead(hearing: *const c_char, tell: Tell,
 }
 
 /// # Safety
-/// `local_time` ends with a zero; `tell` can be called with `context` until this returns.
+/// `local_time` and `language` end with a zero; `tell` can be called with `context` until this returns.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn freefall_here_waiting(local_time: *const c_char, tell: Tell, context: *mut c_void) -> bool {
+pub unsafe extern "C" fn freefall_here_waiting(local_time: *const c_char, language: *const c_char, tell: Tell, context: *mut c_void) -> bool {
     // SAFETY: see above.
-    let local_time = unsafe { CStr::from_ptr(local_time) };
+    let (local_time, language) = unsafe { (CStr::from_ptr(local_time), spoken(language)) };
     catch_unwind(AssertUnwindSafe(|| {
+        let Some(language) = language else { return false };
         let Some(now) = local_time.to_str().ok().and_then(|time| time.parse::<DateTime>().ok()) else { return false };
         let line = match &*book() {
-            Slot::Loaded(jobs) => here::waiting(jobs, now).and_then(|message| serde_json::to_string(&message).ok()),
+            Slot::Loaded(jobs) => language.within(|| here::waiting(jobs, now)).and_then(|message| serde_json::to_string(&message).ok()),
             Slot::Empty | Slot::Held => None,
         };
         line.map(|line| Listener(tell, context).say(&line)).is_some()
@@ -950,22 +969,22 @@ pub unsafe extern "C" fn freefall_here_learned(line: *const c_char, tell: Tell, 
 }
 
 /// # Safety
-/// `correction` ends with a zero and is a `Correction` as JSON; `tell` can be called with `context` until this returns.
+/// `correction` and `language` end with a zero, the first is a `Correction` as JSON; `tell` can be called with `context` until this returns.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn freefall_here_correct(correction: *const c_char, tell: Tell, context: *mut c_void) -> bool {
+pub unsafe extern "C" fn freefall_here_correct(correction: *const c_char, language: *const c_char, tell: Tell, context: *mut c_void) -> bool {
     if correction.is_null() {
         return false;
     }
     // SAFETY: the pointer was checked, and the caller keeps the string readable until this returns.
-    let correction = unsafe { CStr::from_ptr(correction) };
+    let (correction, language) = unsafe { (CStr::from_ptr(correction), spoken(language)) };
     catch_unwind(AssertUnwindSafe(|| {
+        let Some(language) = language else { return false };
         let Ok(correction) = serde_json::from_slice::<Correction>(correction.to_bytes()) else { return false };
         let place = PLACE.lock().unwrap_or_else(PoisonError::into_inner).clone();
         let Some((folder, seal)) = place else { return false };
         let mut app_book = AppBook { folder, seal, forgotten: None };
-        let catalog = Catalog::new(Vec::new());
         let today = freefall::clock::now().date();
-        match app_book.correct(&correction, &catalog, today) {
+        match language.within(|| app_book.correct(&correction, &Catalog::new(Vec::new()), today)) {
             Ok(Some(line)) => match serde_json::to_string(&line) {
                 Ok(line) => {
                     Listener(tell, context).say(&line);
@@ -984,14 +1003,15 @@ pub unsafe extern "C" fn freefall_here_correct(correction: *const c_char, tell: 
 }
 
 /// # Safety
-/// `local_time` ends with a zero; `tell` can be called with `context` until this returns.
+/// `local_time` and `language` end with a zero; `tell` can be called with `context` until this returns.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn freefall_here_plans(local_time: *const c_char, tell: Tell, context: *mut c_void) -> bool {
+pub unsafe extern "C" fn freefall_here_plans(local_time: *const c_char, language: *const c_char, tell: Tell, context: *mut c_void) -> bool {
     // SAFETY: see above.
-    let local_time = unsafe { CStr::from_ptr(local_time) };
+    let (local_time, language) = unsafe { (CStr::from_ptr(local_time), spoken(language)) };
     catch_unwind(AssertUnwindSafe(|| {
+        let Some(language) = language else { return false };
         let Some(now) = local_time.to_str().ok().and_then(|time| time.parse::<DateTime>().ok()).filter(|time| freefall::clock::shows(*time)) else { return false };
-        let Some(page) = planned::page(now).and_then(|page| serde_json::to_string(&page).ok()) else { return false };
+        let Some(page) = language.within(|| planned::page(now)).and_then(|page| serde_json::to_string(&page).ok()) else { return false };
         Listener(tell, context).say(&page);
         true
     }))
@@ -1051,12 +1071,12 @@ mod tests {
     }
 
     fn request(words: &str, local_time: DateTime, model: Option<&str>) -> String {
-        serde_json::json!({ "id": "a1", "words": words, "is_called": true, "by_phrase": false, "mode": "smart", "local_time": local_time, "rehearsed_model": model,
+        serde_json::json!({ "language": "tr", "id": "a1", "words": words, "is_called": true, "by_phrase": false, "mode": "smart", "local_time": local_time, "rehearsed_model": model,
             "apps": [{ "bundle_id": "com.apple.Preferences", "name": "Settings", "schemes": [] }] }).to_string()
     }
 
     fn task(id: &str, words: &str, model: Option<&str>) -> String {
-        serde_json::json!({ "id": id, "words": words, "is_called": true, "by_phrase": false, "mode": "smart", "local_time": freefall::clock::now(), "rehearsed_model": model,
+        serde_json::json!({ "language": "tr", "id": id, "words": words, "is_called": true, "by_phrase": false, "mode": "smart", "local_time": freefall::clock::now(), "rehearsed_model": model,
             "apps": [{ "bundle_id": "com.apple.Preferences", "name": "Settings", "schemes": [] }] }).to_string()
     }
 
@@ -1426,7 +1446,7 @@ mod tests {
         let (told, lines) = std::sync::mpsc::channel::<String>();
         let now = CString::new(now.to_string()).expect("no zero");
         // SAFETY: both live until this returns.
-        assert!(unsafe { freefall_here_plans(now.as_ptr(), keep, std::ptr::from_ref(&told).cast_mut().cast()) });
+        assert!(unsafe { freefall_here_plans(now.as_ptr(), c"tr".as_ptr(), keep, std::ptr::from_ref(&told).cast_mut().cast()) });
         serde_json::from_str(&lines.try_recv().expect("one line")).expect("json")
     }
 
@@ -1467,8 +1487,51 @@ mod tests {
         // a second touch, also after the app was opened again
         assert!(open_book(&folder, &[7u8; 32]));
         let (last, _) = run(start("p2", &due, &base), |line| answer_phone(line, &mut orders));
-        assert_eq!((last["type"].as_str(), last["text"].as_str(), orders), (Some("failed"), Some(NOT_DUE), 1));
+        assert_eq!((last["type"].as_str(), last["text"].as_str(), orders), (Some("failed"), Some(NOT_DUE.turkish), 1));
         assert_eq!(asked.lock().expect("the list").len(), 1);
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// The whole way in English: what he asks for goes to whoever thinks, who hears of the language, and everything that comes back is in it.
+    #[test]
+    fn an_english_phone_is_asked_and_answered_in_english() {
+        let _serial = one_at_a_time();
+        let (folder, now) = (temp_folder(), freefall::clock::now());
+        assert!(open_book(&folder, &[7u8; 32]));
+        let english = |request: String| request.replace(r#""language":"tr""#, r#""language":"en""#);
+        let asked = std::sync::Arc::<Mutex<Vec<String>>>::default();
+        let base = model_that_keeps("alarm \"2099-01-05 08:00\"\nschedule \"weekdays 08:00\" \"Tell me the weather\"\ndone \"I planned it.\"", asked.clone());
+        let mut orders = 0;
+        // a sentence that needs no thought in Turkish needs one here
+        let (last, lines) = run(english(task("e1", "Telefonu kilitle", Some(&base))), |line| {
+            if line["type"] == "ask" {
+                let inquiry: Inquiry = serde_json::from_value(line.clone()).expect("a question");
+                assert_eq!((inquiry.question.as_str(), inquiry.yes.as_str()), ("Should I plan it?", "Plan it"));
+                assert!(hear(&serde_json::json!({ "type": "consent", "about": inquiry.id(), "is_given": true }).to_string()));
+            }
+            answer_phone(line, &mut orders);
+        });
+        assert_eq!((last["type"].as_str(), last["text"].as_str(), orders), (Some("done"), Some("I planned it."), 1), "{last}");
+        let said: Vec<&str> = lines.iter().filter(|line| line["type"] == "working").filter_map(|line| line["text"].as_str()).collect();
+        assert!(said.contains(&"Thinking") && said.contains(&"Setting the alarm") && said.contains(&"Planning"), "{said:?}");
+        let asked = asked.lock().expect("what was asked")[0].clone();
+        assert!(asked.contains("Phone language: English") && asked.contains("Text Tom and Emma") && !asked.contains("Hava Durumu"), "{asked}");
+        let page = |language: &CStr| {
+            let (told, lines) = std::sync::mpsc::channel::<String>();
+            let now = CString::new(now.to_string()).expect("no zero");
+            // SAFETY: all live until this returns.
+            let is_told = unsafe { freefall_here_plans(now.as_ptr(), language.as_ptr(), keep, std::ptr::from_ref(&told).cast_mut().cast()) };
+            is_told.then(|| serde_json::from_str::<Value>(&lines.recv().expect("a page")).expect("json")["plans"][0]["when"].clone())
+        };
+        assert_eq!((page(c"en"), page(c"tr"), page(c"fi")), (Some("Weekdays 08:00".into()), Some("Hafta içi 08:00".into()), None));
+        // stopped on the way
+        let (last, _) = run(english(task("e2", "What is new", Some(&model_answers("wait\nwait\nwait\nlook")))), |line| {
+            if line["type"] == "working" {
+                assert!(hear(r#"{"type":"stop","id":"e2"}"#));
+            }
+            answer_phone(line, &mut orders);
+        });
+        assert_eq!((last["type"].as_str(), last["text"].as_str()), (Some("failed"), Some("I stopped.")), "{last}");
         let _ = std::fs::remove_dir_all(&folder);
     }
 

@@ -8,10 +8,11 @@ use super::atlas::{Atlas, Map};
 use super::catalog::Catalog;
 use super::fact::{self, Fact, Memory, Source};
 use super::habit::Habit;
-use super::schedule::TURKISH_MONTHS;
+use super::schedule::{MONTHS, month};
 use super::usage::{self, Diary};
 use super::precedent;
 use super::words::fold;
+use crate::language::Language;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -108,38 +109,46 @@ impl Thing {
 const ENDINGS: [(&str, &str); 12] =
     [("ta", "a"), ("ta", "a"), ("ta", "a"), ("da", "a"), ("ta", "a"), ("da", "a"), ("da", "a"), ("ta", "a"), ("de", "e"), ("de", "e"), ("da", "a"), ("ta", "a")];
 
-fn month(day: Date) -> (&'static str, &'static str, &'static str) {
+fn in_turkish(day: Date) -> (&'static str, &'static str, &'static str) {
     let at = usize::try_from(day.month() - 1).unwrap_or_default();
-    (TURKISH_MONTHS[at], ENDINGS[at].0, ENDINGS[at].1)
+    (MONTHS[at].turkish, ENDINGS[at].0, ENDINGS[at].1)
 }
 
 /// "25 Aralık'ta", and in another year "25 Aralık 2025 günü"
 fn on(day: Date, today: Date) -> String {
-    let (name, at, _) = month(day);
-    if day.year() == today.year() { format!("{} {name}'{at}", day.day()) } else { format!("{} {name} {} günü", day.day(), day.year()) }
+    let (name, at, _) = in_turkish(day);
+    match (Language::now(), day.year() == today.year()) {
+        (Language::Turkish, true) => format!("{} {name}'{at}", day.day()),
+        (Language::Turkish, false) => format!("{} {name} {} günü", day.day(), day.year()),
+        (Language::English, true) => format!("on {} {}", month(day.month()), day.day()),
+        (Language::English, false) => format!("on {} {}, {}", month(day.month()), day.day(), day.year()),
+    }
 }
 
 /// "27 Aralık'a kadar"
 fn until(day: Date) -> String {
-    let (name, _, to) = month(day);
-    format!("{} {name}'{to} kadar", day.day())
+    let (name, _, to) = in_turkish(day);
+    match Language::now() {
+        Language::Turkish => format!("{} {name}'{to} kadar", day.day()),
+        Language::English => format!("until {} {}", month(day.month()), day.day()),
+    }
 }
 
 fn reason(fact: &Fact, today: Date) -> String {
     // he sees everything, also a name that the sentence leaves out
     let whom = fact.name.as_ref().filter(|name| !fact::says(&fact.text, &name.means)).map(|name| format!("“{}”: {}. ", name.said, name.means)).unwrap_or_default();
     if !fact::is_live(fact, today) {
-        return format!("{whom}{} bitti.", on(fact.ended.or(fact.until).unwrap_or(today), today));
+        return say!("{whom}{} bitti.", "{whom}This ended {}.", on(fact.ended.or(fact.until).unwrap_or(today), today));
     }
     let since = on(fact.since, today);
     let quote = if fact.quote.is_empty() { ".".to_owned() } else { format!(": “{}”", fact.quote) };
     let why = match fact.source {
-        Source::Said => format!("{since} dedin{quote}"),
-        Source::Written => format!("{since} sen yazdın."),
-        Source::Confirmed => format!("{since} onayladın{quote}"),
-        Source::Counted => format!("Öğrendim: {}.", fact.quote),
+        Source::Said => say!("{since} dedin{quote}", "You said so {since}{quote}"),
+        Source::Written => say!("{since} sen yazdın.", "You wrote it {since}."),
+        Source::Confirmed => say!("{since} onayladın{quote}", "You confirmed it {since}{quote}"),
+        Source::Counted => say!("Öğrendim: {}.", "I noticed: {}.", fact.quote),
     };
-    let until = fact.until.map(|day| format!(" {} geçerli.", until(day))).unwrap_or_default();
+    let until = fact.until.map(|day| say!(" {} geçerli.", " It holds {}.", until(day))).unwrap_or_default();
     format!("{whom}{why}{until}")
 }
 
@@ -167,22 +176,22 @@ pub fn page(memory: &Memory, habits: &[Habit], ways: &[Habit], atlas: &Atlas, di
         id: Thing::Habit(habit.pattern.clone()).id(),
         kind: Kind::Habit,
         text: habit.pattern.replace('*', "…"),
-        reason: format!("En son {} işe yaradı.", on(habit.last.date(), today)),
+        reason: say!("En son {} işe yaradı.", "It last worked {}.", on(habit.last.date(), today)),
         is_locked: None,
     };
     let of_way = |gone: &Habit| Row {
         id: Thing::Way(gone.pattern.clone()).id(),
         kind: Kind::Habit,
         text: gone.pattern.clone(),
-        reason: format!("En son {} işe yaradı. Benzerini istediğinde düşünen yapay zekâya bu adımlar da söylenir: {}", on(gone.last.date(), today), precedent::told(gone)),
+        reason: say!("En son {} işe yaradı. Benzerini istediğinde düşünen yapay zekâya bu adımlar da söylenir: {}", "It last worked {}. When you ask for something like it, whichever AI thinks is told these steps, too: {}", on(gone.last.date(), today), precedent::told(gone)),
         is_locked: None,
     };
     // what makes a way quick is listed with the ways that are known
     let of_map = |map: &Map| Row {
         id: Thing::Map(map.app.clone()).id(),
         kind: Kind::Habit,
-        text: format!("{}: sayfaları ve düğmeleri", catalog.name(&map.app).unwrap_or(&map.app)),
-        reason: format!("En son {} gördüm. Yalnızca uygulamanın kendi adları, içindekiler değil.", on(map.last, today)),
+        text: say!("{}: sayfaları ve düğmeleri", "{}: its pages and buttons", catalog.name(&map.app).unwrap_or(&map.app)),
+        reason: say!("En son {} gördüm. Yalnızca uygulamanın kendi adları, içindekiler değil.", "I last saw it {}. Only the app's own names, nothing of what is in it.", on(map.last, today)),
         is_locked: None,
     };
     let of_use = |(app, name, much): (String, String, String)| Row { id: Thing::Use(app).id(), kind: Kind::Usage, text: name, reason: format!("{much}."), is_locked: None };
