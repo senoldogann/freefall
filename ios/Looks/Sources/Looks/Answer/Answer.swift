@@ -10,6 +10,8 @@ public struct Answer: Hashable, Sendable {
     let besides: String?
     /// Nil for a short answer, of which nothing is hidden.
     let unfolded: Unfolded?
+    /// Whether it was written to be read. It is shown as a whole at once then.
+    let isWritten: Bool
 
     struct Unfolded: Hashable, Sendable {
         /// The first sentence in full. Nil where the answer begins with its list at once.
@@ -22,6 +24,10 @@ public struct Answer: Hashable, Sendable {
         case heading(String)
         case rows([Row])
         case prose(String)
+        /// What only a text in Markdown has: words that may be bold, points, and lines that stay as they are.
+        case text(AttributedString)
+        case points([Markdown.Point])
+        case code(String)
     }
 
     /// What a row without a time is about, where one sign says it.
@@ -48,6 +54,11 @@ public struct Answer: Hashable, Sendable {
     /// `question` is what he asked, in his words. Empty if nobody knows it.
     public init(_ text: String, to question: String) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        isWritten = Markdown.isIn(text)
+        guard !isWritten else {
+            (essence, besides, unfolded) = Self.written(text)
+            return
+        }
         let lines = text.split(whereSeparator: \.isNewline).count
         let isShort = text.count <= Self.short && lines <= 3
         guard !isShort, let folded = Self.folded(text) else {
@@ -59,6 +70,15 @@ public struct Answer: Hashable, Sendable {
         let laid = isWhole ? folded : Self.paragraphs(of: text)
         (essence, unfolded) = laid.under.blocks.isEmpty ? (text, nil) : (laid.essence, laid.under)
         besides = laid.under.blocks.isEmpty ? nil : Self.besides(essence, in: text, question)
+    }
+
+    /// Its opening is what matters most, and everything else stays in the order in which it was written.
+    private static func written(_ text: String) -> (String, String?, Unfolded?) {
+        let blocks = Markdown.blocks(of: text), opening = Markdown.opening(text)
+        guard opening != Markdown.plain(text) || opening.count > short else { return (opening, nil, nil) }
+        let essence = clipped(Prose.sentences(of: opening).first ?? opening).shown
+        guard case let .text(first)? = blocks.first, blocks.count > 1, first.plain.count <= longestHeadline else { return (essence, nil, Unfolded(headline: nil, blocks: blocks)) }
+        return (essence, nil, Unfolded(headline: withoutColon(first.plain), blocks: Array(blocks.dropFirst())))
     }
 
     /// Of several questions the first sentence often answers only one. A question that wants a yes or a no is answered by whichever sentence
@@ -164,7 +184,8 @@ extension Answer.Unfolded {
         blocks.reduce(0) { lines, block in
             switch block {
             case .heading: lines
-            case .prose: lines + 1
+            case .prose, .text, .code: lines + 1
+            case let .points(points): lines + points.count
             case let .rows(rows): lines + rows.count
             }
         }
@@ -174,7 +195,9 @@ extension Answer.Unfolded {
 extension Answer.Block {
     var text: String {
         switch self {
-        case let .heading(text), let .prose(text): text
+        case let .heading(text), let .prose(text), let .code(text): text
+        case let .text(text): text.plain
+        case let .points(points): points.map(\.text.plain).joined(separator: " ")
         case let .rows(rows): rows.map(\.text).joined(separator: " ")
         }
     }

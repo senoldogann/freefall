@@ -40,9 +40,9 @@ public struct HomeScreen: View {
                     .accessibilityHidden(true)
             }
             .modifier(TitledBySystem(isTitled: look.titleBar == .system, openHistory: parts.actions.openHistory, openSettings: parts.actions.openSettings))
-            // the next answer comes folded again
-            .onChange(of: state.flight.phase) { isUnfolded = false }
-            .onChange(of: state.flight.status) { isUnfolded = false }
+            // the next answer comes folded again, unless it was written to be read
+            .onChange(of: state.flight.phase) { isUnfolded = self.answer?.isWritten == true }
+            .onChange(of: state.flight.status) { isUnfolded = self.answer?.isWritten == true }
     }
 
     private var answer: Answer? {

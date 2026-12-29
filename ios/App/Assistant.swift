@@ -718,7 +718,7 @@ final class Assistant {
             await mouth.finishClosing()
             // whatever came since has a voice of its own, and may still need the loudspeaker
             guard !Task.isCancelled else { return }
-            await mouth.say(status, as: Voice.chosen)
+            await mouth.say(Markdown.aloud(status), as: Voice.chosen)
             guard !Task.isCancelled, reading == id else { return }
             reading = nil
             rest(for: Self.timeToRead)
@@ -762,7 +762,7 @@ final class Assistant {
             let words = try await ear.listenOn()
             guard !Task.isCancelled else { return await ear.finish() }
             link.send(.note("listens on, app is \(Self.place)"))
-            island.show(IslandState(phase: .listening, text: status, altitude: altitude, inquiry: nil, outfit: Wardrobe.outfit, doing: nil))
+            island.show(IslandState(phase: .listening, text: Markdown.opening(status), altitude: altitude, inquiry: nil, outfit: Wardrobe.outfit, doing: nil))
             follow(words, for: FollowUp.patience)
         } catch {
             guard !Task.isCancelled else { return }
@@ -1652,7 +1652,9 @@ final class Assistant {
         let id = UUID()
         (telling, reading) = (id, id)
         hearing = Task {
-            await mouth.say(text)
+            // nobody wants to listen to a whole summary, and he may be in another app
+            let opening = Markdown.opening(text)
+            await mouth.say(Markdown.isLong(text) ? said("\(opening) Tamamı Freefall'da yazıyor.", "\(opening) The rest is in Freefall.") : Markdown.aloud(text))
             guard !Task.isCancelled, telling == id else { return }
             reading = nil
             // time to read it before a job that went on meanwhile is there again
@@ -1862,7 +1864,7 @@ final class Assistant {
         if phase != .asking { inquiry = nil }
         guard phase != .idle else { return }
         if phase != .working { doing = nil }
-        let state = IslandState(phase: phase, text: text, altitude: altitude, inquiry: inquiry, outfit: Wardrobe.outfit, doing: doing)
+        let state = IslandState(phase: phase, text: Markdown.opening(text), altitude: altitude, inquiry: inquiry, outfit: Wardrobe.outfit, doing: doing)
         if let problem = island.show(state) { link.send(.note("no island: \(problem)")) }
     }
 

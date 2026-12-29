@@ -32,3 +32,8 @@ says already what is pressed.
 
 **What can go wrong.** iOS asks the app for the frame of the element. If a press leads to another app at that moment, the first one may fall asleep over the question, and the reader with it, until the guard ends it after 2 s
 (`mac/src/phone/reader.rs`). So the switch stays off until `hands.sh mark` and a day of use have shown nothing of the kind.
+
+**On the phone** (2026-12-29, home Wi-Fi, iOS 27.2 beta 4). The frame is seen, goes away by itself, lets 4 of 4 fingers through and costs nothing: 290 ms without, 295 with it. A new keyboard is heard after
+30 ms already, 6 of 6 times: we wait 100 instead of 250 now. No win: a page further down (523 ms either way) and Return over the open connection (665 and 650). A text set as the value of its field
+stands there after 27 instead of 559 ms, but the app does not hear of it, so it is not taken. Whoever connects right after another program has left finds the reader stuck: `hands.sh` waits 6 s now, and prints
+the error instead of an empty table.

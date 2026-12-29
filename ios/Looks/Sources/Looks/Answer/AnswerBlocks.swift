@@ -11,11 +11,16 @@ struct AnswerBlocks: View {
                 case let .heading(text): Text(text.begun).typeset(\.label).foregroundStyle(.soft).accessibilityAddTraits(.isHeader).padding(.bottom, -10).wholeInSightWithNext()
                 case let .rows(rows): AnswerTable(rows: rows)
                 case let .prose(text): Text(text).typeset(\.body).lineSpacing(5).fixedSize(horizontal: false, vertical: true).wholeInSight()
+                case let .text(text): Text(text).typeset(\.body).lineSpacing(5).fixedSize(horizontal: false, vertical: true).wholeInSight()
+                case let .points(points): AnswerPoints(points: points)
+                case let .code(text): Text(text).typeset(Cut(.mono, .callout, .regular)).fixedSize(horizontal: false, vertical: true).wholeInSight()
                 }
             }
         }
         .multilineTextAlignment(.leading)
         .frame(maxWidth: .infinity, alignment: .leading)
+        // one paragraph alone can be taken along, too
+        .textSelection(.enabled)
     }
 }
 
@@ -71,6 +76,27 @@ private struct AnswerTable: View {
     private static func widest(_ leads: [Measure]) -> [Measure] {
         let leads = Set(leads.map(\.bare))
         return Array(Set(leads.sorted { ($0.before.count, $0.text) > ($1.before.count, $1.text) }.prefix(2) + leads.sorted { ($0.number + $0.after).count > ($1.number + $1.after).count }.prefix(3)))
+    }
+}
+
+/// The points of a list, with their marks beside them.
+private struct AnswerPoints: View {
+    let points: [Markdown.Point]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(Array(points.enumerated()), id: \.offset) { _, point in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(point.mark).monospacedDigit().foregroundStyle(.signalText)
+                    Text(point.text).lineSpacing(5).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .typeset(\.body)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, CGFloat(point.depth) * 18)
+                .accessibilityElement(children: .combine)
+                .wholeInSight()
+            }
+        }
     }
 }
 
