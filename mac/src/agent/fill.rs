@@ -1,6 +1,9 @@
 //! Has a field filled from the vault of the app. Nobody here knows with what: the app puts it in the place of its name, after the owner has agreed with his face.
 
-use super::{Agent, Stop, doubt, refuse};
+use tokio::time::Instant;
+
+use super::{Agent, PATIENCE, QUIET, Stop, doubt, refuse};
+use crate::ax::Act;
 use crate::core::action::Aim;
 use crate::core::atlas::Step;
 use crate::core::guard;
@@ -25,16 +28,17 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let entries = self.task.vault;
         let Some(entry) = entries.iter().find(|entry| entry.name == name) else { return refuse(format!("there is no \"{name}\" in the vault. {BY_HAND}")) };
         let Some(part) = entry.parts.iter().find(|one| one.name == part) else { return refuse(format!("\"{name}\" has no part \"{part}\"")) };
-        let mut item = match self.only_field(aim) {
+        let item = match self.only_field(aim) {
             Some(item) => item,
             None => self.locate(aim, seen, may_go_back).await?,
         };
+        let mut item = self.with_its_address(item).await?;
         let place = self.may_fill(entry, part, &item)?;
         if !self.opened.iter().any(|opened| opened.entry == entry.name && opened.place == place) {
             self.open_vault(entry, &place).await?;
             // he was in our app meanwhile, and the page may have gone on
             let Some(again) = screen::relocate(&item, &self.now).cloned() else { return refuse("the field is gone") };
-            item = again;
+            item = self.with_its_address(again).await?;
             if self.may_fill(entry, part, &item)? != place {
                 return refuse(format!("this is another place than the one the owner has agreed to. {BY_HAND}"));
             }
@@ -67,6 +71,17 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 doubt(format!("nobody knows whether it arrived in the field, and it is not written a second time. {BY_HAND}"))
             }
         }
+    }
+
+    /// Safari shows no address while its keyboard is up, as after the field before this one.
+    async fn with_its_address(&mut self, item: Item) -> Result<Item, Stop> {
+        let Some(close) = vault::hides_address(&self.now).map(|button| button.object) else { return Ok(item) };
+        self.act(close, Act::Press).await?;
+        let start = Instant::now();
+        while vault::hides_address(&self.now).is_some() && start.elapsed() < PATIENCE {
+            self.now = self.glance_on(QUIET).await?;
+        }
+        screen::relocate(&item, &self.now).cloned().map_or_else(|| refuse("the field is gone"), Ok)
     }
 
     /// Whether this part belongs into this field, and where that is.

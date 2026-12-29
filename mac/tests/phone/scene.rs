@@ -12,7 +12,7 @@
 //!
 //! What a press does, one after another between ";": the name of a page, `back`, `=page` in place of this one, `later 200 page` when it comes
 //! only after so many milliseconds, `+flag`, `-flag`, `!fact` that happened, `say text` that stands there from then on, `set name = value` on whichever page, `pick` to select it, `clear` to
-//! empty the fields. `{Name}` is what stands in that field, or what a wheel was turned to. A flag can be the name of a field that has something in it, and `none` means
+//! empty the fields. The flag `keys` holds while something is written. `{Name}` is what stands in that field, or what a wheel was turned to. A flag can be the name of a field that has something in it, and `none` means
 //! that nothing was found.
 
 use std::collections::HashMap;
@@ -178,7 +178,7 @@ pub(super) fn key(row: &Row) -> Option<(&'static str, Data)> {
 
 impl State {
     fn has(&self, page: &str, flag: &str) -> bool {
-        self.flags.contains(flag) || self.drafts.get(&(page.to_owned(), flag.to_owned())).is_some_and(|draft| !draft.is_empty())
+        (flag == "keys" && self.focused.is_some()) || self.flags.contains(flag) || self.drafts.get(&(page.to_owned(), flag.to_owned())).is_some_and(|draft| !draft.is_empty())
     }
 
     /// What stands on a page of the scene. `None`: it is none of it.

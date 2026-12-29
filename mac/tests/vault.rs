@@ -33,7 +33,8 @@ const ENTRIES: &str = r#"[
 
 const PAGES: &str = "== com.apple.mobilesafari Safari
 # giris at mercan.example
-field Adres = mercan.example
+[!keys] field Adres = ‎mercan.example
+[keys] button Bitti -> unfocus
 title Hesabına gir
 webfield Üye adı
 webpassword Parola
@@ -44,9 +45,11 @@ field Adres = mercan.example
 title Hoş geldin, deniz.ornek
 text Siparişin yolda
 # tuzak at tuzak.example
-field Adres = tuzak.example
+[!keys] field Adres = tuzak.example
+[keys] button Bitti -> unfocus
 title Mercan Market
 webfield Adres = mercan.example
+webfield Sokak ve numara
 webpassword Parola
 # kargo at kargo.example
 field Adres = kargo.example
@@ -160,6 +163,7 @@ fn keeps_it(end: &End) {
 }
 
 const OPEN: &str = "open \"Safari\" at \"https://mercan.example\"";
+const STREET_THERE: &[&str] = &["open \"Safari\" at \"https://kargo.example\"", "fill \"Sokak ve numara\" \"Ev adresi\" \"sokak\"", "look"];
 const FILL_NAME: &str = "fill \"Üye adı\" \"Mercan Market\" \"kullanıcı adı\"";
 const FILL_PASSWORD: &str = "fill \"Parola\" \"Mercan Market\" \"parola\"";
 
@@ -190,9 +194,11 @@ async fn another_site_gets_nothing_and_he_is_not_even_asked() {
 
 #[tokio::test(start_paused = true)]
 async fn a_page_that_went_elsewhere_while_he_agreed_gets_nothing() {
-    let world = world(&[]);
-    let end = run(&world, ENTRIES, Owner::YesElsewhere, &[&[OPEN, FILL_PASSWORD], &["fail \"olmadı\""]]).await;
-    assert!(end.cards.len() == 1 && !end.seen.contains("Fill"), "{}", end.seen);
+    // of his own data only the place he was shown says where it goes
+    for lines in [&[OPEN, FILL_PASSWORD], STREET_THERE] {
+        let end = run(&world(&[]), ENTRIES, Owner::YesElsewhere, &[lines, &["fail \"olmadı\""]]).await;
+        assert!(end.cards.len() == 1 && !end.seen.contains("Fill"), "{}", end.seen);
+    }
 }
 
 #[tokio::test(start_paused = true)]
@@ -214,7 +220,7 @@ async fn a_password_that_the_site_refused_is_not_written_again() {
 #[tokio::test(start_paused = true)]
 async fn his_own_data_goes_where_he_has_seen_that_it_goes_and_reads_as_filled() {
     let world = world(&[]);
-    let end = run(&world, ENTRIES, Owner::Yes, &[&["open \"Safari\" at \"https://kargo.example\"", "fill \"Sokak ve numara\" \"Ev adresi\" \"sokak\"", "look"], &["done \"Yazdım.\""]]).await;
+    let end = run(&world, ENTRIES, Owner::Yes, &[STREET_THERE, &["done \"Yazdım.\""]]).await;
     assert_eq!((end.cards.len(), end.cards[0].place.as_str()), (1, "kargo.example"));
     assert!(end.asked[1].contains("field \"Sokak ve numara\" = (filled)"), "{}", end.asked[1]);
     keeps_it(&end);

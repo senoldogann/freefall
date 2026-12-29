@@ -54,6 +54,12 @@ pub fn has_left(screen: &Screen, known: &Place) -> bool {
     }
 }
 
+/// What closes the keyboard, while Safari shows no address because of it (research_notes/2026-12-29-safari-address.md).
+pub fn hides_address(screen: &Screen) -> Option<&Item> {
+    let closes = |item: &&Item| !item.is_web && item.role == Role::Button && [" bitti ", " done "].contains(&fold(&item.label).as_str());
+    if screen.bundle_id == SAFARI && addresses(screen).next().is_none() { screen.items.iter().find(closes) } else { None }
+}
+
 /// The site whose address Safari shows. A page can write whatever it likes, so only what is not of the page counts, and two different ones count for none.
 fn host(screen: &Screen) -> Option<String> {
     let mut hosts = addresses(screen).map(read);
@@ -150,7 +156,8 @@ mod tests {
         assert_eq!(found(&safari(&[], &[("Adres", "mercan.example")])), None);
         // one letter of another alphabet
         assert_ne!(found(&safari(&[("Adres", "m\u{435}rcan.example")], &[])), host("mercan.example"));
-        for bar in [vec![("Adres", "mercan.example, Güvenli Değil")], vec![("Adres, Güvenli Değil", "mercan.example")], vec![("Adres", "mercan kahve")], vec![("Adres", "mercan.example"), ("Adres", "tuzak.example")]] {
+        // the first one as iOS 27.2 writes it
+        for bar in [vec![("Adres", "güvenli değil, \u{200e}mercan.example")], vec![("Adres, Güvenli Değil", "mercan.example")], vec![("Adres", "mercan kahve")], vec![("Adres", "mercan.example"), ("Adres", "tuzak.example")]] {
             assert_eq!(found(&safari(&bar, &[])), None, "{bar:?}");
         }
     }
