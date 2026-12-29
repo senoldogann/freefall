@@ -14,6 +14,7 @@ use crate::core::ledger::State;
 use crate::core::screen::{Item, Role, Screen, has_reached};
 use crate::core::signin;
 use crate::core::stakes;
+use crate::language::{Both, both};
 use crate::phone::{PhoneError, Spot};
 use crate::ports::{Device, Mind};
 
@@ -22,7 +23,7 @@ const QUIET_PICTURE: Duration = Duration::from_millis(120);
 pub(super) const WRITES_ITS_SUM: Duration = Duration::from_millis(1500);
 /// So often a page that is still loading is waited for.
 const MOST_WAITS: usize = 2;
-const SENDS: &str = "Gönder";
+const SENDS: Both = both("Gönder", "Send");
 
 impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// Presses what a line speaks of, whatever that takes.
@@ -294,7 +295,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.wait_for_what_it_confirms(&label).await?;
         let risk = if is_search { None } else { self.risk_after_a_break(guard::risk_of_control(&label, &self.now), &label) };
         // a key without a name sends what the page is for
-        let name = if label.is_empty() && !is_search && stakes::of(SENDS, None, &self.now).is_some() { SENDS } else { label.as_str() };
+        let name = if label.is_empty() && !is_search && stakes::of(SENDS.now(), None, &self.now).is_some() { SENDS.now() } else { label.as_str() };
         let risk = self.consent(risk, &label, (!name.is_empty()).then_some(Pressed { name, object: None })).await?;
         self.steps.push(Step::Turned);
         match self.now.return_object {
