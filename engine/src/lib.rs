@@ -622,8 +622,8 @@ fn take(piece: Piece) -> Took {
     took
 }
 
-/// What he has added, in words. Pictures are looked at first, by whoever thinks, and nothing is done if that fails: `Err` is the last line then.
-async fn read(attachment: Attachment, words: &str, id: &str, reader: Option<Watched>, incoming: &mut mpsc::UnboundedReceiver<FromApp>, listener: Listener) -> Result<String, ToApp> {
+/// What he has added, in words. Pictures are looked at first, by whoever thinks, and nothing is done if that fails: `Err` is what he hears then.
+async fn read(attachment: Attachment, words: &str, id: &str, reader: Option<Watched>, incoming: &mut mpsc::UnboundedReceiver<FromApp>, listener: Listener) -> Result<String, String> {
     let Attachment { pictures, text } = attachment;
     if pictures.is_empty() {
         return Ok(text);
@@ -637,7 +637,7 @@ async fn read(attachment: Attachment, words: &str, id: &str, reader: Option<Watc
         tokio::select! {
             biased;
             message = incoming.recv() => if message.is_none_or(|message| matches!(message, FromApp::Stop { id: stopped } if stopped == id)) {
-                return Err(ToApp::Failed { text: "Durdurdum.".into() });
+                return Err("Durdurdum.".into());
             },
             seen = &mut answer => return here::looked_at(seen, text),
         }
@@ -750,7 +750,7 @@ fn begin(request: Request, listener: Listener) -> bool {
                         };
                         match read(attachment, &request.words, &request.id, reader, &mut incoming, listener).await {
                             Ok(text) => Some(text),
-                            Err(last) => return here::Carried { last, finished: None },
+                            Err(text) => return here::Carried { last: ToApp::Failed { text }, finished: None },
                         }
                     }
                 };

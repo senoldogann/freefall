@@ -504,15 +504,14 @@ fn told(outcome: Result<Outcome, AgentError>) -> ToApp {
 }
 
 /// What came of looking at his pictures, together with the `text` that nobody had to look at. Without either the request is not begun, and he hears why.
-pub fn looked_at(seen: Result<String, BrainError>, text: String) -> Result<String, ToApp> {
-    let why = match seen {
+pub fn looked_at(seen: Result<String, BrainError>, text: String) -> Result<String, String> {
+    Err(match seen {
         Ok(seen) if !["", prompt::UNREADABLE].contains(&seen.trim().trim_end_matches('.')) => return Ok(format!("{}\n{text}", seen.trim())),
         Ok(_) if !text.trim().is_empty() => return Ok(text),
         Ok(_) => "Ekte bir şey seçemedim. Daha net bir fotoğrafla yeniden dene.".into(),
         Err(BrainError::Unseen) => "Seçtiğin model görselleri göremiyor, Beyin sayfasından başka bir model seç.".into(),
         Err(error) => silent(&error),
-    };
-    Err(ToApp::Failed { text: why })
+    })
 }
 
 fn silent(error: &BrainError) -> String {
