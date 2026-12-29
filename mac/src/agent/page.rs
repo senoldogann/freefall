@@ -19,6 +19,10 @@ use crate::watch::{Looked, Wait};
 /// meanwhile, but we can: a new note that was opened after 450 ms took no text any more, after 700 ms it did (2026-12-25).
 const WRITTEN_PAGE_LEAVES: Duration = Duration::from_millis(750);
 
+/// So long a page that is not there yet is waited for before the model is asked again, which takes about two seconds itself. In 20 long requests on the
+/// phone 20 of 445 thoughts said no more than to wait, 54 s in all (log of 2026-12-27 to 29).
+const LONGEST_ARRIVAL: Duration = Duration::from_secs(4);
+
 const LONGEST_SETTLE: Duration = Duration::from_millis(1800);
 
 /// So long the phone waits by itself before it shows what it has. Whether a page is still sliding or a name has come is known only here.
@@ -119,6 +123,23 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 return Ok(false);
             }
         }
+    }
+
+    /// Waits until a page that comes piece by piece is there and holds still. False if nothing came.
+    pub(super) async fn arrive(&mut self) -> Result<bool, AgentError> {
+        let start = Instant::now();
+        if !self.stir(LONGEST_ARRIVAL).await? {
+            return Ok(false);
+        }
+        let mut still_since = Instant::now();
+        while (self.now.is_loading || still_since.elapsed() < QUIET) && start.elapsed() < LONGEST_ARRIVAL {
+            let next = self.glance_on(QUIET.saturating_sub(still_since.elapsed())).await?;
+            let last = std::mem::replace(&mut self.now, next);
+            if !screen::reads_the_same(&self.now, &last) {
+                still_since = Instant::now();
+            }
+        }
+        Ok(true)
     }
 
     /// Lets the page come to rest, for whoever has to read all of it.
