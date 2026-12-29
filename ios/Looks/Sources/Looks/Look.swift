@@ -25,20 +25,66 @@ public struct Look: Identifiable, Sendable {
         public init(stringLiteral name: String) { rawValue = name }
     }
 
-    public let id: ID
+    /// Every text and every sign holds the look it is drawn in, and SwiftUI copies them on the stack. As values, one row of the settings took nearly
+    /// all of the 1 MB that iOS gives the main thread, and the app ended there. So there is one of each look, and it is only pointed at.
+    private let values: Values
+
+    init(
+        id: ID, name: String, motto: String, palette: Palette, type: TypeStyle, corners: Corners, motion: Motion, glyphs: GlyphSet, surface: Surface,
+        titleBar: TitleBar, scheme: ColorScheme?, drawing: any Drawing.Type
+    ) {
+        values = Values(
+            id: id, name: name, motto: motto, palette: palette, type: type, corners: corners, motion: motion, glyphs: glyphs, surface: surface,
+            titleBar: titleBar, scheme: scheme, drawing: drawing
+        )
+    }
+
+    public var id: ID { values.id }
     /// In Turkish, as the owner reads it, with one sentence that says what it is like.
-    public let name: String
-    public let motto: String
-    public let palette: Palette
-    public let type: TypeStyle
-    public let corners: Corners
-    public internal(set) var motion: Motion
-    public let glyphs: GlyphSet
-    public let surface: Surface
-    public let titleBar: TitleBar
+    public var name: String { values.name }
+    public var motto: String { values.motto }
+    public var palette: Palette { values.palette }
+    public var type: TypeStyle { values.type }
+    public var corners: Corners { values.corners }
+    public var motion: Motion { values.motion }
+    public var glyphs: GlyphSet { values.glyphs }
+    public var surface: Surface { values.surface }
+    public var titleBar: TitleBar { values.titleBar }
     /// Nil follows the phone. Otherwise the look exists only in light or only in dark.
-    public let scheme: ColorScheme?
-    let drawing: any Drawing.Type
+    public var scheme: ColorScheme? { values.scheme }
+    var drawing: any Drawing.Type { values.drawing }
+
+    /// The same look, moving in another way.
+    func moving(_ motion: Motion) -> Look {
+        Look(
+            id: id, name: name, motto: motto, palette: palette, type: type, corners: corners, motion: motion, glyphs: glyphs, surface: surface,
+            titleBar: titleBar, scheme: scheme, drawing: drawing
+        )
+    }
+
+    private final class Values: Sendable {
+        let id: ID
+        let name: String
+        let motto: String
+        let palette: Palette
+        let type: TypeStyle
+        let corners: Corners
+        let motion: Motion
+        let glyphs: GlyphSet
+        let surface: Surface
+        let titleBar: TitleBar
+        let scheme: ColorScheme?
+        let drawing: any Drawing.Type
+
+        init(
+            id: ID, name: String, motto: String, palette: Palette, type: TypeStyle, corners: Corners, motion: Motion, glyphs: GlyphSet, surface: Surface,
+            titleBar: TitleBar, scheme: ColorScheme?, drawing: any Drawing.Type
+        ) {
+            (self.id, self.name, self.motto) = (id, name, motto)
+            (self.palette, self.type, self.corners, self.motion) = (palette, type, corners, motion)
+            (self.glyphs, self.surface, self.titleBar, self.scheme, self.drawing) = (glyphs, surface, titleBar, scheme, drawing)
+        }
+    }
 }
 
 public extension Look {

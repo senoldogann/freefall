@@ -30,11 +30,12 @@ public extension ShapeStyle where Self == Ink {
 /// The same colours as values, for gradients and canvases: `@Environment(\.colors) private var colors`, then `colors.signal`.
 @dynamicMemberLookup
 public struct Colors: Equatable, Sendable {
-    let palette: Palette
+    let look: Look
     let scheme: ColorScheme
     let contrast: ColorSchemeContrast
     /// Whether black and white text may follow iOS, which adapts it to what lies behind glass.
     let isInkAlive: Bool
+    var palette: Palette { look.palette }
 
     public subscript(dynamicMember role: KeyPath<Palette, Swatch>) -> Color { self[role] }
 
@@ -48,7 +49,7 @@ public struct Colors: Equatable, Sendable {
 }
 
 public extension EnvironmentValues {
-    var colors: Colors { Colors(palette: look.palette, scheme: colorScheme, contrast: colorSchemeContrast, isInkAlive: !isDrawnByIOS) }
+    var colors: Colors { Colors(look: look, scheme: colorScheme, contrast: colorSchemeContrast, isInkAlive: !isDrawnByIOS) }
 
     /// In the Dynamic Island and on the lock screen iOS draws our views by itself, long after we are asleep. An idle phone
     /// would draw text that follows iOS in the wrong colour there.

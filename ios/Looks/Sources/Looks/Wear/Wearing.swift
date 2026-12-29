@@ -55,9 +55,5 @@ struct Wearing: ViewModifier {
 }
 
 private extension Look {
-    var calmed: Look {
-        var copy = self
-        copy.motion = motion.calmed
-        return copy
-    }
+    var calmed: Look { moving(motion.calmed) }
 }
