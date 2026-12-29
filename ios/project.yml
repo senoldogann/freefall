@@ -52,7 +52,7 @@ targets:
         NSCalendarsFullAccessUsageDescription: Randevularını hemen eklemek ve sorduğunda okumak için. Okunanlar Mac'ine ve gerekirse seçtiğin yapay zekâya gider.
         NSRemindersFullAccessUsageDescription: Hatırlatmanı istediklerini hemen listene yazmak için.
         NSContactsUsageDescription: Adını söylediğin kişiyi tanımak, aramak ya da ona mesaj hazırlamak için. Yalnızca onun adı Mac'ine ve gerekirse seçtiğin yapay zekâya, numarası da açılan uygulamaya gider.
-        NSFaceIDUsageDescription: Sormadan iş yapmama yalnızca sen izin verebil diye.
+        NSFaceIDUsageDescription: Kasanı yalnızca sen aç, sormadan iş yapmama yalnızca sen izin ver diye.
         NSLocationWhenInUseUsageDescription: Bulunduğun yerin havasını ve en yakın yerleri sorduğunda söylemek için. Yerin bunun için Apple'a, bulunanlar Mac'ine ve gerekirse seçtiğin yapay zekâya gider.
     settings:
       base:
