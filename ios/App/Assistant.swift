@@ -94,7 +94,7 @@ final class Assistant {
     @ObservationIgnored let link = Link()
     @ObservationIgnored private let ear = Ear()
     /// What the phone understands and does by itself. Everything else is for the Mac.
-    @ObservationIgnored private let reflex = Reflex(calendar: .current)
+    @ObservationIgnored private let reflex = Reflex(calendar: .autoupdatingCurrent)
     @ObservationIgnored let hands = Hands()
     /// What the Mac remembers about the owner.
     @ObservationIgnored let memory = Memory()

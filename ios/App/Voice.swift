@@ -17,7 +17,9 @@ enum Voice: String, CaseIterable, Sendable {
     static let key = "voice"
 
     /// The owner's choice, or the best one that is on this phone.
-    static var chosen: Self { UserDefaults.standard.string(forKey: key).flatMap(Self.init) ?? all[0] }
+    static var chosen: Self { best(of: all, wanted: UserDefaults.standard.string(forKey: key).flatMap(Self.init)) }
+
+    static func best(of here: [Self], wanted: Self?) -> Self { here.first { $0 == wanted } ?? here[0] }
 
     /// Those that are on this phone.
     static var all: [Self] { allCases.filter(\.isHere) }

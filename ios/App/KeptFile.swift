@@ -1,6 +1,6 @@
 import Foundation
 
-/// Something in a file of its own that only this phone can read, and that is in no backup: what is deleted here must not live
+/// Something in a file of its own that only this phone can read, and that iOS is asked to leave out of backups: what is deleted here should not live
 /// on there. On a phone that nobody has unlocked since it started it is there and cannot be read yet.
 struct KeptFile<Content: Codable & Sendable>: Sendable {
     enum Reading {
