@@ -23,7 +23,7 @@ use freefall::here::speaking::{self, Seen};
 use freefall::here::{self, Line, Minds, Shelf, Wish};
 use freefall::jobs::Lasting;
 use freefall::seal::Seal;
-use freefall::store::{Habits, Jobs, Keep, LetGo, Passing, StoreError};
+use freefall::store::{self, Habits, Jobs, Keep, Passing, StoreError};
 use freefall::{memory, teacher};
 use jiff::civil::DateTime;
 use tokio::sync::mpsc::{self, UnboundedSender};
@@ -36,8 +36,6 @@ pub use freefall_voice::*;
 type Tell = extern "C" fn(*const c_char, *mut c_void);
 
 const BROKE: &str = "Bir aksilik oldu, iş yarım kalmış olabilir.";
-/// Swift and Rust look at the same clock, but may believe in different time zones. Then every alarm would be wrong.
-const SAME_TIME: Duration = Duration::from_secs(90);
 
 /// One request, as the app has it.
 #[derive(serde::Deserialize)]
@@ -174,10 +172,6 @@ fn clock() -> Duration {
     Duration::new(u64::try_from(time.tv_sec).unwrap_or(0), u32::try_from(time.tv_nsec).unwrap_or(0))
 }
 
-fn is_same_time(told: DateTime, own: DateTime) -> bool {
-    told.duration_until(own).unsigned_abs() < SAME_TIME
-}
-
 /// Only a model on this very device, with nothing but a port behind it.
 fn is_here(address: &str) -> bool {
     address.strip_prefix("http://127.0.0.1:").is_some_and(|rest| rest.split_once('/').map_or(rest, |(port, _)| port).parse::<u16>().is_ok())
@@ -263,17 +257,18 @@ fn take_in(package: &along::Package) -> Option<Vec<String>> {
         warn!(reason = "not_open", "what the Mac has learned is not taken");
         return None;
     };
-    let left = along::take_in(folder, seal, package, jiff::Zoned::now().date());
+    let left = along::take_in(folder, seal, package);
     left.inspect(|left| info!(?left, "what the Mac has learned is here")).inspect_err(|error| warn!(reason = reason(error), "what the Mac has learned is not taken")).ok()
 }
 
-/// Whether the phone has nothing left of it.
-fn let_go(what: LetGo) -> bool {
+/// Whether nothing of what was ever learned is left on the phone, also of what is only on its way.
+fn let_go() -> bool {
     catch_unwind(|| {
+        *COMING.lock().unwrap_or_else(PoisonError::into_inner) = Gathering::new();
         let _book = book();
         let place = PLACE.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some((folder, seal)) = place.as_ref() else { return false };
-        along::let_go(folder, seal, what).inspect(|is_all| info!(?what, is_all, "let go")).inspect_err(|error| warn!(?what, reason = reason(error), "not let go")).unwrap_or(false)
+        let Some((folder, _)) = place.as_ref() else { return false };
+        store::forget_everything(folder).inspect(|()| info!("everything is forgotten")).inspect_err(|error| warn!(reason = reason(error), "not everything is forgotten")).is_ok()
     })
     .unwrap_or(false)
 }
@@ -351,7 +346,8 @@ fn take(piece: Piece) -> Took {
 }
 
 fn begin(request: Request, listener: Listener) -> bool {
-    if !is_same_time(request.local_time, jiff::Zoned::now().datetime()) {
+    if !freefall::clock::shows(request.local_time) {
+        warn!("the clock of the app is in no time zone");
         return false;
     }
     let catalog = Catalog::new(request.apps.clone());
@@ -534,7 +530,7 @@ pub unsafe extern "C" fn freefall_here_learned(line: *const c_char, tell: Tell, 
     catch_unwind(AssertUnwindSafe(|| {
         let answer = match serde_json::from_slice(line.to_bytes()) {
             Ok(FromMac::Along(piece)) => take(piece).line(),
-            Ok(FromMac::LetGo { what }) => along::has_let_go(what, let_go(what)),
+            Ok(FromMac::LetGo) => along::has_let_go(let_go()),
             Err(_) => return false,
         };
         Listener(tell, context).say(&answer);
@@ -723,7 +719,7 @@ mod tests {
         assert!(!hear(r#"{"type":"stop","id":"a1"}"#), "nothing is being done");
         for (why, nothing) in [
             ("needs a thought", request("Yarın yağmur yağarsa Ali'ye haber ver", now, None)),
-            ("another time zone", request("Telefonu kilitle", now + jiff::Span::new().hours(1), None)),
+            ("a clock that goes wrong", request("Telefonu kilitle", now + jiff::Span::new().minutes(5), None)),
             ("a model somewhere else", request("Telefonu kilitle", now, Some("https://example.com/v1"))),
             ("one that only looks near", request("Telefonu kilitle", now, Some("http://127.0.0.1:80@example.com/v1"))),
             ("no request", "{}".to_owned()),
@@ -750,6 +746,21 @@ mod tests {
         }
         assert!(lines.recv_timeout(Duration::from_millis(300)).is_err(), "the last line is the last one");
         assert!(!hear(r#"{"type":"stop","id":"a1"}"#), "it is over");
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    /// On an iPhone the engine takes UTC for the time of its owner, and refused every request (2026-12-29).
+    #[test]
+    fn the_time_of_the_app_counts_where_the_engine_believes_in_another_one() {
+        let _serial = one_at_a_time();
+        let folder = temp_folder();
+        assert!(open_book(&folder, &[7u8; 32]));
+        let shown = jiff::Zoned::now().datetime() + jiff::Span::new().hours(3);
+        let mut orders = 0;
+        let (last, _) = run(request(ALARM, shown, Some(&model_answers(ALARM_LINE))), |line| answer_phone(line, &mut orders));
+        assert_eq!((last["type"].as_str(), orders), (Some("done"), 1), "{last}");
+        assert!(freefall::clock::now().duration_until(shown).abs() < jiff::SignedDuration::from_secs(60), "and for everything that is asked and written down after it");
+        assert!(freefall::clock::shows(jiff::Zoned::now().datetime()));
         let _ = std::fs::remove_dir_all(&folder);
     }
 

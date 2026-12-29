@@ -247,7 +247,7 @@ impl Thinkers {
             Provider::ClaudeKey => Thinker::Direct { model, key, place: choice.rehearsed_port.map_or(Place::Anthropic, Place::Here), purse },
             provider => {
                 let base = choice.rehearsed_port.map_or_else(|| provider.base().map(str::to_owned), |port| Some(format!("http://127.0.0.1:{port}/v1")))?;
-                Thinker::Metered(Endpoint { base, key: Some(key), model, takes_effort: true }, purse)
+                Thinker::Metered(Endpoint { base, key: Some(key), model, takes_effort: true }, purse, provider)
             }
         };
         Some(Self { thinker, whose })
@@ -272,7 +272,7 @@ impl Thinkers {
         self.thinker.is_claude().then(|| Judge::giving_way_to_the_owner(self.watched(Brain::start(&self.thinker.with_claude(consent::JUDGE_MODEL), consent::JUDGE))))
     }
 
-    /// Looks up what is asked for until nobody can ask any more. Only Claude searches.
+    /// Searches only through the provider of the same key.
     pub fn web(&self) -> Option<Web> {
         let mut searcher = Searcher::new(&self.thinker)?;
         let whose = self.whose.clone();
@@ -289,11 +289,21 @@ impl Thinkers {
                     if let Some(why) = found.as_ref().map_or_else(told, |_| Some(None)) {
                         remember(&whose, why);
                     }
-                    drop(reply.send(found.map_err(|error| error.to_string())));
+                    drop(reply.send(found.map_err(|error| search_failed(whose.0, &error))));
                 });
             }
         });
         Some(web)
+    }
+}
+
+fn search_failed(provider: Provider, error: &BrainError) -> String {
+    match error {
+        BrainError::PrivateQuestion => "Bu kişisel bir soru, internete göndermedim.".into(),
+        BrainError::Refused(_) if matches!(provider, Provider::Gemini | Provider::Xai) => "Bu sağlayıcıda aramayı tek sorguyla sınırlayamadığım için internete bakmadım.".into(),
+        BrainError::Refused(_) => "Bu soruya internette bir cevap bulamadım.".into(),
+        BrainError::CutOff => "İnternetteki aramanın yanıtı yarıda kaldı.".into(),
+        _ => explain_on_the_phone(provider, error.trouble()),
     }
 }
 

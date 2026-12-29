@@ -1,6 +1,9 @@
 //! Models other than the owner's Claude plan, through the one interface nearly all of them speak: OpenAI's chat completions
 //! with a streamed answer. They remember nothing, so the text of the talk and its latest picture go with every question.
 
+#[cfg(feature = "direct")]
+mod search;
+
 use std::collections::HashSet;
 use std::sync::{LazyLock, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
@@ -98,7 +101,7 @@ pub struct Chat {
     form: Option<Value>,
     answer: Option<Answer>,
     #[cfg(feature = "direct")]
-    purse: Option<Purse>,
+    purse: Option<(Purse, provider::Provider)>,
 }
 
 /// The answer that begins, and what is held for it.
@@ -144,14 +147,14 @@ impl Chat {
 
     /// Asks only as long as there is enough in it.
     #[cfg(feature = "direct")]
-    pub fn out_of(self, purse: &Purse) -> Self {
-        Self { purse: Some(purse.clone()), ..self }
+    pub fn out_of(self, purse: &Purse, provider: provider::Provider) -> Self {
+        Self { purse: Some((purse.clone(), provider)), ..self }
     }
 
     /// Holds what the question may cost, and has the provider tell at the end what it did cost.
     #[cfg(feature = "direct")]
     fn hold(&self, body: &mut Value) -> Result<Option<Held>, BrainError> {
-        let Some(purse) = &self.purse else { return Ok(None) };
+        let Some((purse, provider)) = &self.purse else { return Ok(None) };
         // no token is shorter than a byte, and a picture is told in tokens and not in its letters
         let letters = |message: &Value| message["content"].as_str().or_else(|| message["content"][0]["text"].as_str()).map_or(0, str::len) as u64;
         // the last picture goes along with every question after it
@@ -161,7 +164,7 @@ impl Chat {
         body["stream_options"] = json!({ "include_usage": true });
         // OpenAI counts into it what it thinks before the answer (developers.openai.com, api/reference/resources/chat, read 2026-12-28) and refuses the older name with
         // models that think. The others do not say which name they take, so they get the one that all of these interfaces began with
-        let longest = if self.endpoint.base == crate::core::provider::OPENAI { "max_completion_tokens" } else { "max_tokens" };
+        let longest = if *provider == provider::Provider::OpenAi { "max_completion_tokens" } else { "max_tokens" };
         body[longest] = json!(held.answer);
         Ok(Some(held))
     }
@@ -513,7 +516,7 @@ mod tests {
     use tokio::sync::Notify;
 
     /// Answers one request after the other with these texts and hands over what was asked.
-    async fn server(answers: Vec<String>) -> (String, tokio::task::JoinHandle<Vec<String>>) {
+    pub(super) async fn server(answers: Vec<String>) -> (String, tokio::task::JoinHandle<Vec<String>>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
         let base = format!("http://{}/v1", listener.local_addr().expect("an address"));
         let asked = tokio::spawn(async move {

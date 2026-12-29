@@ -200,7 +200,8 @@ pub fn is_one_sentence(a: &str, b: &str) -> bool {
     part.split_whitespace().count() > 2 && whole.contains(&part)
 }
 
-/// The memory after the owner wrote one of its sentences anew. A name that the sentence does not say any more is wrong.
+/// The memory after the owner wrote one of its sentences anew. A name that the sentence does not say any more is wrong. The old sentence is gone, so that a phone which
+/// has it still knows that it is not true, also before anybody has found out what the new one is about.
 pub fn changed(memory: &Memory, id: u32, text: &str, today: Date) -> Memory {
     let rewritten = |fact: &Fact| Fact {
         text: text.to_owned(),
@@ -210,7 +211,9 @@ pub fn changed(memory: &Memory, id: u32, text: &str, today: Date) -> Memory {
         since: today,
         ..fact.clone()
     };
-    Memory { facts: memory.facts.iter().map(|fact| if fact.id == id { rewritten(fact) } else { fact.clone() }).collect(), ..memory.clone() }
+    let old = memory.facts.iter().filter(|fact| fact.id == id && fact.text != text).map(|fact| Gone { mark: mark_of(&fact.text), until: today.saturating_add(DAYS_TO_GO.days()) });
+    let gone = memory.gone.iter().filter(|gone| gone.mark != mark_of(text)).cloned().chain(old).collect();
+    Memory { facts: memory.facts.iter().map(|fact| if fact.id == id { rewritten(fact) } else { fact.clone() }).collect(), gone, ..memory.clone() }
 }
 
 /// The memory once it is known what a sentence is about that the owner wrote anew. What was known about that is over.
@@ -277,12 +280,17 @@ fn mark(kind: &str, words: &str) -> String {
     Sha256::digest(format!("{kind}:{words}")).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
+/// Of this very sentence, whatever it is about.
+pub(super) fn mark_of(text: &str) -> String {
+    mark("text", &fold(text))
+}
+
 pub(super) fn marks(slot: Option<&str>, name: Option<&Name>, text: &str) -> Vec<String> {
     let slot = slot.map(slot_words).filter(|words| !words.is_empty()).map(|words| mark("slot", &words.join(" ")));
     // "anne" and "annem" are one
     let name = name.map(|name| endings::words(&name.said).join(" ")).map(|said| mark("name", said.strip_suffix('m').unwrap_or(&said)));
     let marks: Vec<String> = slot.into_iter().chain(name).collect();
-    if marks.is_empty() { vec![mark("text", &fold(text))] } else { marks }
+    if marks.is_empty() { vec![mark_of(text)] } else { marks }
 }
 
 // Telling and finding

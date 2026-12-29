@@ -315,12 +315,11 @@ struct HereTests {
         defer { here.place = real }
         here.place = { BookPlace(folder: folder, key: Data(repeating: 7, count: 32)) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let package = Data(#"{"origin":"a","habits":[{"pattern":"radyo aç","lines":["open \"Radyo\""],"failed":0,"last":"2026-12-01T09:00:00"}],"facts":{"facts":[],"gone":[],"last_id":0},"ways":[],"maps":{"maps":[]}}"#.utf8)
+        let package = Data(#"{"origin":"a","today":"2026-12-29","habits":[{"pattern":"radyo aç","lines":["open \"Radyo\""],"failed":0,"last":"2026-12-01T09:00:00"}],"facts":{"facts":[],"gone":[],"last_id":0},"ways":[],"maps":{"maps":[]}}"#.utf8)
         let id = SHA256.hash(data: package).map { String(format: "%02x", $0) }.joined()
         let piece = #"{"type":"along","id":"\#(id)","part":0,"of":1,"text":"\#(package.base64EncodedString())"}"#
-        let letGo = #"{"type":"let_go","what":"what_came_along"}"#
+        let letGo = #"{"type":"let_go"}"#
         #expect(Link.isLearned(Data(piece.utf8)) && Link.isLearned(Data(letGo.utf8)) && !Link.isLearned(Data(#"{"type":"leaving"}"#.utf8)))
-        #expect(Link.isPiece(piece) && !Link.isPiece(letGo))
         // in the order in which they came, however long the first one takes
         async let taken = here.learned(piece)
         async let gone = here.learned(letGo)

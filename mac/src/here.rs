@@ -16,6 +16,7 @@ use crate::abilities::{self, Deed, Work};
 use crate::agent::{Agent, AgentError, Errand, Event, OrderReply, Outcome, Proof, Report, Start, Task};
 use crate::brain::BrainError;
 use crate::bridge::{BridgeDevice, BridgeOp, BridgeReply, BridgeSender, Pump};
+use crate::clock;
 use crate::companion::{FromApp, JobLine, ToApp};
 use crate::consent::{Consent, Judge, TIME_TO_ANSWER};
 use crate::core::action::{self, Action};
@@ -195,7 +196,7 @@ pub async fn carry_out_with<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode,
             return Carried { last: ToApp::Failed { text: not_done(&title) }, finished: None };
         }
     }
-    let base = jiff::Zoned::now().datetime();
+    let base = clock::now();
     if let Some(id) = resume.as_deref() {
         let Some(job) = jobs::find(jobs, id).cloned() else { return Carried { last: ToApp::Failed { text: BROKE_OFF.into() }, finished: None } };
         let number = job.ledger.iter().rev().find_map(|entry| (entry.step.is_final && entry.is_open()).then_some(entry.step.part?)).unwrap_or(1);
@@ -265,7 +266,7 @@ pub async fn carry_out_with<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode,
 /// with a step in its ledger that must not happen twice.
 fn may_have_done(jobs: &dyn Keep, words: &str) -> Option<(String, String)> {
     let folded = fold(words);
-    let now = jiff::Zoned::now().datetime();
+    let now = clock::now();
     jobs.all().iter().rev().find_map(|job| {
         let entry = jobs::may_have_done(job)?;
         (job.end.is_none() && fold(&job.words) == folded && job.since >= now.saturating_sub(jobs::ASKED_AGAIN_WITHIN.hours())).then(|| (job.id.clone(), entry.title()))
