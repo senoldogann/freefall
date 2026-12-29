@@ -640,6 +640,21 @@ mod tests {
         lines
     }
 
+    #[tokio::test]
+    async fn no_reasoning_is_explicit_and_reasoning_chunks_are_not_actions() {
+        let reply = concat!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"\",\"reasoning\":\".\"},\"finish_reason\":null}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{\"content\":\"OK\"},\"finish_reason\":null}]}\n\n",
+            "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+        );
+        let (base, asked) = server(vec![reply.to_owned()]).await;
+        let mut chat = Chat::new(Endpoint { base, key: None, model: "some".into(), effort: Some(Effort::None) }, "rules", None).expect("a chat");
+        chat.ask("Reply with only OK.", None);
+        assert_eq!(lines(&mut chat).await, ["OK"]);
+        assert!(asked.await.expect("asked")[0].contains(r#""reasoning_effort":"none""#));
+    }
+
     #[test]
     fn only_the_last_picture_goes_with_the_talk() {
         let mut chat = Chat::new(Endpoint { base: "https://example.invalid/v1".into(), key: None, model: "some".into(), effort: None }, "rules", None).expect("a chat");
