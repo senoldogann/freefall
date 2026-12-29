@@ -186,7 +186,6 @@ async fn run_heard(
         hands,
         web: None,
         vault: &[],
-        shows_touches: false,
         stopped,
     };
     Agent::run(phone, claude, catalog, task, Start::Blank, &|_| {}).await.expect("agent runs")

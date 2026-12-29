@@ -327,8 +327,6 @@ struct State {
     /// How often the screen was read, and how often something was pressed or a page moved.
     looks: usize,
     presses: usize,
-    /// Around what a frame was drawn, and how often something had been pressed by then.
-    marks: Vec<(String, usize)>,
     /// When our alarms ring, with the day.
     rings: Vec<jiff::civil::DateTime>,
     focused: Option<String>,
@@ -884,11 +882,6 @@ impl World {
         lock(&self.0).presses
     }
 
-    /// Around what a frame was drawn, and how often something had been pressed by then.
-    pub fn marks(&self) -> Vec<(String, usize)> {
-        lock(&self.0).marks.clone()
-    }
-
     /// How often something happened.
     pub fn count(&self, fact: &str) -> usize {
         lock(&self.0).facts.iter().filter(|other| other.contains(fact)).count()
@@ -1302,13 +1295,6 @@ impl Device for SimulatedPhone {
 
     fn hide(&self, field: ObjectRef, text: &str) {
         lock(&self.secrets).hide(field, text);
-    }
-
-    fn mark(&mut self, object: ObjectRef) {
-        let mut state = lock(&self.eyes.state);
-        let label = state.readable().into_iter().find(|(page, row)| Eyes::number(page, row) == object.id).map(|(_, row)| row.label).unwrap_or_default();
-        let presses = state.presses;
-        state.marks.push((label, presses));
     }
 
     async fn apps(&mut self) -> Result<Vec<App>, PhoneError> {

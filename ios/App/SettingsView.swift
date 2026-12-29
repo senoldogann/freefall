@@ -23,7 +23,7 @@ struct SettingsView: View {
         NavigationStack {
             // full trust ends by the clock
             TimelineView(.everyMinute) { timeline in
-                SettingsScreen(state: state(at: timeline.date), actions: SettingsActions(allow: { phone.allow($0, openURL) }, showTouches: { assistant.showsTouches = $0 }))
+                SettingsScreen(state: state(at: timeline.date), actions: SettingsActions(allow: { phone.allow($0, openURL) }))
             }
             .navigationDestination(for: SettingsPlace.self) { place in
                 switch place {
@@ -65,7 +65,6 @@ struct SettingsView: View {
             brain: assistant.alone.isOn ? assistant.mind.shown : assistant.brains.used?.provider.name,
             remembered: assistant.memory.rows.count,
             asking: Asking(mode: trust.mode.name, isFullTrust: trust.mode == .full),
-            showsTouches: assistant.showsTouches,
             permissions: phone.permissions,
             alarms: phone.alarms.map { $0.forLater(told: phone.hands) },
             plans: assistant.isByItself ? .current((assistant.phonePlans?.plans ?? []).map(\.forLater)) : assistant.planBook.listing

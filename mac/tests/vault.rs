@@ -148,7 +148,7 @@ async fn run(world: &World, entries: &str, owner: Owner, lines: &[&'static [&'st
         let mut maker = || first.take();
         let minds = Minds { vault: &entries, ..Minds::alone(&mut maker) };
         let shelf = Shelf { jobs: &mut book, lasting: Lasting::Kept, planning: Planning::default(), habits: &[], facts: &[], ways: &[], atlas: &atlas, memory: None };
-        carry_out(&wish, Mode::Full, &catalog, minds, shelf, Line { incoming: &mut incoming, outgoing: &outgoing, shows_touches: false }, &clock).await.last
+        carry_out(&wish, Mode::Full, &catalog, minds, shelf, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await.last
     };
     let (last, (cards, seen)) = tokio::join!(work, attend(world, from, to, owner));
     let asked = voice.asked;

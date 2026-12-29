@@ -1,10 +1,10 @@
 #!/bin/zsh
-# Measures on the phone what the simulated one cannot tell about pressing, writing and waiting, and whether the frame around what is pressed is seen, goes
-# away and lets fingers through (mac/src/bin/lab/hands.rs, research_notes/2026-12-29-faster-hands.md). One table: as it is done now, and as it could be.
+# Measures on the phone what the simulated one cannot tell about pressing, writing and waiting
+# (mac/src/bin/lab/hands.rs, research_notes/2026-12-29-faster-hands.md). One table: as it is done now, and as it could be.
 # Takes two to three minutes in Ayarlar only, on an unlocked phone that nobody touches meanwhile. Needs tools/build-mac.sh. usage: hands.sh [row...]
 source ${0:A:h}/env.sh
 lab=($CACHE/target/release/lab $FREEFALL_PHONE)
-rows=(mark press motion still return keyboard write)
+rows=(press motion still return keyboard write)
 [ $# -gt 0 ] && rows=($@)
 out=$(mktemp)
 # whatever ends this, the phone moves as before, Ayarlar is left alone and the service is back
@@ -27,6 +27,8 @@ case $was in
   "motion: on"|"motion: off") motion=${was#motion: } ;;
   *) echo "the phone is not there: $was"; exit 1 ;;
 esac
+# the same again: that was a program of its own, too
+sleep 12
 $lab hands:${^rows} > $out 2>&1 &
 running=$!
 # a row that hangs must not keep the owner's service away

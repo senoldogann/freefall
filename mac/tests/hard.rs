@@ -364,7 +364,7 @@ impl Team<'_> {
         let atlas = Atlas::default();
         let task = Task {
             request: &request, words: &words, plans: &mut self.plans, layouts: &mut self.layouts, facts: Vec::new(), before, way: if matches!(aim, Aim::Said { .. }) { std::mem::take(&mut self.way) } else { String::new() }, atlas: &atlas, told, his: Vec::new(), is_following, is_called: true, known: Vec::new(),
-            limits: Limits { may_change: !matches!(aim, Aim::Proof(..)), apps: None }, consent: Consent { mode: Mode::Smart, judge: self.judge.as_mut(), owner: Some(self.owner.clone()) }, book, hands: Some(self.orders.clone()), web: None, vault: &[], shows_touches: false, stopped,
+            limits: Limits { may_change: !matches!(aim, Aim::Proof(..)), apps: None }, consent: Consent { mode: Mode::Smart, judge: self.judge.as_mut(), owner: Some(self.owner.clone()) }, book, hands: Some(self.orders.clone()), web: None, vault: &[], stopped,
         };
         let notes = &self.notes;
         let tell = |event: Event| notes.lock().expect("the notes").hear(event);
@@ -585,7 +585,7 @@ async fn examine_here(thinker: &Thinker, case: &Case) -> After {
             let wish = Wish { id: &id, words: said, is_called: true, by_phrase: false, seen: None, before: before.clone(), is_following, answer: answer.take(), attachment: None };
             let work = async {
                 let outgoing = tell;
-                here::carry_out(&wish, Mode::Smart, &catalog, minds, Shelf { jobs: &mut book, lasting: Lasting::Kept, planning: Planning::default(), habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing, shows_touches: false }, &clock).await.last
+                here::carry_out(&wish, Mode::Smart, &catalog, minds, Shelf { jobs: &mut book, lasting: Lasting::Kept, planning: Planning::default(), habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await.last
             };
             let app = async {
                 let (mut phone, mut card) = (world.phone(&Fate::new(&[])), None);

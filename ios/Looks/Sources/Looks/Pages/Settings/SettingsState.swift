@@ -15,8 +15,6 @@ public struct SettingsState: Equatable, Sendable {
     public var brain: String?
     public var remembered: Int
     public var asking: Asking
-    /// Whether a frame shows where something is pressed.
-    public var showsTouches: Bool
     public var permissions: [PermissionState]
     /// The next one first.
     public var alarms: AlarmListing<ForLater>
@@ -24,7 +22,7 @@ public struct SettingsState: Equatable, Sendable {
     public var plans: PlanListing
 
     public init(
-        connection: Connection, look: Look.ID, isLoud: Bool, voice: String, brain: String?, remembered: Int, asking: Asking, showsTouches: Bool,
+        connection: Connection, look: Look.ID, isLoud: Bool, voice: String, brain: String?, remembered: Int, asking: Asking,
         permissions: [PermissionState], alarms: AlarmListing<ForLater>, plans: PlanListing
     ) {
         self.connection = connection
@@ -34,7 +32,6 @@ public struct SettingsState: Equatable, Sendable {
         self.brain = brain
         self.remembered = remembered
         self.asking = asking
-        self.showsTouches = showsTouches
         self.permissions = permissions
         self.alarms = alarms
         self.plans = plans
@@ -181,13 +178,11 @@ public struct ForLater: Identifiable, Equatable, Sendable {
 public struct SettingsActions {
     /// Has iOS ask, or opens its settings if it was refused.
     let allow: (PermissionState) -> Void
-    let showTouches: (Bool) -> Void
 
-    public init(allow: @escaping (PermissionState) -> Void, showTouches: @escaping (Bool) -> Void) {
+    public init(allow: @escaping (PermissionState) -> Void) {
         self.allow = allow
-        self.showTouches = showTouches
     }
 
     /// For a picture, which nobody can press.
-    public static let none = SettingsActions(allow: { _ in }, showTouches: { _ in })
+    public static let none = SettingsActions(allow: { _ in })
 }

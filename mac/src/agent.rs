@@ -149,8 +149,6 @@ pub struct Task<'a, M> {
     pub web: Option<Web>,
     /// What the vault of our app has, by name. Empty where that app is not the one that thinks.
     pub vault: &'a [vault::Entry],
-    /// He wants to see on the phone where something is pressed.
-    pub shows_touches: bool,
     /// Turns true when the owner wants it to stop. A step that has begun is finished first, so nothing is left half done.
     pub stopped: watch::Receiver<bool>,
 }

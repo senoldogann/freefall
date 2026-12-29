@@ -183,7 +183,7 @@ async fn done<M: Mind>(world: &World, request: &Request<'_>, mind: &mut M, book:
         let mut first = Some(mind);
         let mut maker = || first.take();
         let minds = Minds::alone(&mut maker);
-        carry_out(&request.wish, request.mode, &apps(), minds, Shelf { jobs: book, lasting: request.lasting, planning: Planning::default(), habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing, shows_touches: false }, &clock).await.last
+        carry_out(&request.wish, request.mode, &apps(), minds, Shelf { jobs: book, lasting: request.lasting, planning: Planning::default(), habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await.last
     };
     let (last, seen) = tokio::join!(work, attend(world, from, to, request.owner, request.trouble, &slept));
     let last: Value = serde_json::from_str(&serde_json::to_string(&last).expect("written")).expect("read");

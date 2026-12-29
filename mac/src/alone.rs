@@ -291,10 +291,6 @@ pub async fn perform<D: Device>(phone: &mut D, op: BridgeOp, last_app: &str) -> 
                 Err(e) => map_ax_error(e),
             }
         }
-        BridgeOp::Mark { object } => {
-            phone.mark(object);
-            BridgeReply::Ok
-        }
         BridgeOp::ReadPanel { panel, asks_for_code } => {
             let owner = if asks_for_code { "doğrulama kodu" } else { "" };
             match agent::scan_panel(phone, owner, panel).await {

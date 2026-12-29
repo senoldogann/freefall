@@ -256,30 +256,6 @@ async fn a_step_costs_few_round_trips() {
     }
 }
 
-/// Over a line the frame goes ahead of the press, and the answer to it is not waited for: this phone gives none.
-#[tokio::test(start_paused = true)]
-async fn a_frame_is_asked_for_ahead_of_the_press() {
-    let (sender, mut pump) = BridgeSender::new();
-    let (mut device, mut own) = (BridgeDevice::new(sender), phone::World::new().phone(&phone::Fate::new(&[])));
-    let there = tokio::spawn(async move {
-        let mut asked = Vec::new();
-        while let Ok((id, op)) = tokio::time::timeout(std::time::Duration::from_secs(5), pump.next()).await {
-            asked.push(if matches!(op, BridgeOp::Mark { .. }) { "a frame" } else { op.name() });
-            if !matches!(op, BridgeOp::Mark { .. }) {
-                pump.answer(id, freefall::alone::perform(&mut own, op, "").await);
-            }
-        }
-        asked
-    });
-    let known = ["open \"Preferences\"", "tap \"Genel\"", "done \"Açık.\""].map(str::to_owned).to_vec();
-    let mut team = Team { shows_touches: true, ..Team::new(&["fail \"nobody should think\""], &["asked"]) };
-    let report = carry_out_on(&mut device, "Oraya git", known, None, &mut team).await;
-    assert_eq!(report.outcome, Outcome::Done("Açık.".into()));
-    let asked = there.await.expect("the phone");
-    let at = asked.iter().position(|name| *name == "a frame").expect("a frame");
-    assert_eq!((asked.get(at + 1).copied(), asked.iter().filter(|name| **name == "a frame").count()), (Some("a press"), 1), "{asked:?}");
-}
-
 /// What the Mac has read after a press is the first of the two looks that have to agree, wherever the second one is taken. A page takes 60 ms as on the phone.
 #[tokio::test(start_paused = true)]
 async fn a_page_that_holds_still_is_not_looked_at_once_more() {
