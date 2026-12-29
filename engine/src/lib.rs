@@ -9,18 +9,22 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
+use freefall::agent::Outcome;
 use freefall::along::{self, FromMac, Gathered, Gathering, Piece, Took, Went};
 use freefall::brain::{Brain, Endpoint, Thinker};
 use freefall::bridge::BridgeReply;
 use freefall::companion::{FromApp, ToApp};
+use freefall::core::action::{self, Action};
 use freefall::core::catalog::{App, Catalog};
 use freefall::core::guard::Mode;
+use freefall::core::habit::Habit;
 use freefall::core::prompt;
 use freefall::here::speaking::{self, Seen};
 use freefall::here::{self, Line, Minds, Shelf, Wish};
 use freefall::jobs::Lasting;
 use freefall::seal::Seal;
-use freefall::store::{Jobs, Keep, LetGo, Passing, StoreError};
+use freefall::store::{Habits, Jobs, Keep, LetGo, Passing, StoreError};
+use freefall::{memory, teacher};
 use jiff::civil::DateTime;
 use tokio::sync::mpsc::{self, UnboundedSender};
 use tracing::{info, warn};
@@ -180,23 +184,35 @@ fn is_here(address: &str) -> bool {
 }
 
 /// Whoever thinks for this request, and with a key also who made him. `None` if it cannot be begun.
-fn mind(request: &Request, catalog: &Catalog) -> Option<(Watched, Option<Thinkers>)> {
+struct Thinking {
+    brain: Watched,
+    thinkers: Option<Thinkers>,
+    /// The same mind and purse, for what the request leaves to teach.
+    teacher: Option<Thinker>,
+}
+
+fn mind(request: &Request, catalog: &Catalog, habits: Option<&[Habit]>) -> Option<Thinking> {
     // a test that names a made-up model must never reach a real one
     if request.thinker.is_some() && request.rehearsed_model.is_some() {
         return None;
     }
     if let Some(thinkers) = request.thinker.as_ref().and_then(Thinkers::new) {
-        return Some((thinkers.mind(), Some(thinkers)));
+        let teacher = thinkers.thinker();
+        return Some(Thinking { brain: thinkers.mind(), thinkers: Some(thinkers), teacher: Some(teacher) });
     }
-    let brain = match &request.rehearsed_model {
+    let (brain, teacher) = match &request.rehearsed_model {
         Some(address) if is_here(address) => {
             let endpoint = Endpoint { base: address.clone(), key: None, model: "rehearsed".into(), takes_effort: false };
-            Some(Brain::start(&Thinker::Other(endpoint), &prompt::SYSTEM))
+            let thinker = Thinker::Other(endpoint);
+            (Some(Brain::start(&thinker, &prompt::SYSTEM)), Some(thinker))
         }
-        Some(_) => None,
-        None => (request.is_called && here::known(&request.words, request.mode, catalog).is_some()).then(|| Brain::Nobody { why: "nobody thinks on the phone yet".into() }),
+        Some(_) => (None, None),
+        None => {
+            let known = request.is_called && here::known_with(habits.unwrap_or(&[]), &request.words, request.mode, catalog).is_some();
+            (known.then(|| Brain::Nobody { why: "nobody thinks on the phone yet".into() }), None)
+        }
     };
-    brain.map(|brain| (Watched::without_key(brain), None))
+    brain.map(|brain| Thinking { brain: Watched::without_key(brain), thinkers: None, teacher })
 }
 
 /// # Safety
@@ -219,7 +235,11 @@ pub unsafe extern "C" fn freefall_here_open(folder: *const c_char, key: *const u
         let (folder, seal) = (Path::new(folder), Seal::new(&secret));
         thinkers::open_till(folder, &seal);
         *PLACE.lock().unwrap_or_else(PoisonError::into_inner) = Some((folder.to_owned(), seal.clone()));
-        match Jobs::load_from(folder, &seal) {
+        let opened = Jobs::load_from(folder, &seal).and_then(|jobs| {
+            Habits::load_from(folder, &seal)?;
+            Ok(jobs)
+        });
+        match opened {
             Ok(jobs) => {
                 *slot = Slot::Loaded(jobs);
                 true
@@ -258,6 +278,62 @@ fn let_go(what: LetGo) -> bool {
     .unwrap_or(false)
 }
 
+/// Teaches what a finished request leaves behind, after its last line, in the mind and purse that did it. It holds no lock while it asks.
+async fn learn_after(folder: PathBuf, seal: Seal, finished: here::Finished, thinker: Option<Thinker>) {
+    if finished.pattern.is_none() && finished.report.thoughts == 0 {
+        return;
+    }
+    // first keep how the habit that was used fared, reading the file again under the book's lock
+    let broken = {
+        let _book = book();
+        let mut habits = match Habits::load_from(&folder, &seal) {
+            Ok(habits) => habits,
+            Err(error) => return warn!(reason = reason(&error), "habits did not open"),
+        };
+        if let Some(pattern) = finished.pattern.as_deref()
+            && let Err(error) = habits.use_one(pattern, !finished.report.is_out_of_date, finished.when)
+        {
+            return warn!(reason = reason(&error), "the habit's use is not kept");
+        }
+        finished.pattern.as_deref().and_then(|pattern| habits.all().iter().find(|habit| habit.pattern == pattern).cloned())
+    };
+    let is_cut = finished.broken.as_ref().is_some_and(|habit| habit.is_cut);
+    let is_new = finished.pattern.is_none() || finished.report.is_out_of_date || (is_cut && finished.report.gap.is_none());
+    if !(is_new && finished.is_heard && finished.report.thoughts > 0) {
+        return;
+    }
+    // an answer alone is not a way to do again
+    if matches!(finished.report.outcome, Outcome::Answer(_))
+        && finished.report.way.iter().all(|line| matches!(action::parse(line), Ok(Action::Answer(_))))
+    {
+        return;
+    }
+    let Some(thinker) = thinker else { return };
+    // no talk before yet, so nothing can have just been heard in a way that makes it another one
+    let ready = match teacher::ready(&finished.said, &finished.report, memory::is_telling(&finished.said), false) {
+        Ok(ready) => ready,
+        Err(why) => return info!(why = why.kind(), "nothing learned"),
+    };
+    let learned = match teacher::lesson(&thinker, &finished.said, &[], &[], &ready, broken.as_ref()).await {
+        Ok(learned) => learned,
+        Err(error) => return warn!(%error, "the teacher failed"),
+    };
+    let (pattern, stretch) = match learned {
+        Ok(learned) => learned,
+        Err(why) => return info!(why = why.kind(), "nothing learned"),
+    };
+    // the file may have changed while the teacher thought, so read it again before writing
+    let _book = book();
+    let mut habits = match Habits::load_from(&folder, &seal) {
+        Ok(habits) => habits,
+        Err(error) => return warn!(reason = reason(&error), "the learned habit is not written"),
+    };
+    let written = if stretch.is_cut { habits.learn_so_far(&pattern, stretch.lines, finished.when) } else { habits.learn(&pattern, stretch.lines, finished.when) };
+    if let Err(error) = written {
+        warn!(reason = reason(&error), "the learned habit is not written");
+    }
+}
+
 /// What to answer to a piece.
 fn take(piece: Piece) -> Took {
     let mut took = piece.answer(Went::Refused);
@@ -279,32 +355,48 @@ fn begin(request: Request, listener: Listener) -> bool {
         return false;
     }
     let catalog = Catalog::new(request.apps.clone());
-    let Some((brain, thinkers)) = mind(&request, &catalog) else { return false };
     let (say, mut incoming) = mpsc::unbounded_channel();
-    let held = {
+    let (held, habits, thinking, place) = {
         let mut open = open();
         // its receiver is gone as soon as the last request is over
         if open.as_ref().is_some_and(|open| !open.is_closed()) {
             return false;
         }
         let mut slot = book();
+        if matches!(&*slot, Slot::Held) {
+            return false;
+        }
+        let place = PLACE.lock().unwrap_or_else(PoisonError::into_inner).clone();
+        // the book must still open now; if its habits no longer do, the request may go on without them, but learns nothing
+        let habits = match &*slot {
+            Slot::Loaded(_) => place.as_ref().map(|(folder, seal)| match Habits::load_from(folder, seal) {
+                Ok(habits) => Some(habits.all().to_vec()),
+                Err(error) => {
+                    warn!(reason = reason(&error), "habits did not open");
+                    None
+                }
+            }).unwrap_or(None),
+            Slot::Empty | Slot::Held => None,
+        };
+        let Some(thinking) = mind(&request, &catalog, habits.as_deref()) else { return false };
         let held = match std::mem::replace(&mut *slot, Slot::Held) {
             Slot::Loaded(jobs) => Some(jobs),
             Slot::Empty => None,
             Slot::Held => return false,
         };
         *open = Some(say);
-        held
+        (held, habits, thinking, place)
     };
     if held.is_none() {
         warn!(reason = "not_open", "the book is not open");
     }
+    let Thinking { brain, thinkers, teacher } = thinking;
     let guard = BookGuard(held);
     let done = std::thread::Builder::new().name("agent".into()).stack_size(AGENT_STACK).spawn(move || {
         let mut held = guard;
         // kept here, not inside the closure of the maker, so that whatever is left of him is dropped with the runtime entered
         let mut brain = Some(brain);
-        let last = catch_unwind(AssertUnwindSafe(|| {
+        let carried = catch_unwind(AssertUnwindSafe(|| {
             Some(thinkers::runtime()?.block_on(async {
                 let (outgoing, mut lines) = mpsc::unbounded_channel();
                 let wish = Wish { id: &request.id, words: &request.words, is_called: request.is_called, by_phrase: request.by_phrase, seen: seen(request.seen, request.seen_ms) };
@@ -318,30 +410,34 @@ fn begin(request: Request, listener: Listener) -> bool {
                 let mut judge = thinkers.as_ref().and_then(Thinkers::judge);
                 let minds = Minds { mind: &mut maker, judge: judge.as_mut(), web: thinkers.as_ref().and_then(Thinkers::web) };
                 // on the heap: the whole request, with what it keeps, does not fit on the stack of this thread
-                let mut work = Box::pin(here::carry_out(&wish, request.mode, &catalog, minds, shelf, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock));
-                let last = {
-                    let last = loop {
-                        tokio::select! {
-                            biased;
-                            Some(message) = lines.recv() => listener.tell(&message),
-                            last = &mut work => break last,
-                        }
-                    };
-                    while let Ok(message) = lines.try_recv() {
-                        listener.tell(&message);
+                let mut work = Box::pin(here::carry_out_with(&wish, request.mode, &catalog, minds, shelf, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock, habits.as_deref()));
+                let carried = loop {
+                    tokio::select! {
+                        biased;
+                        Some(message) = lines.recv() => listener.tell(&message),
+                        carried = &mut work => break carried,
                     }
-                    last
                 };
-                last
+                while let Ok(message) = lines.try_recv() {
+                    listener.tell(&message);
+                }
+                carried
             }))
         }));
+        let carried = carried.ok().flatten();
         // the book is back before the app may begin the next request with the last line
         drop(held);
         // whoever hears the last line may begin the next request at once
         incoming.close();
-        listener.end(last.ok().flatten().as_ref());
-        // what the thinking cost is heard to its end in there
+        listener.end(carried.as_ref().map(|carried| &carried.last));
+        // what the thinking cost is heard to its end in there, and what the request leaves to learn goes on without waiting
         let _runtime = thinkers::runtime().map(tokio::runtime::Runtime::enter);
+        if let Some((folder, seal)) = place
+            && let Some(finished) = carried.and_then(|carried| carried.finished)
+            && let Some(runtime) = thinkers::runtime()
+        {
+            runtime.spawn(learn_after(folder, seal, finished, teacher));
+        }
         drop(brain);
     });
     done.is_ok()
