@@ -366,7 +366,7 @@ fn nothing_is_asked_beyond_the_day_or_when_nobody_can_count() {
     for broken in [&b"freefall sealed 1\nhalf"[..], b""] {
         std::fs::write(&file, broken).expect("written");
         assert!(open(&folder), "the book is another file");
-        assert!(ask("a2").1.starts_with("Ne harcadığımı yazamıyorum"));
+        assert!(ask("a2").1.starts_with("Harcamayı kaydedemiyorum"));
         assert_eq!(freefall_engine::freefall_here_spent(), -1);
         assert_eq!(std::fs::read(&file).expect("still there"), broken);
     }
