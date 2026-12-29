@@ -2,7 +2,6 @@
 //! iPhone in `session`; tests answer them themselves.
 
 pub mod archive;
-pub mod inspector;
 pub mod session;
 pub mod wire;
 
@@ -61,8 +60,6 @@ mod attribute {
     pub const LABEL: i64 = 33;
     pub const PLACEHOLDER: i64 = 42;
     pub const VALUE: i64 = 53;
-    /// What the inspector of iOS calls the element. The screen reader knows it by itself and asks no app for it.
-    pub const TOKEN: i64 = 60;
     pub const TYPE: i64 = 61;
     pub const VALUE_DESCRIPTION: i64 = 64;
     pub const TRAITS: i64 = 77;
@@ -211,20 +208,6 @@ pub fn was_done(response: &Response) -> bool {
 pub async fn bundle_id(translator: &impl Translator, object: ObjectRef) -> Result<String, AxError> {
     let request = Request { attribute: attribute::BUNDLE_ID, ..plain(kind::ATTRIBUTE, Some(object)) };
     Ok(ask(translator, request).await?.result.text())
-}
-
-/// What the inspector of iOS (`inspector`) calls an element. `None` if this iOS does not tell.
-pub async fn token(translator: &impl Translator, object: ObjectRef) -> Result<Option<Vec<u8>>, AxError> {
-    let request = Request { attribute: attribute::TOKEN, ..plain(kind::ATTRIBUTE, Some(object)) };
-    Ok(match ask(translator, request).await?.result {
-        Data::Bytes(token) => Some(token),
-        // a simulator says beside it that it is one
-        Data::Map(entries) => entries.into_iter().find_map(|(name, value)| match value {
-            Data::Bytes(token) if name.text() == "ElementData" => Some(token),
-            _ => None,
-        }),
-        _ => None,
-    })
 }
 
 /// One element as it is now.

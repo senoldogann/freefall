@@ -53,7 +53,7 @@ async fn run(case: Case, world: &World) -> (Outcome, Vec<Inquiry>) {
     let (_stop, stopped) = watch::channel(false);
     let task = Task {
         request: case.said, words: case.said, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), before: String::new(), way: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known: Vec::new(), limits: Limits { may_change: true, apps: None },
-        consent: Consent { mode: case.mode, judge: Some(&mut judge), owner: case.is_somebody_there.then_some(ask) }, book: Book::new(&mut shelf, "a1", case.said, None), hands: None, web: None, vault: &[], shows_touches: false, stopped,
+        consent: Consent { mode: case.mode, judge: Some(&mut judge), owner: case.is_somebody_there.then_some(ask) }, book: Book::new(&mut shelf, "a1", case.said, None), hands: None, web: None, vault: &[], stopped,
     };
     let watching = world.clone();
     let tell = move |event: Event| {

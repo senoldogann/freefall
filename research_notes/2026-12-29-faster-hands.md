@@ -1,5 +1,8 @@
 # Faster hands, and a frame where they press (2026-12-29)
 
+The frame was built (#257), worked on the phone, and was taken out again the same evening (`feat/no-touch-marks`): the owner does not want to see it.
+What is written about it below says how it was done.
+
 Read in our log, in iOS 27.2 itself (simulator 24B8117) and in the source of others. **The phone was not there:** what only it can tell is a row of `tools/hands.sh`.
 
 **Where the time of a step goes** (log of 26 to 29 December, steps and the tunnel's diary). Tap 0.6 s: nearly all of it is iOS until the page changes (0.45 to 0.6 s of it on the phone itself).
@@ -37,3 +40,5 @@ says already what is pressed.
 30 ms already, 6 of 6 times: we wait 100 instead of 250 now. No win: a page further down (523 ms either way) and Return over the open connection (665 and 650). A text set as the value of its field
 stands there after 27 instead of 559 ms, but the app does not hear of it, so it is not taken. Whoever connects right after another program has left finds the reader stuck: `hands.sh` waits 6 s now, and prints
 the error instead of an empty table.
+The same evening: a finger instead of a press by accessibility 271 instead of 273 ms until the page changes, and Reduce Motion 471 instead of 475 ms until the page is still (four presses each, in Ayarlar).
+Neither is a win, so neither is taken. `hands.sh` found the reader stuck again until it also waited between its own two connections.

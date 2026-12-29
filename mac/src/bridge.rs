@@ -88,8 +88,6 @@ pub enum BridgeOp {
     ReadFront { skeleton: Skeleton, asks_for_code: bool, until: Until },
     /// Does something, and looks if it was done.
     Act { request: WireRequest, skeleton: Skeleton, asks_for_code: bool, until: Until },
-    /// Draws a frame around an element for a moment (`Device::mark`). Nobody waits for the answer. Only an app that has the switch for it is told.
-    Mark { object: ObjectRef },
     ReadPanel { panel: Place, asks_for_code: bool },
     /// With `turning` the request is the first step of a wheel, and the phone goes on until it is there. An app from before 2026-12-28 does
     /// that one step only.
@@ -222,14 +220,6 @@ impl BridgeSender {
         let (tx, calls) = mpsc::unbounded_channel();
         let first = SystemTime::now().duration_since(UNIX_EPOCH).map_or(1, |since| u64::try_from(since.as_micros()).unwrap_or(1));
         (Self { next_id: Arc::new(AtomicU64::new(first)), tx }, Pump { calls, open: HashMap::new() })
-    }
-
-    /// The same for whoever does not want to hear what came of it. It arrives before whatever is sent after it.
-    fn tell(&self, op: BridgeOp) {
-        let (reply, _) = oneshot::channel();
-        if self.tx.send(BridgeCall { id: self.next_id.fetch_add(1, Ordering::Relaxed), op, reply }).is_err() {
-            tracing::debug!("nobody takes this to the phone any more");
-        }
     }
 
     pub async fn call(&self, op: BridgeOp) -> Result<BridgeReply, PhoneError> {
@@ -388,10 +378,6 @@ impl Device for BridgeDevice {
             self.record_secrets(secrets);
             Some((was_done, screen.map(|screen| Looked { screen, is_still })))
         })
-    }
-
-    fn mark(&mut self, object: ObjectRef) {
-        self.sender.tell(BridgeOp::Mark { object });
     }
 
     async fn turn(&self, object: ObjectRef, from: &str, wanted: &str) -> Result<String, AxError> {

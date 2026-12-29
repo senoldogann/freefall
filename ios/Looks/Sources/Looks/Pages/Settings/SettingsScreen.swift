@@ -28,9 +28,6 @@ public struct SettingsScreen: View {
                 LinkRow(asking, to: SettingsPlace.trust)
                 LinkRow(RowLabel(localized("Kasa")).sign(.vault), to: SettingsPlace.vault)
             }
-            PageGroup(localized("Çalışırken"), note: localized("Bastığım yeri kısa bir an çerçeveyle gösteririm.")) {
-                SwitchRow(RowLabel(localized("Dokunuşları göster")).sign(.hand), isOn: Binding { state.showsTouches } set: { actions.showTouches($0) })
-            }
             PageGroup(missing.isEmpty ? localized("Başlatma ve izinler") : localized("Başlatma")) {
                 LinkRow(RowLabel(localized("Düğmelerle başlat")).sign(.button), to: SettingsPlace.buttons)
                 if missing.isEmpty { LinkRow(RowLabel(localized("İzinler")).sign(.key).value(state.permissions.summary), to: SettingsPlace.permissions) }

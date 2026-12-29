@@ -157,11 +157,6 @@ impl Writer {
         self.instance("NSDictionary", vec![("NS.keys", Value::Array(keys)), ("NS.objects", Value::Array(values))])
     }
 
-    fn typed(&mut self, name: &str, value: Value) -> Value {
-        let name = self.add(name.into());
-        self.map(vec![("ObjectType", name), ("Value", value)])
-    }
-
     fn finish(self, root: Value) -> Vec<u8> {
         let mut top = Dictionary::new();
         top.insert("root".into(), root);
@@ -187,24 +182,6 @@ pub fn encode_numbers(entries: &[(&str, i64)]) -> Vec<u8> {
     let mut writer = Writer::new();
     let entries = entries.iter().map(|(key, value)| (*key, writer.add(Value::Integer((*value).into())))).collect();
     let root = writer.map(entries);
-    writer.finish(root)
-}
-
-/// An archive that holds nothing.
-pub fn encode_nothing() -> Vec<u8> {
-    let mut writer = Writer::new();
-    let root = writer.instance("NSNull", Vec::new());
-    writer.finish(root)
-}
-
-/// An `AXAuditElement`, as the inspector of iOS wants to be told of an element: `token` is what the screen reader calls it.
-pub fn encode_element(token: &[u8]) -> Vec<u8> {
-    let mut writer = Writer::new();
-    let token = writer.add(Value::Data(token.to_vec()));
-    let token = writer.typed("passthrough", token);
-    let fields = writer.map(vec![("PlatformElementValue_v1", token)]);
-    let fields = writer.typed("passthrough", fields);
-    let root = writer.typed("AXAuditElement_v1", fields);
     writer.finish(root)
 }
 
@@ -373,15 +350,6 @@ mod tests {
         let Data::Map(params) = &fields["parameters"] else { panic!("no parameters") };
         assert_eq!(params[0], (Data::Text("value".into()), Data::Text("ağrı".into())));
         assert_eq!(params[1].1, Data::List(vec![Data::Int(8), Data::Int(9)]));
-    }
-
-    /// As iOS's own `AXAuditObjectTransportManager` writes it (simulator, 27.2).
-    #[test]
-    fn an_element_is_told_as_the_inspector_wants_it() {
-        let map = |entries: Vec<(&str, Data)>| Data::Map(entries.into_iter().map(|(name, value)| (Data::Text(name.into()), value)).collect());
-        let typed = |name: &str, value: Data| map(vec![("ObjectType", Data::Text(name.into())), ("Value", value)]);
-        let fields = map(vec![("PlatformElementValue_v1", typed("passthrough", Data::Bytes(vec![7; 20])))]);
-        assert_eq!(decode(&encode_element(&[7; 20])).ok(), Some(typed("AXAuditElement_v1", typed("passthrough", fields))));
     }
 
     #[test]

@@ -1585,22 +1585,6 @@
         }
       }
     },
-    "Bastığım yeri kısa bir an çerçeveyle gösteririm." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "I briefly frame what I press."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bastığım yeri kısa bir an çerçeveyle gösteririm."
-          }
-        }
-      }
-    },
     "Bağlantı açılamadı" : {
       "localizations" : {
         "en" : {
@@ -3101,22 +3085,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Dokun ve söyle"
-          }
-        }
-      }
-    },
-    "Dokunuşları göster" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Show what I press"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dokunuşları göster"
           }
         }
       }
@@ -10381,22 +10349,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Çalışmıyor"
-          }
-        }
-      }
-    },
-    "Çalışırken" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "While I work"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Çalışırken"
           }
         }
       }
