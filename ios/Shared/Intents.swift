@@ -60,6 +60,7 @@ private extension AppIntent {
             do {
                 try await begin()
             } catch Ear.Failure.closed {
+                await Assistant.shared.hasLookedBehind()
                 try await continueInForeground(alwaysConfirm: false)
                 try await Assistant.shared.visitor.press(on: "a button, in front")
             }

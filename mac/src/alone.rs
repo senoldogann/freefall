@@ -454,6 +454,13 @@ mod tests {
         assert_eq!(after(&BridgeOp::IsLocked, &BridgeReply::Screen { screen, secrets: Vec::new(), is_still: true }).as_deref(), Some("com.apple.mobilenotes"));
     }
 
+    /// The app writes this line itself, right after a press on a button (`Assistant.lookBehind`).
+    #[test]
+    fn the_look_of_the_app_is_understood() {
+        let line = include_str!("../../ios/App/Assistant.swift").lines().find_map(|line| line.split_once("here.work(#\"")?.1.strip_suffix("\"#)")).expect("the line");
+        assert_eq!(serde_json::from_str::<BridgeOp>(line).expect("an op"), BridgeOp::ReadFront { skeleton: ax::Skeleton::default(), asks_for_code: false, until: crate::watch::Until::Now });
+    }
+
     #[tokio::test]
     async fn a_reset_during_a_developer_service_reports_its_advertised_port() {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.expect("listen on loopback");

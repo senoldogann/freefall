@@ -1,0 +1,76 @@
+== com.apple.mobilesafari Safari
+# yazi
+title Yalıtım desteği başvuruları başladı
+text Belediye, eski binalarda ısı yalıtımı yaptıranlara masrafın yüzde kırkını geri ödeyecek.
+text Başvuru için apartman kararı, keşif raporu ve üç ayrı firmadan teklif isteniyor.
+text Başvurular 15 Şubat'ta bitiyor. Para, iş bittikten sonra altı ay içinde yatıyor.
+text Sorular için WhatsApp hattı açıldı, ayrıntılar belediyenin uygulamasında.
+link Haberlere dön -> haberler
+button Paylaş -> !paylaşıldı
+# haberler
+title Haberler
+link Yalıtım desteği başvuruları başladı -> yazi
+
+== net.whatsapp.WhatsApp WhatsApp
+# sohbetler
+title Sohbetler
+button Apartman Yönetimi, Asansör -> yonetim
+button Nehir, Akşam görüşürüz -> nehir
+# yonetim
+back Sohbetler
+title Apartman Yönetimi
+text Asansörün yıllık bakım sözleşmesi doldu, yenisi için kişi başı 320 TL toplanacak.
+text Ay sonuna kadar yatırmayanların payı gelecek ayın aidatına gecikme bedeliyle eklenecek.
+field Mesaj
+[Mesaj] button Gönder -> !mesaj yönetim: {Mesaj}; clear
+# nehir
+back Sohbetler
+title Nehir
+text Akşam görüşürüz
+field Mesaj
+
+== fi.ornek.meydan Meydan
+# akis
+title Akış
+button Defne Usta'nın gönderisi -> gonderi
+tab Bildirimler -> mbildirim
+tab Ayarlar -> mayarlar
+# gonderi
+back Akış
+title Gönderi
+text Defne Usta
+text Kuantum bilgisayarlar şifreleri bugün kırmıyor. Asıl tehlike, bugün çalınan şifreli verinin on yıl sonra açılması. Bu yüzden kurumlar şimdiden yeni yöntemlere geçiyor.
+button Beğen -> !beğeni defne; say Beğendin
+button Yorumlar, 2 -> yorumlar
+# yorumlar
+back Gönderi
+title Yorumlar
+text Kaan: Peki sıradan biri ne yapmalı?
+text Defne Usta: Uygulamalarını güncel tut, gerisi kurumların işi.
+# mbildirim
+title Bildirimler
+text Yeni bildirimin yok
+# mayarlar
+title Ayarlar
+switch Gönderi bildirimleri = 1
+
+== com.apple.mobilenotes Notlar
+# notlar
+title Notlar
+button Kira sözleşmesi -> kira
+# kira
+back Notlar
+title Kira sözleşmesi
+text Madde 7: Kiracı, çıkmadan en az iki ay önce yazılı haber vermezse iki aylık kirayı cayma bedeli olarak öder.
+text Madde 8: Depozito, hasar yoksa anahtar tesliminden sonra otuz gün içinde geri verilir.
+
+== com.apple.mobilemail Mail
+# kutu
+title Gelen Kutusu
+button Sigorta, Poliçeniz hakkında -> mektup
+# mektup
+back Gelen Kutusu
+title Poliçeniz hakkında
+text Poliçenizdeki muafiyet 2.000 TL'den 5.000 TL'ye çıkarıldı. Bunun altında kalan hasarları artık siz karşılarsınız.
+text Kabul etmiyorsanız 30 gün içinde yazılı itiraz edebilirsiniz.
+button Yanıtla -> !yanıt
