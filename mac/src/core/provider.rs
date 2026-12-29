@@ -241,16 +241,16 @@ pub fn explain(provider: Provider, trouble: Trouble) -> String {
         Trouble::Wait { seconds: None } => format!("{name} şu an çok istek aldığımı söylüyor. Biraz sonra yeniden dene."),
         Trouble::Limit { until: Some(until) } => {
             let month = TURKISH_MONTHS[usize::from(until.month().unsigned_abs()) - 1];
-            format!("{name} hesabının limiti dolmuş. Yeniden açılacağı gün: {} {month} {}. O zamana kadar Ayarlar'da Beyin sayfasından başka birini seçebilirsin.", until.day(), until.year())
+            format!("{name} hesabının limiti dolmuş, {} {month} {} yeniden açılacak. O güne kadar Ayarlar'da Beyin sayfasından başka birini seç.", until.day(), until.year())
         }
         Trouble::Limit { until: None } => {
-            format!("{name} hesabının limiti dolmuş, biraz beklemek yetmez. Limitin ne zaman yenilendiğine hesabından bak ya da Ayarlar'da Beyin sayfasından başka birini seç.")
+            format!("{name} hesabının limiti dolmuş, biraz beklemek yetmez. Ayarlar'da Beyin sayfasından başka birini seç.")
         }
-        Trouble::NoCredit => format!("{name} hesabında bakiye kalmamış. Bakiye ekle ya da Ayarlar'da Beyin sayfasından başka birini seç."),
-        Trouble::Status(401 | 403) => format!("{name} anahtarını kabul etmedi. Ayarlar'da Beyin sayfasından yenile."),
-        Trouble::Status(404) => format!("{name} bu modeli tanımıyor. Ayarlar'da Beyin sayfasından başka bir model seç."),
+        Trouble::NoCredit => format!("{name} hesabında kullanılabilir bakiye yok. Sağlayıcının sayfasından bakiyene bak."),
+        Trouble::Status(401 | 403) => format!("{name} anahtarını kabul etmedi. Ayarlar'da Beyin sayfasından anahtarına bak."),
+        Trouble::Status(404) => format!("Seçtiğin modeli {name} artık vermiyor. Ayarlar'da Beyin sayfasından başka bir model seç."),
         Trouble::Status(529) => format!("{name} şu an çok yoğun. Biraz sonra yeniden dene."),
-        Trouble::Status(status) => format!("{name} hata verdi ({status}). Biraz sonra yeniden dene."),
+        Trouble::Status(status) => format!("{name} isteği bitiremedi ({status}). Biraz sonra yeniden dene."),
         Trouble::Declined => format!("{name} kendi güvenlik kuralı yüzünden buna cevap vermedi. Başka sözlerle yeniden söyle."),
         Trouble::Unreachable if provider == Provider::Ollama => "Ollama Mac'inde çalışmıyor. Aç ve yeniden dene.".into(),
         Trouble::Unreachable => format!("{to} ulaşamadım. Mac'in internete bağlı mı?"),
@@ -258,7 +258,7 @@ pub fn explain(provider: Provider, trouble: Trouble) -> String {
 }
 
 #[cfg(feature = "direct")]
-pub const NOT_KEPT: &str = "Ne harcadığımı yazamıyorum, o yüzden ücretli düşünmüyorum. Freefall'ı kapatıp yeniden aç.";
+pub const NOT_KEPT: &str = "Harcamayı kaydedemiyorum, o yüzden düşünmeyi durdurdum. Freefall'ı kapatıp yeniden aç.";
 
 /// The same as `explain` where no Mac is.
 #[cfg(feature = "direct")]
@@ -273,8 +273,8 @@ pub fn explain_on_the_phone(provider: Provider, trouble: Trouble) -> String {
 #[cfg(feature = "direct")]
 pub fn spent(span: Span) -> &'static str {
     match span {
-        Span::Request => "Bu iş için düşünme sınırına geldim, yarım kalmış olabilir.",
-        Span::Day => "Bugünkü düşünme sınırına geldim. Yarın yeniden dene.",
+        Span::Request => "Bu iş için ayırdığın düşünme sınırına geldim, yarım kalmış olabilir. İşi parçalara bölüp tek tek söyle.",
+        Span::Day => "Bugünkü düşünme sınırına geldim. Sınırı Beyin sayfasından yükseltebilirsin.",
     }
 }
 
@@ -337,7 +337,7 @@ mod tests {
         assert!(explain(Provider::ClaudePlan, Trouble::Declined).starts_with("Claude kendi güvenlik kuralı"));
         assert!(is_declined("API Error: Sonnet 5.6's safeguards flagged this message (https://example.com)") && !is_declined("API Error: Connection error."));
         assert_eq!(explain(Provider::OpenAi, Trouble::Unreachable), "OpenAI'ye ulaşamadım. Mac'in internete bağlı mı?");
-        assert_eq!(explain(Provider::Gemini, Trouble::Status(401)), "Gemini anahtarını kabul etmedi. Ayarlar'da Beyin sayfasından yenile.");
+        assert_eq!(explain(Provider::Gemini, Trouble::Status(401)), "Gemini anahtarını kabul etmedi. Ayarlar'da Beyin sayfasından anahtarına bak.");
         assert_eq!(explain(Provider::Ollama, Trouble::Unreachable), "Ollama Mac'inde çalışmıyor. Aç ve yeniden dene.");
     }
 
@@ -356,7 +356,7 @@ mod tests {
         // OpenRouter's budget says when it resets; its empty balance is no credit
         let budget = r#"{"error":{"code":403,"message":"budget","metadata":{"limit_source":"openrouter_key_limit","resets_at":"2027-02-01T00:00:00Z"}}}"#;
         assert!(said(Provider::OpenRouter, 403, budget, None).contains("1 Şubat 2027"));
-        assert!(said(Provider::OpenRouter, 402, r#"{"error":{"code":402,"message":"Insufficient credits"}}"#, None).contains("bakiye kalmamış"));
+        assert!(said(Provider::OpenRouter, 402, r#"{"error":{"code":402,"message":"Insufficient credits"}}"#, None).contains("kullanılabilir bakiye yok"));
         // Ollama documents no code for its monthly limit, only the sentence, with a name in it
         let ollama = r#"{"error":"you (invented-name) have reached your monthly usage limit"}"#;
         assert!(said(Provider::Ollama, 429, ollama, None).contains("limiti dolmuş"));
@@ -368,7 +368,7 @@ mod tests {
         assert!(said(Provider::Gemini, 429, minute, None).contains("53 saniye"));
         // a wrong key and an unknown model stay what they were
         assert!(said(Provider::Xai, 401, "{}", None).contains("anahtarını kabul etmedi"));
-        assert!(said(Provider::OpenAi, 404, r#"{"error":{"code":"model_not_found"}}"#, None).contains("bu modeli tanımıyor"));
+        assert!(said(Provider::OpenAi, 404, r#"{"error":{"code":"model_not_found"}}"#, None).contains("artık vermiyor"));
         assert!(!refusal(429, monthly, None).may_pass());
         assert!(refusal(429, "{}", Some(5)).may_pass());
     }

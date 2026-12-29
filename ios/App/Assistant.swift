@@ -39,14 +39,14 @@ enum Gone {
 
     /// `wasTaken`: the Mac has said something about it, so it is certain that it came there.
     static func text(isJob: Bool, wasSent: Bool, wasTaken: Bool, hasMac: Bool) -> String {
-        if isJob || wasTaken { return "Mac'inle bağlantı koptu. Bağlanınca kaldığım yerden sürdüreceğim." }
-        if wasSent { return "Mac'inle bağlantı koptu. Yapıldı mı, bilmiyorum." }
+        if isJob || wasTaken { return "Mac'inle bağlantı koptu, sonucunu bilmiyorum. Bağlanınca söylerim; o zamana kadar yeniden isteme." }
+        if wasSent { return "Mac'inle bağlantı koptu, yapıldı mı bilmiyorum. Yeniden istemeden önce yapılıp yapılmadığına bakar mısın?" }
         return hasMac ? "Mac'ine ulaşamadım, isteğini göndermedim. Bir daha söyle." : "Bunun için Mac'in gerekiyor. Mac'inde Freefall'ı aç, telefonunu tanısın."
     }
 
     /// The weather needs no Mac, so whoever has none hears what was missing here.
     static func weather(_ why: Hands.Failure?) -> String {
-        why == .notAllowed(.place) ? "Hava durumu için iPhone'un konumunu alamadım." : "Hava durumunu iPhone'da alamadım."
+        why == .notAllowed(.place) ? "Hava durumu için konumunu alamadım. Şehir adıyla bir daha söyler misin?" : "Hava durumunu alamadım, nedenini bilmiyorum. Şehir adıyla bir daha söyler misin?"
     }
 }
 
@@ -413,7 +413,7 @@ final class Assistant {
 
     /// Why it does not listen, in words for the owner.
     static func reason(for error: any Error) -> String {
-        (error as? Ear.Failure).map { String(localized: $0.localizedStringResource) } ?? "Seni duyamadım."
+        (error as? Ear.Failure).map { String(localized: $0.localizedStringResource) } ?? "Sözlerini alamadım, yarıda kaldı. Bir daha söyler misin?"
     }
 
     func explain(_ error: any Error) { status = Self.reason(for: error) }
@@ -731,7 +731,7 @@ final class Assistant {
     @ObservationIgnored private var agreedTo: String?
 
     /// He was asked, and the time for an answer is over.
-    static let unanswered = "Bu adımı onay gelmediği için yapmadım."
+    static let unanswered = "Onayını bekledim, gelmeyince bu adımı yapmadım. İstersen yeniden söyle."
 
     /// The owner's yes or no to what was asked.
     func answer(_ isGiven: Bool) {
@@ -842,7 +842,7 @@ final class Assistant {
                     }
                 } catch {
                     // the answer that stands there has nothing to do with it
-                    if isListeningOn { link.send(.note("cannot listen on: \(error)")) } else { status = "Seni duyamadım." }
+                    if isListeningOn { link.send(.note("cannot listen on: \(error)")) } else { status = "Sözlerini alamadım, yarıda kaldı. Bir daha söyler misin?" }
                     // half a sentence may ask for something else than the whole one
                     if !isListeningOn, !isSentenceOver { heard = "" }
                 }
@@ -977,7 +977,7 @@ final class Assistant {
             // iOS may have taken other talk for his call, and then he does not want to hear of it
             if byPhrase { return leaveAlone() }
             Nudge.failed()
-            show(.failed, status.isEmpty ? "Bir şey duymadım." : status)
+            show(.failed, status.isEmpty ? "Bir şey duymadım. Bir daha söyler misin?" : status)
             return island.end(after: Self.timeToRead)
         }
         steps = 0
@@ -1066,7 +1066,7 @@ final class Assistant {
                 guard alone.isOn, followUps > 0 else { return sayWhyNot(beginning, errand) }
                 self.errand = nil
                 dropFollowUp()
-            case .busy: finish(.failed, "Önceki iş bir türlü bitmedi. Freefall'ı kapatıp yeniden aç.")
+            case .busy: finish(.failed, "Önceki isteğin hâlâ sürüyor, yenisine başlayamadım. Bitmesini bekleyip yeniden söyle.")
             }
         }
     }
@@ -1162,17 +1162,17 @@ final class Assistant {
 
     /// Why the Mac cannot be sent away now. Nil if it can.
     var whyNotAlone: String? {
-        if errand != nil || left != nil || job != nil { return "Mac'in bir iş yapıyor. Bitince açabilirsin." }
-        guard ownWay.isReady else { return "Önce “Dışarıda da çalış” açık ve telefonun kapısı açılmış olmalı." }
-        guard link.pairing == .missing || link.canCall else { return "Önce Tailscale ağına giriş yap, yoksa Mac'ini geri çağıramam." }
+        if errand != nil || left != nil || job != nil { return "Bir iş sürüyor. Bitince açabilirsin." }
+        guard ownWay.isReady else { return "Ekrana ulaşamıyorum, “Dışarıda da çalış” ya da telefonun kapısı hazır değil. Ayarlar'da “Dışarıda” sayfasına bak." }
+        guard link.pairing == .missing || link.canCall else { return "Mac'ini geri çağırabileceğim bir yol yok. Ayarlar'da “Dışarıda” sayfasına bak." }
         return mind.canThink ? nil : "Önce kendi anahtarını ver, yoksa düşünme isteyen hiçbir işi yapamam."
     }
 
     /// Why the Mac cannot be had back now.
     private var whyNotBack: String? {
         // two of them must not press on one screen
-        if here.request != nil { return "Bir iş yapıyorum. Bitince kapatabilirsin." }
-        return !alone.hasMacHeard || link.pairing == .missing || link.canCall ? nil : "Mac'ini geri çağırabilmem için “Dışarıda da çalış” açık olmalı."
+        if here.request != nil { return "Bir iş yapıyorum, o yüzden şimdi kapatamıyorsun. Bitmesini bekle." }
+        return !alone.hasMacHeard || link.pairing == .missing || link.canCall ? nil : "Mac'ini geri çağırabileceğim bir yol yok. Ayarlar'da “Dışarıda” sayfasına bak."
     }
 
     /// How the switch "Mac olmadan çalış" stands.
@@ -1180,7 +1180,7 @@ final class Assistant {
         guard alone.isOn else { return whyNotAlone.map { .impossible($0) } ?? .off }
         if let whyNotBack { return .kept(whyNotBack) }
         guard !alone.hasMacHeard else { return alone.missing.map { .incomplete($0) } ?? .on }
-        return .beginning(isMacThere ? "Mac'in telefondan çıkıyor. Uzun sürerse Mac'teki Freefall eskidir, onu da güncelle." : "Mac'in bunu henüz duymadı. Açılınca söylerim, o ana kadar planlarını yapabilir.")
+        return .beginning(isMacThere ? "Mac'in telefondan çıkıyor. Uzun sürerse Mac'teki Freefall eskidir, onu da güncelle." : "Mac'in bunu henüz duymadı. O çıkana kadar isteklerini yapamam; Mac'i açar mısın?")
     }
 
     /// Has the phone do everything by itself. The Mac hears it now, or as soon as it comes.

@@ -37,7 +37,7 @@ struct WithoutMacTests {
             words.finish(throwing: Broken())
         }, for: .seconds(8))
         try await wait(for: "an end") { assistant.phase != .listening }
-        #expect(assistant.phase == .failed && assistant.status == "Seni duyamadım.")
+        #expect(assistant.phase == .failed && assistant.status == "Sözlerini alamadım, yarıda kaldı. Bir daha söyler misin?")
         #expect(assistant.past.count == before)
     }
 

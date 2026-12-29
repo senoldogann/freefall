@@ -229,7 +229,7 @@ async fn what_is_known_is_done_with_nobody_who_thinks() {
 async fn whoever_needs_a_thought_hears_that_there_is_nobody() {
     let world = World::new();
     let end = done(&world, &said("Ali'ye geliyorum yaz"), &mut nobody(), &mut Passing::default()).await;
-    assert!(end.is("failed", "düşünemiyor") && world.facts().is_empty(), "{end:?}");
+    assert!(end.is("failed", "düşünmem gerekiyor") && world.facts().is_empty(), "{end:?}");
 }
 
 #[tokio::test(start_paused = true)]
@@ -446,12 +446,12 @@ async fn with_a_book_that_does_not_last_nothing_is_done_for_good_and_nobody_is_a
 #[tokio::test(start_paused = true)]
 async fn what_cannot_be_kept_ends_in_plain_words() {
     let cases: [(&'static [&'static str], &str); 8] = [
-        (&["schedule \"daily 08:00\" \"Ali'ye günaydın yaz\"", "done \"Planladım.\""], "henüz plan tutamıyor"),
-        (&["unschedule 1", "done \"Sildim.\""], "henüz plan tutamıyor"),
-        (&["icons"], "ana ekranı düzenleyemiyor"),
-        (&["icons \"Sosyal\" (\"WhatsApp\" \"Mesajlar\")", "done \"Ayırdım.\""], "ana ekranı düzenleyemiyor"),
-        (&["icons back", "done \"Geri aldım.\""], "ana ekranı düzenleyemiyor"),
-        (&["web \"=\""], "internette arama yapamıyor"),
+        (&["schedule \"daily 08:00\" \"Ali'ye günaydın yaz\"", "done \"Planladım.\""], "planlarına dokunmadım"),
+        (&["unschedule 1", "done \"Sildim.\""], "planlarına dokunmadım"),
+        (&["icons"], "düzenlemedim"),
+        (&["icons \"Sosyal\" (\"WhatsApp\" \"Mesajlar\")", "done \"Ayırdım.\""], "düzenlemedim"),
+        (&["icons back", "done \"Geri aldım.\""], "düzenlemedim"),
+        (&["web \"=\""], "arama aracım"),
         (&["part 1 \"boş saati bul\" in \"Saat\" gives saat", "part 2 \"{saat} yaz\" in \"WhatsApp\" after 1 sends proof \"{saat}\""], "Adımları tek tek söyle"),
         (&["need login \"Örnek'e giriş yap\""], "Buradan sonrası sende: Örnek'e giriş yap."),
     ];

@@ -31,7 +31,7 @@ pub use freefall_voice::*;
 
 type Tell = extern "C" fn(*const c_char, *mut c_void);
 
-const BROKE: &str = "Bir aksilik oldu, iş yarım kalmış olabilir.";
+const BROKE: &str = "Bir aksilik oldu, işin bitip bitmediğini bilmiyorum. Sonucu kontrol edip gerekirse yeniden söyle.";
 
 /// One request, as the app has it.
 #[derive(serde::Deserialize)]

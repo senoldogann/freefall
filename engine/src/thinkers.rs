@@ -408,7 +408,7 @@ mod tests {
         let error = json!({ "type": "error", "error": { "type": "authentication_error", "message": format!("invalid x-api-key {KEY}") } });
         for (provider, name) in [("claude_key", "Claude"), ("xai", "xAI")] {
             let (port, _) = server("401 Unauthorized", error.clone());
-            assert_eq!(checked(provider, KEY, port), json!({ "type": "refused", "kind": "status", "status": 401, "text": format!("{name} anahtarını kabul etmedi. Ayarlar'da Beyin sayfasından yenile.") }));
+            assert_eq!(checked(provider, KEY, port), json!({ "type": "refused", "kind": "status", "status": 401, "text": format!("{name} anahtarını kabul etmedi. Ayarlar'da Beyin sayfasından anahtarına bak.") }));
         }
         // nobody listens at this port any more
         let (port, asked) = server("200 OK", json!({}));

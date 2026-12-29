@@ -360,7 +360,7 @@ fn nothing_is_asked_beyond_the_day_or_when_nobody_can_count() {
     assert!(keep("claude_key", KEY));
     put(4_999 * 1_000_000);
     assert!(open(&folder));
-    assert_eq!(ask("a1"), said("failed", "Bugünkü düşünme sınırına geldim. Yarın yeniden dene."));
+    assert_eq!(ask("a1"), said("failed", "Bugünkü düşünme sınırına geldim. Sınırı Beyin sayfasından yükseltebilirsin."));
     // a file that cannot be read is never taken for an empty one, and stays as it is
     let file = folder.join("spent.sealed");
     for broken in [&b"freefall sealed 1\nhalf"[..], b""] {
@@ -534,7 +534,7 @@ fn a_key_that_is_refused_is_told_in_words_he_can_use() {
         Play::Says(format!("HTTP/1.1 401 Unauthorized\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()))
     });
     assert!(open(&folder) && keep("claude_key", KEY));
-    assert_eq!(last(done(&request("a1", WORDS, claude(server.port)))), said("failed", "Anahtarın kabul edilmedi. Ayarlar'da Beyin sayfasından yenile."));
+    assert_eq!(last(done(&request("a1", WORDS, claude(server.port)))), said("failed", "Anahtarın kabul edilmedi. Ayarlar'da Beyin sayfasından anahtarına bak."));
     assert_eq!((server.count(), settled(&folder, 0)), (1, 0));
 }
 
