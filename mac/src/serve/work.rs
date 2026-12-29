@@ -196,6 +196,7 @@ impl Service {
             && habit::is_correction(wish.words)
         {
             info!("habit forgotten");
+            self.keeper.copies.owe_joining()?;
             self.habits.forget(&pattern)?;
         }
         if wish.share.is_none()
@@ -204,6 +205,7 @@ impl Service {
             && let Some(wrong) = self.talk.just_now().and_then(|(last, _)| precedent::most_like(self.keeper.ways.all(), last, catalog)).map(|way| way.pattern.clone())
         {
             info!("way forgotten");
+            self.keeper.copies.owe_joining()?;
             self.keeper.ways.forget(&wrong)?;
         }
         let known = match &wish.share {
@@ -375,6 +377,7 @@ impl Service {
                         Some(FromApp::Settings { settings }) => {
                             // he may want no Mac any more, and this is finished before it leaves
                             self.wanted = super::Wanted::by(&settings);
+                            self.keeper.copies.heard(&settings)?;
                             self.choices.change(settings)?;
                         }
                         Some(FromApp::Consent { about, is_given }) => if let Some(question) = open_question.take_if(|question| question.inquiry.id() == about) {
@@ -387,7 +390,7 @@ impl Service {
                         Some(FromApp::Memory { correction }) => self.keeper.postponed.push(correction),
                         Some(FromApp::Brain { wish }) => self.brains.postponed.push(wish),
                         // how the phone is reached from now on is heeded after this
-                        Some(message @ (FromApp::Local { .. } | FromApp::Place { .. } | FromApp::HasLetGo { .. })) => self.put_off.push_back(message),
+                        Some(message @ (FromApp::Local { .. } | FromApp::Place { .. } | FromApp::HasLetGo { .. } | FromApp::Took(_))) => self.put_off.push_back(message),
                         Some(message) if shift::comes_next(&message) => {
                             // makes way as soon as the step at hand is over; a job goes on later, and planned work is finished first
                             if shift::ends_the_work(&message) && (wish.is_watched || wish.share.is_some()) {

@@ -32,7 +32,7 @@ use crate::core::page::{Correction, Forgotten, Page};
 use crate::core::settings::Settings;
 use crate::phone::Phone;
 use crate::secure_records::{Channel, Records, Side};
-use crate::store::{LetGo, StoreError};
+use crate::store::StoreError;
 
 const PORT: u16 = 47811;
 /// The notification the app posts when its door is open.
@@ -131,7 +131,7 @@ pub enum FromApp {
     /// What became of a `ToApp::Along`.
     Took(Took),
     /// The same of a `ToApp::LetGo`.
-    HasLetGo { what: LetGo, is_done: bool },
+    HasLetGo { is_done: bool },
     /// A network can go without a word, so an app that wakes up asks whether this Mac is still there.
     Ping,
 }
@@ -161,8 +161,8 @@ pub enum ToApp {
     },
     /// A piece of what this Mac has learned, for a phone that works alone from now on. The app passes it to its engine unread.
     Along(Piece),
-    /// Something was forgotten here that the phone may still have in what it has taken over. The app passes it to its engine as well.
-    LetGo { what: LetGo },
+    /// He wants everything forgotten, so all that the phone has ever learned goes, too. The app passes it to its engine as well.
+    LetGo,
     /// This much of a sentence is a request that needs no thinking, so nobody has to wait whether more comes.
     Known { text: String },
     /// Something the app does by itself, once for each `id`.
@@ -749,8 +749,8 @@ mod tests {
         assert_eq!(write(Some("a1")).as_deref(), Some(r#"{"type":"answer","text":"27.2","task":"a1"}"#));
         assert_eq!(write(None).as_deref(), Some(r#"{"type":"answer","text":"27.2"}"#));
         assert_eq!(serde_json::to_string(&ToApp::Leaving { is_left_behind: true }).ok().as_deref(), Some(r#"{"type":"leaving","is_left_behind":true}"#));
-        assert_eq!(serde_json::to_string(&ToApp::LetGo { what: LetGo::WhatCameAlong }).ok().as_deref(), Some(r#"{"type":"let_go","what":"what_came_along"}"#));
-        assert_eq!(read(&crate::along::has_let_go(LetGo::Everything, true)), Some(FromApp::HasLetGo { what: LetGo::Everything, is_done: true }));
+        assert_eq!(serde_json::to_string(&ToApp::LetGo).ok().as_deref(), Some(r#"{"type":"let_go"}"#));
+        assert_eq!(read(&crate::along::has_let_go(true)), Some(FromApp::HasLetGo { is_done: true }));
         assert_eq!(serde_json::to_string(&ToApp::Leaving { is_left_behind: false }).ok().as_deref(), Some(r#"{"type":"leaving"}"#));
         assert_eq!(serde_json::to_string(&ToApp::Expired { about: "Göndereyim mi?\nAli, WhatsApp\nGeliyorum".into() }).ok().as_deref(), Some(r#"{"type":"expired","about":"Göndereyim mi?\nAli, WhatsApp\nGeliyorum"}"#));
         let need = Inquiry { question: "Giriş yapman gerekiyor".into(), place: "Trendyol".into(), content: "Bitince devam ederim.".into(), yes: "Devam".into() };

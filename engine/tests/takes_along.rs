@@ -12,7 +12,7 @@ use freefall::core::atlas::Atlas;
 use freefall::core::fact::{self, Memory, New, Source};
 use freefall::core::habit::Habit;
 use freefall::seal::Seal;
-use freefall::store::{Habits, LetGo};
+use freefall::store::Habits;
 use freefall_engine::{freefall_here_begin, freefall_here_hear, freefall_here_learned, freefall_here_open};
 use serde_json::{Value, json};
 
@@ -73,7 +73,7 @@ fn lines(habits: usize) -> Vec<String> {
     let habits: Vec<Habit> = (0..habits).map(|number| Habit::new(&format!("{number}. listeyi göster"), vec!["find \"Notlar\" \"liste\" ".repeat(20)], jiff::civil::datetime(2026, 12, 20, 9, 0, 0, 0))).collect();
     let new = New { text: format!("Komşun dediğin kişi {SECRET}."), slot: None, name: None, quote: SECRET.into(), source: Source::Said, until: None, is_on_purpose: true };
     let facts = fact::learned(&Memory::default(), &new, jiff::civil::date(2026, 12, 20));
-    let load = Load::new(&Package::new("a".into(), &habits, &facts, &habits[..1], &Atlas::default()).expect("written")).expect("packed");
+    let load = Load::new(&Package::new("a".into(), jiff::civil::date(2026, 12, 29), &habits, &facts, &habits[..1], &Atlas::default()).expect("written")).expect("packed");
     load.pieces().iter().map(|piece| serde_json::to_string(&ToApp::Along(piece.clone())).expect("written")).collect()
 }
 
@@ -192,17 +192,20 @@ fn what_he_has_forgotten_altogether_is_gone_from_the_disk_and_can_come_again() {
     let before = folder.files();
     assert_eq!(sent(&lines(3)), "kept");
     assert_ne!(folder.files(), before);
-    let let_go = |what: LetGo| {
-        let answer = answer(&serde_json::to_string(&ToApp::LetGo { what }).expect("written")).expect("an answer");
-        assert_eq!((&answer["type"], &answer["what"]), (&json!("has_let_go"), &json!(what)));
+    let let_go = || {
+        let answer = answer(&serde_json::to_string(&ToApp::LetGo).expect("written")).expect("an answer");
+        assert_eq!(answer["type"], "has_let_go");
         answer["is_done"] == true
     };
-    assert!(let_go(LetGo::WhatCameAlong));
-    assert_eq!(Habits::load_from(&folder.0, &Seal::new(&SEAL)).expect("opened").all().len(), 0);
-    assert_eq!(sent(&lines(3)), "kept");
-    assert_eq!(Habits::load_from(&folder.0, &Seal::new(&SEAL)).expect("opened").all().len(), 3);
-    assert!(let_go(LetGo::Everything) && let_go(LetGo::Everything));
+    assert!(let_go() && let_go());
     assert_eq!(folder.files(), before);
     assert_eq!(sent(&lines(3)), "kept");
     assert_eq!(Habits::load_from(&folder.0, &Seal::new(&SEAL)).expect("opened").all().len(), 3);
+    // what was still on its way is forgotten as well
+    let lines = lines(400);
+    let (last, first) = lines.split_last().expect("pieces");
+    assert_eq!(sent(first), "next");
+    assert!(let_go());
+    assert_eq!(went(last), "refused");
+    assert_eq!(folder.files(), before);
 }

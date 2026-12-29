@@ -20,7 +20,7 @@ use freefall::here::speaking::{self, Seen};
 use freefall::here::{self, Line, Minds, Shelf, Wish};
 use freefall::jobs::Lasting;
 use freefall::seal::Seal;
-use freefall::store::{Jobs, Keep, LetGo, Passing, StoreError};
+use freefall::store::{self, Jobs, Keep, Passing, StoreError};
 use jiff::civil::DateTime;
 use tokio::sync::mpsc::{self, UnboundedSender};
 use tracing::{info, warn};
@@ -233,17 +233,18 @@ fn take_in(package: &along::Package) -> Option<Vec<String>> {
         warn!(reason = "not_open", "what the Mac has learned is not taken");
         return None;
     };
-    let left = along::take_in(folder, seal, package, freefall::clock::now().date());
+    let left = along::take_in(folder, seal, package);
     left.inspect(|left| info!(?left, "what the Mac has learned is here")).inspect_err(|error| warn!(reason = reason(error), "what the Mac has learned is not taken")).ok()
 }
 
-/// Whether the phone has nothing left of it.
-fn let_go(what: LetGo) -> bool {
+/// Whether nothing of what was ever learned is left on the phone, also of what is only on its way.
+fn let_go() -> bool {
     catch_unwind(|| {
+        *COMING.lock().unwrap_or_else(PoisonError::into_inner) = Gathering::new();
         let _book = book();
         let place = PLACE.lock().unwrap_or_else(PoisonError::into_inner);
-        let Some((folder, seal)) = place.as_ref() else { return false };
-        along::let_go(folder, seal, what).inspect(|is_all| info!(?what, is_all, "let go")).inspect_err(|error| warn!(?what, reason = reason(error), "not let go")).unwrap_or(false)
+        let Some((folder, _)) = place.as_ref() else { return false };
+        store::forget_everything(folder).inspect(|()| info!("everything is forgotten")).inspect_err(|error| warn!(reason = reason(error), "not everything is forgotten")).is_ok()
     })
     .unwrap_or(false)
 }
@@ -422,7 +423,7 @@ pub unsafe extern "C" fn freefall_here_learned(line: *const c_char, tell: Tell, 
     catch_unwind(AssertUnwindSafe(|| {
         let answer = match serde_json::from_slice(line.to_bytes()) {
             Ok(FromMac::Along(piece)) => take(piece).line(),
-            Ok(FromMac::LetGo { what }) => along::has_let_go(what, let_go(what)),
+            Ok(FromMac::LetGo) => along::has_let_go(let_go()),
             Err(_) => return false,
         };
         Listener(tell, context).say(&answer);

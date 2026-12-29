@@ -211,8 +211,7 @@ final class Assistant {
         }
         link.onWork = { [weak self] origin, id, op in self?.work(id, op, from: origin) }
         link.onLearned = { [weak self] origin, line in
-            // a piece is only for a phone that works alone. He may have turned that off again meanwhile, and the Mac hears it
-            guard let self, self.alone.isOn || !Link.isPiece(line) else { return }
+            guard let self else { return }
             Task { if let reply = await self.here.learned(line) { self.link.answer(learned: reply, from: origin) } }
         }
         link.onIntroduction = { [weak self] record in
