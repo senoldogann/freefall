@@ -4,7 +4,16 @@ import Foundation
 public struct Turkish: Sendable {
     private let calendar: Calendar
 
-    public init(calendar: Calendar) { self.calendar = calendar }
+    public init(calendar: Calendar) {
+        // The words below are Gregorian, but the day and time follow the supplied time zone.
+        if calendar.identifier == .gregorian {
+            self.calendar = calendar
+        } else {
+            var gregorian = Calendar(identifier: .gregorian)
+            gregorian.timeZone = calendar.timeZone
+            self.calendar = gregorian
+        }
+    }
 
     /// "bugün", "yarın", "cuma günü", "29 Aralık salı"
     public func day(_ date: Date, now: Date) -> String {

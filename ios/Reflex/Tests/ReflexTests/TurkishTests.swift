@@ -97,6 +97,17 @@ func endsAsItSounds(number: Int, ending: String) {
     #expect(Turkish.locative(number) == ending)
 }
 
+@Test func datesAreGregorian() throws {
+    var calendar = Calendar(identifier: .coptic)
+    calendar.timeZone = try #require(TimeZone(secondsFromGMT: 9 * 3600))
+    let date = try #require(ISO8601DateFormatter().date(from: "2026-09-05T15:30:00Z"))
+    try #require(calendar.component(.month, from: date) == 13)
+    let turkish = Turkish(calendar: calendar)
+    #expect(turkish.date(date) == "6 Eylül 2026, pazar")
+    #expect(turkish.day(date, now: date.addingTimeInterval(-8 * 86400)) == "6 Eylül pazar")
+    #expect(turkish.time(date) == "00.30")
+}
+
 @Test func namesDays() {
     var calendar = Calendar(identifier: .gregorian)
     calendar.timeZone = TimeZone(identifier: "Europe/Istanbul")!

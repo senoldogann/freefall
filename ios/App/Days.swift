@@ -7,7 +7,11 @@ struct Days {
     let calendar: Calendar
 
     private var turkish: Turkish { Turkish(calendar: calendar) }
-    private var style: Date.FormatStyle { Date.FormatStyle(locale: Language.now.locale, calendar: calendar, timeZone: calendar.timeZone) }
+    private var style: Date.FormatStyle {
+        var gregorian = calendar.identifier == .gregorian ? calendar : Calendar(identifier: .gregorian)
+        gregorian.timeZone = calendar.timeZone
+        return Date.FormatStyle(locale: Language.now.locale, calendar: gregorian, timeZone: gregorian.timeZone)
+    }
 
     /// "yarın", "cuma günü", "29 Aralık salı"; "tomorrow", "on Friday", "on Tuesday, December 29"
     func day(_ date: Date) -> String {

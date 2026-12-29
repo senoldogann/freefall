@@ -43,6 +43,17 @@ struct EnglishTests {
         #expect(days.at(day) == "07.00'de" && days.day(day) == "8 Ocak salı" && Days.duration(4800) == "1 saat 20 dakika" && Days.written("Hafta içi 18:30") == "Hafta içi 18.30")
     }
 
+    @Test("dates use Gregorian words even when the phone uses another calendar")
+    func gregorianDates() throws {
+        var calendar = Calendar(identifier: .coptic)
+        calendar.timeZone = try #require(TimeZone(secondsFromGMT: 9 * 3600))
+        let date = try #require(ISO8601DateFormatter().date(from: "2026-09-05T15:30:00Z"))
+        try #require(calendar.component(.month, from: date) == 13)
+        let days = Days(calendar: calendar)
+        inEnglish { #expect(days.date(date) == "Sunday, September 6, 2026") }
+        #expect(days.date(date) == "6 Eylül 2026, pazar")
+    }
+
     @Test("stopping, going on and thanks are understood without anybody who thinks, and nothing else is", arguments: [
         ("Never mind.", LeftBehind.drop), ("stop", .drop), ("Don't", .drop), ("No, thanks", .drop), ("continue", .goOn), ("OK, go on please", .goOn), ("continue where you left off", .goOn),
         ("stop the music", .other), ("don't continue", .other), ("cancel my appointment", .other), ("yeah no", .other), ("continue the song", .other), ("go on Instagram", .other),
