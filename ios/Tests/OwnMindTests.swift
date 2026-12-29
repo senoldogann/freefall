@@ -145,6 +145,18 @@ struct OwnMindTests {
         #expect(mind.isDaySpent && mind.trouble == nil)
     }
 
+    @Test("a key that could not be read before the first unlock is there after it")
+    func afterTheFirstUnlock() throws {
+        let bench = try Bench()
+        bench.mind().choose(model: "some")
+        (bench.kept[.claudeKey], bench.isShut) = (Data([1, 2, 3]), true)
+        let mind = bench.mind()
+        #expect(!mind.canThink)
+        bench.isShut = false
+        mind.look()
+        #expect(mind.canThink && bench.kept == [.claudeKey: Data([1, 2, 3])] && bench.asked.isEmpty)
+    }
+
     @Test("a Keychain that is shut neither loses the key nor claims that one was kept")
     func shut() async throws {
         let bench = try Bench(), mind = bench.mind()

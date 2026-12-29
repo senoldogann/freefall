@@ -211,8 +211,7 @@ final class Assistant {
         }
         link.onWork = { [weak self] origin, id, op in self?.work(id, op, from: origin) }
         link.onLearned = { [weak self] origin, line in
-            // a piece is only for a phone that works alone. He may have turned that off again meanwhile, and the Mac hears it
-            guard let self, self.alone.isOn || !Link.isPiece(line) else { return }
+            guard let self else { return }
             Task { if let reply = await self.here.learned(line) { self.link.answer(learned: reply, from: origin) } }
         }
         link.onIntroduction = { [weak self] record in
@@ -245,6 +244,8 @@ final class Assistant {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
                     self?.locked = isLocked ? .now : nil
+                    // iOS may have started the app before anybody had unlocked the phone, and until then the Keychain says nothing
+                    if !isLocked { self?.mind.look() }
                     // whoever finds the locked phone must not agree to what its owner was asked
                     if isLocked, let self, self.isAskedHere, self.phase == .asking { self.answer(false) }
                     self?.link.send(.note("iOS says that it is \(isLocked ? "about to be locked" : "open"), its lock state is \(LockState.raw.map(String.init) ?? "not told")"))

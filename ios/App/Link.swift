@@ -237,7 +237,7 @@ final class Link {
     var onMessage: (FromMac) -> Void = { _ in }
     /// The Mac wants something done on the phone itself: a number, and what, as it wrote it. Passed on unread.
     var onWork: (UUID, Int, String) -> Void = { _, _, _ in }
-    /// What the Mac says about what it has learned: a piece of it for a phone that works alone, or that something was forgotten. With the number of the line it came on, and
+    /// What the Mac says about what it has learned: a piece of it, or that everything is to be forgotten. With the number of the line it came on, and
     /// passed on unread.
     var onLearned: (UUID, String) -> Void = { _, _ in }
     /// What this phone lets the Mac in with, for the tunnel of this app.
@@ -365,11 +365,8 @@ final class Link {
         if serves(origin) { mac?.send(line: reply) }
     }
 
-    /// `{"type":"along","id":"…","part":0,…}`
-    static func isPiece(_ line: String) -> Bool { line.hasPrefix(#"{"type":"along","#) }
-
-    /// Such a piece, or `{"type":"let_go",…}`
-    static func isLearned(_ line: Data) -> Bool { [#"{"type":"along","#, #"{"type":"let_go","#].contains { line.starts(with: Data($0.utf8)) } }
+    /// `{"type":"along","id":"…","part":0,…}` or `{"type":"let_go"}`
+    static func isLearned(_ line: Data) -> Bool { [#"{"type":"along","#, #"{"type":"let_go"}"#].contains { line.starts(with: Data($0.utf8)) } }
 
     /// `{"type":"bridge","id":7,"op":{…}}`. What is asked may be long and is the engine's business, so only its beginning is looked at.
     static func work(in line: Data) -> (Int, String)? {

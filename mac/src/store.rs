@@ -550,19 +550,12 @@ impl Maps {
     }
 }
 
-/// What the phone has to let go of, because it was forgotten here. The greater one takes in the other.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum LetGo {
-    #[default]
-    Nothing,
-    /// All that this Mac has handed over (`crate::along`), and not what the phone has learned by itself.
-    WhatCameAlong,
-    Everything,
+/// What this Mac knows of the copies that lie on the phone, and what it owes the phone because of them. All of it is still owed after this program was started anew.
+pub struct Copies {
+    handed: Shelf<Handed>,
+    /// So many things were forgotten here since then. Whoever has packed before the last one has packed something that has to go.
+    forgotten: u64,
 }
-
-/// What this Mac knows of the copies that lie on the phone.
-pub struct Copies(Shelf<Handed>);
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 struct Handed {
@@ -571,45 +564,84 @@ struct Handed {
     origin: Option<String>,
     /// Something of it may lie on the phone.
     is_there: bool,
-    owed: LetGo,
+    /// Something was forgotten here since it was joined there last.
+    #[serde(default)]
+    owes_joining: bool,
+    /// He wants everything forgotten, also what the phone has learned by itself.
+    #[serde(default)]
+    owes_everything: bool,
+    /// The phone works alone and has not heard yet that this Mac is out of it.
+    #[serde(default)]
+    owes_farewell: bool,
 }
 
 impl Copies {
     pub(crate) fn at(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
-        Shelf::sealed(folder, "handed", seal).map(Self)
+        Ok(Self { handed: Shelf::sealed(folder, "handed", seal)?, forgotten: 0 })
     }
 
     fn change(&mut self, handed: Handed) -> Result<(), StoreError> {
-        if handed == self.0.content { Ok(()) } else { self.0.replace(handed) }
+        if handed == self.handed.content { Ok(()) } else { self.handed.replace(handed) }
+    }
+
+    fn now(&self) -> Handed {
+        self.handed.content.clone()
     }
 
     /// Call before anything is handed over: nobody may hear whether it arrived. Returns the number of this memory.
     pub fn hand_over(&mut self) -> Result<String, StoreError> {
-        let origin = self.0.content.origin.clone().unwrap_or_else(|| format!("{:032x}", rand::random::<u128>()));
-        self.change(Handed { origin: Some(origin.clone()), is_there: true, ..self.0.content.clone() })?;
+        let origin = self.now().origin.unwrap_or_else(|| format!("{:032x}", rand::random::<u128>()));
+        self.change(Handed { origin: Some(origin.clone()), is_there: true, ..self.now() })?;
         Ok(origin)
     }
 
-    /// Call before something is forgotten here: if this program ends in between, the phone lets go of something for nothing and gets it again.
-    pub fn owe(&mut self, what: LetGo) -> Result<(), StoreError> {
-        let Handed { origin, is_there, owed } = self.0.content.clone();
-        // whoever has worked alone once may have learned by himself since
-        let has_reason = is_there || (what == LetGo::Everything && origin.is_some());
-        self.change(Handed { origin, is_there, owed: if has_reason { owed.max(what) } else { owed } })
+    /// Call before something is forgotten here: if this program ends in between, both are joined once for nothing.
+    pub fn owe_joining(&mut self) -> Result<(), StoreError> {
+        self.forgotten += 1;
+        self.change(Handed { owes_joining: self.handed.content.is_there, ..self.now() })
     }
 
-    pub fn owed(&self) -> LetGo {
-        self.0.content.owed
+    /// Call before everything is forgotten here. A phone may have learned alone without this Mac, and one that has nothing says so at once.
+    pub fn owe_everything(&mut self) -> Result<(), StoreError> {
+        self.forgotten += 1;
+        self.change(Handed { owes_everything: true, ..self.now() })
     }
 
-    /// The phone has let go of this.
-    pub fn let_go(&mut self, what: LetGo) -> Result<(), StoreError> {
-        if what < self.0.content.owed { Ok(()) } else { self.change(Handed { is_there: false, owed: LetGo::Nothing, ..self.0.content.clone() }) }
+    pub fn owes_joining(&self) -> bool {
+        self.handed.content.owes_joining
     }
 
-    /// The phone has all that is known here now, and nothing else of it.
+    pub fn owes_everything(&self) -> bool {
+        self.handed.content.owes_everything
+    }
+
+    /// How often something was forgotten since this program was started.
+    pub fn forgotten(&self) -> u64 {
+        self.forgotten
+    }
+
+    /// The phone has nothing any more.
+    pub fn let_go(&mut self) -> Result<(), StoreError> {
+        self.change(Handed { is_there: false, owes_joining: false, owes_everything: false, ..self.now() })
+    }
+
+    /// The phone has all that is known here now, and nothing of what was forgotten. What it has learned by itself is not touched by that.
     pub fn joined(&mut self) -> Result<(), StoreError> {
-        self.change(Handed { is_there: true, owed: LetGo::Nothing, ..self.0.content.clone() })
+        self.change(Handed { is_there: true, owes_joining: false, ..self.now() })
+    }
+
+    pub fn owes_farewell(&self) -> bool {
+        self.handed.content.owes_farewell
+    }
+
+    /// Whether he wants this Mac, as the app says. One that is to go owes the app its last word.
+    pub fn heard(&mut self, settings: &Settings) -> Result<(), StoreError> {
+        self.change(Handed { owes_farewell: settings.works_alone, ..self.now() })
+    }
+
+    /// Call when the last word was said on a line that was there.
+    pub fn said_farewell(&mut self) -> Result<(), StoreError> {
+        self.change(Handed { owes_farewell: false, ..self.now() })
     }
 }
 
@@ -625,9 +657,6 @@ struct Last {
     /// What a taking was about to write and did not come to its end with.
     #[serde(default)]
     begun: BTreeMap<String, Prints>,
-    /// The prints that stay once a kind is let go of, while that is not done yet.
-    #[serde(default)]
-    leaving: BTreeMap<String, Prints>,
 }
 
 impl Taken {
@@ -664,32 +693,6 @@ impl Taken {
         self.write(last)
     }
 
-    /// All that is known of one kind, whichever memory it is from, and of a taking that did not come to its end.
-    pub fn of_any(&self, kind: &str) -> (Prints, Prints) {
-        let Last { prints, begun, .. } = &self.0.content;
-        [prints, begun].map(|of| of.get(kind).cloned().unwrap_or_default()).into()
-    }
-
-    /// Call before what came along is taken away, with the prints that stay of each kind.
-    pub fn begin_to_let_go(&mut self, stay: BTreeMap<String, Prints>) -> Result<(), StoreError> {
-        self.write(Last { leaving: stay, ..self.0.content.clone() })
-    }
-
-    /// The kinds that are being let go of.
-    pub fn leaving(&self) -> Vec<String> {
-        self.0.content.leaving.keys().cloned().collect()
-    }
-
-    /// Call when it is done for this kind.
-    pub fn has_let_go(&mut self, kind: &str) -> Result<(), StoreError> {
-        let mut last = self.0.content.clone();
-        if let Some(stay) = last.leaving.remove(kind) {
-            last.begun.remove(kind);
-            last.prints.insert(kind.to_owned(), stay);
-        }
-        self.write(last)
-    }
-
     /// What is known of this memory, which is nothing if it was another one.
     fn last(&self, origin: &str) -> Last {
         if self.0.content.from == origin { self.0.content.clone() } else { Last { from: origin.to_owned(), ..Last::default() } }
@@ -701,7 +704,7 @@ impl Taken {
 }
 
 /// Takes away all that the phone has learned and taken over. What was taken goes last: if this ends in the middle, the rest still counts as forgotten.
-pub(crate) fn forget_everything(folder: &Path) -> Result<(), StoreError> {
+pub fn forget_everything(folder: &Path) -> Result<(), StoreError> {
     for name in ["facts", "habits", "ways", "maps", "taken"] {
         let (plain, sealed) = places(folder, name);
         remove(&sealed)?;

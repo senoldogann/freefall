@@ -15,6 +15,7 @@ use super::asleep::{go_over, reach};
 use super::heed::within;
 use super::talk::Guess;
 use super::work::{Begun, Wish};
+use super::farewell::Farewell;
 use super::{now, BETWEEN_SEARCHES, SENTENCE, ServeError, Service, TICK, Wanted, may_repair, next, pause, repair, rest};
 use crate::afar::{GOES_ON_LATER, Reach};
 use crate::bridge::{BridgeDevice, BridgeOp, BridgeSender, Pump};
@@ -210,7 +211,8 @@ impl Service {
         let mut was_unknown = self.way.is_unknown();
         loop {
             if self.wanted == Wanted::No {
-                if self.take_leave(app.as_mut()).await? {
+                // whoever did not hear it calls again, or is looked for
+                if self.take_leave(app.as_mut()).await? != Farewell::Wanted {
                     return Ok(None);
                 }
                 continue;
@@ -286,6 +288,9 @@ impl Service {
                     self.own_up(app.as_ref())?;
                     if is_quiet && last_heard.elapsed() > BEFORE_OWED && !self.has_work(true) {
                         self.tell_owed(app.as_ref())?;
+                    }
+                    if is_quiet {
+                        self.join_beside(app.as_ref())?;
                     }
                     let is_watching = self.runner.is_watching(now());
                     if is_ready && is_quiet
