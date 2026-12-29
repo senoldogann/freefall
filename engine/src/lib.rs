@@ -973,11 +973,12 @@ mod tests {
         let _serial = one_at_a_time();
         let (folder, now) = (temp_folder(), jiff::Zoned::now().datetime());
         assert!(open_book(&folder, &[7u8; 32]));
-        let base = model_answers("schedule \"daily 08:00\" \"Hava durumunu söyle\"\ndone \"Planladım.\"");
+        let asked = std::sync::Arc::<Mutex<Vec<String>>>::default();
+        let base = model_that_keeps("schedule \"daily 08:00\" \"Hava durumunu söyle\"\ndone \"Planladım.\"", asked.clone());
         let mut orders = 0;
         let (last, _) = run(task("a1", "Her sabah sekizde hava durumunu söyle", Some(&base)), |line| {
-            // while it is done nobody else writes there
-            assert!(!freefall_here_unplan(1));
+            // with its last line the request is over; until then nobody else writes there
+            assert!(line["type"] == "done" || !freefall_here_unplan(1), "{line}");
             // nobody judges here, so he is asked
             if line["type"] == "ask" {
                 let inquiry: Inquiry = serde_json::from_value(line.clone()).expect("a question");
@@ -987,6 +988,8 @@ mod tests {
             answer_phone(line, &mut orders);
         });
         assert_eq!((last["type"].as_str(), last["text"].as_str()), (Some("done"), Some("Planladım.")), "{last}");
+        // or it is told that nothing can be kept here, and refuses
+        assert!(asked.lock().expect("what was asked")[0].contains("<plans_are_kept>"));
         let page = plans(now);
         assert_eq!((page["plans"][0]["task"].as_str(), page["plans"][0]["when"].as_str()), (Some("Hava durumunu söyle"), Some("Her gün 08:00")));
         assert_eq!(page["plans"][0]["slots"], serde_json::json!([{ "kind": "daily", "hour": 8, "minute": 0 }]));

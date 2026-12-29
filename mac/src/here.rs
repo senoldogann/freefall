@@ -300,7 +300,7 @@ async fn work<M: Mind>(wish: &Wish<'_>, seen: Option<&speaking::Seen>, mode: Mod
         (true, true) => prompt::BY_PHRASE,
         (true, false) => "",
     };
-    let before = format!("{}{before}", prompt::NOT_KEPT);
+    let before = format!("{}{}{before}", prompt::NOT_KEPT, if planning.plans.is_some() { prompt::PLANS_KEPT } else { "" });
     let task = Task {
         request, words: wish.words, plans: planning.plans.unwrap_or(&mut nowhere), layouts: &mut layouts, facts: Vec::new(), is_called: wish.is_called, before, way: String::new(), atlas: &Atlas::default(), told: &mut heard, his: Vec::new(), is_following: false,
         known: if wish.is_called { known(request, mode, catalog).unwrap_or_default() } else { Vec::new() },
