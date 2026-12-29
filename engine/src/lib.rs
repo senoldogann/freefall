@@ -978,6 +978,12 @@ mod tests {
         let (last, _) = run(task("a1", "Her sabah sekizde hava durumunu söyle", Some(&base)), |line| {
             // while it is done nobody else writes there
             assert!(!freefall_here_unplan(1));
+            // nobody judges here, so he is asked
+            if line["type"] == "ask" {
+                let inquiry: Inquiry = serde_json::from_value(line.clone()).expect("a question");
+                assert_eq!((inquiry.question.as_str(), inquiry.yes.as_str()), ("Planlayayım mı?", "Planla"));
+                assert!(hear(&serde_json::json!({ "type": "consent", "about": inquiry.id(), "is_given": true }).to_string()));
+            }
             answer_phone(line, &mut orders);
         });
         assert_eq!((last["type"].as_str(), last["text"].as_str()), (Some("done"), Some("Planladım.")), "{last}");

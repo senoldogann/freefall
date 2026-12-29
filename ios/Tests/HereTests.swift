@@ -260,7 +260,11 @@ struct HereTests {
         var ends: [FromMac] = []
         (here.isAlone, here.isReady, here.work, here.apps, here.rehearsedModel) = ({ true }, { true }, { hands.work($0) }, { #"[{"bundle_id":"com.apple.mobilenotes","name":"Notes","schemes":[]}]"# }, address)
         here.place = { BookPlace(folder: folder, key: Data(repeating: 7, count: 32)) }
-        here.onMessage = { if [.done, .answer, .failed].contains($0.type) { ends.append($0) } }
+        here.onMessage = { message in
+            // nobody judges here, so he is asked
+            if message.type == .ask, let inquiry = message.inquiry { here.hear(.consent(true, to: inquiry.id)) }
+            if [.done, .answer, .failed].contains(message.type) { ends.append(message) }
+        }
         #expect(await here.begin(Errand(text: "Her sabah sekizde hava durumunu söyle", isCalled: true, byPhrase: false), mode: .smart) == .begun)
         try await wait(for: "its end") { here.request == nil }
         let plan = try #require(here.plans()?.plans.first)
