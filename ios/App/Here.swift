@@ -28,6 +28,8 @@ final class Here {
     @ObservationIgnored var justNow: () -> [Before] = { [] }
     /// What there is in the vault, by name.
     @ObservationIgnored var vault: () -> [Vault.Wire] = { [] }
+    /// Whether he wants to see where something is pressed.
+    @ObservationIgnored var showsTouches: () -> Bool = { false }
     /// What is in a part of an entry of it, by the names of both, if he has agreed to that for this request. Once.
     @ObservationIgnored var take: (_ part: String, _ entry: String, _ request: String) -> String? = { _, _, _ in nil }
     @ObservationIgnored var onEnd: () -> Void = {}
@@ -79,6 +81,7 @@ final class Here {
         let is_called: Bool
         let by_phrase: Bool
         let mode: TrustMode
+        let shows_touches: Bool
         let local_time: String
         let rehearsed_model: String?
         let thinker: OwnMind.Wire?
@@ -144,7 +147,7 @@ final class Here {
         await hands?.value
         guard request == id else { return .takenBack }
         let wish = Request(
-            id: id, words: errand.text, is_called: errand.isCalled, by_phrase: errand.byPhrase, mode: mode,
+            id: id, words: errand.text, is_called: errand.isCalled, by_phrase: errand.byPhrase, mode: mode, shows_touches: showsTouches(),
             local_time: WireSettings.local(.now), rehearsed_model: rehearsedModel,
             // a made-up model answers for nothing, and then no key is touched
             thinker: rehearsedModel == nil ? thinker() : nil,

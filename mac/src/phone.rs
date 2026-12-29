@@ -6,6 +6,7 @@ mod command;
 mod home;
 mod keys;
 mod lock;
+mod mark;
 mod news;
 mod reader;
 
@@ -29,6 +30,7 @@ use crate::front::{Front, HUB};
 use crate::picture;
 use crate::way::{Route, Way, WayError};
 use keys::{Tools, open_tools};
+use mark::Marker;
 use reader::{Guard, end_reader, open_eyes};
 
 pub use keys::{Keyboard, Typing, key};
@@ -138,6 +140,8 @@ pub struct Phone {
     lock: Option<bool>,
     /// Fields that held a password or code once.
     secrets: KnownSecrets,
+    /// Draws frames around what is pressed, from the first time on that somebody wants one.
+    marker: Option<Marker>,
 }
 
 /// Where the time of a small picture went.
@@ -191,7 +195,7 @@ impl Phone {
         mark_service(mark, &services, APPS_SERVICE);
         let apps = open_service(&mut tunnel, &services, APPS_SERVICE).await?;
         let tools = Some(tokio::spawn(open_tools(tunnel.clone(), services.clone())));
-        Ok(Self { route, eyes, companion, calm: None, guard, fingers, apps, tools, opened: None, coming: Mutex::default(), keyboard: None, lock: None, secrets })
+        Ok(Self { route, eyes, companion, calm: None, guard, fingers, apps, tools, opened: None, coming: Mutex::default(), keyboard: None, lock: None, secrets, marker: None })
     }
 
     pub fn way(&self) -> &Route {

@@ -92,6 +92,8 @@ pub struct Planning<'a> {
 pub struct Line<'a> {
     pub incoming: &'a mut mpsc::UnboundedReceiver<FromApp>,
     pub outgoing: &'a mpsc::UnboundedSender<ToApp>,
+    /// He wants to see on the phone where something is pressed.
+    pub shows_touches: bool,
 }
 
 /// Who thinks, and who helps. Without a judge the owner is asked about every step that needs a yes, and without the web nothing is looked up.
@@ -203,7 +205,7 @@ fn is_free(line: &str, mode: Mode) -> bool {
 /// job (`Minds`); where there is nobody yet, that is `Brain::Nobody`. `clock` has to go on while the phone sleeps, as the timers here do not: an open question ends
 /// by it, and it may count from any moment.
 pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, catalog: &'a Catalog, mut minds: Minds<'m, 'j, M>, shelf: Shelf<'a>, line: Line<'a>, clock: &'a dyn Fn() -> Duration) -> Carried {
-    let (Shelf { jobs, lasting, planning: Planning { plans, task }, habits, facts, ways, atlas, mut memory }, Line { incoming, outgoing }) = (shelf, line);
+    let (Shelf { jobs, lasting, planning: Planning { plans, task }, habits, facts, ways, atlas, mut memory }, Line { incoming, outgoing, shows_touches }) = (shelf, line);
     let request = task.unwrap_or(wish.words);
     let begun = (clock::now(), clock());
     // the app asks again for what it has not heard the end of. An answer is for a job that rests
@@ -287,7 +289,7 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
     let (stop, stopped) = watch::channel(false);
     let mut app = App {
         id: standing.clone().unwrap_or_else(|| wish.id.to_owned()), request_id: wish.id, words, earlier, attached: wish.attachment.map(prompt::attached).unwrap_or_default(), is_following: wish.is_following && task.is_none(), has_thought: false, mode, catalog, minds, page, jobs, lasting, plans,
-        incoming, outgoing, clock, begun, sender, pump, stop, stopped,
+        incoming, outgoing, shows_touches, clock, begun, sender, pump, stop, stopped,
         is_heard: true, mind: None, last_app: String::new(), was_told_locked: false, terminal: None, result: None, pending: VecDeque::new(),
         facts, facts_are_kept, atlas, way: None, report: None, used_pattern: None, approved: Vec::new(),
     };
@@ -610,6 +612,7 @@ struct App<'a, 'm, 'j, M: Mind> {
     plans: Option<&'a mut Plans>,
     incoming: &'a mut mpsc::UnboundedReceiver<FromApp>,
     outgoing: &'a mpsc::UnboundedSender<ToApp>,
+    shows_touches: bool,
     clock: &'a dyn Fn() -> Duration,
     /// What the clock on the wall showed when this began, and `clock` in the same moment.
     begun: (DateTime, Duration),
@@ -710,7 +713,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
         };
         let is_shut = matches!(scope, Scope::Proof(_));
         let today = self.time().date();
-        let App { id, request_id, words, earlier, attached, is_following, has_thought, mode, catalog, jobs, lasting, plans, incoming, outgoing, clock, begun: _, sender, pump, stop, stopped, is_heard, mind, minds, page, pending, report: recorded, facts, facts_are_kept, atlas, way, approved, .. } = self;
+        let App { id, request_id, words, earlier, attached, is_following, has_thought, mode, catalog, jobs, lasting, plans, incoming, outgoing, shows_touches, clock, begun: _, sender, pump, stop, stopped, is_heard, mind, minds, page, pending, report: recorded, facts, facts_are_kept, atlas, way, approved, .. } = self;
         let (id, request_id, words) = (id.as_str(), *request_id, words.as_str());
         let effective = if is_called { *mode } else { Mode::Ask };
         let catalog: &Catalog = catalog;
@@ -754,7 +757,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
             known,
             limits: Limits { may_change: proof.is_none(), apps: None },
             consent: Consent { mode: effective, judge, owner },
-            book, hands: Some(hands), web, vault, stopped: stopped_for_task,
+            book, hands: Some(hands), web, vault, shows_touches: *shows_touches, stopped: stopped_for_task,
         };
         let brain = mind.as_mut().expect("a mind was made before the agent runs");
         let mut asked = Asked { question: None, at: Duration::ZERO };

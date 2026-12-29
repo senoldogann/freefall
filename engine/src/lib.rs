@@ -57,6 +57,9 @@ struct Request {
     is_called: bool,
     by_phrase: bool,
     mode: Mode,
+    /// He wants to see where something is pressed.
+    #[serde(default)]
+    shows_touches: bool,
     /// All apps of the phone, as the tunnel tells them (`BridgeReply::Apps`).
     apps: Vec<App>,
     /// What the clock of the phone shows its owner.
@@ -783,7 +786,7 @@ fn begin(request: Request, listener: Listener) -> bool {
                 let mut ear = thinkers.as_ref().map(Thinkers::listener);
                 let minds = Minds { mind: &mut maker, judge: judge.as_mut(), listener: ear.as_mut(), web: thinkers.as_ref().and_then(Thinkers::web), vault: &request.vault, heard: Some(&mut heard) };
                 // on the heap: the whole request, with what it keeps, does not fit on the stack of this thread
-                let mut work = Box::pin(here::carry_out(&wish, request.mode, &catalog, minds, shelf, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock));
+                let mut work = Box::pin(here::carry_out(&wish, request.mode, &catalog, minds, shelf, Line { incoming: &mut incoming, outgoing: &outgoing, shows_touches: request.shows_touches }, &clock));
                 let carried = loop {
                     tokio::select! {
                         biased;

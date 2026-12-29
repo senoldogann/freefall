@@ -44,6 +44,8 @@ pub trait Device: Sized {
     fn act(&self, object: ObjectRef, act: Act, _owner: &str, _last: &Screen, _quiet: Duration) -> impl Future<Output = Result<(bool, Option<Looked>), AxError>> {
         async move { Ok((crate::ax::act(self.eyes(), object, act).await?, None)) }
     }
+    /// Shows the owner this element, which is about to be pressed, by a frame around it. Nobody waits for that, and where nobody can draw nothing is shown.
+    fn mark(&mut self, _object: ObjectRef) {}
     /// Turns a wheel, slider or stepper that shows `from` until it shows `wanted`, and returns what it shows in the end.
     fn turn(&self, object: ObjectRef, from: &str, wanted: &str) -> impl Future<Output = Result<String, AxError>> {
         crate::watch::turn(self.eyes(), object, from, wanted)
@@ -128,6 +130,10 @@ impl Device for Phone {
 
     fn hide(&self, field: ObjectRef, text: &str) {
         self.hide(field, text);
+    }
+
+    fn mark(&mut self, object: ObjectRef) {
+        self.mark(object);
     }
 
     async fn apps(&mut self) -> Result<Vec<App>, PhoneError> {

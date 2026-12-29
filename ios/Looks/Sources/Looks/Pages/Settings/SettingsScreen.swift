@@ -28,6 +28,9 @@ public struct SettingsScreen: View {
                 LinkRow(asking, to: SettingsPlace.trust)
                 LinkRow(RowLabel("Kasa").sign(.vault), to: SettingsPlace.vault)
             }
+            PageGroup("Çalışırken", note: "Bastığım yeri kısa bir an çerçeveyle gösteririm.") {
+                SwitchRow(RowLabel("Dokunuşları göster").sign(.hand), isOn: Binding { state.showsTouches } set: { actions.showTouches($0) })
+            }
             PageGroup(missing.isEmpty ? "Başlatma ve izinler" : "Başlatma") {
                 LinkRow(RowLabel("Düğmelerle başlat").sign(.button), to: SettingsPlace.buttons)
                 if missing.isEmpty { LinkRow(RowLabel("İzinler").sign(.key).value(state.permissions.summary), to: SettingsPlace.permissions) }

@@ -92,9 +92,18 @@ final class Assistant {
         didSet {
             guard trust != oldValue else { return }
             trust.save()
-            link.send(.settings(WireSettings(trust, worksAlone: alone.isOn)))
+            link.send(.settings(WireSettings(trust, worksAlone: alone.isOn, showsTouches: showsTouches)))
         }
     }
+    /// Whether a frame shows him where something is pressed, whoever presses.
+    var showsTouches = UserDefaults.standard.bool(forKey: showsTouchesKey) {
+        didSet {
+            guard showsTouches != oldValue else { return }
+            UserDefaults.standard.set(showsTouches, forKey: Self.showsTouchesKey)
+            link.send(.settings(WireSettings(trust.current(at: .now), worksAlone: alone.isOn, showsTouches: showsTouches)))
+        }
+    }
+    private static let showsTouchesKey = "showsTouches"
     /// Whether he wants no Mac.
     private(set) var alone = Alone.load() { didSet { if alone != oldValue { alone.save(); lookAtPlans() } } }
     /// Nobody but this phone does anything: there was never a Mac, or he wants none.
@@ -251,6 +260,7 @@ final class Assistant {
         here.apps = { [ownWay] in await ownWay.apps() }
         here.place = { try BookPlace.open(folder: .applicationSupportDirectory.appending(path: "Agent"), entry: .keychain) }
         here.thinker = { [mind] in mind.prepare() }
+        here.showsTouches = { [weak self] in self?.showsTouches == true }
         here.vault = { [weak self] in
             self?.vault.look()
             return self?.vault.wire ?? []
@@ -1337,14 +1347,14 @@ final class Assistant {
         alone = Alone(isOn: true, hasMacHeard: link.pairing == .missing)
         // what he has stopped, the Mac still has to hear
         (notices, hasMovedOn) = ([], false)
-        if link.isConnected { link.send(.settings(WireSettings(trust.current(at: .now), worksAlone: true))) } else { link.open() }
+        if link.isConnected { link.send(.settings(WireSettings(trust.current(at: .now), worksAlone: true, showsTouches: showsTouches))) } else { link.open() }
     }
 
     /// The Mac may come in again. It does so when it is called.
     func takeMacBack() {
         guard alone.isOn, whyNotBack == nil else { return }
         alone = .no
-        if link.isConnected { link.send(.settings(WireSettings(trust.current(at: .now), worksAlone: false))) } else { link.open() }
+        if link.isConnected { link.send(.settings(WireSettings(trust.current(at: .now), worksAlone: false, showsTouches: showsTouches))) } else { link.open() }
     }
 
     private func pairingChanged() {
@@ -1387,7 +1397,7 @@ final class Assistant {
             visitor.macCame()
             // one that is to go has to hear what he stopped, too, or it would go on with that some day
             if alone.isOn, let stopped { link.send(.stop(stopped)) }
-            link.send(.settings(WireSettings(trust.current(at: .now), worksAlone: alone.isOn)))
+            link.send(.settings(WireSettings(trust.current(at: .now), worksAlone: alone.isOn, showsTouches: showsTouches)))
             // it leaves as soon as it has read this, and everything else is only for one that stays
             if alone.isOn { return }
             if let address = PrivateNetwork.address { link.send(.place(address, port: ownWay.state.port)) }

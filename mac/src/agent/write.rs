@@ -95,6 +95,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             return Ok(item.object);
         }
         self.let_written_page_leave().await;
+        self.show(item.object);
         self.act(item.object, Act::Press).await?;
         let start = Instant::now();
         loop {
