@@ -198,6 +198,8 @@ struct HereTests {
             #expect(assistant.phase == .working && !assistant.status.contains("Mac"), "\(assistant.status)")
             try await wait(for: "an answer") { !assistant.phase.isBusy }
             #expect(assistant.phase == .landed && assistant.status == "Bu sayfa boş.", "\(assistant.status)")
+            // his next words may be about it
+            #expect(assistant.here.justNow()?.words == "Bu sayfada ne yazıyor" && assistant.here.justNow()?.answer == "Bu sayfa boş.")
             #expect(model.questions == 1)
         }
     }
@@ -300,6 +302,10 @@ struct HereTests {
             // the bank may take minutes, and nobody is asked meanwhile
             try await Task.sleep(for: .seconds(1))
             #expect(model.questions == 1 && assistant.phase == .asking)
+            // the bank may need so much memory that iOS ends the app
+            let card = assistant.inquiry
+            assistant.rehearseReturn()
+            #expect(assistant.phase == .asking && assistant.inquiry == card && card != nil, "\(String(describing: assistant.inquiry))")
             assistant.answer(true)
             try await wait(for: "an end") { !assistant.phase.isBusy }
             #expect(assistant.phase == .landed && assistant.status == "Oranın %18,5." && assistant.job == nil, "\(assistant.phase) \(assistant.status)")

@@ -57,8 +57,16 @@ struct Request {
     seen_ms: Option<u64>,
     /// The plan that he has started. What it asks for and what he said then are in the diary, and `words` do not count.
     plan: Option<Occurrence>,
+    /// What he said last and what he heard, if that was just now.
+    before: Option<Before>,
     /// He answers the card of a job that rests; `id` and `words` are those of the job then.
     answer: Option<Given>,
+}
+
+#[derive(serde::Deserialize)]
+struct Before {
+    words: String,
+    answer: String,
 }
 
 /// Which card he answered, and how.
@@ -346,7 +354,7 @@ fn begin(request: Request, listener: Listener) -> bool {
                 let started = plans.started.as_ref().map(|(_, started)| started);
                 let words = started.map_or(request.words.as_str(), |started| &started.words);
                 let planning = Planning { plans: plans.diary.as_mut().map(|diary| &mut diary.plans), task: started.map(|started| started.task.as_str()) };
-                let wish = Wish { id: &request.id, words, is_called: request.is_called, by_phrase: request.by_phrase, seen: seen(request.seen, request.seen_ms), answer: request.answer.map(|given| (given.about, given.is_given)) };
+                let wish = Wish { id: &request.id, words, is_called: request.is_called, by_phrase: request.by_phrase, seen: seen(request.seen, request.seen_ms), before: request.before.map(|before| (before.words, before.answer)), answer: request.answer.map(|given| (given.about, given.is_given)) };
                 let mut passing = Passing::default();
                 let shelf = match held.0.as_mut() {
                     Some(jobs) => Shelf { jobs: jobs as &mut dyn Keep, lasting: Lasting::Kept, planning },
@@ -364,19 +372,16 @@ fn begin(request: Request, listener: Listener) -> bool {
                 let minds = Minds { mind: &mut maker, judge: judge.as_mut(), listener: ear.as_mut(), web: thinkers.as_ref().and_then(Thinkers::web) };
                 // on the heap: the whole request, with what it keeps, does not fit on the stack of this thread
                 let mut work = Box::pin(here::carry_out(&wish, request.mode, &catalog, minds, shelf, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock));
-                let last = {
-                    let last = loop {
-                        tokio::select! {
-                            biased;
-                            Some(message) = lines.recv() => listener.tell(&message),
-                            last = &mut work => break last,
-                        }
-                    };
-                    while let Ok(message) = lines.try_recv() {
-                        listener.tell(&message);
+                let last = loop {
+                    tokio::select! {
+                        biased;
+                        Some(message) = lines.recv() => listener.tell(&message),
+                        last = &mut work => break last,
                     }
-                    last
                 };
+                while let Ok(message) = lines.try_recv() {
+                    listener.tell(&message);
+                }
                 last
             }))
         }));
@@ -474,6 +479,23 @@ pub unsafe extern "C" fn freefall_here_ahead(hearing: *const c_char, tell: Tell,
         let Ok(line) = serde_json::to_string(&speaking::next(&hearing, &Catalog::new(apps))) else { return false };
         Listener(tell, context).say(&line);
         true
+    }))
+    .unwrap_or(false)
+}
+
+/// # Safety
+/// `local_time` ends with a zero; `tell` can be called with `context` until this returns.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn freefall_here_waiting(local_time: *const c_char, tell: Tell, context: *mut c_void) -> bool {
+    // SAFETY: see above.
+    let local_time = unsafe { CStr::from_ptr(local_time) };
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(now) = local_time.to_str().ok().and_then(|time| time.parse::<DateTime>().ok()) else { return false };
+        let line = match &*book() {
+            Slot::Loaded(jobs) => here::waiting(jobs, now).and_then(|message| serde_json::to_string(&message).ok()),
+            Slot::Empty | Slot::Held => None,
+        };
+        line.map(|line| Listener(tell, context).say(&line)).is_some()
     }))
     .unwrap_or(false)
 }

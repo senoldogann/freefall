@@ -42,12 +42,17 @@ bool freefall_here_trouble(freefall_here_tell tell, void *context);
 int64_t freefall_here_spent(void);
 
 /// Has the agent do one request inside this app (`Request` in src/lib.rs, as JSON). False: nothing was begun, and `tell` is never called.
-/// Otherwise lines come until one of the type done, answer or failed, which is the last one; `context` is needed until then.
+/// Otherwise lines come until one of the type done, answer, failed or rests, which is the last one; `context` is needed until then. After "rests" a job waits
+/// for the owner with the card of the last line of the type job, and nothing runs: a request with the id of the job and `answer` ({"about":"...","is_given":true}) goes on.
 bool freefall_here_begin(const char *request, freefall_here_tell tell, void *context);
 
 /// What can be done while he still speaks (`Hearing` in src/lib.rs, as JSON). It returns at once, and only decides: `tell` is called exactly once before that, with
 /// {"is_known":false,"opens":null,"op":{"op":"read_front",...}}. `op` is for the tunnel, or null. False: it was not understood, and nothing was told.
 bool freefall_here_ahead(const char *hearing, freefall_here_tell tell, void *context);
+
+/// The job that waits for the owner in the open book, for an app that iOS has ended meanwhile. `local_time` is what the clock of the phone shows, "2026-12-29T14:00:00".
+/// True: `tell` was called exactly once before this returns, with a line of the type job that has a card. False: nothing waits, or a request is being done.
+bool freefall_here_waiting(const char *local_time, freefall_here_tell tell, void *context);
 
 /// What a Mac says about what it has learned: `line` as it came, and the answer for that Mac as it goes back. Two kinds. {"type":"along",...} is a piece of it. It is kept in
 /// memory until the last one is there, and then joined with the files in the folder of `freefall_here_open`, sealed like the book. {"type":"let_go"}: he wants

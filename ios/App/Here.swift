@@ -23,6 +23,8 @@ final class Here {
     @ObservationIgnored var place: () throws -> BookPlace = { throw BookPlace.Trouble.noFolder("none") }
     /// Gives the engine the key and says who is to think. Nil if nobody can be asked.
     @ObservationIgnored var thinker: () -> OwnMind.Wire? = { nil }
+    /// What he may be going on about. Nil if that was long ago.
+    @ObservationIgnored var justNow: () -> Before? = { nil }
     /// For the log. Nothing of a request is in it.
     @ObservationIgnored var onNote: (String) -> Void = { _ in }
     /// Where the made-up model of a test answers. Nobody else is asked yet.
@@ -73,7 +75,14 @@ final class Here {
         let rehearsed_model: String?
         let thinker: OwnMind.Wire?
         let plan: KeptPlans.Time?
+        let before: Before?
         let answer: Errand.Given?
+    }
+
+    /// What he said last and what he heard.
+    struct Before: Encodable {
+        let words: String
+        let answer: String
     }
 
     /// Whether it does this. Unless it has begun, nothing was done.
@@ -104,8 +113,7 @@ final class Here {
             local_time: WireSettings.local(.now), rehearsed_model: rehearsedModel,
             // a made-up model answers for nothing, and then no key is touched
             thinker: rehearsedModel == nil ? thinker() : nil,
-            plan: errand.plan,
-            answer: errand.answer
+            plan: errand.plan, before: justNow(), answer: errand.answer
         )
         guard let head = (try? JSONEncoder().encode(wish)).map({ String(decoding: $0, as: UTF8.self) }), head.hasSuffix("}") else { return .beyondIt }
         openBook()
@@ -236,6 +244,14 @@ final class Here {
     func unplan(_ plan: Int) -> Bool {
         openBook()
         return UInt32(exactly: plan).map { freefall_here_unplan($0) } ?? false
+    }
+
+    /// The job that waits for him in the book, after iOS has ended this app meanwhile.
+    func waiting() -> Job? {
+        guard request == nil else { return nil }
+        openBook()
+        let line = Self.told { tell, context in freefall_here_waiting(WireSettings.local(.now), tell, context) }
+        return line.flatMap { try? JSONDecoder().decode(FromMac.self, from: Data($0.utf8)) }?.job
     }
 
     /// Has the engine do what a Mac says about what it has learned, and tells what to answer. Nil if it was no such line. Beside the main thread, because it writes to the

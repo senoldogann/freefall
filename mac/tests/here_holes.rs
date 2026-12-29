@@ -90,7 +90,7 @@ struct Request<'a> {
 }
 
 fn said(words: &str) -> Request<'_> {
-    Request { wish: Wish { id: "a1", words, is_called: true, by_phrase: false, seen: None, answer: None }, mode: Mode::Smart, lasting: Lasting::Kept, trouble: Trouble::Nothing }
+    Request { wish: Wish { id: "a1", words, is_called: true, by_phrase: false, seen: None, before: None, answer: None }, mode: Mode::Smart, lasting: Lasting::Kept, trouble: Trouble::Nothing }
 }
 
 async fn done<M: Mind>(world: &World, request: &Request<'_>, mind: &mut M, book: &mut dyn Keep) -> End {

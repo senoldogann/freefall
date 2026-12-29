@@ -232,6 +232,9 @@ final class Assistant {
         here.apps = { [ownWay] in await ownWay.apps() }
         here.place = { try BookPlace.open(folder: .applicationSupportDirectory.appending(path: "Agent"), entry: .keychain) }
         here.thinker = { [mind] in mind.prepare() }
+        here.justNow = { [weak self] in
+            self?.past.first.flatMap { $0.hasWorked && $0.date.timeIntervalSinceNow > -Self.memory ? .init(words: $0.request, answer: $0.answer ?? $0.result) : nil }
+        }
         mind.onDrop = { [weak self] in if self?.here.request != nil { self?.stop() } }
         mind.openBook = { [here] in here.openBook() }
         here.onNote = { [link] in link.send(.note($0)) }
@@ -275,6 +278,7 @@ final class Assistant {
         }
         wake()
         hands.visits.goOn()
+        showWaiting()
     }
 
     /// Runs for as long as the app is in front. A Mac that did not hear the first call, because it was just starting or the network was
@@ -751,6 +755,13 @@ final class Assistant {
         return true
     }
 
+    /// Shows the job that waits for him once more, after iOS has ended the app meanwhile. Not a word is said: he may have opened it for something else.
+    private func showWaiting() {
+        guard job == nil, !phase.isBusy, errand == nil, alone.isOn || here.isAlone(), let waiting = here.waiting(), let need = waiting.need else { return }
+        (job, heard, askedBy, inquiry) = (waiting, waiting.request, nil, need)
+        show(.asking, need.question)
+    }
+
     /// Whether the job that is shown is one of the agent in this app, and stands still.
     private var isRestingHere: Bool { job?.need != nil && here.request == nil && (alone.isOn || here.isAlone()) }
 
@@ -1024,6 +1035,9 @@ final class Assistant {
         show(.working, status)
         if alone.isOn || here.isAlone() { doHere(errand) } else if link.isConnected { hand(errand) } else { waitForMac() }
     }
+
+    /// So many seconds he may still be speaking of what he has just heard, as on the Mac (`MEMORY` in mac/src/serve/talk.rs).
+    private static let memory = 180.0
 
     /// Longer than anything the hands do (`OwnWay.patience`).
     private static let timeToEnd = Duration.seconds(30)
@@ -1759,6 +1773,13 @@ extension Assistant {
 
     /// As if he had turned the switch "Mac olmadan çalış", whether the phone could do without a Mac or not.
     func rehearseAlone(_ alone: Alone) { self.alone = alone }
+
+    /// As if iOS had ended the app and he opened it again.
+    func rehearseReturn() {
+        (job, inquiry, heard) = (nil, nil, "")
+        show(.idle, "")
+        cameToFront()
+    }
 
     /// Has the agent in this app do it, although there is a Mac, which has to stay out meanwhile (`tools/here.sh`). `words`: the sentence and what a
     /// made-up model answers, one after the other, parted by "|"; within an answer " // " begins a new line.
