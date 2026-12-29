@@ -25,7 +25,7 @@ use crate::core::catalog::Catalog;
 use crate::core::guard::{self, Limits, Mode, Rule};
 use crate::core::narrate::Doing;
 use crate::core::inquiry::Inquiry;
-use crate::core::job::{End, Gate, Job, State as PartState};
+use crate::core::job::{End, Gate, Job, Need, State as PartState};
 use crate::core::ledger::Entry;
 use crate::core::order::{self, Order};
 use crate::core::prompt;
@@ -119,20 +119,40 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
         return left_over(job);
     }
     let Line { incoming, outgoing } = line;
-    // a job that stands still: the same words want it to go on, and an open final step is asked about once
+    // a job that stands still: other words are done as usual and leave it in the book; the same words want it to go on,
+    // and an open final step is asked about once. What nobody has asked for in half a day goes on new words.
     let mut resume: Option<String> = None;
     if let Some(job) = jobs.all().iter().rev().find(|job| !job.parts.is_empty() && job.end.is_none()).cloned() {
         let open = job.ledger.iter().rev().find_map(|entry| (entry.step.is_final && entry.is_open()).then_some(entry.step.part?));
-        if lasting == Lasting::Kept && fold(&job.words) == fold(wish.words) && let Some(number) = open {
-            let title = job.ledger.iter().rev().find(|entry| entry.step.part == Some(number) && entry.step.is_final && entry.is_open()).map(Entry::title).unwrap_or_default();
-            let inquiry = Inquiry { question: ASK_AGAIN.into(), place: ASK_AGAIN_PLACE.into(), content: title.clone(), yes: ASK_AGAIN_YES.into() };
-            if ask_again(wish.id, inquiry, &mut *incoming, outgoing, clock).await {
+        if Need::Hand.answer(wish.words) == Some(false) {
+            if let Err(error) = jobs::remove(jobs, &job.id) {
+                warn!(%error, "the stopped job is still in the book");
+            }
+            let _ = outgoing.send(ToApp::Job { job: None });
+            return ToApp::Failed { text: "Durdurdum.".into() };
+        }
+        if fold(&job.words) == fold(wish.words) {
+            if job.is_old(clock::now()) {
                 resume = Some(job.id.clone());
             } else {
-                return ToApp::Failed { text: not_done(&title) };
+                match open {
+                    Some(number) if lasting == Lasting::Kept => {
+                        let title = job.ledger.iter().rev().find(|entry| entry.step.part == Some(number) && entry.step.is_final && entry.is_open()).map(Entry::title).unwrap_or_default();
+                        let inquiry = Inquiry { question: ASK_AGAIN.into(), place: ASK_AGAIN_PLACE.into(), content: title.clone(), yes: ASK_AGAIN_YES.into() };
+                        if ask_again(wish.id, inquiry, &mut *incoming, outgoing, clock).await {
+                            resume = Some(job.id.clone());
+                        } else {
+                            return ToApp::Failed { text: not_done(&title) };
+                        }
+                    }
+                    Some(_) => return standing(&job),
+                    None => resume = Some(job.id.clone()),
+                }
             }
-        } else {
-            return standing(&job);
+        } else if job.is_old(clock::now())
+            && let Err(error) = jobs::remove(jobs, &job.id)
+        {
+            warn!(%error, "the old job is still in the book");
         }
     }
     let mut page = wish.seen.as_ref();
@@ -153,22 +173,14 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
             return ToApp::Failed { text: not_done(&title) };
         }
     }
-    let base = jiff::Zoned::now().datetime();
-    if let Some(id) = resume.as_deref() {
-        let Some(job) = jobs::find(jobs, id).cloned() else { return ToApp::Failed { text: BROKE_OFF.into() } };
-        let number = job.ledger.iter().rev().find_map(|entry| (entry.step.is_final && entry.is_open()).then_some(entry.step.part?)).unwrap_or(1);
-        let job = job.doubted(number, base).answered(number, true);
-        if let Err(error) = jobs::save(jobs, job) {
-            warn!(%error, "the job that goes on is not in the book");
-            return ToApp::Failed { text: BROKE_OFF.into() };
-        }
-    }
+    let base = clock::now();
+    let base_clock = clock();
     let (sender, pump) = BridgeSender::new();
     let (stop, stopped) = watch::channel(false);
     let mut app = App {
         id: resume.as_deref().unwrap_or(wish.id), request_id: wish.id, words: wish.words, mode, catalog, minds, page, jobs, lasting,
-        incoming, outgoing, clock, base, sender, pump, stop, stopped,
-        is_heard: true, mind: None, last_app: String::new(), was_told_locked: false, terminal: None, result: None, pending: VecDeque::new(),
+        incoming, outgoing, clock, base, base_clock, sender, pump, stop, stopped,
+        is_heard: true, is_resumed: resume.is_some(), mind: None, last_app: String::new(), was_told_locked: false, card_at: None, terminal: None, result: None, pending: VecDeque::new(),
     };
     if resume.is_some() {
         return app.run_job().await;
@@ -210,7 +222,7 @@ fn may_have_done(jobs: &dyn Keep, words: &str) -> Option<(String, String)> {
     let now = clock::now();
     jobs.all().iter().rev().find_map(|job| {
         let entry = jobs::may_have_done(job)?;
-        (job.end.is_none() && fold(&job.words) == folded && job.since >= now.saturating_sub(jobs::ASKED_AGAIN_WITHIN.hours())).then(|| (job.id.clone(), entry.title()))
+        (fold(&job.words) == folded && job.since >= now.saturating_sub(jobs::ASKED_AGAIN_WITHIN.hours())).then(|| (job.id.clone(), entry.title()))
     })
 }
 
@@ -371,11 +383,14 @@ struct App<'a, 'm, 'j, M: Mind> {
     outgoing: &'a mpsc::UnboundedSender<ToApp>,
     clock: &'a dyn Fn() -> Duration,
     base: DateTime,
+    base_clock: Duration,
+    card_at: Option<Duration>,
     sender: BridgeSender,
     pump: Pump,
     stop: watch::Sender<bool>,
     stopped: watch::Receiver<bool>,
     is_heard: bool,
+    is_resumed: bool,
     mind: Option<M>,
     last_app: String,
     was_told_locked: bool,
@@ -386,7 +401,8 @@ struct App<'a, 'm, 'j, M: Mind> {
 
 impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
     fn time(&self) -> DateTime {
-        self.base.saturating_add(i64::try_from((self.clock)().as_secs()).unwrap_or(i64::MAX).seconds())
+        let passed = (self.clock)().saturating_sub(self.base_clock);
+        self.base.saturating_add(i64::try_from(passed.as_secs()).unwrap_or(i64::MAX).seconds())
     }
 
     fn tell(&self, message: ToApp) {
@@ -456,7 +472,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
             Scope::Part(number) | Scope::Proof(number) => Some(number),
         };
         let is_shut = matches!(scope, Scope::Proof(_));
-        let App { id, request_id, words, mode, catalog, jobs, lasting, incoming, outgoing, clock, base: _, sender, pump, stop, stopped, is_heard, mind, minds, page, pending, .. } = self;
+        let App { id, request_id, words, mode, catalog, jobs, lasting, incoming, outgoing, clock, base: _, base_clock: _, sender, pump, stop, stopped, is_heard, mind, minds, page, pending, .. } = self;
         let (id, request_id) = (*id, *request_id);
         let words = *words;
         let effective = if is_called { *mode } else { Mode::Ask };
@@ -578,7 +594,15 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
         if !self.is_heard {
             return;
         }
-        let line = match runner.open_call(self.jobs) {
+        let open = runner.open_call(self.jobs);
+        if open.is_some() {
+            if self.card_at.is_none() {
+                self.card_at = Some((self.clock)());
+            }
+        } else {
+            self.card_at = None;
+        }
+        let line = match open {
             Some((job, card)) => Some(JobLine::of(job, Some(card))),
             None => self.jobs.all().iter().rfind(|job| !job.parts.is_empty() && !job.is_quiet()).map(|job| JobLine::of(job, None)),
         };
@@ -596,7 +620,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
                         self.show_job(runner);
                     }
                 }
-                                    FromApp::Stop { id } if id == self.id || id == self.request_id => { self.stop.send_replace(true); }
+                FromApp::Stop { id } if id == self.id || id == self.request_id => { self.stop.send_replace(true); }
                 _ => {}
             }
         }
@@ -616,18 +640,40 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
     }
 
     /// What the last line says when the owner stopped a job in the middle: what was done before that.
-    fn finish_stopped(&mut self, runner: &mut Runner) -> ToApp {
-        let (done, has_worked) = jobs::find(self.jobs, self.id).map(Job::result).unwrap_or_default();
-        let text = if done.trim().is_empty() {
+    fn finish_stopped(&mut self, _runner: &mut Runner) -> ToApp {
+        let job = jobs::find(self.jobs, self.id).cloned();
+        let (done, has_worked) = job.as_ref().map(Job::result).unwrap_or_default();
+        let mut text = if done.trim().is_empty() {
             "Durdurdum.".to_owned()
         } else if has_worked {
             done
         } else {
             format!("Durdurdum. {done}")
         };
-        if let Err(error) = runner.stop(self.jobs, self.id) {
-            warn!(%error, "the stopped job is still in the book");
+        if let Some(job) = job {
+            let titles = |seen: &str, states: &[crate::core::ledger::State]| {
+                job.ledger
+                    .iter()
+                    .filter(|entry| entry.step.is_final && states.contains(&entry.state))
+                    .map(Entry::title)
+                    .filter(|title| !seen.contains(title))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            let open = titles(&text, &[crate::core::ledger::State::Pressed, crate::core::ledger::State::Intended, crate::core::ledger::State::Unknown]);
+            if !open.is_empty() {
+                text.push_str(&format!(" Ama şuna bastım, sonucunu göremedim: {open}."));
+            }
+            let confirmed = titles(&text, &[crate::core::ledger::State::Confirmed]);
+            if !confirmed.is_empty() {
+                text.push_str(&format!(" Ama şunu yaptım: {confirmed}."));
+            }
+            let kept = Job { parts: Vec::new(), values: Default::default(), ledger: job.ledger.clone(), end: Some(End { text: text.clone(), has_worked }), broke: None, ..job };
+            if let Err(error) = jobs::save(self.jobs, kept) {
+                warn!(%error, "the stopped job is still in the book");
+            }
         }
+        self.card_at = None;
         self.tell(ToApp::Job { job: None });
         self.stop.send_replace(true);
         if has_worked { ToApp::Done { text } } else { ToApp::Failed { text } }
@@ -670,6 +716,13 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
                 self.tell(ToApp::Job { job: None });
                 return if end.has_worked { ToApp::Done { text: end.text.clone() } } else { ToApp::Failed { text: end.text.clone() } };
             }
+            if let Some((_, card)) = runner.open_call(self.jobs)
+                && self.card_at.is_some_and(|at| (self.clock)().saturating_sub(at) >= TIME_TO_ANSWER)
+            {
+                let text = format!("Cevabını bekliyorum: {}. Sonra aynı sözlerle devam edebilirsin.", card.question);
+                self.card_at = None;
+                return ToApp::Failed { text };
+            }
             if runner.has_work(self.jobs, &self.last_app, self.is_heard, self.time()) {
                 if let Err(error) = runner.go_on(self).await {
                     warn!(%error, "the job broke off");
@@ -696,7 +749,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
             return Err(Broken::PutOff);
         }
         let request = proof.request();
-        let outcome = self.do_agent(&request, true, false, Vec::new(), Scope::Proof(number), Some(&proof)).await;
+        let outcome = self.do_agent(&request, !job.is_planned, false, Vec::new(), Scope::Proof(number), Some(&proof)).await;
         match outcome {
             Ok(Outcome::Done(_)) => Ok(true),
             Ok(Outcome::Stopped) => Err(Broken::PutOff),
@@ -729,6 +782,10 @@ impl<'m, 'j, M: Mind> Crew for App<'_, 'm, 'j, M> {
         self.is_heard
     }
 
+    fn is_resumed(&self) -> bool {
+        self.is_resumed
+    }
+
     async fn act(&mut self, job: &Job, number: usize) -> Result<Outcome, Broken> {
         self.last_app = job.part(number).map(|part| part.app.clone()).unwrap_or_default();
         if !self.is_heard {
@@ -747,7 +804,7 @@ impl<'m, 'j, M: Mind> Crew for App<'_, 'm, 'j, M> {
         };
         self.mind = Some(mind);
         let brief = job.brief(number);
-        let outcome = self.do_agent(&brief, true, false, Vec::new(), Scope::Part(number), None).await;
+        let outcome = self.do_agent(&brief, !job.is_planned, false, Vec::new(), Scope::Part(number), None).await;
         match outcome {
             Ok(Outcome::Stopped) => Err(Broken::PutOff),
             Ok(outcome) => Ok(outcome),
@@ -819,6 +876,13 @@ impl<'m, 'j, M: Mind> Crew for App<'_, 'm, 'j, M> {
     fn show(&mut self, job: &Job, card: Option<&Inquiry>) {
         if !self.is_heard {
             return;
+        }
+        if card.is_some() {
+            if self.card_at.is_none() {
+                self.card_at = Some((self.clock)());
+            }
+        } else {
+            self.card_at = None;
         }
         self.tell(ToApp::Job { job: Some(JobLine::of(job, card.cloned())) });
     }

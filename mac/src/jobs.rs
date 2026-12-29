@@ -495,6 +495,10 @@ pub trait Crew {
     fn app(&self) -> String;
     /// Whether the owner's app is there to tell him something.
     fn is_heard(&self) -> bool;
+    /// Whether this run goes on a standing job the owner has already agreed to continue.
+    fn is_resumed(&self) -> bool {
+        false
+    }
     /// Has a fresh Claude do a part, with everything it writes down in the job's book.
     fn act(&mut self, job: &Job, number: usize) -> impl Future<Output = Result<Outcome, Broken>>;
     /// Whether a part's proof can be read on a freshly opened page.
@@ -912,7 +916,8 @@ async fn try_part(crew: &mut impl Crew, mut job: Job, number: usize) -> Result<J
             });
         }
         if !job.open(number).is_empty() {
-            return Ok(job.doubted(number, crew.now()));
+            let doubted = job.doubted(number, crew.now());
+            return Ok(if crew.is_resumed() { doubted.answered(number, true) } else { doubted });
         }
     }
     again(crew, job, number).await

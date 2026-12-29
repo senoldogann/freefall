@@ -369,16 +369,17 @@ async fn an_app_that_ends_between_two_parts_leaves_the_job_standing() {
     assert_eq!(world.count("not: Zeynep için not"), 1);
     assert_eq!(world.count("alarm: 14:00"), 0);
 
-    // the next request does not begin on top of it unseen: nothing is done, and nothing a second time
+    // the same words with no final step open go on without a question: nothing is done a second time
     let later = Scripts::new(TWO_PARTS, TWO_SCRIPTS, &[]);
-    let (last, _seen) = run(&world, &wish("a2", WORDS), &later, &mut book, Lasting::Kept, PhoneApp::default()).await;
+    let (last, seen) = run(&world, &wish("a2", WORDS), &later, &mut book, Lasting::Kept, PhoneApp::default()).await;
     let last = last.expect("the last line");
-    assert_eq!(last_line(&last).0, "failed", "{last}");
-    let text = last_line(&last).1;
-    assert!(text.contains("Yarım kalan") && text.contains("1/2") && text.contains(WORDS), "one sentence says a job stands still and how far it got: {last}");
-    assert_eq!(later.made(), 0, "no mind was asked for the next request");
+    assert_eq!(last_line(&last).0, "done", "{last}");
+    assert!(last_line(&last).1.contains("Alarmı kurdum."), "{last}");
+    assert!(!seen.lines.iter().any(|line| line["type"] == "ask"), "nothing was asked before it went on: {:?}", seen.lines);
+    assert_eq!(later.made(), 1, "only the second part was given a mind");
     assert_eq!(world.count("not: Zeynep için not"), 1, "nothing was done a second time");
-    assert_eq!(world.count("alarm: 14:00"), 0);
+    assert_eq!(world.count("alarm: 14:00"), 1, "the second part went on");
+    assert!(jobs::find(&book, "a1").is_some_and(|job| job.end.is_some()), "the job is over in the book");
     drop(std::fs::remove_dir_all(&folder));
 }
 

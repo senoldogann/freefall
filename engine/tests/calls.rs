@@ -310,7 +310,7 @@ fn death_between_the_press_and_the_note_asks_before_part_two_and_keeps_part_one(
     let _serial = one_at_a_time();
     let folder = folder();
     seed_standing(&folder, "old");
-    let server = Server::new(vec![says(&format!("done \"{SECOND}\""))]);
+    let server = Server::new(vec![says("done \"Başka bir iş tamam.\""), says(&format!("done \"{SECOND}\""))]);
     assert!(open(&folder) && keep_key());
     let seal = Seal::new(&SEAL);
     let ask_again_card = |line: &Value| {
@@ -349,15 +349,20 @@ fn death_between_the_press_and_the_note_asks_before_part_two_and_keeps_part_one(
         assert!(job.end.is_none() && job.parts[0].state == PartState::Proven && job.parts[1].state != PartState::Proven, "{job:?}");
         assert_eq!(job.ledger[0].state, State::Unknown, "nothing was pressed or settled: {:?}", job.ledger);
     }
-    // Other words with the job standing: one sentence says that it stands, and nothing is asked.
+    // Other words with the job standing are done as usual and the job stays as it was.
     let other = request_for("other", "Safari'de başka bir şey yap", server.port);
     let seen = run(&other, |line| {
         assert!(line["type"] != "ask" && (line["type"] != "job" || line["job"]["need"].is_null()), "nothing is asked for other words: {line}");
     });
     let last = only_last(&seen);
-    assert_eq!(last["type"], "failed", "{last}");
-    assert!(last["text"].as_str().is_some_and(|text| text.contains("Yarım kalan") && text.contains("1/2")), "{last}");
-    assert_eq!(server.count(), 0, "no mind for other words either: {:?}", server.asked);
+    assert_eq!(last["type"], "done", "{last}");
+    assert!(last["text"].as_str().is_some_and(|text| text.contains("Başka bir iş tamam.")), "{last}");
+    assert_eq!(server.count(), 1, "the other request got its own mind: {:?}", server.asked);
+    let book = Jobs::load_from(&folder, &seal).expect("the book is still there");
+    assert_eq!(book.all().len(), 1, "one job after other words: {:?}", book.all());
+    let job = jobs::find(&book, "old").expect("the old job");
+    assert!(job.end.is_none() && job.parts[0].state == PartState::Proven && job.parts[1].state != PartState::Proven, "{job:?}");
+    assert_eq!(job.ledger[0].state, State::Unknown, "nothing was pressed or settled: {:?}", job.ledger);
     // Yes: the old job goes on at part two under its old id, and part one is not done again.
     let mut cards = 0;
     let seen = run(&request("yes", server.port), |line| {
@@ -375,9 +380,9 @@ fn death_between_the_press_and_the_note_asks_before_part_two_and_keeps_part_one(
     assert_eq!(last["type"], "done", "{last}");
     let text = last["text"].as_str().unwrap_or_default();
     assert!(text.contains(FIRST) && text.contains(SECOND), "{last}");
-    assert_eq!(server.count(), 1, "one fresh mind for part two only: {:?}", server.asked);
+    assert_eq!(server.count(), 2, "one mind for other words and one fresh mind for part two only: {:?}", server.asked);
     let asked = server.asked.lock().expect("the list").clone();
-    assert!(asked[0].contains("YOUR PART: ikinci notu bul") && !asked[0].contains("YOUR PART: ilk notu bul"), "part one was not asked again: {asked:?}");
+    assert!(asked.iter().any(|body| body.contains("YOUR PART: ikinci notu bul") && !body.contains("YOUR PART: ilk notu bul")), "part one was not asked again: {asked:?}");
     let book = Jobs::load_from(&folder, &seal).expect("the lasting book");
     assert_eq!(book.all().len(), 1, "it stays one job: {:?}", book.all());
     let job = jobs::find(&book, "old").expect("under its old id");
