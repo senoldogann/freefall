@@ -11,6 +11,10 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
 On 2026-12-28 he made "no computer at all" the main goal: whatever is built from now on has to work without a Mac or bring that nearer. So line 6 comes right after line 2;
 line 3 is one day of his and runs beside it, and line 4 keeps its date, because the beta ends in January. Line 5 is mended as his use shows it.
 
+**Finish, since 2026-12-29 04:36 (the owner): "leave the overengineering and finish the project as fast as possible."** Until it is done only this, and nothing beside it: jobs of several parts (done), plans with their page (his yes
+is there), habits and facts on the phone, all of it installed and tried by him, then `next/2026-12-29` into `main` in one piece and the old pull requests closed. No more hunts for rare cases. Everything below that is not in this
+line waits until he asks for it.
+
 **First of all, since 2026-12-28 22:55 (the owner): the computer goes.** "The phone does everything faster, so take the computer away and let the agent think over an interface, with whatever
 provider we want." The phone's own hands are three to five times as fast as the Mac's from afar (a tap 0.55 against 2.1 s, the page after a step 0.34 against 1.6; few of the Mac's were counted) and about
 as fast as the Mac at home, and whoever has no Mac in between needs none that is awake. Everything below waits for it, but for faults in what he uses. In this order; each is done when it was seen on his phone with the Mac's service ended:
