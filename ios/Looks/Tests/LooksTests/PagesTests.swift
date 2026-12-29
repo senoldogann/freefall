@@ -12,7 +12,7 @@ struct PagesTests {
         ({ $0.pageTitle }, ["Planlananlar"], 338),
         ({ $0.body }, ["Anımsatıcılar", "Planlananlar", "Bulunduğun"], 300),
         ({ $0.heading }, ["OpenRouter", "bilmiyorum"], 300),
-        ({ $0.label }, ["Uygulamalar", "saklamadıklarım"], 338),
+        ({ $0.label }, ["Uygulamalar", "saklamadıklarım", "Saklanacaklar"], 338),
         ({ $0.detail }, ["uygulamasından", "Kendiliğinden", "gönderilmez.", "büyütebilirsin."], 260),
     ]
 

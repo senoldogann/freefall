@@ -36,6 +36,8 @@ pub fn asks_for_code(owner: &str) -> bool {
 #[derive(Debug, Default)]
 pub struct Secrets {
     fields: HashSet<ObjectRef>,
+    /// What was written into them from the vault. A site often says it once more, as in "Hoş geldin, deniz.ornek".
+    texts: Vec<String>,
     /// Where they stood on the page that was read last. Many pages show a password by putting another field in its place.
     places: Vec<Rect>,
 }
@@ -43,6 +45,23 @@ pub struct Secrets {
 impl Secrets {
     pub fn contains(&self, field: &ObjectRef) -> bool {
         self.fields.contains(field)
+    }
+
+    /// From before something of the vault is written into a field.
+    pub fn hide(&mut self, field: ObjectRef, text: &str) {
+        /// A shorter one, such as a size, stands in half of all words.
+        const LONG_ENOUGH: usize = 4;
+        self.fields.insert(field);
+        if text.chars().count() >= LONG_ENOUGH && !self.texts.iter().any(|known| known == text) {
+            self.texts.push(text.to_owned());
+        }
+    }
+
+    /// The text without what was written from the vault, and whether anything of it was there.
+    fn without_texts(&self, text: String) -> (String, bool) {
+        let shown = self.texts.iter().fold(text.clone(), |shown, secret| shown.replace(secret, HIDDEN));
+        let is_changed = shown != text;
+        (shown, is_changed)
     }
 
     fn stood_at(&self, frame: &Rect) -> bool {
@@ -78,7 +97,8 @@ pub fn conceal(elements: Vec<Element>, known: &mut Secrets, may_show_codes: bool
         // iOS puts the content of some fields into their name
         let label = if is_hidden && !element.value.is_empty() { element.label.replace(&element.value, "") } else { element.label };
         let (label, label_masked) = masked_numbers(&label, may_show_codes);
-        (Element { label, value, ..element }, value_masked || label_masked)
+        let ((value, value_hidden), (label, label_hidden)) = (known.without_texts(value), known.without_texts(label));
+        (Element { label, value, ..element }, value_masked || label_masked || value_hidden || label_hidden)
     };
     let (elements, masked): (Vec<Element>, Vec<bool>) = elements.into_iter().map(hide).unzip();
     let (elements, joined_masked) = joined(elements);

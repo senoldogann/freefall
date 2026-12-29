@@ -84,7 +84,8 @@ private struct Answers: View {
         if let inquiry {
             HStack(spacing: 10) {
                 Button(intent: ConsentIntent(isGiven: false, to: inquiry.id)) { IslandAnswerLabel(inquiry.no, isYes: false) }
-                Button(intent: ConsentIntent(isGiven: true, to: inquiry.id)) { IslandAnswerLabel(inquiry.yes, isYes: true) }
+                // iOS looks for his face only in the app
+                if inquiry.vault == nil { Button(intent: ConsentIntent(isGiven: true, to: inquiry.id)) { IslandAnswerLabel(inquiry.yes, isYes: true) } }
             }
             .buttonStyle(.plain)
         }

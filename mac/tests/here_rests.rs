@@ -305,7 +305,7 @@ async fn run_all(
     let mut maker = || Some(ScriptOrJudge::Script(scripts.make()));
     let mut judge = with_judge.then(AskedJudge::judge);
     let mut listener = ScriptOrJudge::Listener(None);
-    let minds = Minds { mind: &mut maker, judge: judge.as_mut(), listener: Some(&mut listener), web: None, heard: None };
+    let minds = Minds { mind: &mut maker, judge: judge.as_mut(), listener: Some(&mut listener), web: None, vault: &[], heard: None };
     let app_future = attend(world, from, to, app, start);
     let work = async {
         let outgoing = tell;
@@ -906,7 +906,7 @@ title Alarmlar
         let mut maker = || Some(Brain::start(&thinker, &prompt::SYSTEM));
         let mut judge = Judge::new(Brain::start(&thinker.with_claude(consent::JUDGE_MODEL), consent::JUDGE));
         let mut listener = Brain::start(&thinker, handover::LISTENER);
-        let minds = Minds { mind: &mut maker, judge: Some(&mut judge), listener: Some(&mut listener), web: None, heard: None };
+        let minds = Minds { mind: &mut maker, judge: Some(&mut judge), listener: Some(&mut listener), web: None, vault: &[], heard: None };
         let work = async {
             let outgoing = tell;
             carry_out(wish, Mode::Smart, &apps(), minds, Shelf { jobs: book, lasting: Lasting::Kept, planning: Planning::default(), habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await.last

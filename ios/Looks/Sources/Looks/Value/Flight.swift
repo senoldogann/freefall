@@ -40,6 +40,8 @@ public struct Inquiry: Codable, Hashable, Sendable {
     public let yes: String
     /// And the one for no.
     public let no: String
+    /// The entry of the vault that a yes opens. Then only his face says yes, on a page of its own.
+    public var vault: String?
 
     /// What the button for no says unless the question calls for another word. The Mac leaves that to the phone and sends none.
     public static let goBack = "Vazgeç"
@@ -54,6 +56,7 @@ public struct Inquiry: Codable, Hashable, Sendable {
         content = try fields.decode(String.self, forKey: .content)
         yes = try fields.decode(String.self, forKey: .yes)
         no = try fields.decodeIfPresent(String.self, forKey: .no) ?? Self.goBack
+        vault = try fields.decodeIfPresent(String.self, forKey: .vault)
     }
 
     public init(question: String, place: String, content: String, yes: String, no: String) {

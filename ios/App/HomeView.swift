@@ -23,6 +23,13 @@ struct HomeView: View {
         TimelineView(.everyMinute) { timeline in
             HomeScreen(state: state(at: timeline.date), level: { Double(assistant.level) }, actions: actions)
         }
+        .overlay {
+            if let request = assistant.vaultRequest {
+                VaultApprovalScreen(request: request, trouble: assistant.vaultTrouble, answer: assistant.answer).accessibilityAddTraits(.isModal)
+            }
+        }
+        // or it would lie over the question
+        .onChange(of: assistant.vaultRequest) { if $1 != nil { sheet = nil } }
         .sheet(item: $sheet) { sheet in
             Group {
                 switch sheet {

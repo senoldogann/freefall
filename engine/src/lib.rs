@@ -26,6 +26,7 @@ use freefall::core::lesson;
 use freefall::core::page::{self, Correction, Forgotten, Thing};
 use freefall::core::prompt;
 use freefall::core::usage::Diary;
+use freefall::core::vault;
 use freefall::here::speaking::{self, Seen};
 use freefall::here::plans::{Occurrence, Started};
 use freefall::here::{self, Line, Minds, Planning, Remembering, Shelf, Wish};
@@ -71,6 +72,9 @@ struct Request {
     /// What he said shortly before and what he heard, the last at the end.
     #[serde(default)]
     before: Vec<Before>,
+    /// What is in the vault, without a value of it.
+    #[serde(default)]
+    vault: Vec<vault::Entry>,
     /// He answers the card of a job that rests; `id` and `words` are those of the job then.
     answer: Option<Given>,
 }
@@ -714,7 +718,7 @@ fn begin(request: Request, listener: Listener) -> bool {
                 let mut maker = || brain.take().or_else(another);
                 let mut judge = thinkers.as_ref().and_then(Thinkers::judge);
                 let mut ear = thinkers.as_ref().map(Thinkers::listener);
-                let minds = Minds { mind: &mut maker, judge: judge.as_mut(), listener: ear.as_mut(), web: thinkers.as_ref().and_then(Thinkers::web), heard: Some(&mut heard) };
+                let minds = Minds { mind: &mut maker, judge: judge.as_mut(), listener: ear.as_mut(), web: thinkers.as_ref().and_then(Thinkers::web), vault: &request.vault, heard: Some(&mut heard) };
                 // on the heap: the whole request, with what it keeps, does not fit on the stack of this thread
                 let mut work = Box::pin(here::carry_out(&wish, request.mode, &catalog, minds, shelf, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock));
                 let carried = loop {

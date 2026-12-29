@@ -201,6 +201,8 @@ struct FromMac: Decodable {
     let place: String?
     let content: String?
     let yes: String?
+    /// The entry of the vault that a question is about.
+    let vault: String?
     /// The `Inquiry.id` of a question for whose answer nobody waits any more.
     let about: String?
     /// The number of an order.
@@ -224,11 +226,13 @@ struct FromMac: Decodable {
 
     var inquiry: Inquiry? {
         guard let question, let place, let content, let yes else { return nil }
-        return Inquiry(question: question, place: place, content: content, yes: yes, no: Inquiry.goBack)
+        var inquiry = Inquiry(question: question, place: place, content: content, yes: yes, no: Inquiry.goBack)
+        inquiry.vault = vault
+        return inquiry
     }
 
     private enum CodingKeys: String, CodingKey {
-        case type, text, doing, task, nonce, proof, request, plans, notices, question, place, content, yes, about, id, order, rows, names, forgotten, used, providers, job, address, record, link
+        case type, text, doing, task, nonce, proof, request, plans, notices, question, place, content, yes, vault, about, id, order, rows, names, forgotten, used, providers, job, address, record, link
         case hasWorked = "has_worked"
         case isLeftBehind = "is_left_behind"
         case secureVersion = "secure_version"

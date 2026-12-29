@@ -36,6 +36,7 @@ struct SettingsView: View {
                 case .brain: BrainPage(brains: assistant.brains, isMacThere: assistant.isMacThere)
                 case .memory: MemoryView(memory: assistant.memory, isMacThere: assistant.isMacThere)
                 case .trust: TrustPage(assistant: assistant)
+                case .vault: VaultPage(assistant: assistant)
                 case .buttons: ButtonsPage()
                 case .permissions: PermissionsPage(phone: phone)
                 case .alarms: AlarmsPage(phone: phone)

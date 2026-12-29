@@ -461,7 +461,7 @@ impl Gate {
     pub fn by_hand(need: Need, what: &str, name: &str, bundle_id: &str, screen: &Screen, now: DateTime) -> Self {
         let what = what.trim().trim_end_matches('.');
         let content = if what.is_empty() { NOTICED.to_owned() } else { format!("{what}. {NOTICED}") };
-        let card = Inquiry { question: need.question().into(), place: name.to_owned(), content, yes: "Devam".into() };
+        let card = Inquiry { question: need.question().into(), place: name.to_owned(), content, yes: "Devam".into(), vault: None };
         // a sign-in can be a page in the browser. A sheet of iOS itself comes back with its app
         let front = if screen.bundle_id == HOME_SCREEN { bundle_id } else { &screen.bundle_id };
         Self { need, card, apps: vec![front.to_owned(), bundle_id.to_owned()], page: lines(screen), since: now, was_led: false }
@@ -474,7 +474,7 @@ impl Gate {
 
     fn doubt(title: &str, entry: &Entry, now: DateTime) -> Self {
         let content = format!("Bunu yapmış olabilirim ama sonucunu göremedim: {}", sentence(title));
-        Self { need: Need::Doubt, card: Inquiry { question: "Bir daha yapayım mı?".into(), place: entry.step.place(), content, yes: "Bir daha yap".into() }, apps: Vec::new(), page: Vec::new(), since: now, was_led: false }
+        Self { need: Need::Doubt, card: Inquiry { question: "Bir daha yapayım mı?".into(), place: entry.step.place(), content, yes: "Bir daha yap".into(), vault: None }, apps: Vec::new(), page: Vec::new(), since: now, was_led: false }
     }
 
     /// Whether the owner may be done: the app shows something else than when he was called, and asks for nothing secret.
@@ -588,7 +588,7 @@ impl Job {
 
     /// Asks whether to go on with something from yesterday.
     pub fn renewal(&self) -> Inquiry {
-        Inquiry { question: "Devam edeyim mi?".into(), place: "Yarım kalan iş".into(), content: self.words.clone(), yes: "Devam".into() }
+        Inquiry { question: "Devam edeyim mi?".into(), place: "Yarım kalan iş".into(), content: self.words.clone(), yes: "Devam".into(), vault: None }
     }
 
     pub fn renewed(&self, now: DateTime) -> Self {
@@ -1335,7 +1335,7 @@ mod tests {
 
     #[test]
     fn a_late_yes_is_for_the_part_that_asked() {
-        let card = Inquiry { question: "Göndereyim mi?".into(), place: "Ali, WhatsApp".into(), content: "15:00".into(), yes: "Gönder".into() };
+        let card = Inquiry { question: "Göndereyim mi?".into(), place: "Ali, WhatsApp".into(), content: "15:00".into(), yes: "Gönder".into(), vault: None };
         let asked = informed().begun(3).parked(3, Gate::answer(card.clone(), at("10:02:00")));
         let answers = |job: &Job| job.parts.iter().map(|part| part.answer.clone()).collect::<Vec<_>>();
         assert_eq!(answers(&asked.answered(3, true)), [None, None, Some((card.clone(), true)), None]);

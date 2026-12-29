@@ -11,7 +11,7 @@ use tokio::time::Instant as Clock;
 
 use crate::agent;
 use crate::ax::{self, AxError, ObjectRef, Skeleton, Translator};
-use crate::bridge::{BridgeOp, BridgeReply, Turning, WireRequest};
+use crate::bridge::{BridgeOp, BridgeReply, Hidden, Turning, WireRequest};
 use crate::core::guard;
 use crate::core::screen::{HOME_SCREEN, Screen};
 use crate::image::{self, ImageError};
@@ -358,16 +358,10 @@ pub async fn perform<D: Device>(phone: &mut D, op: BridgeOp, last_app: &str) -> 
                 Err(e) => BridgeReply::Error { text: e.to_string() },
             }
         }
-        BridgeOp::TypeText { field, text } => {
-            let typing = match phone.prepare_typing(&text).await {
-                Ok(t) => t,
-                Err(e) => return BridgeReply::Error { text: e.to_string() },
-            };
-            match phone.paste(typing, field, &text).await {
-                Ok(()) => BridgeReply::Ok,
-                Err(PhoneError::NotTyped) => BridgeReply::NotTyped,
-                Err(e) => BridgeReply::Error { text: e.to_string() },
-            }
+        BridgeOp::TypeText { field, text } => write(phone, field, &text).await,
+        BridgeOp::TypeHidden { field, text: Hidden(text) } => {
+            phone.hide(field, &text);
+            write(phone, field, &text).await
         }
         BridgeOp::LetGo => {
             phone.let_go();
@@ -398,8 +392,20 @@ pub async fn perform<D: Device>(phone: &mut D, op: BridgeOp, last_app: &str) -> 
             },
             Err(e) => BridgeReply::Error { text: e.to_string() },
         },
-        // these need the phone itself
-        BridgeOp::Picture | BridgeOp::IsLocked | BridgeOp::Apps | BridgeOp::SpareReader => BridgeReply::Error { text: "not here".into() },
+        // these need the phone itself, or our app and its vault
+        BridgeOp::Fill { .. } | BridgeOp::Picture | BridgeOp::IsLocked | BridgeOp::Apps | BridgeOp::SpareReader => BridgeReply::Error { text: "not here".into() },
+    }
+}
+
+async fn write<D: Device>(phone: &mut D, field: ObjectRef, text: &str) -> BridgeReply {
+    let typing = match phone.prepare_typing(text).await {
+        Ok(typing) => typing,
+        Err(error) => return BridgeReply::Error { text: error.to_string() },
+    };
+    match phone.paste(typing, field, text).await {
+        Ok(()) => BridgeReply::Ok,
+        Err(PhoneError::NotTyped) => BridgeReply::NotTyped,
+        Err(error) => BridgeReply::Error { text: error.to_string() },
     }
 }
 

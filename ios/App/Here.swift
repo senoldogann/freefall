@@ -26,6 +26,11 @@ final class Here {
     @ObservationIgnored var thinker: () -> OwnMind.Wire? = { nil }
     /// What he may be going on about. Empty if that was long ago.
     @ObservationIgnored var justNow: () -> [Before] = { [] }
+    /// What there is in the vault, by name.
+    @ObservationIgnored var vault: () -> [Vault.Wire] = { [] }
+    /// What is in a part of an entry of it, by the names of both, if he has agreed to that for this request. Once.
+    @ObservationIgnored var take: (_ part: String, _ entry: String, _ request: String) -> String? = { _, _, _ in nil }
+    @ObservationIgnored var onEnd: () -> Void = {}
     /// For the log. Nothing of a request is in it.
     @ObservationIgnored var onNote: (String) -> Void = { _ in }
     /// Where the made-up model of a test answers. Nobody else is asked yet.
@@ -80,6 +85,28 @@ final class Here {
         let plan: KeptPlans.Time?
         let before: [Before]
         let answer: Errand.Given?
+        let vault: [Vault.Wire]
+    }
+
+    /// The engine wants this field filled from the vault. It has only the names.
+    private struct Fill: Decodable {
+        let field: Field
+        let entry: String
+        let part: String
+    }
+
+    /// What the tunnel hears instead.
+    private struct TypeHidden: Encodable {
+        let op = "type_hidden"
+        let field: Field
+        let text: String
+    }
+
+    /// An element of the screen, as the engine names it (`ObjectRef`).
+    private struct Field: Codable {
+        let pid: Int64
+        let id: UInt64
+        let is_app: Bool
     }
 
     /// What he said and what he heard.
@@ -116,7 +143,7 @@ final class Here {
             local_time: WireSettings.local(.now), rehearsed_model: rehearsedModel,
             // a made-up model answers for nothing, and then no key is touched
             thinker: rehearsedModel == nil ? thinker() : nil,
-            plan: errand.plan, before: wasPlan ? [] : justNow(), answer: errand.answer
+            plan: errand.plan, before: wasPlan ? [] : justNow(), answer: errand.answer, vault: vault()
         )
         guard let head = (try? JSONEncoder().encode(wish)).map({ String(decoding: $0, as: UTF8.self) }), head.hasSuffix("}") else { return .beyondIt }
         openBook()
@@ -130,6 +157,7 @@ final class Here {
         (hasBegun, wasPlan) = (true, errand.plan != nil)
         Task {
             for await line in lines { take(line, about: id) }
+            onEnd()
             request = nil
         }
         return .begun
@@ -317,11 +345,20 @@ final class Here {
             await before?.value
             guard request == id else { return }
             // whoever holds a locked phone may not be its owner
-            let reply = isReady() ? await work(op) : #"{"kind":"error","text":"the phone is locked, and only its owner can open it"}"#
+            let reply = if !isReady() { #"{"kind":"error","text":"the phone is locked, and only its owner can open it"}"# }
+                else if let op = opened(op, for: id) { await work(op) }
+                else { #"{"kind":"error","text":"the vault is shut"}"# }
             guard request == id else { return }
             // an answer that nobody can read must not leave it waiting for ever
             if !answer(number, with: reply) { _ = answer(number, with: #"{"kind":"error","text":"the answer of the hands was unreadable"}"#) }
         }
+    }
+
+    /// Only here what is in the vault takes the place of its name, right before it goes to the tunnel. Nil: he has not agreed to it, or it was written already.
+    private func opened(_ op: String, for id: String) -> String? {
+        guard op.hasPrefix(#"{"op":"fill""#) else { return op }
+        guard let fill = try? JSONDecoder().decode(Fill.self, from: Data(op.utf8)), let text = take(fill.part, fill.entry, id) else { return nil }
+        return (try? JSONEncoder().encode(TypeHidden(field: fill.field, text: text))).map { String(decoding: $0, as: UTF8.self) }
     }
 
     private func answer(_ number: Int, with reply: String) -> Bool { freefall_here_hear(#"{"type":"bridge_result","id":\#(number),"reply":\#(reply)}"#) }

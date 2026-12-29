@@ -120,6 +120,9 @@ key. Tasks and orders have numbers and are done once, however often they are sen
 - **Secrets are cut out before anybody reads a page** (`mac/src/core/conceal.rs`): password fields, and codes, cards and account numbers where they are
   recognised by their form. There is no picture of such a page either. Rules can miss something; what is private in another way, a message for example, is read
   like everything else. The app Parolalar and Freefall itself are closed to the agent.
+- **The vault stays in the app** (`ios/App/Vault.swift`). Values lie in the Keychain of this phone, a password behind his face. The engine and whoever thinks know names, parts and
+  places (`core/vault.rs`); the line `fill` names a part and a field (`agent/fill.rs`), and only `ios/App/Here.swift` puts the value there, once, after he has agreed with his face.
+  The site is read from Safari's own address field and compared to the letter. A Mac gets none of it.
 - **A locked phone** is opened for what he planned, not for whoever speaks to it, unless he has allowed that with his face.
 - **Nothing that costs money is used** unless he gave a key for it. If Claude would bill anything beyond the plan, Freefall
   stops and says so.
