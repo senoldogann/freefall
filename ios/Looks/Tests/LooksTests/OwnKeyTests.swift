@@ -44,9 +44,9 @@ struct OwnKeyTests {
 
     @Test("every trouble says what the owner can do, and none promises thinking that is not there", arguments: [
         (OwnKeyState.Trouble.refused, "Anahtar kabul edilmedi", "Anthropic bu anahtarı kabul etmedi. Anahtarı silip yenisini yaz."),
-        (.noCredit, "Hesapta para kalmadı", "Anthropic hesabında para kalmadı, para yüklemen gerek."),
-        (.dayLimit, "Bugünkü sınır doldu", "Düşünme isteyen işler yarına kalır; düşünmeden olanları yine yaparım. Sınırı aşağıdan büyütebilirsin."),
-        (.offline, "İnternet yok", "İnternet gelince kendiliğinden çalışırım."),
+        (.noCredit, "Kullanılabilir bakiye yok", "Anthropic hesabında kullanılabilir bakiye yok. Sağlayıcının sayfasından bakiyene bak."),
+        (.dayLimit, "Düşünme sınırı", "Düşünme isteyen işleri şimdi yapamıyorum; düşünmeden olanları yine yaparım. Sınırı aşağıdan büyütebilirsin."),
+        (.offline, "Sağlayıcıya ulaşılamıyor", "Sağlayıcıya ulaşamadım, sebebi bende de görünmüyor. İnternet bağlantına bakıp yeniden dene."),
     ])
     func troubles(trouble: OwnKeyState.Trouble, standing: String, words: String) {
         let page = state(trouble: trouble)

@@ -92,9 +92,9 @@ public struct OwnKeyState: Equatable, Sendable {
         return switch trouble {
         case nil: !hasKey ? "Anahtar yok" : model == nil ? "Bir model seç" : "Anahtarın çalışıyor"
         case .refused: "Anahtar kabul edilmedi"
-        case .noCredit: "Hesapta para kalmadı"
-        case .dayLimit: "Bugünkü sınır doldu"
-        case .offline: "İnternet yok"
+        case .noCredit: "Kullanılabilir bakiye yok"
+        case .dayLimit: "Düşünme sınırı"
+        case .offline: "Sağlayıcıya ulaşılamıyor"
         case .other: "Şu an düşünemiyorum"
         }
     }
@@ -107,9 +107,9 @@ public struct OwnKeyState: Equatable, Sendable {
         return switch trouble {
         case nil: nil
         case .refused: hasKey ? "\(house.company) bu anahtarı kabul etmedi. Anahtarı silip yenisini yaz." : "\(house.company) bu anahtarı kabul etmedi. Doğrusunu yazıp yeniden dene."
-        case .noCredit: "\(house.company) hesabında para kalmadı, para yüklemen gerek."
-        case .dayLimit: "Düşünme isteyen işler yarına kalır; düşünmeden olanları yine yaparım. Sınırı aşağıdan büyütebilirsin."
-        case .offline: "İnternet gelince kendiliğinden çalışırım."
+        case .noCredit: "\(house.company) hesabında kullanılabilir bakiye yok. Sağlayıcının sayfasından bakiyene bak."
+        case .dayLimit: "Düşünme isteyen işleri şimdi yapamıyorum; düşünmeden olanları yine yaparım. Sınırı aşağıdan büyütebilirsin."
+        case .offline: "Sağlayıcıya ulaşamadım, sebebi bende de görünmüyor. İnternet bağlantına bakıp yeniden dene."
         case let .other(words): words
         }
     }

@@ -11,8 +11,8 @@ final class OwnWay {
 
         var errorDescription: String? {
             switch self {
-            case .refused: "iOS VPN iznini vermedi. Yeniden açıp İzin Ver'i seç."
-            case .silent: "Tünel yanıt vermiyor. Kapatıp yeniden aç."
+            case .refused: "Tünel açılamadı. Yeniden açıp iOS sorarsa İzin Ver'i seç."
+            case .silent: "Tünelden yanıt alamadım. Tüneli kapatıp yeniden aç."
             }
         }
     }

@@ -33,7 +33,7 @@ pub use freefall_voice::*;
 
 type Tell = extern "C" fn(*const c_char, *mut c_void);
 
-const BROKE: &str = "Bir aksilik oldu, iş yarım kalmış olabilir.";
+const BROKE: &str = "Bir aksilik oldu, işin bitip bitmediğini bilmiyorum. Sonucu kontrol edip gerekirse yeniden söyle.";
 const NOT_DUE: &str = "Bu plan başlatılmış ya da zamanı geçmiş. Planlananlar sayfasına bak.";
 
 /// One request, as the app has it.

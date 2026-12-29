@@ -898,9 +898,9 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
 /// the internet. It is said before anything is asked, and nothing of it is done.
 fn not_here(action: &Action, has_web: bool, has_plans: bool) -> Option<&'static str> {
     match action {
-        Action::Schedule { .. } | Action::Unschedule(_) if !has_plans => Some("Telefon tek başına henüz plan tutamıyor, planlarına dokunmadım."),
-        Action::Deed(Deed { work: Work::Icons(_), .. }) => Some("Telefon tek başına henüz ana ekranı düzenleyemiyor, ona dokunmadım."),
-        Action::Web(_) if !has_web => Some("Telefon tek başına henüz internette arama yapamıyor, buna bakamadım."),
+        Action::Schedule { .. } | Action::Unschedule(_) if !has_plans => Some("Mac olmadan planlarına ulaşamıyorum, planlarına dokunmadım. Mac'i açınca isteğini tekrar söyle."),
+        Action::Deed(Deed { work: Work::Icons(_), .. }) => Some("Ana ekranın eski hâlini Mac olmadan saklayamıyorum, düzenlemedim. Mac'i açınca isteğini tekrar söyle."),
+        Action::Web(_) if !has_web => Some("İnternet arama aracım Mac olmadan yok, isteğini tamamlayamadım. Safari'de aramamı istersen söyle."),
         _ => None,
     }
 }

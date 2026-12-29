@@ -42,7 +42,7 @@ extension OwnKeyState.Trouble {
         switch (told.kind, told.status) {
         case ("status", 401), ("status", 403): self = .refused
         case ("no_credit", _): self = .noCredit
-        case ("limit", _): self = .other("Hesabındaki kullanım sınırı dolmuş. Sınırı sağlayıcının sayfasından görebilirsin.")
+        case ("limit", _): self = .other("Hesabındaki kullanım sınırı dolmuş. Ayarlar'da Beyin sayfasından başka birini seç.")
         default: return nil
         }
     }
@@ -59,7 +59,7 @@ extension OwnMind.Answer {
 
     /// The one line that the engine answers with.
     init(line: String) {
-        guard let told = try? JSONDecoder().decode(Line.self, from: Data(line.utf8)) else { self = .refused(.other("Bu anahtarla kimseye soramıyorum. Doğru yapıştırdığına bak.")); return }
+        guard let told = try? JSONDecoder().decode(Line.self, from: Data(line.utf8)) else { self = .refused(.other("Anahtarı kontrol edemedim, bu benden kaynaklanıyor. Biraz sonra yeniden dene.")); return }
         if told.type == "models", let models = told.models { self = .models(models); return }
         self = switch (told.kind, told.status) {
         case ("status", 401), ("status", 403): .refused(.refused)

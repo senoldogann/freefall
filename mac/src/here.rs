@@ -108,8 +108,8 @@ const TIME_TO_REPEAT: Duration = Duration::from_secs(8);
 
 const LOCKED: &str = "Telefon kilitli. Kilidini açıp yeniden söyle.";
 const LOCKED_JOB: &str = "Telefonun kilidini açınca devam ederim";
-const BROKE_OFF: &str = "Bir aksilik oldu, iş yarım kalmış olabilir.";
-const ABSENT: &str = "Bunun için düşünmem gerekiyor, telefon tek başına henüz düşünemiyor.";
+const BROKE_OFF: &str = "Bir aksilik oldu, işin bitip bitmediğini bilmiyorum. Sonucu kontrol edip gerekirse yeniden söyle.";
+const ABSENT: &str = "Bunun için düşünmem gerekiyor. Ayarlar'da Beyin sayfasından anahtarına bak.";
 const ASK_AGAIN: &str = "Bunu daha önce yapmış olabilirim. Yine de yapayım mı?";
 const ASK_AGAIN_PLACE: &str = "Yarım kalan iş";
 const ASK_AGAIN_YES: &str = "Yine de yap";
@@ -381,7 +381,7 @@ fn told(outcome: Result<Outcome, AgentError>) -> ToApp {
         Ok(Outcome::Failed(text)) => ToApp::Failed { text },
         Ok(Outcome::Stopped) => ToApp::Failed { text: "Durdurdum.".into() },
         Ok(Outcome::Parts(_)) => ToApp::Failed { text: "Bu iş birkaç ayrı adım istiyor, telefon tek başına henüz hepsini birden yapamıyor. Adımları tek tek söyle.".into() },
-        Ok(Outcome::Needs(gate)) => ToApp::Failed { text: format!("Buradan sonrası sende: {}. Ben arkasından devam edemiyorum, bitince yeniden söyle.", gate.card.content.trim_end_matches('.')) },
+        Ok(Outcome::Needs(gate)) => ToApp::Failed { text: format!("Buradan sonrası sende: {}. Onu yapınca yeniden söyle.", gate.card.content.trim_end_matches('.')) },
         Err(AgentError::Brain(error)) => {
             warn!(%error, "whoever thinks failed");
             ToApp::Failed { text: silent(&error).into() }
@@ -395,15 +395,15 @@ fn told(outcome: Result<Outcome, AgentError>) -> ToApp {
 
 fn silent(error: &BrainError) -> &'static str {
     match error.trouble() {
-        Trouble::Absent => "Bunun için düşünmem gerekiyor, telefon tek başına henüz düşünemiyor.",
+        Trouble::Absent => "Bunun için düşünmem gerekiyor. Ayarlar'da Beyin sayfasından anahtarına bak.",
         #[cfg(feature = "direct")]
         Trouble::Spent(span) => crate::core::provider::spent(span),
         #[cfg(feature = "direct")]
         Trouble::NotKept => crate::core::provider::NOT_KEPT,
-        Trouble::Status(401 | 403) => "Anahtarın kabul edilmedi. Ayarlar'da Beyin sayfasından yenile.",
-        Trouble::Status(404) => "Seçtiğin model tanınmadı. Ayarlar'da Beyin sayfasından başka bir model seç.",
-        Trouble::NoCredit => "Anahtarının hesabında bakiye kalmamış, düşünemiyorum.",
-        Trouble::Limit { .. } => "Anahtarının hesabındaki sınır dolmuş, düşünemiyorum.",
+        Trouble::Status(401 | 403) => "Anahtarın kabul edilmedi. Ayarlar'da Beyin sayfasından anahtarına bak.",
+        Trouble::Status(404) => "Seçtiğin modeli sağlayıcı artık vermiyor. Ayarlar'da Beyin sayfasından başka bir model seç.",
+        Trouble::NoCredit => "Hesabında kullanılabilir bakiye yok, düşünemiyorum. Sağlayıcının sayfasından bakiyene bak.",
+        Trouble::Limit { .. } => "Hesabının limiti dolmuş, düşünemiyorum. Ayarlar'da Beyin sayfasından başka birini seç.",
         Trouble::Declined => "Düşünen model kendi güvenlik kuralı yüzünden buna cevap vermedi. Başka sözlerle yeniden söyle.",
         _ => "Düşünürken yanıt alamadım, işi tamamlayamadım.",
     }
