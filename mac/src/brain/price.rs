@@ -46,9 +46,13 @@ pub(super) fn told(usage: &serde_json::Value) -> Option<u64> {
     if let Some(credits) = usage["cost"].as_f64().filter(|credits| credits.is_finite() && *credits > 0.0 && !is_by_another) {
         return Some((credits * 1e9).ceil() as u64);
     }
-    let (question, answer) = (usage["prompt_tokens"].as_u64()?, usage["completion_tokens"].as_u64()?);
+    estimate(usage["prompt_tokens"].as_u64()?, usage["completion_tokens"].as_u64()?, usage["total_tokens"].as_u64())
+}
+
+/// The two HTTP interfaces name their input and output tokens differently.
+pub(super) fn estimate(question: u64, answer: u64, total: Option<u64>) -> Option<u64> {
     // Gemini counts what it thought into the total only, as far as is known
-    let answer = answer.max(usage["total_tokens"].as_u64().unwrap_or_default().saturating_sub(question));
+    let answer = answer.max(total.unwrap_or_default().saturating_sub(question));
     // nonsense counts as nothing told, and then all that is held is spent
     question.checked_mul(UNKNOWN.usual.input)?.checked_add(answer.checked_mul(UNKNOWN.usual.answer)?).filter(|cost| *cost > 0)
 }

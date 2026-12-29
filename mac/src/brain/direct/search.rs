@@ -272,7 +272,7 @@ mod tests {
         let (client, _) = server(vec![ended(&[says("-", &[])], "end_turn", 0)]).await;
         let purse = rich();
         let error = searcher(client, &purse).look_up("Ahmet'in maçı ne zaman?".into()).await.expect_err("nobody looks that up");
-        assert!(matches!(&error, BrainError::Refused(why) if why.contains("his own things")), "{error}");
+        assert!(matches!(error, BrainError::PrivateQuestion), "{error}");
         assert_eq!(purse.used(), TOKENS);
     }
 
