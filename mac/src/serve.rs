@@ -47,10 +47,11 @@ use crate::jobs::{Runner, Trail};
 use crate::keeper::Keeper;
 use crate::phone::{self, Phone, PhoneError};
 use crate::setup;
-use crate::store::{self, Apps, Choices, Debts, Habits, Jobs, Layouts, LetGo, Plans, StoreError};
+use crate::store::{self, Apps, Choices, Debts, Habits, Jobs, Layouts, Plans, StoreError};
 use crate::way::{self, Kind, Route, Way};
 use ahead::Ahead;
 use asleep::reach;
+use farewell::{Farewell, Joining};
 use heed::within;
 use known::Lesson;
 use membership::{SignIns, watch_sign_in};
@@ -116,7 +117,8 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
         keeper: Keeper::load(&seal, thinker)?,
         wanted: Wanted::by(&choices.now()),
         breaks: 0,
-        awaited: LetGo::Nothing,
+        is_letting_go: false,
+        joining: Joining::default(),
         choices,
         lessons: mpsc::unbounded_channel(),
         last_habit: None,
@@ -308,8 +310,10 @@ struct Service {
     wanted: Wanted,
     /// How often in a row the line ended while what was learned was handed over (`farewell`).
     breaks: u32,
-    /// What the app was told to let go of on this line and has not answered yet.
-    awaited: LetGo,
+    /// The app was told on this line to let go of everything and has not answered yet.
+    is_letting_go: bool,
+    /// What is joined with the phone beside the work, because something was forgotten here.
+    joining: Joining,
     /// Habits come in from here when they are ready; nobody waits for them.
     lessons: (mpsc::UnboundedSender<Lesson>, mpsc::UnboundedReceiver<Lesson>),
     /// The habit that was used or learned last, in case it was the wrong one.
@@ -412,8 +416,14 @@ impl Service {
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
             if self.wanted == Wanted::No {
-                if self.take_leave(app.as_mut()).await? {
-                    return Ok(End::SentAway);
+                match self.take_leave(app.as_mut()).await? {
+                    Farewell::Said => return Ok(End::SentAway),
+                    Farewell::Unheard => {
+                        // the app opens its door again as soon as it notices, and is looked for as after a ring
+                        app = None;
+                        (self.wanted, self.rang) = (Wanted::Unsaid, Some(Instant::now()));
+                    }
+                    Farewell::Wanted => {}
                 }
                 continue;
             }
@@ -678,6 +688,9 @@ impl Service {
                     self.own_up(app.as_ref())?;
                     if !is_speaking && hearing.is_none() && guess.is_none() && locked.is_none() && came_in.elapsed() > appointment::BEFORE_OWED && !self.has_work(app.is_some()) {
                         self.tell_owed(app.as_ref())?;
+                    }
+                    if !is_speaking && hearing.is_none() && guess.is_none() {
+                        self.join_beside(app.as_ref())?;
                     }
                     while let Some(plan) = schedule::due(self.plans.all(), now()).filter(|_| !self.choices.now().works_alone && (locked.is_some() || !self.runner.is_undisturbed(&self.jobs, now()))) {
                         self.debts.owe(&plan, now())?;

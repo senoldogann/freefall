@@ -6,6 +6,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use super::*;
 use crate::core::atlas;
 use crate::core::fact::{New, Source};
+use crate::store;
 use crate::store::tests::Folder;
 
 const TODAY: Date = date(2026, 12, 29);
@@ -37,7 +38,11 @@ struct Known {
 }
 
 fn package(origin: &str, known: &Known) -> Package {
-    Package::new(origin.into(), &known.habits, &known.facts, &known.ways, &known.maps).expect("written")
+    package_of(TODAY, origin, known)
+}
+
+fn package_of(today: Date, origin: &str, known: &Known) -> Package {
+    Package::new(origin.into(), today, &known.habits, &known.facts, &known.ways, &known.maps).expect("written")
 }
 
 fn put(folder: &Folder, known: &Known) {
@@ -73,7 +78,7 @@ fn patterns(habits: &[Habit]) -> Vec<&str> {
 }
 
 fn take(folder: &Folder, package: &Package) -> Vec<String> {
-    take_in(&folder.0, &seal(), package, TODAY).expect("taken")
+    take_in(&folder.0, &seal(), package).expect("taken")
 }
 
 fn on_the_mac() -> Known {
@@ -150,7 +155,7 @@ fn whatever_it_ends_after_the_next_try_leads_to_the_same() {
             // nothing can be written where a folder is in the way
             let in_the_way = phone.0.join(name).with_extension("new");
             std::fs::create_dir(&in_the_way).expect("made");
-            assert!(take_in(&phone.0, &seal(), &package("a", &later), TODAY).is_err(), "{name}");
+            assert!(take_in(&phone.0, &seal(), &package("a", &later)).is_err(), "{name}");
             std::fs::remove_dir(&in_the_way).expect("gone");
         }
         take(&phone, &package("a", &later));
@@ -208,7 +213,7 @@ fn a_file_that_cannot_be_read_stays_as_it_is_and_the_others_are_taken() {
     assert_eq!(there(&phone).facts, on_the_mac().facts);
     // nobody knows what was forgotten, so nothing is touched
     std::fs::write(phone.0.join("taken.sealed"), b"damaged").expect("written");
-    assert!(take_in(&phone.0, &seal(), &package("a", &Known::default()), TODAY).is_err());
+    assert!(take_in(&phone.0, &seal(), &package("a", &Known::default())).is_err());
     assert_eq!(there(&phone).facts, on_the_mac().facts);
 }
 
@@ -222,7 +227,7 @@ fn a_store_from_an_older_version_and_a_kind_from_a_newer_one() {
     assert_eq!(take(&phone, &newer), [MAPS]);
     assert_eq!(texts(&there(&phone)).0.len(), 3);
     // a Mac that has less to say
-    let less: Package = serde_json::from_str(r#"{"origin":"a","something":[]}"#).expect("read");
+    let less: Package = serde_json::from_str(r#"{"origin":"a","today":"2026-12-29","something":[]}"#).expect("read");
     let before = texts(&there(&phone));
     assert_eq!(take(&phone, &less), [HABITS, FACTS, WAYS, MAPS]);
     assert_eq!(texts(&there(&phone)), before);
@@ -251,7 +256,7 @@ fn what_he_forgets_after_a_round_that_stopped_does_not_stay() {
         put(&phone, &on_the_phone());
         let in_the_way = phone.0.join(name).with_extension("new");
         std::fs::create_dir(&in_the_way).expect("made");
-        assert!(take_in(&phone.0, &seal(), &package("a", &mac), TODAY).is_err());
+        assert!(take_in(&phone.0, &seal(), &package("a", &mac)).is_err());
         std::fs::remove_dir(&in_the_way).expect("gone");
         let nothing = Known { facts: fact::forgotten(&mac.facts, &[1, 2], TODAY), ..Known::default() };
         take(&phone, &package("a", &nothing));
@@ -260,11 +265,7 @@ fn what_he_forgets_after_a_round_that_stopped_does_not_stay() {
     }
 }
 
-// Letting go
-
-fn drop_it(folder: &Folder) -> bool {
-    let_go(&folder.0, &seal(), LetGo::WhatCameAlong).expect("let go")
-}
+// Forgotten on the Mac: both are joined once more, also while the phone does not work alone
 
 /// He forgets one thing of each kind on the Mac.
 fn forgets_some(mac: &Known) -> Known {
@@ -272,84 +273,77 @@ fn forgets_some(mac: &Known) -> Known {
 }
 
 #[test]
-fn what_he_forgets_on_the_mac_goes_at_once_and_everything_else_is_there_after_the_next_time() {
+fn what_he_forgets_on_the_mac_goes_from_the_phone_and_nothing_else_does() {
     let phone = Folder::new();
     put(&phone, &on_the_phone());
     let mac = Known { facts: told(&on_the_mac().facts, "Pazartesileri spor yapıyorsun.", None, 13), ..on_the_mac() };
     take(&phone, &package("a", &mac));
     let before = there(&phone);
-    let less = forgets_some(&mac);
-    assert!(drop_it(&phone));
-    let left = there(&phone);
-    // only what it has learned by itself
-    assert_eq!(texts(&left), (vec!["müzik aç: open \"Müzik\"".into(), "radyo aç: open \"Radyo\"".into()], vec!["Müzik için Deezer kullanıyorsun.".into(), "Pazarları geç kalkıyorsun.".into()], vec!["fi.bir".into()]));
-    assert_eq!(patterns(&left.ways), ["Raf'taki kitapları türüne göre sırala"]);
-    let words = serde_json::to_string(&left.facts).expect("written") + &format!("{:?}{:?}", left.habits, left.ways);
-    assert!(!["sütlü", "Tazem", "spor", "* ara"].iter().any(|word| words.contains(word)), "{words}");
-    // the switch once more
-    assert!(take(&phone, &package("a", &less)).is_empty());
-    let after = there(&phone);
-    let without = |all: &[String], gone: &str| all.iter().filter(|text| !text.contains(gone)).cloned().collect::<Vec<_>>();
-    let (habits, facts, _) = texts(&before);
-    assert_eq!(texts(&after), (without(&habits, "* ara"), without(&facts, "sütlü"), vec!["fi.bir".into()]));
-    assert_eq!(patterns(&after.ways), ["Raf'taki kitapları türüne göre sırala"]);
-    // letting go twice, or before anything ever came, takes nothing of its own
-    assert!(drop_it(&phone) && drop_it(&phone));
-    assert_eq!(texts(&there(&phone)), texts(&left));
-    let new = Folder::new();
-    put(&new, &on_the_phone());
-    assert!(drop_it(&new));
-    assert_eq!(texts(&there(&new)), texts(&on_the_phone()));
+    // an earlier Mac, or this one before it lost its key, has nothing to do with it
+    for _ in 0..2 {
+        assert!(take(&phone, &package("a", &forgets_some(&mac))).is_empty());
+        let after = there(&phone);
+        let without = |all: &[String], gone: &str| all.iter().filter(|text| !text.contains(gone)).cloned().collect::<Vec<_>>();
+        let (habits, facts, _) = texts(&before);
+        assert_eq!(texts(&after), (without(&habits, "* ara"), without(&facts, "sütlü"), vec!["fi.bir".into()]));
+        assert_eq!(patterns(&after.ways), ["Raf'taki kitapları türüne göre sırala"]);
+        let words = serde_json::to_string(&after.facts).expect("written") + &format!("{:?}{:?}", after.habits, after.ways);
+        assert!(!["sütlü", "Tazem", "* ara"].iter().any(|word| words.contains(word)), "{words}");
+    }
 }
 
-/// Dropped is not forgotten, but what was forgotten here before the drop still is.
 #[test]
-fn what_he_had_forgotten_on_the_phone_does_not_come_back_after_a_drop() {
+fn what_a_mac_forgets_takes_nothing_of_the_one_before() {
+    let phone = Folder::new();
+    take(&phone, &package("a", &on_the_mac()));
+    let first = texts(&there(&phone));
+    let anew = Known { habits: vec![habit("lambayı yak", "open \"Ev\"", 28)], ..Known::default() };
+    take(&phone, &package("b", &anew));
+    assert_eq!(texts(&there(&phone)).0.len(), first.0.len() + 1);
+    take(&phone, &package("b", &Known::default()));
+    assert_eq!(texts(&there(&phone)), first, "that Mac cannot give it back, and nobody has forgotten it");
+}
+
+#[test]
+fn what_the_phone_has_bettered_stays_when_something_else_is_forgotten() {
     let phone = Folder::new();
     let mac = on_the_mac();
     take(&phone, &package("a", &mac));
+    // alone it finds another way of saying it, and sees more of an app
     let mut known = there(&phone);
-    known.habits = habit::forgotten(&known.habits, "* ara");
-    known.facts = fact::forgotten(&known.facts, &[2], date(2026, 12, 29));
-    known.ways = habit::forgotten(&known.ways, "Tazem'den haftalık alışverişi sepete ekle");
+    known.habits = habit::rephrased(&known.habits, "müzik aç", &["şarkı çal".to_owned()]);
+    known.maps = atlas::learned(&known.maps, &atlas::tests::a_way_past("fi.pano", "Yeni"), date(2026, 12, 28));
+    assert_ne!(known.maps, mac.maps);
     put(&phone, &known);
-    for _ in 0..2 {
-        assert!(drop_it(&phone));
-        take(&phone, &package("a", &mac));
-        let (habits, facts, maps) = texts(&there(&phone));
-        assert_eq!((habits.len(), facts.len(), maps.len()), (1, 1, 1), "{habits:?} {facts:?} {maps:?}");
-        assert!(habits[0].starts_with("müzik aç") && facts[0].contains("Spotify"));
-        assert_eq!(patterns(&there(&phone).ways), ["Spotify'da yeni çalma listesi yap"]);
-    }
+    let less = Known { habits: habit::forgotten(&mac.habits, "* ara"), ..mac };
+    take(&phone, &package("a", &less));
+    assert_eq!(there(&phone).maps, known.maps);
+    assert_eq!(patterns(&there(&phone).habits), ["müzik aç", "şarkı çal"]);
 }
 
 #[test]
-fn a_drop_that_stops_anywhere_is_ended_later_by_a_drop_or_by_a_joining() {
-    let mac = on_the_mac();
-    let less = forgets_some(&mac);
-    for name in ["taken", "habits", "facts", "ways", "maps"] {
-        for is_dropped_again in [false, true] {
-            let phone = Folder::new();
-            put(&phone, &on_the_phone());
-            take(&phone, &package("a", &mac));
-            // he had forgotten one here
-            let mut known = there(&phone);
-            known.habits = habit::forgotten(&known.habits, "müzik aç");
-            put(&phone, &known);
-            let in_the_way = phone.0.join(name).with_extension("new");
-            std::fs::create_dir(&in_the_way).expect("made");
-            assert!(let_go(&phone.0, &seal(), LetGo::WhatCameAlong).is_err(), "{name}");
-            std::fs::remove_dir(&in_the_way).expect("gone");
-            if is_dropped_again {
-                assert!(drop_it(&phone));
-            }
-            take(&phone, &package("a", &less));
-            let known = there(&phone);
-            assert_eq!(texts(&known), (vec!["radyo aç: open \"Radyo\"".into()], vec!["Müzik için Deezer kullanıyorsun.".into(), "Pazarları geç kalkıyorsun.".into()], vec!["fi.bir".into()]), "{name}");
-            take(&phone, &package("a", &mac));
-            assert!(texts(&there(&phone)).0.contains(&"* ara: find \"Safari\" \"*1\"".to_owned()), "what he teaches the Mac again comes, {name}");
-        }
-    }
+fn whoever_is_forgotten_on_the_mac_goes_from_what_the_phone_made_of_him() {
+    let phone = Folder::new();
+    let person = New { text: "Annem dediğin kişi Lale Örnek.".into(), slot: None, name: Some(crate::core::fact::Name { said: "annem".into(), means: "Lale Örnek".into() }), quote: "annem Lale Örnek".into(), source: Source::Said, until: None, is_on_purpose: true };
+    let facts = fact::learned(&Memory::default(), &person, date(2026, 12, 10));
+    take(&phone, &package("a", &Known { facts: facts.clone(), ..Known::default() }));
+    let known = Known { habits: vec![habit("anneme * yaz", "tap \"Lale Örnek\"", 15)], ways: vec![habit("anneme dosya yolla", "tap \"Lale Örnek\"", 15)], ..there(&phone) };
+    put(&phone, &known);
+    take(&phone, &package("a", &Known { facts: fact::forgotten(&facts, &[1], date(2026, 12, 20)), ..Known::default() }));
+    let after = there(&phone);
+    assert!(after.habits.is_empty() && after.ways.is_empty() && after.facts.facts.is_empty(), "{:?} {:?}", after.habits, after.ways);
+}
+
+#[test]
+fn a_guess_that_he_has_fixed_does_not_take_the_place_of_what_he_said() {
+    let phone = Folder::new();
+    let said = told(&Memory::default(), "Müzik için Spotify kullanıyorsun.", Some("music app"), 15);
+    put(&phone, &Known { habits: vec![habit("müzik aç", "open \"Spotify\"", 15)], ways: vec![habit("müzik listesi yap", "open \"Spotify\"", 15)], facts: said.clone(), ..Known::default() });
+    let guess = Memory { facts: said.facts.iter().map(|fact| Fact { source: Source::Counted, is_locked: true, since: date(2026, 12, 20), ..fact.clone() }).collect(), ..said };
+    take(&phone, &package("a", &Known { facts: guess, ..Known::default() }));
+    let known = there(&phone);
+    assert_eq!((known.habits.len(), known.ways.len()), (1, 1), "nothing of this was lost");
+    assert_eq!(known.facts.facts.iter().map(|fact| (fact.source, fact.is_locked)).collect::<Vec<_>>(), [(Source::Said, true)]);
 }
 
 /// Does this, and leaves the note about it as it is when only the beginning was noted: the app was ended after a file was written and before that was.
@@ -364,84 +358,16 @@ fn ended_before_it_was_noted(phone: &Folder, what: &dyn Fn() -> bool) {
 }
 
 #[test]
-fn what_was_let_go_and_not_noted_is_no_wish_of_his() {
+fn what_was_taken_and_not_noted_is_from_the_mac_all_the_same() {
     let (phone, mac) = (Folder::new(), on_the_mac());
     put(&phone, &on_the_phone());
-    take(&phone, &package("a", &mac));
-    let whole = there(&phone);
-    ended_before_it_was_noted(&phone, &|| let_go(&phone.0, &seal(), LetGo::WhatCameAlong).unwrap_or(false));
-    assert_eq!(there(&phone).ways.len(), 1);
-    take(&phone, &package("a", &mac));
-    let after = there(&phone);
-    assert_eq!((texts(&after), patterns(&after.ways)), (texts(&whole), patterns(&whole.ways)));
-}
-
-#[test]
-fn what_was_taken_and_not_noted_is_from_the_mac_all_the_same() {
-    for is_dropped in [false, true] {
-        let (phone, mac) = (Folder::new(), on_the_mac());
-        put(&phone, &on_the_phone());
-        ended_before_it_was_noted(&phone, &|| take_in(&phone.0, &seal(), &package("a", &mac), TODAY).is_ok());
-        assert!(texts(&there(&phone)).0.iter().any(|habit| habit.starts_with("* ara")));
-        // he forgets on the Mac, and the phone hears it by itself or with the next round
-        if is_dropped { assert!(drop_it(&phone)) } else { take(&phone, &package("a", &forgets_some(&mac))); }
-        let known = there(&phone);
-        let (habits, facts, maps) = texts(&known);
-        assert!(!habits.iter().any(|habit| habit.starts_with("* ara")) && !facts.iter().any(|fact| fact.contains("sütlü")), "{habits:?} {facts:?}");
-        assert_eq!((maps, patterns(&known.ways)), (vec!["fi.bir".to_owned()], vec!["Raf'taki kitapları türüne göre sırala"]));
-    }
-}
-
-#[test]
-fn a_file_that_cannot_be_read_is_left_and_the_mac_hears_that_it_is_not_done() {
-    let phone = Folder::new();
-    take(&phone, &package("a", &on_the_mac()));
-    let whole = std::fs::read(phone.0.join("facts.sealed")).expect("there");
-    std::fs::write(phone.0.join("facts.sealed"), b"damaged").expect("written");
-    assert!(!drop_it(&phone));
-    assert!(Habits::load_from(&phone.0, &seal()).expect("habits").all().is_empty());
-    // as soon as it can be read
-    std::fs::write(phone.0.join("facts.sealed"), whole).expect("written");
-    assert!(drop_it(&phone));
-    assert_eq!(there(&phone).facts.facts, []);
-}
-
-#[test]
-fn a_lock_that_was_taken_off_stays_off_through_a_drop() {
-    let phone = Folder::new();
-    let fixed = Known { facts: fact::locked(&on_the_mac().facts, 1, true), ..Known::default() };
-    let free = fact::locked(&fixed.facts, 1, false);
-    let is_locked = |phone: &Folder| there(phone).facts.facts.iter().find(|fact| fact.text.contains("Spotify")).map(|fact| fact.is_locked);
-    take(&phone, &package("a", &fixed));
-    assert_eq!(is_locked(&phone), Some(true));
-    // taken off on the Mac, and something else forgotten there
-    assert!(drop_it(&phone));
-    let after = Known { facts: fact::forgotten(&free, &[2], TODAY), ..Known::default() };
-    take(&phone, &package("a", &after));
-    assert_eq!(is_locked(&phone), Some(false));
-    // taken off on the phone: that was the phone's own change of what came along, and the Mac decides after a drop
-    take(&phone, &package("a", &Known { facts: fact::locked(&after.facts, 1, true), ..Known::default() }));
-    assert_eq!(is_locked(&phone), Some(true));
-    // and then he uses something else
-    assert!(drop_it(&phone));
-    let deezer = told(&fact::locked(&after.facts, 1, false), "Müzik için Deezer kullanıyorsun.", Some("music app"), 28);
-    take(&phone, &package("a", &Known { facts: deezer, ..Known::default() }));
-    assert_eq!(texts(&there(&phone)).1, ["Müzik için Deezer kullanıyorsun."]);
-}
-
-#[test]
-fn a_mac_that_begins_anew_has_the_phone_let_go_only_of_what_it_gave() {
-    let phone = Folder::new();
-    take(&phone, &package("a", &on_the_mac()));
-    let first = texts(&there(&phone));
-    // its key was lost. It knows one thing, and he forgets that
-    let anew = Known { habits: vec![habit("lambayı yak", "open \"Ev\"", 28)], ..Known::default() };
-    take(&phone, &package("b", &anew));
-    assert_eq!(texts(&there(&phone)).0.len(), first.0.len() + 1);
-    assert!(drop_it(&phone));
-    assert_eq!(texts(&there(&phone)), first, "nobody has forgotten this, and that Mac cannot give it back");
-    take(&phone, &package("b", &Known::default()));
-    assert_eq!(texts(&there(&phone)), first);
+    ended_before_it_was_noted(&phone, &|| take_in(&phone.0, &seal(), &package("a", &mac)).is_ok());
+    assert!(texts(&there(&phone)).0.iter().any(|habit| habit.starts_with("* ara")));
+    take(&phone, &package("a", &forgets_some(&mac)));
+    let known = there(&phone);
+    let (habits, facts, maps) = texts(&known);
+    assert!(!habits.iter().any(|habit| habit.starts_with("* ara")) && !facts.iter().any(|fact| fact.contains("sütlü")), "{habits:?} {facts:?}");
+    assert_eq!((maps, patterns(&known.ways)), (vec!["fi.bir".to_owned()], vec!["Raf'taki kitapları türüne göre sırala"]));
 }
 
 #[test]
@@ -449,14 +375,13 @@ fn everything_is_everything_and_can_be_begun_anew() {
     let phone = Folder::new();
     put(&phone, &on_the_phone());
     take(&phone, &package("a", &on_the_mac()));
-    assert!(let_go(&phone.0, &seal(), LetGo::Everything).expect("gone"));
+    store::forget_everything(&phone.0).expect("gone");
     assert_eq!(std::fs::read_dir(&phone.0).expect("a folder").count(), 0);
     take(&phone, &package("a", &on_the_mac()));
     assert_eq!(texts(&there(&phone)), texts(&on_the_mac()));
 }
 
-/// Two sides that learn and forget by chance, with the switch turned on now and then, a Mac that has the phone let go of what was forgotten, sooner or later, and a disk that
-/// refuses now and then. What he forgot anywhere is nowhere after the next whole round, and what nobody forgot is there.
+/// Two sides that learn and forget by chance and are joined now and then, with a disk that refuses now and then. What he forgot anywhere is nowhere after the next whole round, and what nobody forgot is there.
 #[test]
 fn whatever_happens_in_any_order_nothing_comes_back_and_nothing_is_lost() {
     // the last two are learned on the phone alone
@@ -485,29 +410,20 @@ fn whatever_happens_in_any_order_nothing_comes_back_and_nothing_is_lost() {
             state ^= state << 17;
             usize::try_from(state % of as u64).expect("small")
         };
-        let (phone, mut mac, mut story, mut is_owed) = (Folder::new(), Known::default(), Vec::new(), false);
+        let (phone, mut mac, mut story) = (Folder::new(), Known::default(), Vec::new());
         // whether it is to be there after the next whole round. Nobody teaches the Mac again what he has forgotten here
         let mut is_wanted = [[false; 3]; THINGS];
         let mut was_forgotten = [false; THINGS];
         for day in 1..=28 {
             let thing = chance(THINGS);
-            // a round, or only the letting go that comes before it, with something in the way of one of the files
-            let stopped = |name: &str, what: &dyn Fn() -> bool| {
-                let in_the_way = phone.0.join(name).with_extension("new");
-                std::fs::create_dir(&in_the_way).expect("made");
-                let is_whole = what();
-                std::fs::remove_dir(&in_the_way).expect("gone");
-                is_whole
-            };
-            let lets_go = || let_go(&phone.0, &seal(), LetGo::WhatCameAlong).unwrap_or(false);
-            match chance(8) {
+            match chance(7) {
                 0..=2 if !was_forgotten[thing] => {
                     is_wanted[thing] = [true; 3];
                     if thing < OF_THE_MAC { mac = learn(&mac, thing, day) } else { put(&phone, &learn(&there(&phone), thing, day)) }
                     story.push(format!("learns {thing}"));
                 }
                 3 if has(&mac, thing) == [true; 3] => {
-                    (mac, is_wanted[thing], was_forgotten[thing], is_owed) = (forget(&mac, thing, day), [false; 3], true, true);
+                    (mac, is_wanted[thing], was_forgotten[thing]) = (forget(&mac, thing, day), [false; 3], true);
                     story.push(format!("Mac forgets {thing}"));
                 }
                 4 if has(&there(&phone), thing) != [false; 3] => {
@@ -519,32 +435,16 @@ fn whatever_happens_in_any_order_nothing_comes_back_and_nothing_is_lost() {
                     put(&phone, &forget(&known, thing, day));
                     story.push(format!("phone forgets {thing}"));
                 }
-                5 if is_owed => {
+                5 => {
                     let name = ["habits", "facts", "ways", "taken"][chance(4)];
-                    is_owed = if chance(2) == 0 { !stopped(name, &lets_go) } else { !lets_go() };
-                    story.push(format!("the phone lets go, perhaps not at {name}, still owed: {is_owed}"));
-                    if !is_owed {
-                        for thing in 0..OF_THE_MAC {
-                            assert!(has(&mac, thing) != [false; 3] || has(&there(&phone), thing) == [false; 3], "{thing} is still there, seed {seed}: {story:?}");
-                        }
-                        for (thing, is_wanted) in is_wanted.iter().enumerate().skip(OF_THE_MAC) {
-                            assert_eq!(has(&there(&phone), thing), *is_wanted, "{thing} is its own, seed {seed}: {story:?}");
-                        }
-                    }
-                }
-                6 => {
-                    let name = ["habits", "facts", "ways", "taken"][chance(4)];
-                    let is_whole = stopped(name, &|| take_in(&phone.0, &seal(), &package("a", &mac), date(2026, 12, day)).is_ok());
-                    is_owed &= !is_whole;
+                    let in_the_way = phone.0.join(name).with_extension("new");
+                    std::fs::create_dir(&in_the_way).expect("made");
+                    let is_whole = take_in(&phone.0, &seal(), &package_of(date(2026, 12, day), "a", &mac)).is_ok();
+                    std::fs::remove_dir(&in_the_way).expect("gone");
                     story.push(format!("a round that may stop at {name}, whole: {is_whole}"));
                 }
                 _ => {
-                    // it is told to let go first, and may not manage that
-                    if is_owed && chance(3) > 0 {
-                        story.push(format!("lets go: {}", lets_go()));
-                    }
-                    assert!(take_in(&phone.0, &seal(), &package("a", &mac), date(2026, 12, day)).expect("taken").is_empty());
-                    is_owed = false;
+                    assert!(take_in(&phone.0, &seal(), &package_of(date(2026, 12, day), "a", &mac)).expect("taken").is_empty());
                     story.push("a round".into());
                     let known = there(&phone);
                     for (thing, is_wanted) in is_wanted.iter().enumerate() {
