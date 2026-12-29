@@ -35,6 +35,8 @@ final class Here {
     @ObservationIgnored private var hasBook = false
     /// What the hands did last. One thing after the other, also from one request to the next.
     @ObservationIgnored private var hands: Task<Void, Never>?
+    /// What was done last with what a Mac has learned.
+    @ObservationIgnored private var learning: Task<String?, Never>?
     /// What was done for the sentence that is being said.
     @ObservationIgnored private var ahead = Ahead()
     /// Which one that is. What was begun for another one does nothing any more and leaves nothing behind.
@@ -198,14 +200,7 @@ final class Here {
     private static func age(of since: ContinuousClock.Instant) -> Int { Int((ContinuousClock.now - since) / .milliseconds(1)) }
 
     private static func next(after hearing: String) -> String? {
-        var line = ""
-        let isTold = withUnsafeMutablePointer(to: &line) { line in
-            freefall_here_ahead(hearing, { told, line in
-                guard let told, let line else { return }
-                line.assumingMemoryBound(to: String.self).pointee = String(cString: told)
-            }, line)
-        }
-        return isTold ? line : nil
+        told { tell, context in freefall_here_ahead(hearing, tell, context) }
     }
 
     /// As it stands there, for the tunnel. It is the last thing in the line.
@@ -224,6 +219,31 @@ final class Here {
         } catch {
             onNote("the book of the agent has no place: \(error)")
         }
+    }
+
+    /// Has the engine do what a Mac says about what it has learned, and tells what to answer. Nil if it was no such line. Beside the main thread, because it writes to the
+    /// disk, and one line after the other: an old piece must not come after a new one.
+    func learned(_ line: String) async -> String? {
+        openBook()
+        let before = learning
+        let mine = Task.detached {
+            _ = await before?.value
+            return Self.told { tell, context in freefall_here_learned(line, tell, context) }
+        }
+        learning = mine
+        return await mine.value
+    }
+
+    /// The one line that the engine tells before such a call returns.
+    private nonisolated static func told(_ call: (freefall_here_tell, UnsafeMutableRawPointer) -> Bool) -> String? {
+        var line = ""
+        let isTold = withUnsafeMutablePointer(to: &line) { line in
+            call({ told, line in
+                guard let told, let line else { return }
+                line.assumingMemoryBound(to: String.self).pointee = String(cString: told)
+            }, line)
+        }
+        return isTold ? line : nil
     }
 
     /// What the owner or this app has to say to the request that is being done.

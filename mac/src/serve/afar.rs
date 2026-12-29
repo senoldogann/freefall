@@ -210,8 +210,10 @@ impl Service {
         let mut was_unknown = self.way.is_unknown();
         loop {
             if self.wanted == Wanted::No {
-                self.take_leave(app.as_ref());
-                return Ok(None);
+                if self.take_leave(app.as_mut()).await? {
+                    return Ok(None);
+                }
+                continue;
             }
             if std::mem::replace(&mut was_unknown, self.way.is_unknown()) != was_unknown {
                 self.show_notices(app.as_ref());

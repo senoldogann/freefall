@@ -46,6 +46,7 @@ enum ToMac: Encodable {
         case secureVersion = "secure_version"
         case isPaired = "is_paired"
         case hasIntroduction = "has_introduction"
+        case takesAlong = "takes_along"
         case isGiven = "is_given", about
         case isCalled = "is_called"
         case byPhrase = "by_phrase"
@@ -67,6 +68,8 @@ enum ToMac: Encodable {
             try fields.encode(CompanionProof.version, forKey: .secureVersion)
             try fields.encode(isPaired, forKey: .isPaired)
             try fields.encode(hasIntroduction, forKey: .hasIntroduction)
+            // one from before it would be waited for in vain
+            try fields.encode(true, forKey: .takesAlong)
             // the Mac may be newer than this app
             try fields.encode(WireOrder.kinds, forKey: .orders)
         case let .proof(proof):
@@ -164,6 +167,8 @@ struct FromMac: Decodable {
     /// What a report is about: something that was planned.
     let request: String?
     let hasWorked: Bool?
+    /// What a Mac that leaves has learned did not come along, or not all of it.
+    let isLeftBehind: Bool?
     let plans: [Plan]?
     let notices: [String]?
     let question: String?
@@ -199,6 +204,7 @@ struct FromMac: Decodable {
     private enum CodingKeys: String, CodingKey {
         case type, text, doing, task, nonce, proof, request, plans, notices, question, place, content, yes, about, id, order, rows, names, forgotten, used, providers, job, address, record, link
         case hasWorked = "has_worked"
+        case isLeftBehind = "is_left_behind"
         case secureVersion = "secure_version"
     }
 }
@@ -231,6 +237,9 @@ final class Link {
     var onMessage: (FromMac) -> Void = { _ in }
     /// The Mac wants something done on the phone itself: a number, and what, as it wrote it. Passed on unread.
     var onWork: (UUID, Int, String) -> Void = { _, _, _ in }
+    /// What the Mac says about what it has learned: a piece of it for a phone that works alone, or that something was forgotten. With the number of the line it came on, and
+    /// passed on unread.
+    var onLearned: (UUID, String) -> Void = { _, _ in }
     /// What this phone lets the Mac in with, for the tunnel of this app.
     var onIntroduction: (Data) -> Void = { _ in }
     /// Whether the tunnel of this app can go in by itself, so that the Mac need not tell it again how.
@@ -350,6 +359,17 @@ final class Link {
         guard serves(origin), isCall else { return }
         mac?.send(line: #"{"type":"bridge_result","id":\#(id),"reply":\#(reply)}"#)
     }
+
+    /// What the engine says to a piece, as it said it.
+    func answer(learned reply: String, from origin: UUID) {
+        if serves(origin) { mac?.send(line: reply) }
+    }
+
+    /// `{"type":"along","id":"…","part":0,…}`
+    static func isPiece(_ line: String) -> Bool { line.hasPrefix(#"{"type":"along","#) }
+
+    /// Such a piece, or `{"type":"let_go",…}`
+    static func isLearned(_ line: Data) -> Bool { [#"{"type":"along","#, #"{"type":"let_go","#].contains { line.starts(with: Data($0.utf8)) } }
 
     /// `{"type":"bridge","id":7,"op":{…}}`. What is asked may be long and is the engine's business, so only its beginning is looked at.
     static func work(in line: Data) -> (Int, String)? {
@@ -480,6 +500,7 @@ final class Link {
         check = nil
         // Only a Mac that this app has called itself wants anything done by it.
         if caller === called, let (id, op) = Self.work(in: line) { return onWork(caller.id, id, op) }
+        if Self.isLearned(line) { return onLearned(caller.id, String(decoding: line, as: UTF8.self)) }
         // Authenticated application messages may have kinds we do not know yet.
         guard let message = CompanionReader.decodeApplication(FromMac.self, from: line, onFailure: {
             caller.send(.note("cannot read what the Mac says: \($0)"))

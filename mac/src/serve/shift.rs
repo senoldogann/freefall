@@ -83,7 +83,7 @@ pub(super) fn put_aside(message: FromApp, put_off: &mut VecDeque<FromApp>, memor
     match message {
         FromApp::Memory { correction } => memory.push(correction),
         FromApp::Brain { wish } => brain.push(wish),
-        message if counts(&message) || matches!(message, FromApp::Local { .. } | FromApp::Place { .. }) => put_off.push_back(message),
+        message if counts(&message) || matches!(message, FromApp::Local { .. } | FromApp::Place { .. } | FromApp::HasLetGo { .. }) => put_off.push_back(message),
         _ => {}
     }
 }
@@ -535,6 +535,8 @@ mod tests {
         assert_eq!(memory, [correction]);
         assert_eq!(brain, [wish]);
         assert_eq!(put_off.len(), 0);
+        put_aside(FromApp::HasLetGo { what: crate::store::LetGo::Everything, is_done: true }, &mut put_off, &mut memory, &mut brain, comes_next);
+        assert!(matches!(put_off.pop_back(), Some(FromApp::HasLetGo { .. })), "or it would be waited for in vain");
         put_aside(FromApp::Local { ready: false, is_outside: false, apps: Vec::new() }, &mut put_off, &mut memory, &mut brain, comes_next);
         put_aside(FromApp::Place { address: std::net::Ipv4Addr::new(100, 64, 0, 42), port: None }, &mut put_off, &mut memory, &mut brain, comes_next);
         assert_eq!(put_off.len(), 2);

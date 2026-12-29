@@ -18,6 +18,7 @@ enum OutsideSamples {
             PageSample("outside-missing", bar: .back) { page(.on, .notPaired, .failed("Tailscale'in yönetim sayfasında bu telefonu onaylaman gerekiyor."), isMacThere: false, nil, offBecause: .hisChoice) },
             PageSample("outside-alone", bar: .back) { alone(.on, .open, .on) },
             PageSample("outside-alone-beginning", bar: .back) { alone(.on, .open, .beginning("Mac'in bunu henüz duymadı. Açılınca söylerim, o ana kadar planlarını yapabilir.")) },
+            PageSample("outside-alone-incomplete", bar: .back) { alone(.on, .open, .incomplete("Mac'in öğrendikleri telefona geçmedi. Kapatıp yeniden aç.")) },
             PageSample("outside-alone-impossible", bar: .back) { alone(.on, .shutOut, .impossible("Önce telefonun kapısı açılmalı.")) },
             PageSample("outside-alone-shut", bar: .back) { alone(.off, .opening, .on) },
         ]

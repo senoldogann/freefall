@@ -203,13 +203,18 @@ final class Assistant {
             guard let self else { return }
             guard self.alone.isOn else { return self.take(message) }
             switch message.type {
-            case .leaving: self.alone.hasMacHeard = true
+            case .leaving: self.alone = Alone(isOn: true, hasMacHeard: true, isLeftBehind: message.isLeftBehind)
             // for somebody who wants a Mac. What it has just carried out, or asks while it ends that, is heard all the same
             case .job, .notices: break
             default: self.take(message)
             }
         }
         link.onWork = { [weak self] origin, id, op in self?.work(id, op, from: origin) }
+        link.onLearned = { [weak self] origin, line in
+            // a piece is only for a phone that works alone. He may have turned that off again meanwhile, and the Mac hears it
+            guard let self, self.alone.isOn || !Link.isPiece(line) else { return }
+            Task { if let reply = await self.here.learned(line) { self.link.answer(learned: reply, from: origin) } }
+        }
         link.onIntroduction = { [weak self] record in
             guard let self else { return }
             let pairing = self.link.pairingID
@@ -1140,7 +1145,7 @@ final class Assistant {
     var shownAlone: OutsideState.Alone {
         guard alone.isOn else { return whyNotAlone.map { .impossible($0) } ?? .off }
         if let whyNotBack { return .kept(whyNotBack) }
-        guard !alone.hasMacHeard else { return .on }
+        guard !alone.hasMacHeard else { return alone.missing.map { .incomplete($0) } ?? .on }
         return .beginning(isMacThere ? "Mac'in telefondan çıkıyor. Uzun sürerse Mac'teki Freefall eskidir, onu da güncelle." : "Mac'in bunu henüz duymadı. Açılınca söylerim, o ana kadar planlarını yapabilir.")
     }
 

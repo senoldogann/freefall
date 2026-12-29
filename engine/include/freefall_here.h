@@ -49,5 +49,12 @@ bool freefall_here_begin(const char *request, freefall_here_tell tell, void *con
 /// {"is_known":false,"opens":null,"op":{"op":"read_front",...}}. `op` is for the tunnel, or null. False: it was not understood, and nothing was told.
 bool freefall_here_ahead(const char *hearing, freefall_here_tell tell, void *context);
 
+/// What a Mac says about what it has learned: `line` as it came, and the answer for that Mac as it goes back. Two kinds. {"type":"along",...} is a piece of it. It is kept in
+/// memory until the last one is there, and then joined with the files in the folder of `freefall_here_open`, sealed like the book. {"type":"let_go",...}: something was
+/// forgotten there, so all that came along is taken away here, or everything that was ever learned. True: `tell` was called exactly once before this returns, with the answer.
+/// False: it was no such line, and nothing was told. It writes to the disk, so call it from a thread where nobody waits, and one line after the other. Nothing of what was
+/// sent goes into a log line.
+bool freefall_here_learned(const char *line, freefall_here_tell tell, void *context);
+
 /// What the app has to say to the request that is being done, as JSON (`FromApp`). False: nobody listens any more, or it was not understood.
 bool freefall_here_hear(const char *line);

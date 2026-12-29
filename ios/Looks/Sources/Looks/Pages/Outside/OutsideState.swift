@@ -25,6 +25,8 @@ public struct OutsideState: Equatable, Sendable {
     /// Whether the owner wants no Mac at all.
     public enum Alone: Equatable, Sendable {
         case off, on
+        /// It is on, and what is missing for it.
+        case incomplete(String)
         /// It is wanted, and the Mac has not left the phone yet, or not heard of it.
         case beginning(String)
         /// It is on, and why it cannot be switched off now.
@@ -78,7 +80,7 @@ public struct OutsideState: Equatable, Sendable {
     /// The private network leads to the Mac, so whoever wants none can do without it.
     var isAlone: Bool {
         switch alone {
-        case .on, .beginning, .kept: true
+        case .on, .incomplete, .beginning, .kept: true
         case .off, .impossible: false
         }
     }
@@ -91,7 +93,7 @@ public struct OutsideState: Equatable, Sendable {
 
     var canChangeAlone: Bool {
         switch alone {
-        case .on, .beginning, .off: true
+        case .on, .incomplete, .beginning, .off: true
         case .kept, .impossible: false
         }
     }
@@ -100,7 +102,7 @@ public struct OutsideState: Equatable, Sendable {
     var aloneNote: String? {
         switch alone {
         case .off, .on: nil
-        case let .beginning(why), let .kept(why), let .impossible(why): why
+        case let .incomplete(why), let .beginning(why), let .kept(why), let .impossible(why): why
         }
     }
 

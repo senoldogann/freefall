@@ -57,6 +57,8 @@ struct OutsideTests {
             (shut.alone, shut.mind) = (.on, "Sonnet 5.6")
             #expect(shut.hero.tone == .urgent && !Connection(shut).isWell)
         }
+        alone.alone = .incomplete("Bir şey eksik.")
+        #expect(alone.isAlone && alone.canChangeAlone && alone.aloneNote == "Bir şey eksik." && alone.hero.tone == .calm)
         alone.alone = .kept("Bir iş yapıyorum.")
         #expect(alone.isAlone && !alone.canChangeAlone && alone.aloneNote != nil)
         alone.alone = .impossible("Önce kapı açılmalı.")

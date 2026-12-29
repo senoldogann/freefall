@@ -9,7 +9,7 @@ use crate::bell::Place;
 use crate::companion::{self, Companion, Missing, PlanLine, ToApp};
 use crate::core::schedule::{self, Plan};
 use crate::phone::{Phone, PhoneError};
-use crate::store;
+use crate::store::{self, LetGo};
 
 /// He may have taken this Mac off the phone's list himself, so it is not put there again without him.
 const FORGOTTEN: &str = "iPhone bu Mac'i artık tanımıyor, evin dışından bağlanamam. iPhone'u kabloyla bağla ve Mac'te Freefall'u yeniden tanıt: freefall introduce";
@@ -51,6 +51,8 @@ impl Service {
     pub(super) async fn welcome(&mut self, app: &Companion) {
         self.rang = None;
         self.called = None;
+        // whatever another line was told, nobody answers it on this one
+        self.awaited = LetGo::Nothing;
         self.is_paired = true;
         self.wanted = self.wanted.called();
         // first what he may be waiting for: what is remembered is long, and the way may be slow
