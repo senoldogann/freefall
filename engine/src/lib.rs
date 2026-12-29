@@ -57,6 +57,15 @@ struct Request {
     seen_ms: Option<u64>,
     /// The plan that he has started. What it asks for and what he said then are in the diary, and `words` do not count.
     plan: Option<Occurrence>,
+    /// He answers the card of a job that rests; `id` and `words` are those of the job then.
+    answer: Option<Given>,
+}
+
+/// Which card he answered, and how.
+#[derive(serde::Deserialize)]
+struct Given {
+    about: String,
+    is_given: bool,
 }
 
 /// A sentence that is still being said.
@@ -108,7 +117,7 @@ impl Listener {
 }
 
 fn is_last(message: &ToApp) -> bool {
-    matches!(message, ToApp::Done { .. } | ToApp::Answer { .. } | ToApp::Failed { .. })
+    matches!(message, ToApp::Done { .. } | ToApp::Answer { .. } | ToApp::Failed { .. } | ToApp::Rests)
 }
 
 /// To the request that is being done.
@@ -161,6 +170,10 @@ fn reason(error: &StoreError) -> &'static str {
     }
 }
 
+/// The room this thread has: a request that became a job runs agent after agent inside it, and in a test build that does not fit in
+/// the stack a thread gets by itself. A release build needs far less; the test build needs more than eight megabytes.
+const AGENT_STACK: usize = 16 * 1024 * 1024;
+
 /// Since the phone was started, also while it slept.
 fn clock() -> Duration {
     let mut time = libc::timespec { tv_sec: 0, tv_nsec: 0 };
@@ -174,6 +187,14 @@ fn is_here(address: &str) -> bool {
     address.strip_prefix("http://127.0.0.1:").is_some_and(|rest| rest.split_once('/').map_or(rest, |(port, _)| port).parse::<u16>().is_ok())
 }
 
+/// The made-up model of a test.
+fn rehearsed(address: &str) -> Option<Brain> {
+    is_here(address).then(|| {
+        let endpoint = Endpoint { base: address.to_owned(), key: None, model: "rehearsed".into(), takes_effort: false };
+        Brain::start(&Thinker::Other(endpoint), &prompt::SYSTEM)
+    })
+}
+
 /// Whoever thinks for this request, and with a key also who made him. `task` is what is to be done. `None` if it cannot be begun.
 fn mind(request: &Request, task: &str, catalog: &Catalog) -> Option<(Watched, Option<Thinkers>)> {
     // a test that names a made-up model must never reach a real one
@@ -184,11 +205,7 @@ fn mind(request: &Request, task: &str, catalog: &Catalog) -> Option<(Watched, Op
         return Some((thinkers.mind(), Some(thinkers)));
     }
     let brain = match &request.rehearsed_model {
-        Some(address) if is_here(address) => {
-            let endpoint = Endpoint { base: address.clone(), key: None, model: "rehearsed".into(), takes_effort: false };
-            Some(Brain::start(&Thinker::Other(endpoint), &prompt::SYSTEM))
-        }
-        Some(_) => None,
+        Some(address) => rehearsed(address),
         None => (request.is_called && here::known(task, request.mode, catalog).is_some()).then(|| Brain::Nobody { why: "nobody thinks on the phone yet".into() }),
     };
     brain.map(|brain| (Watched::without_key(brain), None))
@@ -292,7 +309,7 @@ fn begin(request: Request, listener: Listener) -> bool {
     };
     let catalog = Catalog::new(request.apps.clone());
     let task = planned.as_ref().map_or(request.words.as_str(), |Started { task, .. }| task);
-    let Some((mut brain, thinkers)) = mind(&request, task, &catalog) else { return false };
+    let Some((brain, thinkers)) = mind(&request, task, &catalog) else { return false };
     let (say, mut incoming) = mpsc::unbounded_channel();
     let held = {
         let mut open = open();
@@ -319,35 +336,47 @@ fn begin(request: Request, listener: Listener) -> bool {
         drop(incoming);
         return not_due(listener);
     };
-    let done = std::thread::Builder::new().name("agent".into()).spawn(move || {
+    let done = std::thread::Builder::new().name("agent".into()).stack_size(AGENT_STACK).spawn(move || {
         let mut held = guard;
+        // kept here, not inside the closure of the maker, so that whatever is left of him is dropped with the runtime entered
+        let mut brain = Some(brain);
         let last = catch_unwind(AssertUnwindSafe(|| {
             Some(thinkers::runtime()?.block_on(async {
                 let (outgoing, mut lines) = mpsc::unbounded_channel();
                 let started = plans.started.as_ref().map(|(_, started)| started);
                 let words = started.map_or(request.words.as_str(), |started| &started.words);
                 let planning = Planning { plans: plans.diary.as_mut().map(|diary| &mut diary.plans), task: started.map(|started| started.task.as_str()) };
-                let wish = Wish { id: &request.id, words, is_called: request.is_called, by_phrase: request.by_phrase, seen: seen(request.seen, request.seen_ms) };
+                let wish = Wish { id: &request.id, words, is_called: request.is_called, by_phrase: request.by_phrase, seen: seen(request.seen, request.seen_ms), answer: request.answer.map(|given| (given.about, given.is_given)) };
                 let mut passing = Passing::default();
                 let shelf = match held.0.as_mut() {
                     Some(jobs) => Shelf { jobs: jobs as &mut dyn Keep, lasting: Lasting::Kept, planning },
                     // what is not in a book that lasts is not planned either
                     None => Shelf { jobs: &mut passing, lasting: Lasting::Lost, planning: Planning::default() },
                 };
-                let mut judge = thinkers.as_ref().and_then(Thinkers::judge);
-                let minds = Minds { mind: &mut brain, judge: judge.as_mut(), web: thinkers.as_ref().and_then(Thinkers::web) };
-                let work = here::carry_out(&wish, request.mode, &catalog, minds, shelf, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock);
-                tokio::pin!(work);
-                let last = loop {
-                    tokio::select! {
-                        biased;
-                        Some(message) = lines.recv() => listener.tell(&message),
-                        last = &mut work => break last,
-                    }
+                // the first mind was made before we answered true; each part after it gets a fresh one, out of the same purse and the same till
+                let another = || match &request.rehearsed_model {
+                    Some(address) => rehearsed(address).map(Watched::without_key),
+                    None => thinkers.as_ref().map(Thinkers::mind),
                 };
-                while let Ok(message) = lines.try_recv() {
-                    listener.tell(&message);
-                }
+                let mut maker = || brain.take().or_else(another);
+                let mut judge = thinkers.as_ref().and_then(Thinkers::judge);
+                let mut ear = thinkers.as_ref().map(Thinkers::listener);
+                let minds = Minds { mind: &mut maker, judge: judge.as_mut(), listener: ear.as_mut(), web: thinkers.as_ref().and_then(Thinkers::web) };
+                // on the heap: the whole request, with what it keeps, does not fit on the stack of this thread
+                let mut work = Box::pin(here::carry_out(&wish, request.mode, &catalog, minds, shelf, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock));
+                let last = {
+                    let last = loop {
+                        tokio::select! {
+                            biased;
+                            Some(message) = lines.recv() => listener.tell(&message),
+                            last = &mut work => break last,
+                        }
+                    };
+                    while let Ok(message) = lines.try_recv() {
+                        listener.tell(&message);
+                    }
+                    last
+                };
                 last
             }))
         }));
@@ -360,7 +389,7 @@ fn begin(request: Request, listener: Listener) -> bool {
         // whoever hears the last line may begin the next request at once
         incoming.close();
         listener.end(last.as_ref());
-        // what its last answer cost is heard to its end in there
+        // what the thinking cost is heard to its end in there
         let _runtime = thinkers::runtime().map(tokio::runtime::Runtime::enter);
         drop(brain);
     });

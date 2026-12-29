@@ -185,6 +185,16 @@ impl Device for Phone {
 }
 
 /// Answers a message line by line.
+impl<M: Mind + ?Sized> Mind for &mut M {
+    async fn ask(&mut self, message: &str, picture: Option<&[u8]>) -> Result<(), BrainError> {
+        (**self).ask(message, picture).await
+    }
+
+    async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
+        (**self).next_line().await
+    }
+}
+
 pub trait Mind {
     fn ask(&mut self, message: &str, picture: Option<&[u8]>) -> impl Future<Output = Result<(), BrainError>>;
     /// `None` when the answer is over.

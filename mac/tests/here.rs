@@ -168,7 +168,7 @@ struct Request<'a> {
 
 /// He called for it in the usual mode, and his yes is needed for nothing.
 fn said(words: &str) -> Request<'_> {
-    Request { wish: Wish { id: "a1", words, is_called: true, by_phrase: false, seen: None }, mode: Mode::Smart, lasting: Lasting::Kept, owner: Owner::Nothing, trouble: Trouble::Nothing }
+    Request { wish: Wish { id: "a1", words, is_called: true, by_phrase: false, seen: None, answer: None }, mode: Mode::Smart, lasting: Lasting::Kept, owner: Owner::Nothing, trouble: Trouble::Nothing }
 }
 
 async fn done<M: Mind>(world: &World, request: &Request<'_>, mind: &mut M, book: &mut dyn Keep) -> End {
@@ -179,11 +179,14 @@ async fn done<M: Mind>(world: &World, request: &Request<'_>, mind: &mut M, book:
     let work = async {
         // the app hears nothing more once this is over
         let outgoing = tell;
-        carry_out(&request.wish, request.mode, &apps(), Minds::alone(mind), Shelf { jobs: book, lasting: request.lasting, planning: Planning::default() }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await
+        let mut first = Some(mind);
+        let mut maker = || first.take();
+        let minds = Minds::alone(&mut maker);
+        carry_out(&request.wish, request.mode, &apps(), minds, Shelf { jobs: book, lasting: request.lasting, planning: Planning::default() }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await
     };
     let (last, seen) = tokio::join!(work, attend(world, from, to, request.owner, request.trouble, &slept));
     let last: Value = serde_json::from_str(&serde_json::to_string(&last).expect("written")).expect("read");
-    let is_last = |line: &Value| ["done", "answer", "failed"].contains(&line["type"].as_str().unwrap_or_default());
+    let is_last = |line: &Value| ["done", "answer", "failed", "rests"].contains(&line["type"].as_str().unwrap_or_default());
     assert!(is_last(&last) && !seen.lines.iter().any(is_last), "exactly one last line: {last}, {:?}", seen.lines);
     let mut ops = seen.lines.iter().filter(|line| line["type"] == "bridge");
     assert!(matches!(request.trouble, Trouble::HangUp(_)) || request.owner == Owner::HangUp || ops.next_back().is_none_or(|line| line["op"]["op"] == "let_go"), "our keyboard would stay");
@@ -455,7 +458,9 @@ async fn what_cannot_be_kept_ends_in_plain_words() {
     for (lines, last) in cases {
         let world = World::new();
         let (home, mut mind) = (world.home(), Voice::new(lines));
-        let end = done(&world, &Request { owner: Owner::Yes, ..said("Bunu hallet") }, &mut mind, &mut Passing::default()).await;
+        // parts and what waits for him become a job only when the book lasts; without it the sentence stays
+        let lasting = if lines.iter().any(|line| line.starts_with("part ") || line.starts_with("need ")) { Lasting::Lost } else { Lasting::Kept };
+        let end = done(&world, &Request { owner: Owner::Yes, lasting, ..said("Bunu hallet") }, &mut mind, &mut Passing::default()).await;
         assert!(end.is("failed", last) && end.seen.asked.is_empty() && end.lines("order") == 0, "{lines:?}: {end:?}");
         assert_eq!((world.facts(), world.presses(), mind.asked.len(), world.home() == home), (Vec::new(), 0, 1, true), "{lines:?}");
     }
@@ -473,7 +478,7 @@ async fn whoever_thinks_hears_how_it_was_called_for() {
     for (is_called, by_phrase, addition) in [(true, true, prompt::BY_PHRASE), (false, false, prompt::NOT_CALLED), (true, false, "Now: ")] {
         let world = World::new();
         let mut mind = Voice::new(&["fail \"\""]);
-        let wish = Wish { id: "a1", words: "Oraya bir bak", is_called, by_phrase, seen: None };
+        let wish = Wish { id: "a1", words: "Oraya bir bak", is_called, by_phrase, seen: None, answer: None };
         let end = done(&world, &Request { wish, ..said("") }, &mut mind, &mut Passing::default()).await;
         assert_eq!((end.kind.as_str(), end.text.as_str()), ("failed", ""));
         assert!(mind.asked[0].contains(addition));
@@ -483,7 +488,7 @@ async fn whoever_thinks_hears_how_it_was_called_for() {
     // nobody called for it, so it is thought about, and he is asked for what would be free otherwise
     let world = World::new();
     let mut mind = Voice::new(&["switch \"El Feneri\" on"]);
-    let wish = Wish { id: "a1", words: "Feneri aç", is_called: false, by_phrase: false, seen: None };
+    let wish = Wish { id: "a1", words: "Feneri aç", is_called: false, by_phrase: false, seen: None, answer: None };
     let end = done(&world, &Request { wish, mode: Mode::Full, owner: Owner::Yes, ..said("") }, &mut mind, &mut Passing::default()).await;
     assert!(end.seen.asked.len() == 1 && mind.asked.len() == 1 && world.is_on("El Feneri"), "{end:?}");
 }

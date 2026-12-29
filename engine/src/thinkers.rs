@@ -10,6 +10,7 @@ use freefall::brain::{self, Brain, BrainError, DOLLAR, Endpoint, Limits, Place, 
 use freefall::consent::{self, Judge};
 use freefall::core::prompt;
 use freefall::core::provider::{Provider, Secret, Trouble, explain_on_the_phone};
+use freefall::handover;
 use freefall::ports::Mind;
 use freefall::seal::Seal;
 use freefall::store::Spent;
@@ -265,6 +266,11 @@ impl Thinkers {
     /// Only Claude has shown that he can judge. Without a judge the owner is asked.
     pub fn judge(&self) -> Option<Judge<Watched>> {
         self.thinker.is_claude().then(|| Judge::giving_way_to_the_owner(self.watched(Brain::start(&self.thinker.with_claude(consent::JUDGE_MODEL), consent::JUDGE))))
+    }
+
+    /// Tells what he means by what he says while a job waits for him.
+    pub fn listener(&self) -> Watched {
+        self.watched(Brain::start(&self.thinker, handover::LISTENER))
     }
 
     /// Searches only through the provider of the same key.

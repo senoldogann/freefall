@@ -59,8 +59,8 @@ fn here_catalog() -> Catalog {
 async fn run_here_request<M: Mind>(
     world: &World,
     wish: &Wish<'_>,
-    mind: &mut M,
-    judge: Option<&mut Judge<M>>,
+    mind: M,
+    mut judge: Option<Judge<M>>,
     book: &mut dyn Keep,
     orders_done: Arc<Mutex<Vec<String>>>,
     error_after_fact: Option<&'static str>,
@@ -114,11 +114,13 @@ async fn run_here_request<M: Mind>(
         }
         inquiries
     });
+    let mut first = Some(mind);
+    let mut maker = || first.take();
     let last = here_carry_out(
         wish,
         Mode::Smart,
         &here_catalog(),
-        Minds { mind, judge, web: None },
+        Minds { mind: &mut maker, judge: judge.as_mut(), listener: None, web: None },
         Shelf { jobs: book, lasting: Lasting::Kept, planning: Planning::default() },
         Line { incoming: &mut incoming, outgoing: &tell },
         &clock,
@@ -145,17 +147,17 @@ async fn what_was_sent_before_the_thinking_failed_is_not_sent_again() {
     let world = World::new();
     let orders = Arc::new(Mutex::new(Vec::new()));
 
-    let mut mind1 = FailsOnSecondTurn { first: SEND_AND_LOOK, turns: 0, at: 0 };
-    let mut judge1 = Judge::new(FailsOnSecondTurn { first: &["asked"], turns: 0, at: 0 });
-    let wish1 = Wish { id: "a1", words: SENDING, is_called: true, by_phrase: false, seen: None };
-    let (last1, cards1) = run_here_request(&world, &wish1, &mut mind1, Some(&mut judge1), &mut book, orders.clone(), None).await;
+    let mind1 = FailsOnSecondTurn { first: SEND_AND_LOOK, turns: 0, at: 0 };
+    let judge1 = Judge::new(FailsOnSecondTurn { first: &["asked"], turns: 0, at: 0 });
+    let wish1 = Wish { id: "a1", words: SENDING, is_called: true, by_phrase: false, seen: None, answer: None };
+    let (last1, cards1) = run_here_request(&world, &wish1, mind1, Some(judge1), &mut book, orders.clone(), None).await;
     assert!(matches!(last1, ToApp::Failed { .. }), "first turn should fail after press: {last1:?}");
     assert_eq!(world.count(SENT), 1, "message was sent on first attempt");
 
-    let mut mind2 = Voice::new(SEND_AND_DONE);
-    let mut judge2 = Judge::new(Voice::new(&["asked"]));
-    let wish2 = Wish { id: "b2", words: SENDING, is_called: true, by_phrase: false, seen: None };
-    let (last2, cards2) = run_here_request(&world, &wish2, &mut mind2, Some(&mut judge2), &mut book, orders.clone(), None).await;
+    let mind2 = Voice::new(SEND_AND_DONE);
+    let judge2 = Judge::new(Voice::new(&["asked"]));
+    let wish2 = Wish { id: "b2", words: SENDING, is_called: true, by_phrase: false, seen: None, answer: None };
+    let (last2, cards2) = run_here_request(&world, &wish2, mind2, Some(judge2), &mut book, orders.clone(), None).await;
     let _ = std::fs::remove_dir_all(&folder);
     assert!(
         cards2.iter().any(|c| c.yes == "Yine de yap") && world.count(SENT) == 1,
@@ -193,14 +195,14 @@ async fn another_request_does_not_make_the_book_forget_what_may_have_been_sent()
     });
     book.replace(vec![open]).expect("there");
 
-    let mut alarm_mind = Voice::new(&["alarm \"06:41\""]);
-    let wish_b = Wish { id: "b2", words: "Sabah yediye alarm kur", is_called: true, by_phrase: false, seen: None };
-    let _ = run_here_request(&world, &wish_b, &mut alarm_mind, None, &mut book, orders.clone(), None).await;
+    let alarm_mind = Voice::new(&["alarm \"06:41\""]);
+    let wish_b = Wish { id: "b2", words: "Sabah yediye alarm kur", is_called: true, by_phrase: false, seen: None, answer: None };
+    let _ = run_here_request(&world, &wish_b, alarm_mind, None, &mut book, orders.clone(), None).await;
 
-    let mut mind3 = Voice::new(SEND_AND_DONE);
-    let mut judge3 = Judge::new(Voice::new(&["asked"]));
-    let wish3 = Wish { id: "c3", words: SENDING, is_called: true, by_phrase: false, seen: None };
-    let (last3, cards3) = run_here_request(&world, &wish3, &mut mind3, Some(&mut judge3), &mut book, orders.clone(), None).await;
+    let mind3 = Voice::new(SEND_AND_DONE);
+    let judge3 = Judge::new(Voice::new(&["asked"]));
+    let wish3 = Wish { id: "c3", words: SENDING, is_called: true, by_phrase: false, seen: None, answer: None };
+    let (last3, cards3) = run_here_request(&world, &wish3, mind3, Some(judge3), &mut book, orders.clone(), None).await;
     let _ = std::fs::remove_dir_all(&folder);
     assert!(
         cards3.iter().any(|c| c.yes == "Yine de yap") && world.count(SENT) == 0,
@@ -231,8 +233,8 @@ title Tamam
     let mut mind = Voice::new(&["open \"Saat\"", "tap \"Şimdi Öde\""]);
     mind.then(&["tap \"Şimdi Öde\""]);
     mind.then(&["done \"Ödedim.\""]);
-    let wish = Wish { id: "a1", words: "Faturayı öde", is_called: true, by_phrase: false, seen: None };
-    let (last, cards) = run_here_request(&world, &wish, &mut mind, None, &mut book, orders, Some("odendi")).await;
+    let wish = Wish { id: "a1", words: "Faturayı öde", is_called: true, by_phrase: false, seen: None, answer: None };
+    let (last, cards) = run_here_request(&world, &wish, mind, None, &mut book, orders, Some("odendi")).await;
     assert_eq!(
         world.count("odendi"),
         1,

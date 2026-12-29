@@ -88,10 +88,6 @@ pub(super) fn put_aside(message: FromApp, put_off: &mut VecDeque<FromApp>, memor
     }
 }
 
-fn line(job: &Job, need: Option<Inquiry>) -> JobLine {
-    JobLine { id: job.id.clone(), request: job.words.clone(), steps: job.lines(), progress: job.progress(), need }
-}
-
 impl Service {
     /// Does what the owner wants and returns what to tell him. `None`: it takes several parts, or his own hand, and goes on
     /// as a job, which tells by itself.
@@ -316,8 +312,8 @@ impl Service {
         // out of reach a job stands still, and the app says so by itself
         let Some(app) = app.filter(|_| !self.is_afar) else { return };
         let job = match self.runner.open_call(&self.jobs) {
-            Some((job, card)) => Some(line(job, Some(card))),
-            None => self.jobs.all().iter().rfind(|job| !job.parts.is_empty() && !job.is_quiet()).map(|job| line(job, None)),
+            Some((job, card)) => Some(JobLine::of(job, Some(card))),
+            None => self.jobs.all().iter().rfind(|job| !job.parts.is_empty() && !job.is_quiet()).map(|job| JobLine::of(job, None)),
         };
         app.send(ToApp::Job { job });
     }
@@ -502,7 +498,7 @@ impl Crew for Shift<'_> {
 
     fn show(&mut self, job: &Job, card: Option<&Inquiry>) {
         if let Some(app) = &self.app {
-            app.send(ToApp::Job { job: Some(line(job, card.cloned())) });
+            app.send(ToApp::Job { job: Some(JobLine::of(job, card.cloned())) });
         }
     }
 

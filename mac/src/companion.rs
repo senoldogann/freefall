@@ -153,6 +153,8 @@ pub enum ToApp {
     /// Nobody waits for the answer to the question with this `Inquiry::id` any more, and what it was about was not done. An app from before
     /// 2026-12-28 passes over it and goes on showing the question.
     Expired { about: String },
+    /// The last word about a request that waits for the owner now (`JobLine::need`). It rests in the book, and his answer begins it again.
+    Rests,
     /// This Mac has heard that the phone works alone, and is out of it from now on (`Settings::works_alone`).
     /// `is_left_behind`: what it has learned did not come along, or not all of it.
     Leaving {
@@ -217,6 +219,12 @@ pub struct JobLine {
     pub progress: Option<String>,
     /// It goes on only when the owner says yes or has done what this says.
     pub need: Option<Inquiry>,
+}
+
+impl JobLine {
+    pub fn of(job: &job::Job, need: Option<Inquiry>) -> Self {
+        Self { id: job.id.clone(), request: job.words.clone(), steps: job.lines(), progress: job.progress(), need }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

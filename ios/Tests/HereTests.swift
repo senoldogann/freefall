@@ -271,11 +271,60 @@ struct HereTests {
         #expect(plan.task == "Hava durumunu söyle" && plan.when == "Her gün 08:00" && ends.last?.text == "Planladım.")
         #expect(PlanAlert.all(for: [plan]).alerts.map(\.repeats) == [true])
         // as if an old page stood there
-        let late = Errand(text: plan.task, isCalled: true, byPhrase: false, plan: .init(plan: plan.id, at: "2026-01-05T08:00:00"))
+        let late = Errand(text: plan.task, plan: .init(plan: plan.id, at: "2026-01-05T08:00:00"))
         #expect(await here.begin(late, mode: .smart) == .begun)
         try await wait(for: "its end") { here.request == nil }
         #expect(ends.last?.type == .failed && ends.last?.text?.contains("zamanı geçmiş") == true)
         #expect(here.unplan(plan.id) && here.plans()?.plans == [])
+    }
+
+    /// Until his turn comes, with a book of its own and a model that calls him first.
+    private func called(_ says: [String], _ work: (RehearsedModel) async throws -> Void) async throws {
+        let folder = URL.temporaryDirectory.appending(path: "rests-\(UUID().uuidString)"), here = assistant.here, place = here.place
+        let hands = Hands(), model = try RehearsedModel(says: [#"need login "İsteği bankanın uygulamasında onayla""#] + says, after: .zero)
+        defer { here.place = place; model.end() }
+        here.place = { BookPlace(folder: folder, key: Data(repeating: 7, count: 32)) }
+        try await with(hands, model: model.address()) {
+            assistant.rehearseAlone(Alone(isOn: true, hasMacHeard: true))
+            defer { assistant.rehearseAlone(.no) }
+            assistant.ask("Sitede bankamla giriş yap, sonra oranımı söyle")
+            try await wait(for: "his turn") { assistant.phase == .asking && here.request == nil }
+            #expect(assistant.inquiry?.content.contains("bankanın uygulamasında onayla") == true && assistant.job != nil, "\(String(describing: assistant.inquiry))")
+            try await work(model)
+        }
+    }
+
+    @Test("a job rests while he signs in, and goes on when he says that he has")
+    func rests() async throws {
+        try await called([#"done "Oranın %18,5.""#]) { model in
+            // the bank may take minutes, and nobody is asked meanwhile
+            try await Task.sleep(for: .seconds(1))
+            #expect(model.questions == 1 && assistant.phase == .asking)
+            assistant.answer(true)
+            try await wait(for: "an end") { !assistant.phase.isBusy }
+            #expect(assistant.phase == .landed && assistant.status == "Oranın %18,5." && assistant.job == nil, "\(assistant.phase) \(assistant.status)")
+        }
+        try await called([#"done "Oranın %18,5.""#]) { _ in
+            // spoken, because a question is open
+            assistant.turnToOwner()
+            assistant.follow(AsyncThrowingStream { words in
+                words.yield("Bitti")
+                words.finish()
+            }, for: .seconds(1))
+            try await wait(for: "an end") { !assistant.phase.isBusy }
+            #expect(assistant.phase == .landed && assistant.status == "Oranın %18,5." && assistant.job == nil, "\(assistant.phase) \(assistant.status)")
+        }
+    }
+
+    @Test("a job that rests ends when he does not want it any more")
+    func givenUp() async throws {
+        for giveUp in [{ $0.answer(false) }, { $0.stop() }] as [(Assistant) -> Void] {
+            try await called([#"done "Oranın %18,5.""#]) { model in
+                giveUp(assistant)
+                try await wait(for: "an end") { !assistant.phase.isBusy }
+                #expect(assistant.phase == .failed && assistant.job == nil && model.questions == 1, "\(assistant.phase) \(assistant.status)")
+            }
+        }
     }
 
     private static let lock = Errand(text: "Telefonu kilitle", isCalled: true, byPhrase: false)

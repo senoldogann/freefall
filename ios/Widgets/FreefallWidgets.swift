@@ -30,10 +30,11 @@ struct TalkControl: ControlWidget {
 struct FlightActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: FlightAttributes.self) { context in
-            LockCard(state: context.state) { StopButton() } answers: { Answers(inquiry: context.state.inquiry) }
-                .modifier(OnLockScreen(outfit: context.state.outfit))
+            let state = context.isStale ? context.state.unknown : context.state
+            LockCard(state: state) { StopButton() } answers: { Answers(inquiry: state.inquiry) }
+                .modifier(OnLockScreen(outfit: state.outfit))
         } dynamicIsland: { context in
-            let state = context.state
+            let state = context.isStale ? context.state.unknown : context.state
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) { IslandLeading(state: state).onIsland(wearing: state.outfit) }
                 DynamicIslandExpandedRegion(.center) { IslandCenter(state: state).onIsland(wearing: state.outfit) }

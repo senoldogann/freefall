@@ -73,6 +73,7 @@ final class Here {
         let rehearsed_model: String?
         let thinker: OwnMind.Wire?
         let plan: KeptPlans.Time?
+        let answer: Errand.Given?
     }
 
     /// Whether it does this. Unless it has begun, nothing was done.
@@ -103,7 +104,8 @@ final class Here {
             local_time: WireSettings.local(.now), rehearsed_model: rehearsedModel,
             // a made-up model answers for nothing, and then no key is touched
             thinker: rehearsedModel == nil ? thinker() : nil,
-            plan: errand.plan
+            plan: errand.plan,
+            answer: errand.answer
         )
         guard let head = (try? JSONEncoder().encode(wish)).map({ String(decoding: $0, as: UTF8.self) }), head.hasSuffix("}") else { return .beyondIt }
         openBook()
@@ -304,7 +306,7 @@ private nonisolated func tell(_ line: UnsafePointer<CChar>?, _ context: UnsafeMu
     let told = Unmanaged<Told>.fromOpaque(context), text = String(cString: line)
     told.takeUnretainedValue().lines.yield(text)
     // the last line of all
-    if ["done", "answer", "failed"].contains(where: { text.hasPrefix(#"{"type":"\#($0)""#) }) {
+    if ["done", "answer", "failed", "rests"].contains(where: { text.hasPrefix(#"{"type":"\#($0)""#) }) {
         told.takeUnretainedValue().lines.finish()
         told.release()
     }
