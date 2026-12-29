@@ -6,11 +6,13 @@
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::num::NonZeroU32;
 use std::panic::AssertUnwindSafe;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Instant;
 
 use freefall::alone::LocalPhone;
 use freefall::bridge::{BridgeOp, BridgeReply};
+use freefall::image::ImageError;
 use freefall::invitation::Invitation;
 use freefall::remote::{PortSource, RouteFailure};
 use base64::Engine as _;
@@ -34,10 +36,14 @@ enum Wish {
     Drop,
     /// What the Mac wants done.
     Work { op: Box<BridgeOp> },
-    /// Offers the phone to pair with itself, and is answered once the owner has agreed. A new one ends the one before.
-    Invite,
+    /// Offers the phone to pair with itself under this name, and is answered once the owner has agreed. A new one ends the one before.
+    Invite { name: String },
     /// Whether one is let in with a record: goes in as `Open` does and out again. What is open stays as it is.
     Try { port: u16, through: u32, port_source: PortSource },
+    /// Whether Apple's developer image is there.
+    Image,
+    /// Mounts the image that lies at `path`. Its ticket comes in the place of the record.
+    Mount { path: PathBuf },
 }
 
 #[derive(Debug, Serialize)]
@@ -52,6 +58,11 @@ enum Answer {
     /// `record`: what lets one in, in Base64.
     Accepted { record: String },
     LetIn,
+    /// `question`: what Apple is to be asked for a ticket with, in Base64, if the image is missing.
+    Image { question: Option<String> },
+    Mounted,
+    /// What lies there is not Apple's image.
+    Foreign,
     /// Swift takes these out as they stand here, so their order counts (`ios/Route/Holder.swift`).
     Worked { slow: String, failure: Option<RouteFailure>, reply: Box<BridgeReply> },
     Failed {
@@ -114,13 +125,13 @@ async fn work(mut asked: mpsc::UnboundedReceiver<Asked>) {
             waiting.push(caller);
             continue;
         }
-        if matches!(wish, Wish::Invite) {
+        if let Wish::Invite { name } = wish {
             let (end, ended) = oneshot::channel();
             _invited = Some(end);
             // he takes minutes for it, and nobody else has to wait meanwhile
             tokio::spawn(async move {
                 let answer = tokio::select! {
-                    answer = futures_util::FutureExt::catch_unwind(AssertUnwindSafe(invite())) => answer.unwrap_or_else(|_| failed("it broke", None)),
+                    answer = futures_util::FutureExt::catch_unwind(AssertUnwindSafe(invite(&name))) => answer.unwrap_or_else(|_| failed("it broke", None)),
                     _ = ended => failed("begun anew", None),
                 };
                 caller.tell(&answer);
@@ -141,8 +152,8 @@ async fn gone(held: Option<&LocalPhone>) -> String {
     }
 }
 
-async fn invite() -> Answer {
-    let accepted = match Invitation::open().await {
+async fn invite(name: &str) -> Answer {
+    let accepted = match Invitation::open(name).await {
         Ok(invitation) => invitation.accepted().await,
         Err(error) => Err(error),
     };
@@ -150,6 +161,13 @@ async fn invite() -> Answer {
         Ok(record) => Answer::Accepted { record: base64::engine::general_purpose::STANDARD.encode(record) },
         Err(error) => failed(error, None),
     }
+}
+
+/// iOS ends a tunnel that takes more than 50 MB, and what is mapped does not count.
+fn mapped(path: &Path) -> std::io::Result<memmap2::Mmap> {
+    let file = std::fs::File::open(path)?;
+    // SAFETY: the file is our own, in the folder of the tunnel, and nobody writes to it once it has been fetched (`ios/Route/DeveloperImage.swift`).
+    unsafe { memmap2::Mmap::map(&file) }
 }
 
 fn failed(why: impl ToString, held: Option<&LocalPhone>) -> Answer {
@@ -187,11 +205,23 @@ async fn fulfil(wish: Wish, record: &[u8], held: &mut Option<LocalPhone>) -> Ans
     }
     let Some(phone) = held.as_mut() else { return failed("nobody has gone in yet", None) };
     match wish {
-        Wish::Open { .. } | Wish::Drop | Wish::Gone | Wish::Invite | Wish::Try { .. } => failed("answered above", Some(phone)),
+        Wish::Open { .. } | Wish::Drop | Wish::Gone | Wish::Invite { .. } | Wish::Try { .. } => failed("answered above", Some(phone)),
         Wish::Ask => {
             let answers = phone.answers().await;
             Answer::State { is_open: phone.is_open(), answers, ms: ms() }
         }
+        Wish::Image => match phone.missing_image().await {
+            Ok(question) => Answer::Image { question: question.map(|question| base64::engine::general_purpose::STANDARD.encode(question)) },
+            Err(error) => failed(error, Some(phone)),
+        },
+        Wish::Mount { path } => match mapped(&path) {
+            Ok(disk) => match phone.mount(&disk, record).await {
+                Ok(()) => Answer::Mounted,
+                Err(ImageError::Foreign) => Answer::Foreign,
+                Err(error) => failed(error, Some(phone)),
+            },
+            Err(error) => failed(format!("the image cannot be read: {}", error.kind()), Some(phone)),
+        },
         Wish::Rest => match phone.rest() {
             Ok(()) => Answer::Resting,
             Err(error) => failed(error, Some(phone)),
@@ -251,15 +281,15 @@ mod tests {
 
     #[test]
     fn an_invitation_ends_when_another_begins_and_keeps_nobody_waiting() {
-        let first = begin(r#"{"do":"invite"}"#);
-        let _second = begin(r#"{"do":"invite"}"#);
+        let first = begin(r#"{"do":"invite","name":"Freefall 1000"}"#);
+        let _second = begin(r#"{"do":"invite","name":"Freefall 1001"}"#);
         assert!(first.recv_timeout(std::time::Duration::from_secs(10)).expect("an answer").contains("begun anew"));
         assert_eq!(ask(r#"{"do":"ask"}"#)["kind"], "failed");
     }
 
     #[test]
     fn everybody_is_answered_also_without_a_way() {
-        for wish in ["nonsense", r#"{"do":"fly"}"#, r#"{"do":"ask"}"#, r#"{"do":"rest"}"#, r#"{"do":"work","op":{"op":"press_return"}}"#] {
+        for wish in ["nonsense", r#"{"do":"fly"}"#, r#"{"do":"ask"}"#, r#"{"do":"rest"}"#, r#"{"do":"image"}"#, r#"{"do":"mount","path":"/nowhere"}"#, r#"{"do":"work","op":{"op":"press_return"}}"#] {
             let answer = ask(wish);
             assert_eq!((answer["kind"].as_str(), answer["is_open"].as_bool()), (Some("failed"), Some(false)), "{wish}: {answer}");
         }

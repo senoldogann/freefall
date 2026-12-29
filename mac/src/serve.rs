@@ -4,9 +4,11 @@ mod afar;
 mod ahead;
 mod appointment;
 mod asleep;
+mod farewell;
 mod heed;
 mod known;
 mod membership;
+pub(crate) mod question;
 mod remember;
 mod shift;
 mod talk;
@@ -37,8 +39,10 @@ use crate::core::account::SignIn;
 use crate::core::catalog::Catalog;
 use crate::core::schedule::{self};
 use crate::core::screen::Screen;
+use crate::core::settings::Settings;
 use crate::core::words::fold;
 use crate::handover::Verdict;
+use crate::here::speaking;
 use crate::jobs::{Runner, Trail};
 use crate::keeper::Keeper;
 use crate::phone::{self, Phone, PhoneError};
@@ -47,8 +51,9 @@ use crate::store::{self, Apps, Choices, Debts, Habits, Jobs, Layouts, Plans, Sto
 use crate::way::{self, Kind, Route, Way};
 use ahead::Ahead;
 use asleep::reach;
+use farewell::{Farewell, Joining};
 use heed::within;
-use known::{Known, Lesson};
+use known::Lesson;
 use membership::{SignIns, watch_sign_in};
 use talk::{Conversation, Guess, judge};
 use work::{Begun, Unproven, Wish};
@@ -92,6 +97,7 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
     let brains = Brains::load()?;
     let thinker = brains.thinker();
     let apps = Apps::load(&seal)?;
+    let choices = Choices::load()?;
     let mut service = Service {
         udid: udid.to_owned(),
         way: Way::new(udid, store::anywhere(udid)?),
@@ -109,7 +115,11 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
         rehearsals: control::listen()?,
         habits: Habits::load(&seal)?,
         keeper: Keeper::load(&seal, thinker)?,
-        choices: Choices::load()?,
+        wanted: Wanted::by(&choices.now()),
+        breaks: 0,
+        is_letting_go: false,
+        joining: Joining::default(),
+        choices,
         lessons: mpsc::unbounded_channel(),
         last_habit: None,
         unproven: None,
@@ -143,6 +153,10 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
     let mut was_missing = false;
     let mut brought_back: Option<Instant> = None;
     loop {
+        if service.wanted == Wanted::No && service.called.is_none() {
+            open = None;
+            service.stay_out().await?;
+        }
         let started = Instant::now();
         // it may ring or call while it is searched for
         service.hang_bell().await;
@@ -185,6 +199,7 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
                         service.is_called_in_vain = service.called.is_none();
                         continue;
                     }
+                    Ok(End::SentAway) => continue,
                     Ok(End::AtRest) => {
                         service.rest(&route).await?;
                         continue;
@@ -240,6 +255,31 @@ fn now() -> DateTime {
     Zoned::now().datetime()
 }
 
+/// Whether the owner wants a Mac at all, as his app said last (`Settings::works_alone`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Wanted {
+    Yes,
+    No,
+    /// It was no, and the app has called since and not said yet why. Until it has nobody goes into the phone.
+    Unsaid,
+}
+
+impl Wanted {
+    fn by(settings: &Settings) -> Self {
+        if settings.works_alone { Self::No } else { Self::Yes }
+    }
+
+    /// The app is on the line.
+    fn called(self) -> Self {
+        if self == Self::No { Self::Unsaid } else { self }
+    }
+
+    /// It has gone again.
+    fn hung_up(self) -> Self {
+        if self == Self::Unsaid { Self::No } else { self }
+    }
+}
+
 struct Service {
     udid: String,
     way: Way,
@@ -267,6 +307,13 @@ struct Service {
     /// What is known about the owner.
     keeper: Keeper,
     choices: Choices,
+    wanted: Wanted,
+    /// How often in a row the line ended while what was learned was handed over (`farewell`).
+    breaks: u32,
+    /// The app was told on this line to let go of everything and has not answered yet.
+    is_letting_go: bool,
+    /// What is joined with the phone beside the work, because something was forgotten here.
+    joining: Joining,
     /// Habits come in from here when they are ready; nobody waits for them.
     lessons: (mpsc::UnboundedSender<Lesson>, mpsc::UnboundedReceiver<Lesson>),
     /// The habit that was used or learned last, in case it was the wrong one.
@@ -329,6 +376,8 @@ enum End {
     Outside,
     /// Nobody needs it.
     AtRest,
+    /// Its owner wants no Mac.
+    SentAway,
 }
 
 impl Service {
@@ -349,6 +398,8 @@ impl Service {
         } else {
             phone.look_who_is_in_front(&front, Instant::now());
         }
+        // later only changes are written, and whoever wants to try something has to know whether the phone is in use
+        info!(is_locked = locked.is_some(), "lock at the start");
         if let Some(words) = self.rehearsed.take() {
             phone.open(APP, Some(&self.rehearsal(&words))).await?;
         }
@@ -364,6 +415,18 @@ impl Service {
         let mut ticks = tokio::time::interval(TICK);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
+            if self.wanted == Wanted::No {
+                match self.take_leave(app.as_mut()).await? {
+                    Farewell::Said => return Ok(End::SentAway),
+                    Farewell::Unheard => {
+                        // the app opens its door again as soon as it notices, and is looked for as after a ring
+                        app = None;
+                        (self.wanted, self.rang) = (Wanted::Unsaid, Some(Instant::now()));
+                    }
+                    Farewell::Wanted => {}
+                }
+                continue;
+            }
             if came.is_none() {
                 came = self.put_off.pop_front().map(Some);
             }
@@ -541,7 +604,8 @@ impl Service {
                     }
                 }
                 // the app somebody talks about can open before the sentence is over
-                Some(Some(FromApp::Hearing { text })) => {
+                Some(Some(FromApp::Hearing { text, by_phrase })) => {
+                    self.talk.by_phrase = by_phrase;
                     last_word = Some(Instant::now());
                     hearing = Some((text.clone(), Instant::now()));
                     let known = self.known(&text, &catalog, self.talk.just_now());
@@ -551,12 +615,8 @@ impl Service {
                             app.send(ToApp::Known { text: text.clone() });
                         }
                     }
-                    let is_deed = known.as_ref().is_some_and(Known::needs_no_page);
-                    // on a page of this name in the settings, or on what he looks at
-                    let has_use_for_page = !is_deed || known.as_ref().is_some_and(Known::is_page);
-                    if !is_deed
-                        && let Some(named) = catalog.mentioned(&text)
-                        && opened_early.as_ref() != Some(&named.bundle_id)
+                    let lines = known.as_ref().map(|known| known.lines.as_slice());
+                    if let Some(named) = speaking::to_open(&text, lines, opened_early.as_deref(), &catalog)
                         // he may only be telling what he is waiting for at his page
                         && !self.runner.is_undisturbed(&self.jobs, now())
                         && !phone.is_locked().await?
@@ -566,11 +626,12 @@ impl Service {
                         ahead.finish().await;
                         phone.open(&named.bundle_id, None).await?;
                         self.keeper.opened(&named.bundle_id);
-                    } else if opened_early.is_none() && has_use_for_page && !phone.is_locked().await? {
+                    } else if opened_early.is_none() && speaking::has_use_for_page(lines) && !phone.is_locked().await? {
                         ahead.look(|last| phone.look_ahead(last));
                     }
                 }
-                Some(Some(FromApp::Task { id, text, is_called })) => {
+                Some(Some(FromApp::Task { id, text, is_called, by_phrase })) => {
+                    self.talk.by_phrase = by_phrase;
                     if let Some(last_word) = last_word.take() {
                         info!(quiet_ms = last_word.elapsed().as_millis(), "sentence complete");
                     }
@@ -602,6 +663,9 @@ impl Service {
                         return Ok(End::Gone);
                     }
                     self.look_at_limit();
+                    if self.is_unwanted(app.as_ref()) {
+                        self.wanted = Wanted::No;
+                    }
                     if app.is_none() && self.rang.is_some_and(|at| at.elapsed() < TIME_TO_FIND) {
                         app = self.find_app(&mut phone).await?;
                         // it may have ended a rest with a call that nobody has answered, and does not call twice
@@ -625,7 +689,10 @@ impl Service {
                     if !is_speaking && hearing.is_none() && guess.is_none() && locked.is_none() && came_in.elapsed() > appointment::BEFORE_OWED && !self.has_work(app.is_some()) {
                         self.tell_owed(app.as_ref())?;
                     }
-                    while let Some(plan) = schedule::due(self.plans.all(), now()).filter(|_| locked.is_some() || !self.runner.is_undisturbed(&self.jobs, now())) {
+                    if !is_speaking && hearing.is_none() && guess.is_none() {
+                        self.join_beside(app.as_ref())?;
+                    }
+                    while let Some(plan) = schedule::due(self.plans.all(), now()).filter(|_| !self.choices.now().works_alone && (locked.is_some() || !self.runner.is_undisturbed(&self.jobs, now()))) {
                         self.debts.owe(&plan, now())?;
                         self.plans.begin(plan.id, now())?;
                         self.show_plans(app.as_ref());

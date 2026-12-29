@@ -14,7 +14,7 @@ struct MemoryTests {
         ("izmir’de", ["3"]), ("aralık", ["1", "2"]), ("sütlü müzik", []),
     ])
     func found(search: String, ids: [String]) {
-        #expect(MemoryState(isMacThere: true, entries: entries, search: search).found.map(\.id) == ids)
+        #expect(MemoryState(isMacThere: true, isAlone: false, entries: entries, search: search).found.map(\.id) == ids)
     }
 
     @Test("what differs every time is said in words where that is certain", arguments: [
@@ -28,7 +28,7 @@ struct MemoryTests {
     @Test("a chosen voice that is gone is told")
     func gone() {
         let ela = VoiceEntry(id: "ela", name: "Ela", character: ""), yelda = VoiceEntry(id: "yelda", name: "Yelda", character: "")
-        let state = { VoiceState(isLoud: true, voices: [yelda], chosen: $0, speaking: nil, isBusy: false) }
+        let state = { VoiceState(isLoud: true, listensOn: true, hearsPhrase: true, voices: [yelda], chosen: $0, speaking: nil, isBusy: false) }
         #expect(state(yelda).problem == nil)
         #expect(state(ela).problem?.contains("Ela") == true)
     }

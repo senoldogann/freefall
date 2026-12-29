@@ -2,7 +2,8 @@
 
 A voice agent for one iPhone. `ios/` is the app (SwiftUI, Swift 6), `mac/` the service that reaches the phone and thinks with
 Claude (Rust), `ios/Reflex/` the parser that understands plain Turkish requests without a model, `ios/Looks/` everything the
-app, the Dynamic Island and the lock screen look like, `voice/` the voice that speaks on the phone.
+app, the Dynamic Island and the lock screen look like, `voice/` the voice that speaks on the phone, and `engine/` that voice and the agent as one
+library for the app.
 
 ## The rule for every message
 

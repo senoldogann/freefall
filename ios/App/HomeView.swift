@@ -27,8 +27,8 @@ struct HomeView: View {
             Group {
                 switch sheet {
                 case .settings: SettingsView(assistant: assistant)
-                case .history: PastSheet(assistant: assistant)
-                case .memory: MemorySheet(memory: assistant.memory, isMacThere: assistant.isMacThere)
+                case .history: PageSheet { close in PastPage(assistant: assistant, close: close) }
+                case .memory: PageSheet { _ in MemoryView(memory: assistant.memory, isMacThere: assistant.isMacThere) }
                 }
             }
             .modifier(Dressed())
@@ -71,7 +71,10 @@ struct HomeView: View {
     private func notices(at date: Date) -> [Notice] {
         var notices: [Notice] = []
         if !assistant.phase.isBusy {
-            if !assistant.isMacThere { notices.append(.noMac) } else if !assistant.isScreenInReach { notices.append(.afar) }
+            if assistant.alone.isOn {
+                // no Mac is missed, but its own hands may be
+                if !assistant.ownWay.isReady { notices.append(.warning("Ekrana ulaşamıyorum. Ayarlar'da “Dışarıda”, sonra “Mac olmadan kur” sayfasına bak.")) }
+            } else if !assistant.isMacThere { notices.append(.noMac) } else if !assistant.isScreenInReach { notices.append(.afar) }
             notices += assistant.notices.map(Notice.warning)
         }
         let trust = assistant.trust.current(at: date)
@@ -111,5 +114,3 @@ struct HomeView: View {
         findMissing()
     }
 }
-
-#Preview { HomeView(assistant: .shared, sheet: .constant(nil)) }

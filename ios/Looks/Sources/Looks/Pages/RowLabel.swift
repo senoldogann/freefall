@@ -96,8 +96,10 @@ public struct RowFace: View {
     private func above(_ value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             title
+            // what can be done comes after all that there is to read
+            if label.tone == .action { detail }
             stated { PageText(value, manner) }
-            detail
+            if label.tone != .action { detail }
         }
     }
 

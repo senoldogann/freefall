@@ -8,5 +8,11 @@ struct FreefallShortcuts: AppShortcutsProvider {
             shortTitle: "Freefall'a söyle",
             systemImageName: "arrow.down.circle"
         )
+        AppShortcut(
+            intent: CallIntent(),
+            phrases: ["\(.applicationName) seslen", "\(.applicationName) beni duy"],
+            shortTitle: "Freefall'a seslen",
+            systemImageName: "waveform.circle"
+        )
     }
 }

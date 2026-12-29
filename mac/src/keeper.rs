@@ -10,21 +10,31 @@ use tokio::sync::mpsc;
 use tracing::{info, warn};
 
 use crate::agent::{Outcome, Report};
+use crate::along::{Load, Package};
 use crate::brain::Thinker;
 use crate::core::atlas::{self, Atlas, Said};
 use crate::core::catalog::Catalog;
 use crate::core::fact::{self, Fact, Memory, New, Traces};
 use crate::core::forget::{self, Command};
 use crate::core::habit;
+use crate::core::precedent;
 use crate::core::page::{self, Correction, Forgotten, Page, Thing};
 use crate::core::usage::{self, Diary, Own};
 use crate::front::Shown;
 use crate::memory::{self, Lesson, Turn};
 use crate::seal::Seal;
-use crate::store::{self, Facts, Habits, Maps, StoreError, Usage};
+use crate::store::{self, Copies, Facts, Habits, Maps, StoreError, Usage};
 
 /// A conversation is over after this long.
 const SILENCE: Duration = Duration::from_secs(180);
+
+#[derive(Debug, thiserror::Error)]
+pub enum PackError {
+    #[error(transparent)]
+    Store(#[from] StoreError),
+    #[error("it cannot be written as JSON")]
+    Form,
+}
 
 /// What somebody found who was sent to look something through.
 #[derive(Debug)]
@@ -39,8 +49,12 @@ pub enum Found {
 pub struct Keeper {
     facts: Facts,
     usage: Usage,
+    /// What lies on the phone of all this.
+    pub copies: Copies,
     /// What his apps look like, for whoever has to find a way through them.
     pub maps: Maps,
+    /// How long requests of his were done, for whoever thinks about one like it.
+    pub ways: Habits,
     /// The apps on the phone at hand, to know what each is called.
     catalog: Catalog,
     /// The conversation at hand. It is never written down.
@@ -71,9 +85,11 @@ impl Keeper {
 
     fn at(folder: &Path, seal: &Seal, thinker: Thinker) -> Result<Self, StoreError> {
         Ok(Self {
-            facts: Facts::at(folder, seal)?,
+            facts: Facts::load_from(folder, seal)?,
             usage: Usage::at(folder, seal)?,
-            maps: Maps::at(folder, seal)?,
+            ways: Habits::ways(folder, seal)?,
+            copies: Copies::at(folder, seal)?,
+            maps: Maps::load_from(folder, seal)?,
             catalog: Catalog::default(),
             talk: Vec::new(),
             looked_through: 0,
@@ -122,8 +138,15 @@ impl Keeper {
         self.told = std::mem::take(&mut self.told_before);
     }
 
+    /// All that is known here, for a phone that works alone from now on.
+    pub fn pack(&mut self, habits: &Habits, today: Date) -> Result<Load, PackError> {
+        let origin = self.copies.hand_over()?;
+        let package = Package::new(origin, today, habits.all(), self.facts.now(), self.ways.all(), self.maps.now()).map_err(|_| PackError::Form)?;
+        Load::new(&package).map_err(|_| PackError::Form)
+    }
+
     pub fn page(&self, habits: &Habits, today: Date) -> Page {
-        page::page(self.facts.now(), habits.all(), self.maps.now(), self.usage.now(), &self.catalog, today)
+        page::page(self.facts.now(), habits.all(), self.ways.all(), self.maps.now(), self.usage.now(), &self.catalog, today)
     }
 
     // Learning
@@ -183,6 +206,9 @@ impl Keeper {
         let is_learned = |new: &&New| self.facts.now().facts.iter().any(|fact| self.fresh.contains(&fact.id) && fact::is_one_sentence(&fact.quote, &new.quote));
         let lesson = Lesson { new: lesson.new.iter().filter(|new| !is_learned(new)).cloned().collect(), ..lesson.clone() };
         let memory = memory::after(self.facts.now(), &lesson, today);
+        if !lesson.unwanted.is_empty() {
+            self.copies.owe_joining()?;
+        }
         self.fresh.extend(memory.facts.iter().map(|fact| fact.id).filter(|id| *id > before));
         self.change(memory, habits, today)?;
         Ok((!lesson.unwanted.is_empty()).then_some(forgotten))
@@ -213,6 +239,7 @@ impl Keeper {
         let maps = unmarked(self.maps.now(), &lost, &texts);
         habits.keep(memory.facts.iter().filter(is_new).fold(left, |habits, new| habit::up_to_date(&habits, new)))?;
         self.maps.forget_if_changed(maps)?;
+        self.ways.keep(precedent::without(self.ways.all(), &lost))?;
         self.facts.change(memory)
     }
 
@@ -236,6 +263,7 @@ impl Keeper {
         let over = fact::traces(&fact::expired(&self.facts.now().facts, last, today));
         habits.keep(habit::untouched(habits.all(), &over))?;
         self.maps.forget_if_changed(unmarked(self.maps.now(), &over, &[]))?;
+        self.ways.keep(precedent::recent(&precedent::without(self.ways.all(), &over), today))?;
         self.usage.change(Diary { counted: Some(today), ..usage::tidied(self.usage.now(), today) })?;
         self.recount(today)?;
         Ok(true)
@@ -316,6 +344,9 @@ impl Keeper {
     /// Does what he wants on the page. Returns what is forgotten if somebody may have heard of it, which nobody has of
     /// habits and of the apps he uses.
     pub fn correct(&mut self, correction: &Correction, habits: &mut Habits, today: Date) -> Result<Option<Forgotten>, StoreError> {
+        if matches!(correction, Correction::Forget { .. }) {
+            self.copies.owe_joining()?;
+        }
         let thing = match correction {
             Correction::ForgetEverything => return self.forget_everything(habits, today).map(Some),
             Correction::Forget { id } | Correction::Change { id, .. } | Correction::Lock { id, .. } => Thing::read(id),
@@ -325,6 +356,12 @@ impl Keeper {
             (Correction::Forget { .. }, Some(Thing::Habit(pattern))) => {
                 habits.forget(&pattern)?;
                 Ok(None)
+            }
+            // whoever thinks may have heard it in this conversation
+            (Correction::Forget { .. }, Some(Thing::Way(said))) => {
+                self.ways.forget(&said)?;
+                self.drop_talk();
+                Ok(Some(Forgotten { words: vec![said], is_everything: false }))
             }
             (Correction::Forget { .. }, Some(Thing::Map(app))) => {
                 self.maps.forget(atlas::forgotten(self.maps.now(), &app))?;
@@ -353,6 +390,7 @@ impl Keeper {
         if text.is_empty() || fact::is_secret(text, fact.slot.as_deref()) {
             return Ok(None);
         }
+        self.copies.owe_joining()?;
         self.change(fact::changed(self.facts.now(), id, text, today), habits, today)?;
         // the conversation at hand may still say the old thing
         self.drop_talk();
@@ -377,6 +415,7 @@ impl Keeper {
 
     /// Forgets these facts and the conversation at hand.
     pub fn forget(&mut self, ids: &[u32], habits: &mut Habits, today: Date) -> Result<Forgotten, StoreError> {
+        self.copies.owe_joining()?;
         let mut forgotten = self.words_of(ids, today);
         if ids.is_empty()
             && let Some(Turn { said, written, .. }) = self.talk.last()
@@ -385,6 +424,7 @@ impl Keeper {
             self.maps.forget(atlas::without(self.maps.now(), &Said::new(&texts)))?;
             // nothing was learned from it yet, but the phone has written down what he said, and so has a habit of just that
             forgotten.words.push(said.clone());
+            self.ways.forget(said)?;
             if let Some((pattern, _)) = habit::recall(habits.all(), said, &[]).filter(|(pattern, _)| !pattern.contains('*')) {
                 let origin = habit::origin(habits.all(), &pattern).to_owned();
                 habits.forget(&origin)?;
@@ -396,10 +436,12 @@ impl Keeper {
     }
 
     pub fn forget_everything(&mut self, habits: &mut Habits, today: Date) -> Result<Forgotten, StoreError> {
+        self.copies.owe_everything()?;
         let ids: Vec<u32> = self.facts.now().facts.iter().map(|fact| fact.id).collect();
         self.facts.change(fact::forgotten(self.facts.now(), &ids, today))?;
         self.usage.change(Diary { counted: Some(today), ..Diary::default() })?;
         self.maps.forget(Atlas::default())?;
+        self.ways.keep(Vec::new())?;
         habits.keep(Vec::new())?;
         self.drop_talk();
         Ok(Forgotten { words: Vec::new(), is_everything: true })
@@ -416,7 +458,7 @@ impl Keeper {
 }
 
 /// The maps without what is called like something that is not known any more.
-fn unmarked(atlas: &Atlas, traces: &Traces, texts: &[&str]) -> Atlas {
+pub(crate) fn unmarked(atlas: &Atlas, traces: &Traces, texts: &[&str]) -> Atlas {
     let words: Vec<&str> = traces.names.iter().chain(&traces.things).map(String::as_str).chain(texts.iter().copied()).collect();
     atlas::without(atlas, &Said::new(&words))
 }
@@ -454,7 +496,7 @@ mod tests {
         let mut keeper = Keeper::at(&folder.0, &seal(), Thinker::plan("")).expect("empty");
         let app = |bundle_id: &str, name: &str| App { bundle_id: bundle_id.into(), name: name.into(), schemes: Vec::new() };
         keeper.meet(&Catalog::new(vec![app("com.spotify.client", "Spotify"), app("net.whatsapp.WhatsApp", "WhatsApp"), app("com.apple.Health", "Health"), app("fi.op.mobiili.universal", "OP")]));
-        let habits = Habits::at(&folder.0, &seal()).expect("empty");
+        let habits = Habits::load_from(&folder.0, &seal()).expect("empty");
         Home { folder, keeper, habits }
     }
 
@@ -488,6 +530,45 @@ mod tests {
         all
     }
 
+    /// What was forgotten here has to go from the phone as well, whenever that is on the line again, and after this Mac was started anew.
+    #[test]
+    fn what_was_forgotten_here_is_owed_until_the_phone_has_heard_it() {
+        let Home { folder, mut keeper, mut habits } = home();
+        let today = NOW.date();
+        let owed = || {
+            let copies = Keeper::at(&folder.0, &seal(), Thinker::plan("")).expect("opened").copies;
+            (copies.owes_joining(), copies.owes_everything())
+        };
+        habits.learn("müzik aç", vec!["open \"Spotify\"".into()], NOW).expect("written");
+        let forget = |id: &str| Correction::Forget { id: id.into() };
+        // nothing lies there
+        keeper.correct(&forget("habit:yok"), &mut habits, today).expect("written");
+        assert_eq!(owed(), (false, false));
+        // it may have arrived, although nobody heard that
+        keeper.pack(&habits, today).expect("packed");
+        let before = keeper.copies.forgotten();
+        keeper.correct(&forget("habit:müzik aç"), &mut habits, today).expect("written");
+        assert_eq!((habits.all().len(), owed(), keeper.copies.forgotten()), (0, (true, false), before + 1));
+        keeper.copies.joined().expect("written");
+        assert_eq!(owed(), (false, false));
+        // a joining does not take away what the phone has learned by itself
+        keeper.forget_everything(&mut habits, today).expect("written");
+        keeper.copies.joined().expect("written");
+        assert_eq!(owed(), (false, true));
+        keeper.copies.let_go().expect("written");
+        assert_eq!(owed(), (false, false));
+        // nothing is left there
+        keeper.forget(&[], &mut habits, today).expect("written");
+        assert_eq!(owed(), (false, false));
+    }
+
+    #[test]
+    fn everything_is_owed_also_by_a_mac_that_never_handed_anything_over() {
+        let Home { mut keeper, mut habits, .. } = home();
+        keeper.forget_everything(&mut habits, NOW.date()).expect("written");
+        assert!(keeper.copies.owes_everything());
+    }
+
     #[test]
     fn what_is_deleted_is_gone_from_the_disk_and_from_everybody() {
         let mut home = home();
@@ -513,7 +594,7 @@ mod tests {
         let mut home = home();
         let walk = |home: &mut Home, outcome: Outcome, app: &str| {
             let steps = atlas::tests::a_way_through(app);
-            home.keeper.walked(&Report { outcome, way: Vec::new(), page: String::new(), thoughts: 1, is_out_of_date: false, gap: None, steps, apps: None }, NOW.date());
+            home.keeper.walked(&Report { outcome, way: Vec::new(), page: String::new(), thoughts: 1, is_out_of_date: false, gap: None, steps, apps: None, sources: Vec::new() }, NOW.date());
             home.keeper.maps.write_down().expect("written");
         };
         let rows = |home: &Home| home.keeper.page(&home.habits, NOW.date()).rows.into_iter().map(|row| (row.id, row.text)).collect::<Vec<_>>();
@@ -539,7 +620,7 @@ mod tests {
         let walk = |home: &mut Home, app: &str| {
             for _ in 0..2 {
                 let steps = atlas::tests::a_way_past(app, "Destek grubu");
-                home.keeper.walked(&Report { outcome: Outcome::Done(String::new()), way: Vec::new(), page: String::new(), thoughts: 1, is_out_of_date: false, gap: None, steps, apps: None }, NOW.date());
+                home.keeper.walked(&Report { outcome: Outcome::Done(String::new()), way: Vec::new(), page: String::new(), thoughts: 1, is_out_of_date: false, gap: None, steps, apps: None, sources: Vec::new() }, NOW.date());
             }
             home.keeper.maps.write_down().expect("written");
         };
@@ -594,6 +675,37 @@ mod tests {
         again.new[0] = New { text: "Annen rehberde Fatma Hanım diye kayıtlı.".into(), slot: Some("mom".into()), ..again.new[0].clone() };
         home.keeper.learn(&Found::Lesson(again), &mut home.habits, NOW.date()).expect("written");
         assert_eq!(home.keeper.facts.now().facts.iter().map(|fact| fact.text.as_str()).collect::<Vec<_>>(), [MOTHER.0, MUSIC.0]);
+    }
+
+    #[tokio::test]
+    async fn a_way_goes_with_what_it_knows_of_and_with_his_word() {
+        let mut home = home();
+        let keep = |home: &mut Home| {
+            for (said, line) in [("Foodora'dan sütlü kahve söyle", "tap \"Kahve\""), ("Foodora'dan anneme çiçek söyle", "type \"Alıcı\" \"Fatma\""), ("Foodora'dan üç su söyle", "tap \"Su\"")] {
+                home.keeper.ways.learn(said, vec!["open \"Foodora\"".into(), line.into()], NOW).expect("written");
+            }
+        };
+        keep(&mut home);
+        home.keeper.learn(&lesson(&[MOTHER, ("Kahveyi sütlü içiyorsun.", "coffee", None)]), &mut home.habits, NOW.date()).expect("written");
+        keep(&mut home);
+        assert!(on_disk(&home).contains("çiçek"));
+        home.keeper.forget(&[1, 2], &mut home.habits, NOW.date()).expect("written");
+        assert!(!on_disk(&home).contains("çiçek") && !on_disk(&home).contains("sütlü"), "{}", on_disk(&home));
+        assert_eq!(home.keeper.ways.all().len(), 1);
+        // on the page, where he sees all of it
+        let row = home.keeper.page(&home.habits, NOW.date()).rows.into_iter().find(|row| row.id.starts_with("way:")).expect("a row");
+        assert!(row.text == "Foodora'dan üç su söyle" && row.reason.contains("Foodora › Su"), "{row:?}");
+        let forgotten = home.keeper.correct(&Correction::Forget { id: row.id }, &mut home.habits, NOW.date()).expect("written").unwrap_or_default();
+        assert_eq!(forgotten.words, ["Foodora'dan üç su söyle"]);
+        assert!(!on_disk(&home).contains("üç su"));
+        // "bunu unut", and everything
+        keep(&mut home);
+        home.keeper.hear(Turn { said: "Foodora'dan üç su söyle".into(), ..Turn::default() }, NOW.date());
+        home.keeper.forget(&[], &mut home.habits, NOW.date()).expect("written");
+        assert!(!on_disk(&home).contains("üç su") && on_disk(&home).contains("çiçek"));
+        home.keeper.correct(&Correction::ForgetEverything, &mut home.habits, NOW.date()).expect("written");
+        assert!(!on_disk(&home).contains("Foodora"));
+        assert!(Keeper::at(&home.folder.0, &seal(), Thinker::plan("")).expect("opened").ways.all().is_empty());
     }
 
     #[test]

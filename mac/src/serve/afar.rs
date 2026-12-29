@@ -15,16 +15,16 @@ use super::asleep::{go_over, reach};
 use super::heed::within;
 use super::talk::Guess;
 use super::work::{Begun, Wish};
-use super::{now, BETWEEN_SEARCHES, SENTENCE, ServeError, Service, TICK, may_repair, next, pause, repair, rest};
+use super::farewell::Farewell;
+use super::{now, BETWEEN_SEARCHES, SENTENCE, ServeError, Service, TICK, Wanted, may_repair, next, pause, repair, rest};
 use crate::afar::{GOES_ON_LATER, Reach};
 use crate::bridge::{BridgeDevice, BridgeOp, BridgeSender, Pump};
 use crate::companion::{Companion, FromApp, ToApp};
 use crate::core::catalog::Catalog;
-use crate::core::conceal;
-use crate::core::guard;
 use crate::core::schedule;
 use crate::core::screen::Screen;
 use crate::core::words::fold;
+use crate::here::speaking::{AGAIN, is_his};
 use crate::phone::{Phone, PhoneError};
 use crate::ports::Device;
 use crate::store;
@@ -46,11 +46,6 @@ struct Asked {
     is_called: bool,
     since: Instant,
 }
-
-/// A page that was read no longer ago than this is what he looks at while he speaks.
-const FRESH: Duration = Duration::from_millis(1500);
-/// While he goes on speaking it is read again after this long.
-const AGAIN: Duration = Duration::from_millis(900);
 
 /// The phone as its own tunnel reads it, for as long as the app is on the line.
 struct Within {
@@ -100,10 +95,9 @@ impl Within {
         tokio::spawn(async move { device.bring_back().await });
     }
 
-    /// The page, if it was read lately and is not our own. One he asks for a code on is read again, because codes were taken out of it.
+    /// The page, if it is still what he looks at.
     fn page(&mut self, words: &str) -> Option<Screen> {
-        let is_his = |(begun, page): &(Instant, Screen)| begun.elapsed() < FRESH && page.bundle_id != guard::OWN && !conceal::asks_for_code(words);
-        self.seen.take().filter(is_his).map(|(_, page)| page)
+        self.seen.take().filter(|(begun, page)| is_his(page, begun.elapsed(), words)).map(|(_, page)| page)
     }
 }
 
@@ -187,6 +181,7 @@ impl Service {
         self.way = way;
         self.way.moves(store::anywhere(&self.udid)?);
         self.is_afar = false;
+        self.wanted = self.wanted.hung_up();
         // whoever was told that there is no screen would go on believing it
         if self.talk.last_used.is_some() || guess.is_some() {
             self.talk.start_over();
@@ -215,6 +210,13 @@ impl Service {
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut was_unknown = self.way.is_unknown();
         loop {
+            if self.wanted == Wanted::No {
+                // whoever did not hear it calls again, or is looked for
+                if self.take_leave(app.as_mut()).await? != Farewell::Wanted {
+                    return Ok(None);
+                }
+                continue;
+            }
             if std::mem::replace(&mut was_unknown, self.way.is_unknown()) != was_unknown {
                 self.show_notices(app.as_ref());
             }
@@ -253,7 +255,7 @@ impl Service {
                     within_phone.seen = page;
                     continue;
                 }
-                phone = &mut search, if !is_ready || is_idle => return Ok(Some(phone)),
+                phone = &mut search, if self.wanted == Wanted::Yes && (!is_ready || is_idle) => return Ok(Some(phone)),
                 () = pause(&hearing), if !is_reading => {
                     if let Some((words, _)) = hearing.take() {
                         let page = within_phone.page(&words);
@@ -287,6 +289,9 @@ impl Service {
                     if is_quiet && last_heard.elapsed() > BEFORE_OWED && !self.has_work(true) {
                         self.tell_owed(app.as_ref())?;
                     }
+                    if is_quiet {
+                        self.join_beside(app.as_ref())?;
+                    }
                     let is_watching = self.runner.is_watching(now());
                     if is_ready && is_quiet
                         && let Some(line) = app.as_mut()
@@ -296,7 +301,7 @@ impl Service {
                         if is_watching {
                             self.watch(reach.again(), &catalog, Some(line)).await?;
                         }
-                        while let Some(plan) = schedule::due(self.plans.all(), now()).filter(|_| !self.runner.is_undisturbed(&self.jobs, now())) {
+                        while let Some(plan) = schedule::due(self.plans.all(), now()).filter(|_| !self.choices.now().works_alone && !self.runner.is_undisturbed(&self.jobs, now())) {
                             self.debts.owe(&plan, now())?;
                             self.plans.begin(plan.id, now())?;
                             self.show_plans(Some(line));
@@ -381,7 +386,8 @@ impl Service {
                         store::keep_place(address, port)?;
                     }
                 }
-                Some(FromApp::Hearing { text }) => {
+                Some(FromApp::Hearing { text, by_phrase }) => {
+                    self.talk.by_phrase = by_phrase;
                     let is_known = self.known(&text, &self.catalog, self.talk.just_now()).is_some();
                     hearing = (!is_known).then(|| (text.clone(), Instant::now()));
                     within_phone.look();
@@ -389,7 +395,8 @@ impl Service {
                         app.send(ToApp::Known { text });
                     }
                 }
-                Some(FromApp::Task { id, text, is_called }) => {
+                Some(FromApp::Task { id, text, is_called, by_phrase }) => {
+                    self.talk.by_phrase = by_phrase;
                     (hearing, listening) = (None, None);
                     asked = Some(Asked { id, text, is_called, since: Instant::now() });
                 }

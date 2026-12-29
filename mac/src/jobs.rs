@@ -24,10 +24,20 @@ use crate::store::{Keep, StoreError};
 /// So many of those that are over are kept. An app asks again within seconds, or when somebody opens it the next time.
 const MOST_ENDED: usize = 20;
 
+/// So many hours the same words may be the same request once more.
+pub const ASKED_AGAIN_WITHIN: i64 = 1;
+
+/// The last step of a job that must not happen twice and may have happened.
+pub fn may_have_done(job: &Job) -> Option<&Entry> {
+    job.ledger.iter().rfind(|entry| entry.step.is_final && (entry.is_open() || entry.state == ledger::State::Confirmed))
+}
+
 /// Puts a job back after something happened to it. Of plain requests only the last one is worth keeping.
 pub fn save(jobs: &mut dyn Keep, job: Job) -> Result<(), StoreError> {
     let is_plain = |job: &Job| job.parts.is_empty() && job.end.is_none();
-    let is_kept = |other: &&Job| other.id == job.id || !(is_plain(other) && is_plain(&job));
+    // what a request that broke off may have done for good is known only from it, and he may ask for the same again
+    let may_be_asked_again = |other: &Job| may_have_done(other).is_some() && other.since >= job.since.saturating_sub(ASKED_AGAIN_WITHIN.hours());
+    let is_kept = |other: &&Job| other.id == job.id || !(is_plain(other) && is_plain(&job)) || may_be_asked_again(other);
     let mut all: Vec<Job> = jobs.all().iter().filter(is_kept).cloned().collect();
     match all.iter_mut().find(|other| other.id == job.id) {
         Some(place) if *place == job => return Ok(()),
@@ -55,6 +65,25 @@ pub fn remove(jobs: &mut dyn Keep, id: &str) -> Result<(), StoreError> {
 
 pub fn find<'a>(jobs: &'a dyn Keep, id: &str) -> Option<&'a Job> {
     jobs.all().iter().find(|job| job.id == id)
+}
+
+/// His answer to a card of this job, however long ago whoever showed it came to an end. False: nothing waits for that answer any more.
+pub fn answer(jobs: &mut dyn Keep, id: &str, about: &str, is_yes: bool, now: DateTime) -> Result<bool, StoreError> {
+    let Some(job) = find(jobs, id).cloned() else { return Ok(false) };
+    if about == job.renewal().id() {
+        return if is_yes { save(jobs, job.renewed(now)) } else { remove(jobs, id) }.map(|()| true);
+    }
+    let Some(number) = job.asked_in(about) else { return Ok(false) };
+    let answered = job.answered(number, is_yes);
+    save(jobs, if is_yes { answered.renewed(now) } else { answered }).map(|()| true)
+}
+
+/// He does not want it any more. What was done for good stays known for a while, or the same words would do it once more.
+pub fn give_up(jobs: &mut dyn Keep, id: &str) -> Result<(), StoreError> {
+    match find(jobs, id).filter(|job| may_have_done(job).is_some()).cloned() {
+        Some(job) => save(jobs, Job { parts: Vec::new(), ..job }),
+        None => remove(jobs, id),
+    }
 }
 
 /// The plan that began with the same words and is not done yet.
@@ -150,6 +179,14 @@ pub fn broken_again(jobs: &mut dyn Keep, id: &str, trail: &Trail) -> Result<(), 
     find(jobs, id).filter(|job| job.broke.is_some()).map(|job| job.broken_again(trail.told())).map_or(Ok(()), |job| save(jobs, job))
 }
 
+/// Whether a book inside the app of the phone is still there after iOS has ended the app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Lasting {
+    Kept,
+    /// Then nobody would know afterwards what was done, so nothing is done that must not happen twice.
+    Lost,
+}
+
 /// Where whoever does something on the phone writes down what cannot be undone, before he does it. A plain request has a
 /// book, too: if this Mac stops in the middle of it and the app asks again, it must not be done twice.
 pub struct Book<'a> {
@@ -159,6 +196,8 @@ pub struct Book<'a> {
     part: Option<usize>,
     /// Somebody only looks whether something is done, so nothing may be written.
     is_shut: bool,
+    /// The request is done inside the app of the phone (`crate::here`), where there are no plans and no jobs. `None` on this Mac.
+    here: Option<Lasting>,
     /// The step that is being taken.
     at_hand: Option<String>,
     /// The heading of the page that shows what is to be deleted, before it is opened.
@@ -180,12 +219,31 @@ type IntendedOrder = (String, Order, Option<ledger::State>);
 
 impl<'a> Book<'a> {
     pub fn new(jobs: &'a mut dyn Keep, id: &'a str, words: &'a str, part: Option<usize>) -> Self {
-        Self { jobs, id, words, part, is_shut: false, at_hand: None, listed_on: None, told: Vec::new(), held_back: None, before: Vec::new(), has_agreed: false, is_again: false }
+        Self { jobs, id, words, part, is_shut: false, here: None, at_hand: None, listed_on: None, told: Vec::new(), held_back: None, before: Vec::new(), has_agreed: false, is_again: false }
     }
 
     /// For somebody who only looks.
     pub fn shut(jobs: &'a mut dyn Keep, id: &'a str, words: &'a str, part: usize) -> Self {
         Self { is_shut: true, ..Self::new(jobs, id, words, Some(part)) }
+    }
+
+    /// For a request that is done inside the app of the phone.
+    pub fn here(jobs: &'a mut dyn Keep, id: &'a str, words: &'a str, lasting: Lasting) -> Self {
+        Self { here: Some(lasting), ..Self::new(jobs, id, words, None) }
+    }
+
+    /// A part of a job that the crew in the app does, or the proof that looks at what it did.
+    pub fn here_of(jobs: &'a mut dyn Keep, id: &'a str, words: &'a str, part: usize, lasting: Lasting, is_shut: bool) -> Self {
+        Self { is_shut, here: Some(lasting), ..Self::new(jobs, id, words, Some(part)) }
+    }
+
+    pub fn is_here(&self) -> bool {
+        self.here.is_some()
+    }
+
+    /// Whether nobody may know afterwards what is written down now.
+    pub fn may_be_lost(&self) -> bool {
+        self.here == Some(Lasting::Lost)
     }
 
     fn job(&self) -> Option<&Job> {
@@ -510,6 +568,8 @@ struct Watch {
 /// Does jobs. Between two parts it comes back, so that whoever calls it can listen to the owner.
 #[derive(Debug, Default)]
 pub struct Runner {
+    /// The job it does, and nothing of the others in the book. `None`: whichever is at hand.
+    only: Option<String>,
     waiting: Option<Call>,
     watch: Watch,
     /// How often in a row it could not go on, and until when it does not try again.
@@ -532,6 +592,10 @@ const WATCH: i64 = 10;
 const GLANCE: i64 = 10;
 
 impl Runner {
+    pub fn of(id: &str) -> Self {
+        Self { only: Some(id.to_owned()), ..Self::default() }
+    }
+
     /// The job that can go on, and what comes next in it. What the owner asked for last comes first. Nobody is at it, so
     /// whatever was running was broken off. How a job ended is told when somebody is there to hear it.
     fn at_hand(&self, jobs: &dyn Keep, app: &str, is_heard: bool, now: DateTime) -> Option<(Job, Next)> {
@@ -539,7 +603,7 @@ impl Runner {
             return None;
         }
         // what broke off goes on only while he can stop it: he may have done that while the line was gone
-        for job in jobs.all().iter().rev().filter(|job| !job.parts.is_empty() && (job.broke.is_none() || is_heard && !job.is_quiet())).map(Job::picked_up) {
+        for job in jobs.all().iter().rev().filter(|job| self.only.as_ref().is_none_or(|only| *only == job.id)).filter(|job| !job.parts.is_empty() && (job.broke.is_none() || is_heard && !job.is_quiet())).map(Job::picked_up) {
             let next = job.next(app, now);
             // the screen is his until he is done, or until there is something else to do in this job
             let has_page = |number: usize| job.gate(number).is_some_and(|gate| gate.need.is_by_hand());
@@ -634,15 +698,12 @@ impl Runner {
         Some((job, card))
     }
 
-    /// Whether he answered the card that is open, and not one before it with the same question. Where he does something himself, the rest of the
-    /// card says who goes on when he is done, and that may just have changed.
+    /// Whether he answered the card that is open, and not one before it with the same question.
     pub fn belongs_to_open(&self, jobs: &dyn Keep, about: &str) -> bool {
-        let Some((_, card)) = self.open_call(jobs) else { return false };
-        if self.open_gate(jobs).is_some() {
-            let mut lines = about.split('\n');
-            lines.next() == Some(card.question.as_str()) && lines.next() == Some(card.place.as_str())
-        } else {
-            about == card.id()
+        let Some((job, card)) = self.open_call(jobs) else { return false };
+        match self.waiting.as_ref().and_then(|call| job.gate(call.part?)) {
+            Some(gate) => gate.is_asked_in(about),
+            None => about == card.id(),
         }
     }
 

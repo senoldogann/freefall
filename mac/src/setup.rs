@@ -8,7 +8,7 @@ use plist::{Dictionary, Value};
 use idevice::IdeviceError;
 
 use crate::remote;
-use crate::store::{self, StoreError};
+use crate::store::{self, Choices, StoreError};
 use crate::way::{self, WayError};
 
 mod delivery;
@@ -70,6 +70,8 @@ pub async fn install(udid: &str) -> Result<(), SetupError> {
         write(&program, |program| std::fs::copy(&here, program).map(drop))?;
     }
     store::seal_up(&folder, &seal)?;
+    // whoever installs it wants this Mac to look for the phone, whatever an app that is gone may have said. One that is there says it again
+    Choices::load()?.want_the_mac()?;
     describe(&program, &home().join("Library/Logs/Freefall.log"), udid).to_file_xml(&agent)?;
     if !launchctl("bootstrap", &agent) {
         return Err(SetupError::Launch("bootstrap"));

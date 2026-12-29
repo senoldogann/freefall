@@ -26,13 +26,13 @@ use std::sync::LazyLock;
 use jiff::civil::DateTime;
 
 pub use apps::Which;
-pub use hands::at_hand;
+pub use hands::{at_hand, is_told_to_press};
 
 use crate::ax::AxError;
 use crate::core::action::{self, Action};
 use crate::core::catalog::Catalog;
 use crate::core::command::{Command, Place};
-use crate::core::fact::Name;
+use crate::core::fact::{self, Name};
 use crate::core::guard::Risk;
 use crate::core::habit::{self, Habit};
 use crate::core::words::fold;
@@ -199,6 +199,13 @@ pub fn known(said: &str, names: &[Name], catalog: &Catalog) -> Option<Vec<String
         let fits = habits.iter().filter_map(|habit| habit::recall(std::slice::from_ref(habit), &said, names)).filter(|(_, lines)| lines.iter().all(|line| is_certain(line, catalog)));
         fits.max_by_key(|(pattern, _)| habit::literal_words(pattern)).map(|(_, lines)| lines)
     })
+}
+
+/// The lines for a request that only wants an app open. That is no ability, because it comes to the front as he left it.
+pub fn opening(said: &str, names: &[Name], catalog: &Catalog) -> Option<Vec<String>> {
+    let name = habit::app_to_open(said)?;
+    let app = catalog.to_open(fact::meant(names, &name).unwrap_or(&name))?;
+    Some(vec![format!("open \"{}\"", app.name), format!("done \"{name} açık.\"")])
 }
 
 /// Whether nobody else can be meant: "Saati kapat" may be about an app or about an alarm.

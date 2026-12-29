@@ -1,14 +1,9 @@
 import Foundation
+import Looks
 
 /// How much the owner lets Freefall do without asking him. Only he changes it, here on the phone.
 struct Trust: Codable, Equatable {
-    enum Mode: String, Codable, CaseIterable, Identifiable {
-        case ask, smart, full
-
-        var id: Self { self }
-    }
-
-    var mode: Mode
+    var mode: TrustMode
     /// When full trust ends by itself. Nil: when the owner ends it.
     var until: Date?
     /// Whether a request said to the locked phone may open it. Nil, as before there was a choice, is no.
@@ -17,7 +12,7 @@ struct Trust: Codable, Equatable {
     static let usual = Trust(mode: .smart, until: nil, opensWhenAsked: false)
 
     /// The same with another mode.
-    func with(_ mode: Mode, until end: Date?) -> Trust { Trust(mode: mode, until: end, opensWhenAsked: opensWhenAsked) }
+    func with(_ mode: TrustMode, until end: Date?) -> Trust { Trust(mode: mode, until: end, opensWhenAsked: opensWhenAsked) }
 
     /// What counts right now: full trust that has run out is the usual one again.
     func current(at date: Date) -> Trust {
@@ -42,18 +37,27 @@ struct Trust: Codable, Equatable {
 
 /// As the Mac reads it: times are the clock on the wall.
 struct WireSettings: Encodable {
-    let mode: Trust.Mode
+    let mode: TrustMode
     let until: String?
     let opensWhenAsked: Bool
+    /// The Mac is to stay out of the phone (`Alone`).
+    let worksAlone: Bool
 
     private enum CodingKeys: String, CodingKey {
         case mode, until
         case opensWhenAsked = "opens_when_asked"
+        case worksAlone = "works_alone"
     }
 
-    init(_ trust: Trust) {
+    init(_ trust: Trust, worksAlone: Bool) {
+        self.worksAlone = worksAlone
         mode = trust.mode
         opensWhenAsked = trust.opensWhenAsked ?? false
-        until = trust.until?.formatted(.verbatim("\(year: .padded(4))-\(month: .twoDigits)-\(day: .twoDigits)T\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits):\(second: .twoDigits)", timeZone: .current, calendar: Calendar(identifier: .gregorian)))
+        until = trust.until.map(Self.local)
+    }
+
+    /// What the clock of this phone shows then.
+    static func local(_ date: Date) -> String {
+        date.formatted(.verbatim("\(year: .padded(4))-\(month: .twoDigits)-\(day: .twoDigits)T\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)):\(minute: .twoDigits):\(second: .twoDigits)", timeZone: .current, calendar: Calendar(identifier: .gregorian)))
     }
 }

@@ -9,14 +9,9 @@ struct OutsidePage: View {
     @State private var isAskingForLogin = false
     @State private var problem: String?
     @Environment(\.openURL) private var openURL
-    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
-        OutsideScreen(state: state, actions: OutsideActions(turnOn: turnOn, turnOff: turnOff, logIn: logIn))
-            .onChange(of: scenePhase) { _, phase in
-                guard phase == .active else { return }
-                ownWay.look()
-            }
+        OutsideScreen(state: state, actions: OutsideActions(turnOn: turnOn, turnOff: turnOff, logIn: logIn, workAlone: { $0 ? Assistant.shared.leaveMac() : Assistant.shared.takeMacBack() }))
             // ends with the page, so that no browser opens long after the owner has left it
             .task(id: isAskingForLogin) {
                 guard isAskingForLogin else { return }
@@ -26,7 +21,7 @@ struct OutsidePage: View {
     }
 
     private var state: OutsideState {
-        var state = ownWay.shown(isMacThere: Assistant.shared.isMacThere)
+        var state = ownWay.shown(isMacThere: Assistant.shared.isMacThere, alone: Assistant.shared.shownAlone, mind: Assistant.shared.mind.shown)
         if let change { state.power = change }
         if isAskingForLogin, state.network != .joined { state.network = .loginComing }
         state.problem = problem
@@ -73,8 +68,8 @@ struct OutsidePage: View {
 
 extension OwnWay {
     /// How it is doing, for the page "Dışarıda" and for the line about it on the page "Ayarlar".
-    func shown(isMacThere: Bool) -> OutsideState {
-        OutsideState(power: isOn ? .on : .off, offBecause: offBecause, door: door, network: network, isMacThere: isMacThere, hasOtherNetwork: hasOtherNetwork, problem: nil)
+    func shown(isMacThere: Bool, alone: OutsideState.Alone, mind: String?) -> OutsideState {
+        OutsideState(power: isOn ? .on : .off, offBecause: offBecause, door: door, isPairedWithItself: state.isPairedWithItself == true, network: network, isMacThere: isMacThere, hasOtherNetwork: hasOtherNetwork, alone: alone, mind: mind, problem: nil)
     }
 
     private var offBecause: OutsideState.OffReason {
@@ -87,13 +82,13 @@ extension OwnWay {
 
     private var door: OutsideState.Door {
         if state.hasWay { return .open }
-        if !state.isIntroduced { return .waitingForMac }
+        if !state.isIntroduced { return .notPaired }
         // on mobile data nobody tries, and what failed before says nothing about the one thing that helps there
         if state.isShutOut { return .shutOut }
         return routeProblem.map { .failed($0) } ?? .opening
     }
 
-    private var routeProblem: String? {
+    var routeProblem: String? {
         switch state.routeFailure?.stage {
         case nil: nil
         case .engine, .tunnelInterface:

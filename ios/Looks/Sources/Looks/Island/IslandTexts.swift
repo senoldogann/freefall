@@ -8,7 +8,8 @@ public struct IslandReport: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(state.phase.title).typeset(\.detail).foregroundStyle(.soft)
+            // "Hazır" says nothing beside what it has to say then
+            if state.phase != .idle || state.text.isEmpty { Text(state.phase.title).typeset(\.detail).foregroundStyle(.soft) }
             Text(state.text.isEmpty ? "Söyle, yapayım" : state.text)
                 .typeset(\.heading)
                 .lineLimit(3)

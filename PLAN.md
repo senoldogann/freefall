@@ -11,6 +11,10 @@ In this order since 2026-12-27, agreed with the owner. Nobody opens a pull reque
 On 2026-12-28 he made "no computer at all" the main goal: whatever is built from now on has to work without a Mac or bring that nearer. So line 6 comes right after line 2;
 line 3 is one day of his and runs beside it, and line 4 keeps its date, because the beta ends in January. Line 5 is mended as his use shows it.
 
+**Finish, since 2026-12-29 04:36 (the owner): "leave the overengineering and finish the project as fast as possible."** Until it is done only this, and nothing beside it: jobs of several parts (done), plans with their page (his yes
+is there), habits and facts on the phone, all of it installed and tried by him, then `next/2026-12-29` into `main` in one piece and the old pull requests closed. No more hunts for rare cases. Everything below that is not in this
+line waits until he asks for it.
+
 **First of all, since 2026-12-28 22:55 (the owner): the computer goes.** "The phone does everything faster, so take the computer away and let the agent think over an interface, with whatever
 provider we want." The phone's own hands are three to five times as fast as the Mac's from afar (a tap 0.55 against 2.1 s, the page after a step 0.34 against 1.6; few of the Mac's were counted) and about
 as fast as the Mac at home, and whoever has no Mac in between needs none that is awake. Everything below waits for it, but for faults in what he uses. In this order; each is done when it was seen on his phone with the Mac's service ended:
@@ -20,6 +24,12 @@ as fast as the Mac at home, and whoever has no Mac in between needs none that is
    2. A switch "Mac olmadan çalış". While it is on the Mac stays out of the phone altogether; off, everything is as today. No pairing is lost by it.
       Built the same day, #231, on the page "Dışarıda"; three reviewers found some twenty faults, mended in #233. Open: seen on the phone, the Mac leaving and coming back.
    3. What it does must last: the book (#221), jobs of several parts, then the ways of long requests, what it remembers, and what is planned for later. Until then the page says that these wait on the Mac, and "bunu unutma" is refused.
+      On 2026-12-29 his own request, a sign-in at a bank and then a number from the page behind it, ended with "say the steps one by one": jobs of several parts were missing. Built the same night: a job
+      that waits for him rests in the book and his "devam" begins it again, so nothing has to stay awake meanwhile. On the simulated phone with the real Claude 4 of 4 such sign-ins to the end, 13 to 15 s until
+      his turn and 3 to 4 s after it; what was learned on the Mac comes along when it leaves (tried on his phone). If iOS ends the app meanwhile, the card is there again when he opens it. 47 long
+      requests written by others went through the phone's own agent for the first time (`real_life_without_a_mac`): 42 right. Two of the five wrong ones lacked what was said just before; since then whoever did
+      the last request hears the next one, for three minutes, as on the Mac. Two more: a first try to send that fails at the server is not repeated and he is not asked, because whoever judges says that it was
+      done already; the exam of the Mac never had a judge, so it did not show there. To be mended, with his word, because it is about consent. Open: all of it on his phone; plans.
    4. The way in by itself after a restart and after an update: the tunnel, the pairing (#157, #207), Apple's image (#161). After a restart without any Wi-Fi iOS opens no
       new way on mobile data: he switches airplane mode on for some seconds, and is told so.
    5. Twenty requests of his own from the log, done with the Mac switched off, beside the same ones with it: how many right, how long, what they cost.
@@ -125,6 +135,8 @@ as fast as the Mac at home, and whoever has no Mac in between needs none that is
       that pairing instead of the Mac's, and brings the developer image. Proof: a request done with the Mac's pairing taken away. Then the same on a phone that never saw a Mac.
       The pairing is proved on the phone, 2026-12-28 (#157): "Pair with Freefall" stood in Settings at the first try, one tap, "Eşle" and the passcode, the way in open 0.07 to 0.15 s
       later with the phone's own record; with the Mac kept out (`tools/alone.sh`) four of four requests done, 0.5 to 3.2 s. The tunnel offers it, so nothing has to keep the app awake.
+      Built 2026-12-28, not tried on the phone yet: it brings Apple's developer image by itself (`mac/src/image.rs`, `ios/Route/DeveloperImage.swift`), on Wi-Fi only, 20 MB, with a
+      ticket that Apple makes out for this phone. Proof: the image taken off (`lab <UDID> no-image`), the Mac kept out, a request done, and the most memory the tunnel took, of 50 MB.
       The page in the app is built, with a number in the name, so that nobody taps somebody else's (#207), and the phone fetches the developer image itself (#161). Open: both on the phone;
       a phone that never saw a Mac.
    b. A build through TestFlight: does the review let it pass. Researched 2026-12-27: it is the only way that has been seen to work, one app of this kind is there

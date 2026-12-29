@@ -98,7 +98,7 @@ async fn the_real_claude_reads_long_pages_in_few_thoughts() {
         let mut claude = Brain::start(&Thinker::plan(SONNET), &prompt::SYSTEM);
         tokio::time::sleep(Duration::from_secs(3)).await;
         let task = Task {
-            request: said, words: said, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), before: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known: Vec::new(), limits: Limits { may_change: true, apps: None },
+            request: said, words: said, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), before: String::new(), way: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known: Vec::new(), limits: Limits { may_change: true, apps: None },
             consent: Consent { mode: Mode::Smart, judge: None, owner: None }, book: Book::new(&mut no_jobs, "a1", said, None), hands: None, web: None, stopped,
         };
         let start = Instant::now();

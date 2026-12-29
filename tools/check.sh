@@ -23,3 +23,4 @@ for case in "$@"; do
   for i in {1..16}; do tail -n +$((seen + 1)) $trace | grep -aqE "habit learned|nothing to learn|habit=true" && break; sleep 0.25; done; sleep 1.2
 done
 echo "$passed of $# right"
+[ $passed = $# ]

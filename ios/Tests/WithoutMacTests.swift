@@ -25,6 +25,22 @@ struct WithoutMacTests {
         try await Task.sleep(for: .seconds(12))
     }
 
+    @Test("half a sentence is not carried out when the recognizer fails in the middle of it")
+    func brokenOff() async throws {
+        struct Broken: Error {}
+        let before = assistant.past.count
+        defer { assistant.stop() }
+        assistant.turnToOwner()
+        // understood by itself, so it would be answered at once
+        assistant.follow(AsyncThrowingStream { words in
+            words.yield("saat kaç")
+            words.finish(throwing: Broken())
+        }, for: .seconds(8))
+        try await wait(for: "an end") { assistant.phase != .listening }
+        #expect(assistant.phase == .failed && assistant.status == "Sözlerini alamadım, yarıda kaldı. Bir daha söyler misin?")
+        #expect(assistant.past.count == before)
+    }
+
     @Test("whoever wants to speak reads why that does not work here")
     func spoken() async throws {
         do {
@@ -43,6 +59,15 @@ struct WithoutMacTests {
         assistant.stop()
     }
 
+    @Test("a microphone that a call has is told from one that iOS only keeps shut behind other apps, for which it helps to come to the front")
+    func busy() {
+        let isBusy = { (code: Int) in
+            if case .busy = Ear.Failure(opening: NSError(domain: NSOSStatusErrorDomain, code: code)) { true } else { false }
+        }
+        // the second is "cannot interrupt others"
+        #expect(isBusy(561_017_449) && !isBusy(560_557_684))
+    }
+
     @Test("a question of the Mac goes with the line on which it was asked, and comes back when it is asked again")
     func question() throws {
         let news = Data(#"{"type":"job","job":{"id":"1","request":"Deneme","steps":[],"need":{"question":"Göndereyim mi?","place":"Deneme","content":"Örnek","yes":"Gönder"}}}"#.utf8)
@@ -57,6 +82,46 @@ struct WithoutMacTests {
         #expect(assistant.phase == .working && assistant.status == "Mac'ine bağlanıyorum")
         assistant.link.onMessage(asked)
         #expect(assistant.phase == .asking && assistant.inquiry == asked.job?.need)
+    }
+
+    @Test("a question for whose answer nobody waits any more is gone, and a yes that comes too late is taken back")
+    func expired() throws {
+        func tell(_ line: String) throws { assistant.link.onMessage(try JSONDecoder().decode(FromMac.self, from: Data(line.utf8))) }
+        let question = #"{"type":"ask","question":"Göndereyim mi?","place":"Ali, WhatsApp","content":"Geliyorum","yes":"Gönder"}"#
+        let expired = #"{"type":"expired","about":"Göndereyim mi?\nAli, WhatsApp\nGeliyorum"}"#
+        defer { assistant.stop() }
+        try tell(#"{"type":"job","job":{"id":"2","request":"Deneme","steps":[]}}"#)
+        try tell(question)
+        #expect(assistant.phase == .asking && assistant.inquiry != nil)
+        try tell(#"{"type":"expired","about":"Sileyim mi?\nNotlar\nSil"}"#)
+        #expect(assistant.phase == .asking, "that was another question")
+        try tell(expired)
+        #expect(assistant.phase == .working && assistant.inquiry == nil && assistant.status == Assistant.unanswered)
+        // the finger was slower than the end of the question
+        assistant.answer(true)
+        #expect(assistant.phase == .working && assistant.status == Assistant.unanswered)
+        // and here the yes was on its way when the time was over
+        try tell(question)
+        assistant.answer(true)
+        #expect(assistant.status == "Tamam, yapıyorum")
+        try tell(expired)
+        #expect(assistant.phase == .working && assistant.status == Assistant.unanswered)
+        // whoever said no has heard already that it is not done
+        try tell(question)
+        assistant.answer(false)
+        try tell(expired)
+        #expect(assistant.status == "Peki, yapmıyorum")
+    }
+
+    @Test("what a job has read is told, and not written down")
+    func jobResult() throws {
+        let job = #"{"type":"job","job":{"id":"3","request":"Örnek iş","steps":[]}}"#
+        let done = #"{"type":"done","task":"3","text":"Örnek bir sayfadan okunan"}"#
+        defer { assistant.stop() }
+        for news in [job, done] { assistant.link.onMessage(try JSONDecoder().decode(FromMac.self, from: Data(news.utf8))) }
+        #expect(assistant.status == "Örnek bir sayfadan okunan")
+        #expect(assistant.past.first?.request == "Örnek iş" && assistant.past.first?.result == "Yapıldı.")
+        #expect(assistant.past.first?.answer == "Örnek bir sayfadan okunan")
     }
 
     @Test("what the Mac told last can be read without it")

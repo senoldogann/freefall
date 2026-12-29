@@ -46,6 +46,7 @@ impl Service {
     /// Everything that is remembered, for the page and for the ear of the app, and what it has to clear out itself.
     pub(super) fn show_memory(&mut self, app: Option<&Companion>) {
         if let Some(app) = app {
+            self.have_it_let_go(app);
             app.send(ToApp::Memory { page: self.keeper.page(&self.habits, now().date()), forgotten: self.keeper.owed.take() });
         }
     }
@@ -145,7 +146,7 @@ impl Service {
                 match app.incoming.recv().await {
                     Some(FromApp::Consent { about, is_given }) if about == asked => return Ok(is_given),
                     Some(FromApp::Stop { .. }) | None => return Ok(false),
-                    Some(FromApp::Settings { settings }) => self.choices.change(settings)?,
+                    Some(FromApp::Settings { settings }) => self.change(settings)?,
                     Some(message) => put_aside(message, &mut self.put_off, &mut self.keeper.postponed, &mut self.brains.postponed, comes_next),
                 }
             }

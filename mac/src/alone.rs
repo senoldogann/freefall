@@ -14,6 +14,7 @@ use crate::ax::{self, AxError, ObjectRef, Skeleton, Translator};
 use crate::bridge::{BridgeOp, BridgeReply, Turning, WireRequest};
 use crate::core::guard;
 use crate::core::screen::{HOME_SCREEN, Screen};
+use crate::image::{self, ImageError};
 use crate::phone::{Development, KnownSecrets, LOCK_CHANGED, News, Phone, PhoneError};
 use crate::ports::Device;
 use crate::remote::{self, PortSource, RouteFailure, Stage, Step, Through};
@@ -34,7 +35,7 @@ pub struct LocalPhone {
     /// Open only while something is done.
     phone: Option<Phone>,
     secrets: KnownSecrets,
-    /// The app the owner was in last, besides ours.
+    /// Where the owner was last, besides our app: an app or the home screen. Nobody knows while nobody looks.
     last_app: Option<String>,
     /// Tells when the phone is locked or opened, so that nobody has to ask before every step: asking takes most of a second.
     news: Option<News>,
@@ -48,6 +49,9 @@ pub struct LocalPhone {
 
 /// So long the services may take to open over a way that is there.
 const TIME_TO_OPEN: Duration = Duration::from_secs(12);
+/// So long iOS may take for a question about Apple's image, and for the 20 MB of it.
+const TIME_TO_ASK: Duration = Duration::from_secs(15);
+const TIME_TO_MOUNT: Duration = Duration::from_secs(90);
 /// What takes longer than this is told.
 const SLOW: Duration = Duration::from_millis(400);
 
@@ -88,10 +92,23 @@ impl LocalPhone {
         self.route.answers().await
     }
 
+    /// If Apple's developer image is missing, without which nothing else here works: what Apple has to be asked for a ticket with.
+    pub async fn missing_image(&mut self) -> Result<Option<Vec<u8>>, ImageError> {
+        tokio::time::timeout(TIME_TO_ASK, image::missing(&mut self.route)).await.map_err(|_| ImageError::Slow(TIME_TO_ASK))?
+    }
+
+    pub async fn mount(&mut self, disk: &[u8], ticket: &[u8]) -> Result<(), ImageError> {
+        // what is open knows only the services from before
+        (self.phone, self.news) = (None, None);
+        tokio::time::timeout(TIME_TO_MOUNT, image::mount(&mut self.route, disk, ticket)).await.map_err(|_| ImageError::Slow(TIME_TO_MOUNT))?
+    }
+
     /// Lets go of the screen reader, so that the Mac or nobody can have it, and of everything that would knock at this phone.
     pub fn rest(&mut self) -> std::io::Result<()> {
         self.phone = None;
         self.news = None;
+        // he goes where he wants from now on. The home screen is never wrong, an app that he has left is
+        self.last_app = None;
         self.route.fall_silent()
     }
 
@@ -169,11 +186,10 @@ impl LocalPhone {
             }
         }
         let last_app = self.last_app.clone().unwrap_or_else(|| HOME_SCREEN.to_owned());
+        let sent_for = sent_for(&op).map(str::to_owned);
         let reply = self.carry_out(op, &last_app).await;
-        if let BridgeReply::Screen { screen, .. } | BridgeReply::Acted { screen: Some(screen), .. } = &reply
-            && ![guard::OWN, HOME_SCREEN, ""].contains(&screen.bundle_id.as_str())
-        {
-            self.last_app = Some(screen.bundle_id.clone());
+        if let Some(app) = came(sent_for.as_deref(), &reply) {
+            self.last_app = Some(app.to_owned());
         }
         reply
     }
@@ -222,6 +238,23 @@ impl LocalPhone {
             op => perform(phone, op, last_app).await,
         }
     }
+}
+
+fn sent_for(op: &BridgeOp) -> Option<&str> {
+    match op {
+        BridgeOp::Open { bundle_id, .. } | BridgeOp::GoTo { bundle_id, .. } => Some(bundle_id),
+        _ => None,
+    }
+}
+
+/// What is in front after this, besides our app, if the answer tells. What was only opened counts although nobody has read it: it covers the one before.
+fn came<'a>(sent_for: Option<&'a str>, reply: &'a BridgeReply) -> Option<&'a str> {
+    let app = match reply {
+        BridgeReply::Screen { screen, .. } | BridgeReply::Acted { screen: Some(screen), .. } => Some(screen.bundle_id.as_str()),
+        BridgeReply::Ok | BridgeReply::Pid { .. } => sent_for,
+        _ => None,
+    };
+    app.filter(|app| ![guard::OWN, ""].contains(app))
 }
 
 fn service_error(error: &PhoneError) -> String {
@@ -399,6 +432,22 @@ mod tests {
     use crate::ax::session::SERVICE;
     use crate::way::Kind;
 
+    #[test]
+    fn what_was_only_opened_is_what_comes_back() {
+        let open = |app: &str| BridgeOp::Open { bundle_id: app.into(), link: None };
+        let after = |op: &BridgeOp, reply: &BridgeReply| came(sent_for(op), reply).map(str::to_owned);
+        assert_eq!(after(&open("com.apple.Maps"), &BridgeReply::Pid { pid: 41 }).as_deref(), Some("com.apple.Maps"));
+        assert_eq!(after(&BridgeOp::GoTo { bundle_id: "com.apple.Maps".into(), link: None }, &BridgeReply::Ok).as_deref(), Some("com.apple.Maps"));
+        assert_eq!(after(&open("com.apple.Maps"), &BridgeReply::Error { text: "no".into() }), None);
+        // he has left the app before for it
+        assert_eq!(after(&open(HOME_SCREEN), &BridgeReply::Pid { pid: 30 }).as_deref(), Some(HOME_SCREEN));
+        assert_eq!(after(&open(guard::OWN), &BridgeReply::Pid { pid: 41 }), None);
+        // what is brought back is known already, and a press says nothing about apps
+        assert_eq!(after(&BridgeOp::BringBack, &BridgeReply::Pid { pid: 41 }), None);
+        let screen = Screen { bundle_id: "com.apple.mobilenotes".into(), ..Screen::default() };
+        assert_eq!(after(&BridgeOp::IsLocked, &BridgeReply::Screen { screen, secrets: Vec::new(), is_still: true }).as_deref(), Some("com.apple.mobilenotes"));
+    }
+
     #[tokio::test]
     async fn a_reset_during_a_developer_service_reports_its_advertised_port() {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.expect("listen on loopback");
@@ -415,7 +464,7 @@ mod tests {
         let tunnel = Adapter::new(Box::new(stream), place("fd00::1"), place("fd00::2")).to_async_handle();
         let service = RsdService { entitlement: String::new(), port, uses_remote_xpc: false, features: None, service_version: None };
         let services = RsdHandshake { services: [(SERVICE.to_owned(), service)].into(), protocol_version: 0, properties: Default::default(), uuid: String::new() };
-        let route = Route { tunnel, services, kind: Kind::Anywhere, pulse: None, held: None };
+        let route = Route { tunnel, services, directory: 0, kind: Kind::Anywhere, pulse: None, held: None };
         let mut phone = LocalPhone::holding(route);
         let reply = phone.execute(BridgeOp::Apps).await;
         assert!(matches!(reply, BridgeReply::Error { .. }));

@@ -1,12 +1,10 @@
 name: Freefall
 options:
-  bundleIdPrefix: dev.freefall
   deploymentTarget:
     iOS: "27.0"
 settings:
   base:
     SWIFT_VERSION: "6.0"
-    SWIFT_STRICT_CONCURRENCY: complete
     CODE_SIGN_STYLE: Automatic
     CURRENT_PROJECT_VERSION: 1
     MARKETING_VERSION: "1.0"
@@ -68,11 +66,13 @@ targets:
         # off; side-button.yml switches it on
         FREEFALL_SIDE_BUTTON: ""
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
-        # voice/, built by tools/build-app.sh
-        SWIFT_INCLUDE_PATHS: $(SRCROOT)/../voice/include
-        LIBRARY_SEARCH_PATHS: $(HOME)/Library/Caches/freefall/target-voice/aarch64-apple-ios/release
-        LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]: $(HOME)/Library/Caches/freefall/target-voice/aarch64-apple-ios-sim/release
-        OTHER_LDFLAGS: $(inherited) -lfreefall_voice -framework Accelerate
+        # engine/ with voice/ in it, built by tools/build-app.sh
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/../voice/include $(SRCROOT)/../engine/include
+        LIBRARY_SEARCH_PATHS: $(HOME)/Library/Caches/freefall/target-engine/aarch64-apple-ios/release
+        LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]: $(HOME)/Library/Caches/freefall/target-engine/aarch64-apple-ios-sim/release
+        # A debug build of the app is a library, and the linker keeps everything a library could offer to others: 15 MB of the engine that nobody calls.
+        # Hidden means that the app offers nothing of it; what Swift calls is found all the same.
+        OTHER_LDFLAGS: $(inherited) -Wl,-hidden-lfreefall_engine -framework Accelerate -framework CoreFoundation -framework Security -framework SystemConfiguration
   FreefallWidgets:
     type: app-extension
     platform: iOS
@@ -175,6 +175,7 @@ targets:
       - Route/Holder.swift
       - Route/Known.swift
       - Route/Diary.swift
+      - Route/DeveloperImage.swift
       - RouteWire
     dependencies:
       - target: Freefall
@@ -182,9 +183,8 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: dev.freefall.app.tests
         GENERATE_INFOPLIST_FILE: YES
-        SWIFT_INCLUDE_PATHS: $(SRCROOT)/../voice/include $(SRCROOT)/../route/include $(SRCROOT)/../tailnet/include
+        SWIFT_INCLUDE_PATHS: $(SRCROOT)/../voice/include $(SRCROOT)/../engine/include $(SRCROOT)/../route/include $(SRCROOT)/../tailnet/include
         LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]: $(HOME)/Library/Caches/freefall/target-route/aarch64-apple-ios-sim/release $(HOME)/Library/Caches/freefall/target-tailnet/iphonesimulator
-        LIBRARY_SEARCH_PATHS[sdk=iphoneos*]: $(HOME)/Library/Caches/freefall/target-route/aarch64-apple-ios/release $(HOME)/Library/Caches/freefall/target-tailnet/iphoneos
         OTHER_LDFLAGS: $(inherited) -lfreefall_route -lfreefall_tailnet -lresolv -framework CoreFoundation -framework Security -framework SystemConfiguration
 schemes:
   Freefall:

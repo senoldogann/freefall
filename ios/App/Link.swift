@@ -17,7 +17,7 @@ enum ToMac: Encodable {
     /// The owner may speak now, about whatever he looks at.
     case listening
     /// What has been understood so far, so that the Mac can get ready before the sentence ends.
-    case hearing(String)
+    case hearing(String, byPhrase: Bool)
     case task(Errand)
     /// `to` is the `Inquiry.id` of the question that stood above the button.
     case consent(Bool, to: String)
@@ -46,8 +46,10 @@ enum ToMac: Encodable {
         case secureVersion = "secure_version"
         case isPaired = "is_paired"
         case hasIntroduction = "has_introduction"
+        case takesAlong = "takes_along"
         case isGiven = "is_given", about
         case isCalled = "is_called"
+        case byPhrase = "by_phrase"
         case isDone = "is_done"
         case hasChanged = "has_changed"
         case priorUnknown = "prior_unknown"
@@ -66,6 +68,8 @@ enum ToMac: Encodable {
             try fields.encode(CompanionProof.version, forKey: .secureVersion)
             try fields.encode(isPaired, forKey: .isPaired)
             try fields.encode(hasIntroduction, forKey: .hasIntroduction)
+            // one from before it would be waited for in vain
+            try fields.encode(true, forKey: .takesAlong)
             // the Mac may be newer than this app
             try fields.encode(WireOrder.kinds, forKey: .orders)
         case let .proof(proof):
@@ -108,8 +112,11 @@ enum ToMac: Encodable {
         case let .task(errand):
             try fields.encode(errand.id.uuidString, forKey: .id)
             try fields.encode(errand.isCalled, forKey: .isCalled)
+            try fields.encode(errand.byPhrase, forKey: .byPhrase)
             try write("task", errand.text)
-        case let .hearing(text): try write("hearing", text)
+        case let .hearing(text, byPhrase):
+            try fields.encode(byPhrase, forKey: .byPhrase)
+            try write("hearing", text)
         case let .note(text): try write("note", text)
         }
     }
@@ -117,10 +124,38 @@ enum ToMac: Encodable {
 
 /// One thing to do. The Mac does it once, however often it is told, so it can be told again after a broken connection.
 struct Errand: Equatable {
-    let id = UUID()
+    /// What the owner answers to the card of a job that rests.
+    struct Given: Equatable, Encodable {
+        let about: String
+        let is_given: Bool
+    }
+
+    /// Whoever goes on with a job has its number.
+    let id: UUID
     let text: String
     /// Whether he called for it, or just went on speaking after an answer.
     let isCalled: Bool
+    /// Whether he called with a phrase. iOS hears it in other talk, too, so whoever thinks looks first whether this was meant for us.
+    let byPhrase: Bool
+    /// The plan of this phone that he has started.
+    let plan: KeptPlans.Time?
+    let answer: Given?
+
+    /// What he has just said.
+    init(text: String, isCalled: Bool, byPhrase: Bool) {
+        (id, self.text, self.isCalled, self.byPhrase, plan, answer) = (UUID(), text, isCalled, byPhrase, nil, nil)
+    }
+
+    /// A plan that he starts. `text` is what he reads of it meanwhile.
+    init(text: String, plan: KeptPlans.Time) {
+        (id, self.text, isCalled, byPhrase, self.plan, answer) = (UUID(), text, true, false, plan, nil)
+    }
+
+    /// His answer to what this job waits for. Nil if no app has given it its number.
+    init?(_ job: Job, _ given: Given) {
+        guard let id = UUID(uuidString: job.id) else { return nil }
+        (self.id, text, isCalled, byPhrase, plan, answer) = (id, job.request, true, false, nil, given)
+    }
 }
 
 /// Work for later, as the Mac keeps it.
@@ -141,7 +176,7 @@ struct FromMac: Decodable {
     }
 
     enum Kind: String, Decodable {
-        case hello, ready, pong, known, working, look, ask, order, done, answer, failed, report, plans, memory, brains, notices, job, bell, introduction
+        case hello, ready, pong, known, working, look, ask, expired, leaving, order, done, answer, failed, rests, report, plans, memory, brains, notices, job, bell, introduction
         #if DEBUG
         case rehearse
         #endif
@@ -150,20 +185,24 @@ struct FromMac: Decodable {
     let text: String?
     /// What is being done just now, for its sign.
     let doing: Doing?
-    /// The errand this is about.
-    let task: String?
+    /// The errand this is about. The agent in the app does only one and does not say so (`Here`).
+    var task: String?
     let nonce: String?
     let proof: String?
     let secureVersion: Int?
     /// What a report is about: something that was planned.
     let request: String?
     let hasWorked: Bool?
+    /// What a Mac that leaves has learned did not come along, or not all of it.
+    let isLeftBehind: Bool?
     let plans: [Plan]?
     let notices: [String]?
     let question: String?
     let place: String?
     let content: String?
     let yes: String?
+    /// The `Inquiry.id` of a question for whose answer nobody waits any more.
+    let about: String?
     /// The number of an order.
     let id: String?
     let order: WireOrder?
@@ -189,8 +228,9 @@ struct FromMac: Decodable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case type, text, doing, task, nonce, proof, request, plans, notices, question, place, content, yes, id, order, rows, names, forgotten, used, providers, job, address, record, link
+        case type, text, doing, task, nonce, proof, request, plans, notices, question, place, content, yes, about, id, order, rows, names, forgotten, used, providers, job, address, record, link
         case hasWorked = "has_worked"
+        case isLeftBehind = "is_left_behind"
         case secureVersion = "secure_version"
     }
 }
@@ -223,6 +263,9 @@ final class Link {
     var onMessage: (FromMac) -> Void = { _ in }
     /// The Mac wants something done on the phone itself: a number, and what, as it wrote it. Passed on unread.
     var onWork: (UUID, Int, String) -> Void = { _, _, _ in }
+    /// What the Mac says about what it has learned: a piece of it, or that everything is to be forgotten. With the number of the line it came on, and
+    /// passed on unread.
+    var onLearned: (UUID, String) -> Void = { _, _ in }
     /// What this phone lets the Mac in with, for the tunnel of this app.
     var onIntroduction: (Data) -> Void = { _ in }
     /// Whether the tunnel of this app can go in by itself, so that the Mac need not tell it again how.
@@ -230,10 +273,9 @@ final class Link {
     /// Called whenever a Mac has come in and when it has gone.
     var onChange: (Bool) -> Void = { _ in }
     var onReplacement: () -> Void = {}
+    /// The owner wants no Mac, and the Mac knows it. Whoever comes in all the same is let in, to be told once more.
+    var isLeftAlone: () -> Bool = { false }
     private(set) var pairingID = UUID()
-    /// A version mismatch is only a hint, not proof of who answered.
-    private(set) var secureVersionMismatch = false
-
     private var storedKey = Key.read()
     private var key: Key? { storedKey.key }
     var pairing: MacPairing { storedKey.pairing }
@@ -252,9 +294,6 @@ final class Link {
     private var checkEnds = ContinuousClock.now
     /// Notes from before the Mac was there.
     private var unsaid: [ToMac] = []
-
-    /// Only what is heard while he waits says why nobody comes in: the Mac may have been updated since the last time.
-    func forgetMismatch() { secureVersionMismatch = false }
 
     var isPaired: Bool { key != nil }
     var isConnected: Bool { mac != nil }
@@ -297,7 +336,6 @@ final class Link {
 
     func isPaired(with other: Key) -> Bool { key == other }
 
-    @discardableResult
     func replace(with new: Key) -> Bool {
         guard key != new else { return true }
         guard new.save() else { return false }
@@ -315,7 +353,6 @@ final class Link {
         storedKey = (new, .paired)
         pairingID = UUID()
         hasToldApps = false
-        secureVersionMismatch = false
         unsaid.removeAll()
         UserDefaults.standard.removeObject(forKey: Self.addressKey)
         retired.forEach { $0.hangUp() }
@@ -349,6 +386,14 @@ final class Link {
         mac?.send(line: #"{"type":"bridge_result","id":\#(id),"reply":\#(reply)}"#)
     }
 
+    /// What the engine says to a piece, as it said it.
+    func answer(learned reply: String, from origin: UUID) {
+        if serves(origin) { mac?.send(line: reply) }
+    }
+
+    /// `{"type":"along","id":"…","part":0,…}` or `{"type":"let_go"}`
+    static func isLearned(_ line: Data) -> Bool { [#"{"type":"along","#, #"{"type":"let_go"}"#].contains { line.starts(with: Data($0.utf8)) } }
+
     /// `{"type":"bridge","id":7,"op":{…}}`. What is asked may be long and is the engine's business, so only its beginning is looked at.
     static func work(in line: Data) -> (Int, String)? {
         let text = String(decoding: line, as: UTF8.self)
@@ -358,12 +403,16 @@ final class Link {
 
     /// A Mac that is connected to the phone hears the last, one that lets it sleep only the first two.
     private func ring() {
-        if let address = UserDefaults.standard.string(forKey: Self.addressKey) {
+        if !isLeftAlone(), let address = UserDefaults.standard.string(forKey: Self.addressKey) {
             PrivateNetwork.ring(at: address)
             call(address)
         }
+        // only a Mac that is in this phone hears it, and one that should not be there is to come and be told
         CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(), CFNotificationName(Self.bell as CFString), nil, nil, true)
     }
+
+    /// Whether a Mac that is not in this phone can be called at all.
+    var canCall: Bool { UserDefaults.standard.string(forKey: Self.addressKey) != nil && PrivateNetwork.address != nil }
 
     /// Without the private network the address may be somebody else's, who could not prove anything, but need not be asked either.
     private func call(_ address: String) {
@@ -460,7 +509,6 @@ final class Link {
         hasToldApps = false
         check?.cancel()
         check = nil
-        secureVersionMismatch = false
         last?.hangUp()
         onChange(true)
         guard mac === caller else { return }
@@ -475,6 +523,7 @@ final class Link {
         check = nil
         // Only a Mac that this app has called itself wants anything done by it.
         if caller === called, let (id, op) = Self.work(in: line) { return onWork(caller.id, id, op) }
+        if Self.isLearned(line) { return onLearned(caller.id, String(decoding: line, as: UTF8.self)) }
         // Authenticated application messages may have kinds we do not know yet.
         guard let message = CompanionReader.decodeApplication(FromMac.self, from: line, onFailure: {
             caller.send(.note("cannot read what the Mac says: \($0)"))
@@ -494,10 +543,7 @@ final class Link {
         guard isPending(caller), let key, let digest = caller.helloDigest else { throw SecureRecords.Failure.authentication }
         let message = try JSONDecoder().decode(FromMac.self, from: line)
         guard message.type == .hello else { throw SecureRecords.Failure.authentication }
-        guard message.secureVersion == CompanionProof.version else {
-            if mac == nil { secureVersionMismatch = true }
-            throw SecureRecords.Failure.authentication
-        }
+        guard message.secureVersion == CompanionProof.version else { throw SecureRecords.Failure.authentication }
         guard let theirs = message.nonce, let proof = message.proof else { throw SecureRecords.Failure.authentication }
         let (reply, records) = try key.protect(app: caller.nonce, mac: theirs, digest: digest, proof: proof, context: caller.context)
         caller.seal = key.seal(for: "introduction", caller.nonce, theirs)
@@ -545,7 +591,7 @@ struct CallerDeadline {
 /// One connection. Only its initial greeting and proof are JSON lines; everything after that is a protected record.
 @MainActor
 private final class Caller {
-    let nonce = Key.nonce()
+    let nonce = CompanionProof.freshNonce()
     let id = UUID()
     let context: SecureRecords.Context
     /// The separate introduction envelope stays as it was.

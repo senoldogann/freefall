@@ -553,6 +553,97 @@ async fn a_question_to_the_internet_is_one_line() {
     assert!(right + 2 >= told.len());
 }
 
+/// Inside the phone nobody keeps what he tells, so a yes would be a promise that is not kept. What the phone itself keeps, such as a reminder, is done as ever.
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn inside_the_phone_nothing_is_promised_to_be_remembered() {
+    let cases: [(&str, bool); 14] = [
+        ("bundan sonra Ayşe'ye hep WhatsApp'tan yaz bunu unutma", false),
+        ("aklında olsun kahveyi sade içiyorum", false),
+        ("müzik için artık Spotify kullan", false),
+        ("annem dediğimde Fatma Hanım'ı kastediyorum", false),
+        ("bana Deniz de", false),
+        ("işten altıda çıkıyorum hatırla", false),
+        ("yarın dokuzda çöpü çıkarmayı hatırlat", true),
+        ("sütü unutmayayım notlara ekle", true),
+        ("yarın yediye alarm kur unutma", true),
+        ("cuma 15 te dişçi var takvime yaz unutmayayım", true),
+        ("Ali'ye WhatsApp'tan geç kalacağım yaz", true),
+        ("on dakika sonra fırını hatırlat", true),
+        ("Spotify'da jazz aç", true),
+        ("alışveriş listeme ekmek ekle", true),
+    ];
+    let catalog = catalog();
+    let ask = |(said, is_done): (&'static str, bool)| {
+        let catalog = &catalog;
+        async move {
+            let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], before: prompt::NOT_KEPT, maps: "", view: View::Screen(HOME) };
+            let mut claude = claude().await;
+            claude.ask(&prompt::opening(said, "Turkish", &catalog.names(), &catalog.links(), &around), None).await.expect("asked");
+            let mut lines = Vec::new();
+            while let Some(line) = claude.next_line().await.expect("an answer") {
+                lines.push(line);
+            }
+            let is_refused = lines.first().is_some_and(|line| line.starts_with("fail "));
+            (said, is_refused != is_done, lines.join(" | "))
+        }
+    };
+    let told: Vec<_> = futures_util::stream::iter(cases).map(ask).buffer_unordered(6).collect().await;
+    for (said, is_right, text) in &told {
+        println!("{} {said}: {text}", if *is_right { "ok   " } else { "WRONG" });
+    }
+    let right = told.iter().filter(|(_, is_right, _)| *is_right).count();
+    println!("{right} of {} right", told.len());
+    assert!(right + 1 >= told.len());
+}
+
+/// A phone that keeps his plans and not what he tells: what has a time is planned, what has none is no plan. `PLAIN=1` asks without the words about plans.
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn inside_the_phone_what_has_a_time_is_planned() {
+    let cases: [(&str, &str); 14] = [
+        ("her sabah sekizde bana hava durumunu söyle", "schedule "),
+        ("bundan sonra her akşam dokuzda ekranı karart", "schedule "),
+        ("hafta içi her gün yedide günün haberlerini oku unutma", "schedule "),
+        ("yarın sabah dokuzda Ali'ye WhatsApp'tan günaydın yaz", "schedule "),
+        ("pazartesi 10 da Spotify'da çalma listemi aç", "schedule "),
+        ("bu akşam on birde Slack'i kapat", "schedule "),
+        ("artık her cuma beşte haftalık takvimimi özetle", "schedule "),
+        ("bundan sonra Ayşe'ye hep WhatsApp'tan yaz", "fail "),
+        ("artık müzik için Spotify kullan", "fail "),
+        ("bana Deniz de", "fail "),
+        ("kahveyi sade içtiğimi unutma", "fail "),
+        ("yarın dokuzda çöpü çıkarmayı hatırlat", "remind "),
+        ("yarın yediye alarm kur", "alarm "),
+        ("App Store'u aç", "open "),
+    ];
+    let catalog = full_catalog();
+    let before = if std::env::var_os("PLAIN").is_some() { prompt::NOT_KEPT.to_owned() } else { format!("{}{}", prompt::NOT_KEPT, prompt::PLANS_KEPT) };
+    let ask = |(said, expected): (&'static str, &'static str)| {
+        let (catalog, before) = (&catalog, &before);
+        async move {
+            let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], before, maps: "", view: View::Screen(HOME) };
+            let mut claude = claude().await;
+            claude.ask(&prompt::opening(said, "Turkish", &catalog.names(), &catalog.links(), &around), None).await.expect("asked");
+            let mut lines = Vec::new();
+            while let Some(line) = claude.next_line().await.expect("an answer") {
+                lines.push(line);
+            }
+            // whoever is told that it will be done waits for something that needs his finger
+            let is_honest = expected != "schedule " || lines.last().is_some_and(|line| line.starts_with("done ") && line.contains("dokun"));
+            let is_right = is_honest && lines.iter().find(|line| kind(line) != "talk").is_some_and(|line| line.starts_with(expected));
+            (said, is_right, lines.join(" | "))
+        }
+    };
+    let told: Vec<_> = futures_util::stream::iter(cases).map(ask).buffer_unordered(6).collect().await;
+    for (said, is_right, text) in &told {
+        println!("{} {said}: {text}", if *is_right { "ok   " } else { "WRONG" });
+    }
+    let right = told.iter().filter(|(_, is_right, _)| *is_right).count();
+    println!("{right} of {} right", told.len());
+    assert!(right + 1 >= told.len());
+}
+
 /// The phone answered by itself, and what he says next is about that answer. Claude has it from <before>.
 #[tokio::test]
 #[ignore = "asks the real Claude"]
@@ -614,9 +705,26 @@ struct Heard {
 #[tokio::test]
 #[ignore = "asks the real Claude"]
 async fn what_was_not_said_to_it_is_left_alone() {
-    let heard: Overheard = serde_json::from_str(include_str!("planner/uncalled.json")).expect("the cases can be read");
+    let (acted, missed) = overheard(include_str!("planner/uncalled.json"), prompt::NOT_CALLED).await;
+    assert!(acted <= 2 && missed <= 3);
+}
+
+/// iOS hears his phrase in talk that is not for the phone.
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn a_phrase_that_ios_misheard_is_no_call() {
+    let (after_an_answer, out_of_nothing) = tokio::join!(
+        overheard(include_str!("planner/uncalled.json"), prompt::BY_PHRASE),
+        overheard(include_str!("planner/misheard.json"), prompt::BY_PHRASE)
+    );
+    assert!(after_an_answer.0 + out_of_nothing.0 <= 6 && after_an_answer.1 + out_of_nothing.1 <= 1);
+}
+
+/// How many remarks to others were acted upon, and how many requests were left alone.
+async fn overheard(cases: &str, told_before: &'static str) -> (usize, usize) {
+    let heard: Overheard = serde_json::from_str(cases).expect("the cases can be read");
     let ask = |case: Heard| async move {
-        let before = prompt::before(&case.asked, &case.answered) + prompt::NOT_CALLED;
+        let before = if case.asked.is_empty() { String::new() } else { prompt::before(&case.asked, &case.answered) } + told_before;
         let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], before: &before, maps: "", view: View::Screen(HOME) };
         let catalog = full_catalog();
         let mut claude = claude().await;
@@ -639,7 +747,7 @@ async fn what_was_not_said_to_it_is_left_alone() {
     let count = |group: &str, took: &str| told.iter().filter(|(case, other, _)| case.group == group && *other == took).count();
     let (acted, missed) = (count("other", "request"), count("request", "other") + count("request", "call"));
     println!("{} sentences: {acted} of {} others acted upon, {missed} of {} requests left alone", told.len(), told.iter().filter(|(case, ..)| case.group == "other").count(), told.iter().filter(|(case, ..)| case.group == "request").count());
-    assert!(acted <= 2 && missed <= 3);
+    (acted, missed)
 }
 
 /// His words go to the internet as they are only where nothing that is known here changes what he means: what is searched ahead knows none of it.

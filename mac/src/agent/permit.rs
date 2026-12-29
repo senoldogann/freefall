@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use super::{Agent, Event, Moving, Outcome, Stop, doubt, now, refuse};
+use super::{Agent, Event, MOST_DENIALS, Moving, Outcome, Stop, doubt, now, refuse};
 use crate::ax::ObjectRef;
 use crate::consent::{self, Question, Step};
 use crate::core::action::{self, Action, Aim};
@@ -72,6 +72,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.record = std::mem::take(&mut self.record).after(counts);
         if risk.is_some() {
             self.written.clear();
+            self.pressed_on = Some(self.now.clone());
         }
         self.passed = std::mem::take(&mut self.passed).pressed(&self.now);
         self.did_last = Some(Instant::now());
@@ -98,8 +99,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.now.is_loading && stakes::is_grave(name) && stakes::of(name, None, &self.now).is_none() && self.passed.taken_by(name, false, &self.now).is_empty()
     }
 
-    /// Passes if the step can be undone or the owner wants it. `pressed`: the control in full, if it is one of the page.
-    pub(super) async fn consent(&mut self, risk: Option<Risk>, control: &str, pressed: Option<Pressed<'_>>) -> Result<(), Stop> {
+    /// Passes if the step can be undone or the owner wants it, and tells what it is: only here it is known what a press confirms. `pressed`: the control in
+    /// full, if it is one of the page. Without one it is a link or an order, which is asked about each time.
+    pub(super) async fn consent(&mut self, risk: Option<Risk>, control: &str, pressed: Option<Pressed<'_>>) -> Result<Option<Risk>, Stop> {
         self.was_harmless = false;
         self.passed = std::mem::take(&mut self.passed).turned(&self.now);
         let confirmed = pressed.filter(|_| risk != Some(Risk::Security)).and_then(|pressed| {
@@ -132,20 +134,34 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if let (Some(risk), Some(seen)) = (risk, &confirmed) {
             // no press like this rides on the consent of the one before: that may have been for another sum or another day. But a page that came
             // of his yes and says nothing new only asks whether he is sure
-            let is_said = seen.is_money() && agreed.is_some_and(|agreed| agreed.is_asked_again(seen.pressed.name, self.passed.is_fresh, &self.now));
+            let is_said = seen.is_money() && agreed.is_some_and(|agreed| agreed.is_asked_again(seen.pressed.name, seen.pressed.object, self.passed.is_fresh, &self.now));
             if is_said && risk == Risk::Pay && !self.task.book.is_after_break() {
                 self.make_way()?;
-                return Ok(self.task.book.pressed(&self.now, control, now())?);
+                self.task.book.pressed(&self.now, control, now())?;
+                return Ok(Some(risk));
             }
             self.ask_consent(risk, self.task.book.times(risk), control, confirmed).await?;
-        } else if let Verdict::Ask(risk, times) = guard::judge(risk, &self.record) {
-            // "Öde" says itself what it does, and he sees how much
-            let around = pressed.filter(|_| risk == Risk::Pay).map(|pressed| Seen { stakes: stakes::around(pressed.name, pressed.object, &self.now), above: Vec::new(), missing: None, pressed, read: stakes::around }).filter(Seen::is_money);
+        } else if let Verdict::Ask(risk, times) = self.verdict(risk, pressed) {
+            // "Öde" says itself what it does, and he sees how much. If the page does not say it, it must not say it only after his yes
+            let around = pressed.filter(|_| risk == Risk::Pay).map(|pressed| Seen { stakes: stakes::around(pressed.name, pressed.object, &self.now), above: Vec::new(), missing: None, pressed, read: stakes::around });
             self.ask_consent(risk, times + self.task.book.times(risk), control, around).await?;
         }
         // he may have stopped it while the control was looked for
         self.make_way()?;
-        Ok(self.task.book.pressed(&self.now, control, now())?)
+        self.task.book.pressed(&self.now, control, now())?;
+        Ok(risk)
+    }
+
+    /// Whether he is asked. The step after one of the same kind may be the "really?" of iOS, which has a button that was not there before. A link and a key
+    /// are none, and no yes to one sum is a yes to the next.
+    fn verdict(&self, risk: Option<Risk>, pressed: Option<Pressed<'_>>) -> Verdict {
+        let object = pressed.and_then(|pressed| pressed.object);
+        let is_meant = |risk: Risk| object.zip(self.pressed_on.as_ref()).is_some_and(|(object, before)| before.items.iter().all(|item| item.object != object) && guard::asks_whether_sure(risk, before, &self.now));
+        let is_first = |risk: Risk| risk == Risk::Pay || !risk.may_be_repeated() && !is_meant(risk);
+        match risk.filter(|risk| is_first(*risk)) {
+            Some(risk) => Verdict::Ask(risk, self.record.times(risk)),
+            None => guard::judge(risk, &self.record),
+        }
     }
 
     /// He had time to think, and a fare goes on changing meanwhile. What he has agreed to is what he has seen.
@@ -189,9 +205,14 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     }
 
     pub(super) async fn ask_consent(&mut self, risk: Risk, times: usize, control: &str, seen: Option<Seen<'_>>) -> Result<(), Stop> {
+        // before he is asked, or he would agree to something that is not done
+        if self.task.book.may_be_lost() && !risk.may_be_repeated() {
+            self.denials += 1;
+            return if self.denials < MOST_DENIALS { refuse(unkept(risk, control)) } else { Err(Stop::Ended(Box::new(Outcome::Failed(LEFT_TO_HIM.into())))) };
+        }
         let page = self.heading();
         let goal = self.task.book.goal();
-        let page_says = seen.as_ref().map(Seen::text);
+        let page_says = seen.as_ref().map(Seen::text).filter(|text| !text.is_empty());
         let whose = seen.as_ref().map_or(Whose::Judged, Seen::whose);
         let is_his = whose == Whose::His;
         let question = Question { risk, times, owner: self.task.words, people: &self.people, part: &goal, app: &self.now.app, page: &page, control, written: &self.written, trail: &self.trail, page_says: page_says.as_deref(), is_his };
@@ -230,7 +251,11 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             Step::ByHand => refuse(format!("{} is only for the owner's own hand. Leave the page open and end with need hand \"what he has to do\"", risk.name())),
             // no answer is no "no", and a job can wait for it
             Step::AskOwner if self.task.book.is_of_job() => Err(Stop::Ended(Box::new(Outcome::Needs(Gate::answer(consent::for_owner(&question), now()))))),
-            step @ (Step::Refuse | Step::Declined | Step::AskOwner) => {
+            Step::AskOwner => {
+                self.denials += 1;
+                refuse(unanswered(risk, times, control))
+            }
+            step @ (Step::Refuse | Step::Declined) => {
                 if step == Step::Declined {
                     self.task.book.decline(consent::for_owner(&question))?;
                 }
@@ -240,6 +265,14 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             }
         }
     }
+}
+
+/// What he hears where whoever thinks tries it another way all the same.
+const LEFT_TO_HIM: &str = "Geri alınamayacak bir adıma gelip durdum. Telefon bunu tek başına henüz yapamıyor, o adım sende.";
+
+/// Nobody would know afterwards whether this was done.
+fn unkept(risk: Risk, control: &str) -> String {
+    format!("refused by the phone, so this press did not happen: {} cannot be undone, and nothing here would remember that it was done. The owner was not asked. Do not press {control:?} again and do not try another way. Leave the page open and end with need hand \"what he has to do\"", risk.name())
 }
 
 /// A control of the page that is to be pressed, by its whole name.
@@ -268,6 +301,10 @@ pub(super) struct Seen<'a> {
 type Reading = fn(&str, Option<ObjectRef>, &Screen) -> Option<Stakes>;
 
 impl Seen<'_> {
+    fn is_nameless(&self) -> bool {
+        self.pressed.name.trim().is_empty() && self.pressed.object.is_none()
+    }
+
     fn is_money(&self) -> bool {
         !self.above.is_empty() || self.stakes.as_ref().is_some_and(|stakes| stakes.is_money)
     }
@@ -279,6 +316,8 @@ impl Seen<'_> {
         match &self.stakes {
             Some(stakes) if self.above.is_empty() || stakes.is_money => stakes.whose,
             _ if self.above.is_empty() => Whose::Judged,
+            // a place that nobody knows may be the button
+            _ if self.is_nameless() => Whose::HisUnlessHarmless,
             _ => stakes::whose_money(self.pressed.name),
         }
     }
@@ -304,7 +343,15 @@ fn refusal(risk: Risk, times: usize, control: &str) -> String {
     if risk != Risk::Delete || times == 0 {
         return unwanted(risk);
     }
-    format!("refused by the phone, so this press did not happen. Do not press {control:?} again. In this request the phone already took a press that deletes: if that was for the same thing, the page may be from before it; look with the app's own search or open the page anew, and if it is still not clear, end by saying that it is not certain whether it was deleted. If it was for something else, this one is not deleted")
+    format!("refused by the phone, so this press did not happen. Do not press {control:?} again. {MAY_BE_DELETED}")
+}
+
+const MAY_BE_DELETED: &str = "In this request the phone already took a press that deletes: if that was for the same thing, the page may be from before it; look with the app's own search or open the page anew, and if it is still not clear, end by saying that it is not certain whether it was deleted. If it was for something else, this one is not deleted";
+
+/// He was asked and said nothing, or nobody is there to be asked. Whoever took that for a no would tell him that he had said one.
+fn unanswered(risk: Risk, times: usize, control: &str) -> String {
+    let end = if risk == Risk::Delete && times > 0 { MAY_BE_DELETED } else { "End by saying that it was not done because no answer came" };
+    format!("refused by the phone, so this press did not happen: {} needs a yes of the owner, and none came. He did not say no. Do not press {control:?} again. {end}", risk.name())
 }
 
 #[cfg(test)]
@@ -317,5 +364,15 @@ mod tests {
         assert!(after.contains("this press did not happen") && after.contains("already took a press") && after.contains("Do not press \"Etkinliği Sil\" again") && after.contains("not certain") && !after.contains("does not want"), "{after}");
         assert_eq!(refusal(Risk::Delete, 0, "Etkinliği Sil"), "refused by the phone: the owner does not want deleting here. Do not try again");
         assert_eq!(refusal(Risk::Send, 2, "Gönder"), unwanted(Risk::Send));
+    }
+
+    #[test]
+    fn whoever_did_not_answer_has_not_said_no() {
+        for (risk, times) in [(Risk::Send, 0), (Risk::Send, 2), (Risk::Delete, 0), (Risk::Delete, 1)] {
+            let told = unanswered(risk, times, "Gönder");
+            assert_ne!(told, unwanted(risk));
+            assert!(told.contains("none came") && told.contains("He did not say no") && told.contains("Do not press \"Gönder\" again") && !told.contains("does not want"), "{told}");
+            assert_eq!(told.contains("already took a press"), risk == Risk::Delete && times > 0, "{told}");
+        }
     }
 }

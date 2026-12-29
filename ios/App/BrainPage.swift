@@ -107,7 +107,7 @@ struct ProviderPage: View {
 }
 
 /// All models of one provider. Some have hundreds.
-private struct ModelPage: View {
+struct ModelPage: View {
     let offer: BrainOffer
     let models: [String]
     @Binding var picked: String?
@@ -124,7 +124,7 @@ private struct ModelPage: View {
     }
 }
 
-private extension Provider {
+extension Provider {
     var offer: BrainOffer {
         BrainOffer(id: rawValue, name: name, toWhom: toWhom, terms: self == .claudePlan ? .plan : self == .ollama ? .onMac : .key, isClaude: self == .claudePlan || self == .claudeKey)
     }
@@ -141,7 +141,7 @@ private extension Provider {
     }
 }
 
-private extension BrainModel {
+extension BrainModel {
     @MainActor init(_ id: String) { self.init(id: id, name: Brains.name(of: id)) }
 }
 

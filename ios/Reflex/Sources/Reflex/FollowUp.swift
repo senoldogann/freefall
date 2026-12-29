@@ -3,6 +3,8 @@ import Foundation
 /// After an answer Freefall goes on listening for a moment, so that the next request needs no call. iOS does not always hear the call a second
 /// time (2026-12-27, research_notes/2026-12-26-apple.md).
 public struct FollowUp: Equatable, Sendable {
+    /// He lets it. In a room full of people it hears all of them.
+    var isWanted: Bool
     /// He said it, and did not write it or plan it long ago. Whoever writes may not want to be heard.
     var wasSpoken: Bool
     /// How often he has gone on without a call since the last one, and whether nothing came of it this time. A television would otherwise be answered
@@ -18,15 +20,15 @@ public struct FollowUp: Equatable, Sendable {
     /// Music or a video, perhaps what he has just asked for: its words are not his, and it would become quieter under an open microphone.
     var isOtherSoundPlaying: Bool
 
-    public init(wasSpoken: Bool, count: Int, wasInVain: Bool, hasJob: Bool, isLocked: Bool, isJudgeThere: Bool, isOtherSoundPlaying: Bool) {
-        (self.wasSpoken, self.count, self.wasInVain) = (wasSpoken, count, wasInVain)
+    public init(isWanted: Bool, wasSpoken: Bool, count: Int, wasInVain: Bool, hasJob: Bool, isLocked: Bool, isJudgeThere: Bool, isOtherSoundPlaying: Bool) {
+        (self.isWanted, self.wasSpoken, self.count, self.wasInVain) = (isWanted, wasSpoken, count, wasInVain)
         (self.hasJob, self.isLocked, self.isJudgeThere, self.isOtherSoundPlaying) = (hasJob, isLocked, isJudgeThere, isOtherSoundPlaying)
     }
 
     /// After so many he calls again.
     static let most = 5
 
-    public var isDue: Bool { wasSpoken && count < Self.most && !(count > 0 && wasInVain) && !hasJob && !isLocked && isJudgeThere && !isOtherSoundPlaying }
+    public var isDue: Bool { isWanted && wasSpoken && count < Self.most && !(count > 0 && wasInVain) && !hasJob && !isLocked && isJudgeThere && !isOtherSoundPlaying }
 
     /// How long he has to begin. Alexa waits five seconds and Google eight; every second more is one in which others are heard.
     public static let patience = Duration.seconds(5)

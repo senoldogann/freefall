@@ -63,8 +63,12 @@ jobs:
       - run: echo "CARGO_TARGET_DIR=$HOME/Library/Caches/freefall/target" >> "$GITHUB_ENV"
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test
+      # what only the agent inside the app has
+      - run: cargo clippy --all-targets --features direct -- -D warnings
+      - run: cargo test --lib --features direct -- brain
       - run: cargo test --manifest-path vendor/jktcp/Cargo.toml
       - run: cargo test --manifest-path ../route/Cargo.toml
+      - run: cargo test --manifest-path ../engine/Cargo.toml
 
   # changes seldom, and needs a Mac: the network code under it is another one on Linux
   tailnet:
@@ -137,12 +141,11 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            ~/Library/Caches/freefall/target-voice
+            ~/Library/Caches/freefall/target-engine
             ~/Library/Caches/freefall/target-route
-          key: voice-sim-${{ hashFiles('voice/Cargo.lock') }}
+          key: engine-sim-${{ hashFiles('engine/Cargo.lock') }}
           restore-keys: |
-            voice-sim-
-            voice-
+            engine-sim-
       - uses: actions/cache@v4
         with:
           path: ~/Library/Caches/freefall/sim-dd
@@ -167,14 +170,11 @@ jobs:
       - run: |
           rustup target add aarch64-apple-ios-sim
           command -v xcodegen || brew install --quiet xcodegen
-      - name: Build the voice for a simulator
-        working-directory: voice
+      - name: Build the agent and the voice for a simulator
         run: |
-          IPHONEOS_DEPLOYMENT_TARGET=27.0 CARGO_TARGET_DIR=$HOME/Library/Caches/freefall/target-voice \
-            cargo build --release --lib --target aarch64-apple-ios-sim \
-            --config 'profile.release.lto=false' \
-            --config 'profile.release.codegen-units=16' \
-            --config 'profile.release.opt-level=0'
+          touch tools/local.env
+          zsh -c "source tools/env.sh; trap - EXIT INT TERM; build_engine aarch64-apple-ios-sim \
+            --config 'profile.release.lto=false' --config 'profile.release.codegen-units=16' --config 'profile.release.opt-level=0'"
       - name: Build what lives in the tunnel for a simulator
         # making it small takes most of the time, and only the tunnel on the phone has to be
         env:

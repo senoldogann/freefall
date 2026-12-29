@@ -23,6 +23,8 @@ struct Seen {
 
 async fn press(page: &str, thoughts: &[Lines], judge: Lines, thinks: Duration) -> Seen {
     let world = World::staged(Scene::read(&format!("== com.apple.mobiletimer Saat\n# bir\n{page}\n# son\ntitle Tamam\n")), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    // no other app ever comes to the front
+    world.end_in("com.apple.mobiletimer");
     let (first, others) = thoughts.split_first().expect("one thought at least");
     let mut team = Team::new(first, judge);
     others.iter().for_each(|lines| team.claude.then(lines));
@@ -211,6 +213,19 @@ async fn nothing_secret_passes_for_a_sum() {
         let seen = press(page, &[&["open \"Saat\"", "look"], END], &["asked"], SOON).await;
         assert!(!seen.told.is_empty() && !seen.told.iter().any(|text| text.contains(secret)), "{page}");
     }
+}
+
+/// The sum was scrolled away, and an app that was to be opened never came: the button is still the one of that page.
+#[tokio::test(start_paused = true)]
+async fn an_app_that_never_comes_does_not_make_the_sum_forgotten() {
+    let terms: String = (1..30).map(|number| format!("text Madde {number}\n")).collect();
+    let page = format!("title Sepet\ntext Toplam 1.250 TL\n{terms}{BUTTON}");
+    let (there, down): (Lines, Lines) = (&["open \"Saat\"", "look"], &["scroll down", "scroll down", "scroll down", "look"]);
+    let seen = press(&page, &[there, down, AGAIN, END], &["asked"], SOON).await;
+    assert!(seen.cards.len() == 1 && seen.cards[0].contains("1.250") && seen.facts.len() == 1, "{:?}, {:?}", seen.cards, seen.facts);
+    let seen = press(&page, &[there, down, &["open \"Safari\""], AGAIN, END], &["asked"], SOON).await;
+    let is_told = |words: &str| seen.told.iter().any(|text| text.contains(words));
+    assert!(is_told("something else is in front now") && is_told("what it takes stands further up") && seen.facts.is_empty(), "{:?}, {:?}", seen.facts, seen.told);
 }
 
 /// Whoever scrolls at once after a page was opened, or after a press led to it, has not read what stood at its top.

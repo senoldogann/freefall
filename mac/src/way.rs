@@ -84,6 +84,8 @@ pub struct Route {
     /// Leads to all of the phone's developer services.
     pub tunnel: AdapterHandle,
     pub services: RsdHandshake,
+    /// Where the phone tells which services it has.
+    pub directory: u16,
     pub kind: Kind,
     /// Beats in the network at home only; the others show by themselves that the phone has gone.
     pub pulse: Option<Arc<Pulse>>,
@@ -112,6 +114,12 @@ impl Route {
         let Some(service) = self.services.services.get(LEAST) else { return false };
         let mut tunnel = self.tunnel.clone();
         tokio::time::timeout(SIGN_OF_LIFE, tunnel.connect(service.port)).await.is_ok_and(|stream| stream.is_ok())
+    }
+
+    /// Asks again which services there are. The library names itself every time by the same number, or iOS 27.2 would close all of them.
+    pub async fn read_services(&mut self) -> Result<(), IdeviceError> {
+        self.services = RsdHandshake::new(self.tunnel.connect(self.directory).await?).await?;
+        Ok(())
     }
 
     /// From now on nothing goes over it by itself.
@@ -511,7 +519,7 @@ async fn through(proxy: CoreDeviceProxy, kind: Kind, pulse: Option<Arc<Pulse>>) 
     let directory = proxy.tunnel_info().server_rsd_port;
     let mut tunnel = proxy.create_software_tunnel()?.to_async_handle();
     let services = RsdHandshake::new(tunnel.connect(directory).await?).await?;
-    Ok(Route { tunnel, services, kind, pulse, held: None })
+    Ok(Route { tunnel, services, directory, kind, pulse, held: None })
 }
 
 fn on_mac(service: &'static str) -> impl Fn(IdeviceError) -> WayError {

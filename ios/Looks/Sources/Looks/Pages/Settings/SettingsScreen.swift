@@ -14,7 +14,7 @@ public struct SettingsScreen: View {
         let missing = state.permissions.filter { $0.answer != .given }
         PageScreen("Ayarlar") {
             PageGroup(nil, note: state.connection.advice) {
-                HeroRow(state.connection.isMacThere ? .mac : .warning, title: state.connection.title, detail: state.connection.detail, tone: state.connection.isMacThere ? .calm : .urgent)
+                HeroRow(state.connection.isWell ? state.connection.isAlone ? .phone : .mac : .warning, title: state.connection.title, detail: state.connection.detail, tone: state.connection.isWell ? .calm : .urgent)
                 LinkRow(state.connection.row, to: SettingsPlace.outside)
             }
             if !missing.isEmpty { MissingPermissions(all: state.permissions, missing: missing, allow: actions.allow) }
@@ -23,7 +23,7 @@ public struct SettingsScreen: View {
                 LinkRow(RowLabel("Ses").sign(.voice).value(state.isLoud ? state.voice : "Kapalı"), to: SettingsPlace.voice)
             }
             PageGroup("Düşünme ve onay") {
-                LinkRow(RowLabel("Beyin").sign(.brain).value(state.brain), to: SettingsPlace.brain)
+                LinkRow(RowLabel("Beyin").sign(.brain).value(state.brain), to: state.connection.isAlone ? SettingsPlace.ownKey : .brain)
                 LinkRow(RowLabel("Hafıza").sign(.memory).value(state.remembered == 0 ? nil : "\(state.remembered) kayıt"), to: SettingsPlace.memory)
                 LinkRow(asking, to: SettingsPlace.trust)
             }

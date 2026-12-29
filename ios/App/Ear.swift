@@ -1,4 +1,5 @@
 import AVFoundation
+import Reflex
 import Speech
 import Synchronization
 import UIKit
@@ -9,6 +10,8 @@ final class Ear {
     enum Failure: Error {
         /// iOS did not open the microphone, usually because the app is not in front.
         case closed(String)
+        /// Something that goes before us has it, as a phone call does. In front it is no different (four of four tries, 2026-12-28).
+        case busy
         case notAllowed
         case noTurkish
         /// The app would have to come to the front for it, which iOS does not allow on a locked phone.
@@ -27,6 +30,10 @@ final class Ear {
     /// How loud the loudest and the quietest piece of this sentence were. Whoever speaks softly may stay below `voice`.
     private var loudest: Float = 0
     private var quietest: Float = 1
+    /// What became of the sound of this sentence. For the log, when nothing was understood.
+    private(set) var hearing = Hearing.silence
+    /// Why a piece of it could not be made ready for the recognizer, the first time that happened.
+    private(set) var loss: (any Error)?
     /// For the log: numbers and the kind of microphone, never what was said.
     var loudnessNote: String {
         let microphone = AVAudioSession.sharedInstance().currentRoute.inputs.first?.portType.rawValue ?? "none"
@@ -37,8 +44,6 @@ final class Ear {
     /// Everything the last sentence may have been, the likeliest first: a name in another language is often not the first of them.
     private(set) var readings: [String] = []
     #if DEBUG
-    /// Pieces of sound that came from the microphone, to see in a test that it is alive.
-    private(set) var pieces = 0
     /// Speech that is taken for what the microphone hears, as a voice made it, and what to do once it is over.
     var rehearsal: (speech: [Float], end: () -> Void)?
     #endif
@@ -91,6 +96,7 @@ final class Ear {
         let (sounds, sound) = AsyncStream<AVReadOnlyAudioPCMBuffer>.makeStream()
         lastVoice = .now
         (loudest, quietest) = (0, 1)
+        (hearing, loss) = (.silence, nil)
         // what is said before the recognizer is ready waits in the stream
         #if DEBUG
         if let rehearsal {
@@ -106,6 +112,7 @@ final class Ear {
         try await open { sound.yield($0) }
         #endif
         let transcriber: DictationTranscriber
+        let converter: AnalyzerInputConverter
         let (stream, input) = AsyncStream<AnalyzerInput>.makeStream()
         do {
             transcriber = try await Self.transcriber()
@@ -118,6 +125,7 @@ final class Ear {
                 try? await analyzer.setContext(context)
             }
             try await analyzer.start(inputSequence: stream)
+            converter = try await AnalyzerInputConverter.converter(compatibleWith: [transcriber])
             self.analyzer = analyzer
         } catch {
             await microphone.close()
@@ -126,18 +134,12 @@ final class Ear {
         self.input = input
 
         converting = Task.detached(priority: .userInitiated) { [weak self] in
-            guard let converter = try? await AnalyzerInputConverter.converter(compatibleWith: [transcriber]) else { return input.finish() }
             for await buffer in sounds {
                 let loudness = Self.loudness(of: buffer)
-                Task { @MainActor in
-                    self?.level = loudness
-                    self?.count(loudness)
-                    if loudness > Self.voice { self?.lastVoice = .now }
-                    #if DEBUG
-                    self?.pieces += 1
-                    #endif
-                }
-                for piece in (try? converter.convert(AVAudioPCMBuffer(copying: buffer), at: nil)) ?? [] { input.yield(piece) }
+                let converted = Result { try converter.convert(AVAudioPCMBuffer(copying: buffer), at: nil) }
+                let milliseconds = Double(buffer.frameLength) / buffer.format.sampleRate * 1_000
+                Task { @MainActor in self?.count(loudness, milliseconds, converted.map(\.count)) }
+                for piece in (try? converted.get()) ?? [] { input.yield(piece) }
             }
         }
 
@@ -149,6 +151,7 @@ final class Ear {
                 var pieces: [[String]] = []
                 do {
                     for try await result in results {
+                        hearing = hearing.withAnswer()
                         let piece = String(result.text.characters)
                         let all = pieces + [result.alternatives.isEmpty ? [piece] : result.alternatives.map { String($0.characters) }]
                         if result.isFinal { pieces = all }
@@ -165,7 +168,17 @@ final class Ear {
         }
     }
 
-    private func count(_ loudness: Float) { (loudest, quietest) = (max(loudest, loudness), min(quietest, loudness)) }
+    private func count(_ loudness: Float, _ milliseconds: Double, _ pieces: Result<Int, any Error>) {
+        level = loudness
+        (loudest, quietest) = (max(loudest, loudness), min(quietest, loudness))
+        if loudness > Self.voice { lastVoice = .now }
+        switch pieces {
+        case let .success(given): hearing = hearing.with(milliseconds: milliseconds, isLoud: loudness > Self.voice, given: given, isLost: false)
+        case let .failure(error):
+            hearing = hearing.with(milliseconds: milliseconds, isLoud: loudness > Self.voice, given: 0, isLost: true)
+            loss = loss ?? error
+        }
+    }
 
     /// The whole sentence out of the first reading of every piece, out of the second ones, and so on.
     private static func sentences(of pieces: [[String]]) -> [String] {
@@ -266,11 +279,20 @@ final class Ear {
     }
 }
 
+extension Ear.Failure {
+    /// Why iOS did not open the microphone.
+    init(opening error: any Error) {
+        let error = error as NSError
+        self = error.domain == NSOSStatusErrorDomain && error.code == AVAudioSession.ErrorCode.insufficientPriority.rawValue ? .busy : .closed("\(error)")
+    }
+}
+
 /// What the owner reads, in the app and from iOS after a press on a button.
 extension Ear.Failure: CustomLocalizedStringResourceConvertible {
     var localizedStringResource: LocalizedStringResource {
         switch self {
         case .closed: "Mikrofon şu an başka bir uygulamada olabilir."
+        case .busy: "Mikrofon şu an bir görüşmede. Bitince yeniden söyle."
         case .notAllowed: "Mikrofona izin vermen gerekiyor: Ayarlar, Uygulamalar, Freefall, Mikrofon."
         case .noTurkish: "Bu iPhone'da Türkçe dikte bulunamadı."
         case .locked: "Telefonun kilidini açıp yeniden dene."
@@ -316,7 +338,7 @@ private actor Microphone {
             try engine.start()
         } catch {
             close()
-            throw .closed("\(error)")
+            throw Ear.Failure(opening: error)
         }
     }
 

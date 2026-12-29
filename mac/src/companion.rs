@@ -20,6 +20,7 @@ use tokio::net::TcpStream;
 use tokio::sync::{Semaphore, mpsc};
 use tracing::{info, warn};
 
+use crate::along::{Piece, Took};
 use crate::brains;
 use crate::bridge::{BridgeOp, BridgeReply};
 use crate::consent::Inquiry;
@@ -61,6 +62,9 @@ pub enum FromApp {
         orders: Vec<String>,
         #[serde(default)]
         has_introduction: bool,
+        /// Whether it can take over what this Mac has learned (`crate::along`).
+        #[serde(default)]
+        takes_along: bool,
         #[serde(default, deserialize_with = "secure_version")]
         secure_version: Option<u8>,
     },
@@ -79,14 +83,21 @@ pub enum FromApp {
     /// The owner may speak now, about whatever he looks at.
     Listening,
     /// What was understood so far of a sentence that is still being said.
-    Hearing { text: String },
+    Hearing {
+        text: String,
+        #[serde(default)]
+        by_phrase: bool,
+    },
     /// Sent again with the same `id` if the connection broke before anything came of it.
     /// `is_called`: he called for it. Otherwise the microphone was still open after an answer, and it may have been said to somebody else.
+    /// `by_phrase`: he called with a phrase and not with a button, and iOS takes other talk for that phrase now and then.
     Task {
         id: String,
         text: String,
         #[serde(default = "was_called")]
         is_called: bool,
+        #[serde(default)]
+        by_phrase: bool,
     },
     /// The owner's answer to `ToApp::Ask` or to what a job needs. `about` is the `Inquiry::id` of what he had before him: one that has expired
     /// must not answer the next.
@@ -117,6 +128,10 @@ pub enum FromApp {
     StepAside,
     /// How the app itself is doing.
     Note { text: String },
+    /// What became of a `ToApp::Along`.
+    Took(Took),
+    /// The same of a `ToApp::LetGo`.
+    HasLetGo { is_done: bool },
     /// A network can go without a word, so an app that wakes up asks whether this Mac is still there.
     Ping,
 }
@@ -135,6 +150,21 @@ pub enum ToApp {
         #[serde(flatten)]
         inquiry: Inquiry,
     },
+    /// Nobody waits for the answer to the question with this `Inquiry::id` any more, and what it was about was not done. An app from before
+    /// 2026-12-28 passes over it and goes on showing the question.
+    Expired { about: String },
+    /// The last word about a request that waits for the owner now (`JobLine::need`). It rests in the book, and his answer begins it again.
+    Rests,
+    /// This Mac has heard that the phone works alone, and is out of it from now on (`Settings::works_alone`).
+    /// `is_left_behind`: what it has learned did not come along, or not all of it.
+    Leaving {
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        is_left_behind: bool,
+    },
+    /// A piece of what this Mac has learned, for a phone that works alone from now on. The app passes it to its engine unread.
+    Along(Piece),
+    /// He wants everything forgotten, so all that the phone has ever learned goes, too. The app passes it to its engine as well.
+    LetGo,
     /// This much of a sentence is a request that needs no thinking, so nobody has to wait whether more comes.
     Known { text: String },
     /// Something the app does by itself, once for each `id`.
@@ -191,6 +221,12 @@ pub struct JobLine {
     pub need: Option<Inquiry>,
 }
 
+impl JobLine {
+    pub fn of(job: &job::Job, need: Option<Inquiry>) -> Self {
+        Self { id: job.id.clone(), request: job.words.clone(), steps: job.lines(), progress: job.progress(), need }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Missing {
     /// The app is not running.
@@ -223,6 +259,8 @@ pub struct Companion {
     orders: Vec<String>,
     /// Whether the tunnel of the app knows already what the phone lets this Mac in with.
     has_introduction: bool,
+    /// Whether it can take over what this Mac has learned. Never over a line that is not sealed.
+    pub takes_along: bool,
     /// Known to nobody but the two that share the key, and to nobody who only passed on what they said to each other.
     seal: [u8; 32],
 }
@@ -365,6 +403,7 @@ fn check_floor(floor: &impl VersionFloor, key: &[u8], legacy: bool) -> Result<()
 struct Greeting {
     orders: Vec<String>,
     has_introduction: bool,
+    takes_along: bool,
     seal: [u8; 32],
     records: Option<Mutex<Records>>,
 }
@@ -425,7 +464,7 @@ impl Companion {
 
     async fn greet(reader: &mut (impl AsyncBufRead + Unpin), writer: &mut (impl AsyncWrite + Unpin), key: &[u8], sides: &Sides, floor: &impl VersionFloor) -> Result<Greeting, Missing> {
         let hello = newline(reader, LONGEST_GREETING).await.ok_or(Missing::Absent)?;
-        let FromApp::Hello { nonce, is_paired, orders, has_introduction, secure_version } = serde_json::from_slice(&hello).map_err(|_| Missing::Stranger)? else {
+        let FromApp::Hello { nonce, is_paired, orders, has_introduction, takes_along, secure_version } = serde_json::from_slice(&hello).map_err(|_| Missing::Stranger)? else {
             return Err(Missing::Stranger)
         };
         let secure = if secure_version.is_some() {
@@ -472,11 +511,11 @@ impl Companion {
         let ready = serde_json::to_vec(&ToApp::Ready).map_err(|_| Missing::HungUp)?;
         write_payload(writer, ready, records.as_ref()).await.ok_or(Missing::HungUp)?;
         let orders = if orders.is_empty() { FIRST_ORDERS.map(str::to_owned).to_vec() } else { orders };
-        Ok(Greeting { orders, has_introduction, seal, records })
+        Ok(Greeting { orders, has_introduction, takes_along: takes_along && records.is_some(), seal, records })
     }
 
     fn over(mut reader: impl AsyncBufRead + Unpin + Send + 'static, mut writer: impl AsyncWrite + Unpin + Send + 'static, greeting: Greeting) -> Self {
-        let Greeting { orders, has_introduction, seal, records } = greeting;
+        let Greeting { orders, has_introduction, takes_along, seal, records } = greeting;
         let (heard, incoming) = mpsc::unbounded_channel();
         let (outgoing, mut queue) = mpsc::unbounded_channel::<Line>();
         // whoever only listens does not keep the connection open
@@ -529,7 +568,7 @@ impl Companion {
             }
             // Drop both halves even if the stream would not finish a shutdown.
         });
-        Self { incoming, outgoing, orders, has_introduction, seal }
+        Self { incoming, outgoing, orders, has_introduction, takes_along, seal }
     }
 
     /// Tells the tunnel of the app what the phone lets this Mac in with, unless it knows. Another app on the phone may stand in between and
@@ -619,6 +658,15 @@ fn is_proof(key: &[u8], who: &str, nonce: &str, proof: &str) -> bool {
 }
 
 #[cfg(test)]
+impl Companion {
+    /// An app at the other end of a line in memory, which has greeted already.
+    pub(crate) fn for_a_test(stream: tokio::io::DuplexStream) -> Self {
+        let (reader, writer) = tokio::io::split(stream);
+        Self::over(BufReader::new(reader), writer, Greeting { orders: Vec::new(), has_introduction: false, takes_along: true, seal: [0; 32], records: None })
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -654,7 +702,7 @@ mod tests {
     async fn a_line_that_has_ended_is_known_before_anything_is_sent_on_it() {
         let (own, theirs) = tokio::io::duplex(64);
         let (reader, writer) = tokio::io::split(own);
-        let mut app = Companion::over(BufReader::new(reader), writer, Greeting { orders: Vec::new(), has_introduction: false, seal: [0; 32], records: None });
+        let mut app = Companion::over(BufReader::new(reader), writer, Greeting { orders: Vec::new(), has_introduction: false, takes_along: false, seal: [0; 32], records: None });
         assert!(!app.is_gone());
         drop(theirs);
         assert!(app.incoming.recv().await.is_none());
@@ -684,16 +732,20 @@ mod tests {
     #[test]
     fn both_sides_speak_the_same_lines() {
         let read = |line: &str| serde_json::from_str::<FromApp>(line).ok();
-        assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç"}"#), Some(FromApp::Task { id: "a1".into(), text: "saat kaç".into(), is_called: true }), "an app from before");
-        assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç","is_called":false}"#), Some(FromApp::Task { id: "a1".into(), text: "saat kaç".into(), is_called: false }));
+        assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç"}"#), Some(FromApp::Task { id: "a1".into(), text: "saat kaç".into(), is_called: true, by_phrase: false }), "an app from before");
+        assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç","is_called":false}"#), Some(FromApp::Task { id: "a1".into(), text: "saat kaç".into(), is_called: false, by_phrase: false }));
+        assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç","by_phrase":true}"#), Some(FromApp::Task { id: "a1".into(), text: "saat kaç".into(), is_called: true, by_phrase: true }));
+        assert_eq!(read(r#"{"type":"hearing","text":"saat"}"#), Some(FromApp::Hearing { text: "saat".into(), by_phrase: false }), "an app from before");
         assert_eq!(read(r#"{"type":"consent","about":"Göndereyim mi?\nAli, WhatsApp\nGeliyorum","is_given":true}"#), Some(FromApp::Consent { about: "Göndereyim mi?\nAli, WhatsApp\nGeliyorum".into(), is_given: true }));
         assert_eq!(read(r#"{"type":"stop","id":"a1"}"#), Some(FromApp::Stop { id: "a1".into() }));
         assert_eq!(read(r#"{"type":"place","address":"100.64.0.42"}"#), Some(FromApp::Place { address: Ipv4Addr::new(100, 64, 0, 42), port: None }), "an app from before");
         assert_eq!(read(r#"{"type":"place","address":"100.64.0.42","port":58104}"#), Some(FromApp::Place { address: Ipv4Addr::new(100, 64, 0, 42), port: Some(58104) }));
         assert_eq!(read(r#"{"type":"step_aside"}"#), Some(FromApp::StepAside));
         assert_eq!(read(r#"{"type":"listening"}"#), Some(FromApp::Listening));
-        let settings = Settings { mode: Mode::Full, until: "2026-12-25T10:30:00".parse().ok(), opens_when_asked: true };
+        let settings = Settings { mode: Mode::Full, until: "2026-12-25T10:30:00".parse().ok(), opens_when_asked: true, works_alone: false };
         assert_eq!(read(r#"{"type":"settings","settings":{"mode":"full","until":"2026-12-25T10:30:00","opens_when_asked":true}}"#), Some(FromApp::Settings { settings }));
+        let alone = Settings { works_alone: true, ..settings };
+        assert_eq!(read(r#"{"type":"settings","settings":{"mode":"full","until":"2026-12-25T10:30:00","opens_when_asked":true,"works_alone":true}}"#), Some(FromApp::Settings { settings: alone }));
         let forget = Correction::Forget { id: "fact:12".into() };
         assert_eq!(read(r#"{"type":"memory","correction":{"do":"forget","id":"fact:12"}}"#), Some(FromApp::Memory { correction: forget }));
         assert_eq!(read(r#"{"type":"memory","correction":{"do":"forget_everything"}}"#), Some(FromApp::Memory { correction: Correction::ForgetEverything }));
@@ -704,6 +756,11 @@ mod tests {
         let write = |task: Option<&str>| serde_json::to_string(&Line { message: ToApp::Answer { text: "27.2".into() }, task: task.map(str::to_owned) }).ok();
         assert_eq!(write(Some("a1")).as_deref(), Some(r#"{"type":"answer","text":"27.2","task":"a1"}"#));
         assert_eq!(write(None).as_deref(), Some(r#"{"type":"answer","text":"27.2"}"#));
+        assert_eq!(serde_json::to_string(&ToApp::Leaving { is_left_behind: true }).ok().as_deref(), Some(r#"{"type":"leaving","is_left_behind":true}"#));
+        assert_eq!(serde_json::to_string(&ToApp::LetGo).ok().as_deref(), Some(r#"{"type":"let_go"}"#));
+        assert_eq!(read(&crate::along::has_let_go(true)), Some(FromApp::HasLetGo { is_done: true }));
+        assert_eq!(serde_json::to_string(&ToApp::Leaving { is_left_behind: false }).ok().as_deref(), Some(r#"{"type":"leaving"}"#));
+        assert_eq!(serde_json::to_string(&ToApp::Expired { about: "Göndereyim mi?\nAli, WhatsApp\nGeliyorum".into() }).ok().as_deref(), Some(r#"{"type":"expired","about":"Göndereyim mi?\nAli, WhatsApp\nGeliyorum"}"#));
         let need = Inquiry { question: "Giriş yapman gerekiyor".into(), place: "Trendyol".into(), content: "Bitince devam ederim.".into(), yes: "Devam".into() };
         let line = |need| JobLine { id: "a1".into(), request: "Siparişimi bul".into(), steps: vec![job::Line { title: "Siparişi bul".into(), state: "parked" }], progress: None, need };
         let job = |job| serde_json::to_string(&ToApp::Job { job }).unwrap_or_default();

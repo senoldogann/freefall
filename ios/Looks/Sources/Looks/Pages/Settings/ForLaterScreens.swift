@@ -35,13 +35,16 @@ public struct PlansScreen: View {
     private let plans: PlanListing
     private let removal: PlanRemovalNote?
     private let isMacThere: Bool
+    /// He wants no Mac, and only that one does what is planned.
+    private let isAlone: Bool
     private let isEditing: Bool
     private let remove: (ForLater) -> Void
 
-    public init(plans: PlanListing, removal: PlanRemovalNote?, isMacThere: Bool, isEditing: Bool, remove: @escaping (ForLater) -> Void) {
+    public init(plans: PlanListing, removal: PlanRemovalNote?, isMacThere: Bool, isAlone: Bool, isEditing: Bool, remove: @escaping (ForLater) -> Void) {
         self.plans = plans
         self.removal = removal
         self.isMacThere = isMacThere
+        self.isAlone = isAlone
         self.isEditing = isEditing
         self.remove = remove
     }
@@ -64,7 +67,8 @@ public struct PlansScreen: View {
 
     /// What there is to say about the list itself. Of one that is current and has something in it, nothing.
     private var notice: HeroRow? {
-        switch plans {
+        if isAlone { return HeroRow(.warning, title: "Planlar şimdilik çalışmaz", detail: "Mac'inde bekliyorlar. “Mac olmadan çalış”ı kapatınca yeniden çalışırlar.", tone: .urgent) }
+        return switch plans {
         case let .current(rows): rows.isEmpty ? HeroRow(.calendar, title: "Plan yok", detail: "“Her sabah 8'de hava durumunu söyle” de, yapayım.", tone: .calm) : nil
         case .unseen, .saved: isMacThere ? HeroRow(.calendar, title: "Planlar geliyor", detail: "Mac'in listeyi birazdan gönderir.", tone: .calm) : HeroRow(.warning, title: "Mac'ine bağlı değil", detail: whileAway, tone: .urgent)
         }

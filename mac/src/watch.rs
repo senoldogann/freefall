@@ -111,6 +111,20 @@ pub async fn arrive(phone: &impl Device, process: i64, limit: Duration) -> bool 
     }
 }
 
+/// The same for whoever goes on in that app.
+pub async fn wait_for_front(phone: &impl Device, process: i64) -> Result<(), PhoneError> {
+    if arrive(phone, process, Duration::from_secs(5)).await { Ok(()) } else { came(phone.eyes(), process).await }
+}
+
+/// What became of an app that was opened, once nobody waits for it any more. If something else is known to be in front, whoever opened it has to
+/// look at that first: a link may have handed over to another app, or iOS asks something. If nobody can say, it counts as open.
+pub async fn came(eyes: &impl Translator, process: i64) -> Result<(), PhoneError> {
+    match ax::front_app(eyes).await {
+        Ok(app) if app.pid != process => Err(PhoneError::NotInFront),
+        _ => Ok(()),
+    }
+}
+
 /// A wheel that is not there after this long is told where it stands. On the phone a step takes some hundredths of a second, and the Mac waits
 /// 20 s for an answer.
 const LONGEST_TURN: Duration = Duration::from_secs(15);

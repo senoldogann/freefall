@@ -447,7 +447,7 @@ impl<'a> Team<'a> {
         };
         let limits = Limits { may_change: !matches!(aim, Aim::Proof(..)), apps: None };
         let consent = Consent { mode: Mode::Smart, judge: Some(&mut self.judge), owner: Some(ask) };
-        let task = Task { request: &request, words, plans: &mut self.plans, layouts: &mut self.layouts, facts: Vec::new(), before: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known, limits, consent, book, hands: Some(hands), web: None, stopped };
+        let task = Task { request: &request, words, plans: &mut self.plans, layouts: &mut self.layouts, facts: Vec::new(), before: String::new(), way: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known, limits, consent, book, hands: Some(hands), web: None, stopped };
         let (world, fate, unheard, asked, says_yes, facts) = (self.world, self.fate, &mut self.unheard, &mut self.asked, self.says_yes, self.scenario.facts);
         let app = async {
             while let Some(errand) = orders.recv().await {
@@ -941,7 +941,7 @@ async fn a_button_that_was_pressed_when_the_line_broke_is_not_pressed_again() {
     for faults in faults {
         let end = run(scenario, &faults, 0, false, &Lessons::default()).await;
         // he said no when he was asked to have it pressed once more, and that is what he hears
-        let is_told = end.has_worked || ["İzin vermediğin", "Olmadı", "Emin değilim"].iter().any(|words| end.text.contains(words));
+        let is_told = end.has_worked || ["Onayın olmadan", "Olmadı", "Emin değilim"].iter().any(|words| end.text.contains(words));
         assert!(end.world.facts().len() <= 1 && is_told && (!end.has_worked || end.world.facts().len() == 1), "{faults:?}: {:?}, and it said: {}", end.world.facts(), end.text);
         whole += usize::from(end.has_worked);
     }
@@ -1158,7 +1158,7 @@ async fn walk(world: &World, lines: &[&str]) -> (Vec<Duration>, Option<String>) 
     let known = lines.iter().map(|line| (*line).to_owned()).chain(["done \"Oldu.\"".to_owned()]).collect();
     let consent = Consent { mode: Mode::Smart, judge: Some(&mut team.judge), owner: None };
     let book = Book::new(&mut team.disk, "a1", scenario.said, None);
-    let task = Task { request: scenario.said, words: scenario.said, plans: &mut team.plans, layouts: &mut team.layouts, facts: Vec::new(), before: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known, limits: Limits { may_change: true, apps: None }, consent, book, hands: None, web: None, stopped };
+    let task = Task { request: scenario.said, words: scenario.said, plans: &mut team.plans, layouts: &mut team.layouts, facts: Vec::new(), before: String::new(), way: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known, limits: Limits { may_change: true, apps: None }, consent, book, hands: None, web: None, stopped };
     let mut nobody = Claude::new(scenario, false, false, 0);
     let end = Agent::run(&mut phone, &mut nobody, &catalog, task, Start::Blank, &tell).await;
     let (steps, problem) = steps.into_inner().unwrap_or_else(PoisonError::into_inner);

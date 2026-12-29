@@ -3,16 +3,28 @@
 
 mod chat;
 mod claude;
+#[cfg(feature = "direct")]
+mod direct;
+#[cfg(feature = "direct")]
+mod price;
+#[cfg(feature = "direct")]
+mod purse;
 
 use std::time::Duration;
 
 use tracing::warn;
 
 use crate::core::account::Allowance;
+#[cfg(feature = "direct")]
+use crate::core::provider::Provider;
 use crate::core::provider::{Choice, Secret, Trouble};
 
 pub use chat::{Endpoint, models};
 pub use claude::sign_in;
+#[cfg(feature = "direct")]
+pub use direct::Place;
+#[cfg(feature = "direct")]
+pub use purse::{Count, DOLLAR, Limits, Purse, Till};
 
 /// A model that thinks still sends signs of life; without any for this long it will not answer any more.
 const SILENCE: Duration = Duration::from_secs(25);
@@ -25,6 +37,12 @@ pub enum BrainError {
     Start(std::io::Error),
     #[error("the model stopped before answering: {0}")]
     Stopped(String),
+    /// Whoever searches has said so.
+    #[error("this is about somebody the owner knows or about his own things, and nobody looks that up")]
+    PrivateQuestion,
+    /// It answered, and was not done when it had said as much as it may.
+    #[error("the answer was cut off")]
+    CutOff,
     #[error("the model went silent")]
     Silent,
     #[error("the model reported an error: {0}")]
@@ -35,6 +53,14 @@ pub enum BrainError {
     Status { status: u16, body: String, trouble: Trouble },
     #[error("claude would have to be paid for ({0}), so it is not used")]
     Costs(String),
+    /// A limit of ours, set by whoever asks. The question was not sent, or its answer had to end.
+    #[cfg(feature = "direct")]
+    #[error("the money for this {} is used up", .0.name())]
+    Spent(crate::core::provider::Span),
+    /// Nothing is paid for that nobody could count.
+    #[cfg(feature = "direct")]
+    #[error("what was spent cannot be kept, so nothing is asked")]
+    NotKept,
 }
 
 impl BrainError {
@@ -43,8 +69,13 @@ impl BrainError {
             Self::Status { trouble, .. } => trouble.clone(),
             Self::Costs(_) => Trouble::Costs,
             Self::Start(_) => Trouble::Absent,
+            Self::PrivateQuestion => Trouble::Declined,
+            #[cfg(feature = "direct")]
+            Self::Spent(span) => Trouble::Spent(*span),
+            #[cfg(feature = "direct")]
+            Self::NotKept => Trouble::NotKept,
             Self::Refused(why) if crate::core::provider::is_declined(why) => Trouble::Declined,
-            Self::Stopped(_) | Self::Silent | Self::Refused(_) => Trouble::Unreachable,
+            Self::Stopped(_) | Self::CutOff | Self::Silent | Self::Refused(_) => Trouble::Unreachable,
         }
     }
 }
@@ -54,7 +85,13 @@ impl BrainError {
 pub enum Thinker {
     /// Without a key on the owner's plan.
     Claude { model: String, key: Option<Secret> },
+    /// The same Claude without Claude Code, for a phone that works by itself. It is paid for by use, so nobody asks without a purse.
+    #[cfg(feature = "direct")]
+    Direct { model: String, key: Secret, place: Place, purse: Purse },
     Other(Endpoint),
+    /// The same out of a purse: by what the provider says that an answer has cost, or by an estimate.
+    #[cfg(feature = "direct")]
+    Metered(Endpoint, Purse, Provider),
 }
 
 impl Thinker {
@@ -75,18 +112,31 @@ impl Thinker {
     pub fn with_claude(&self, model: &str) -> Self {
         match self {
             Self::Claude { key, .. } => Self::Claude { model: model.to_owned(), key: key.clone() },
-            Self::Other(endpoint) => Self::Other(endpoint.clone()),
+            #[cfg(feature = "direct")]
+            Self::Direct { key, place, purse, .. } => Self::Direct { model: model.to_owned(), key: key.clone(), place: *place, purse: purse.clone() },
+            Self::Other(_) => self.clone(),
+            #[cfg(feature = "direct")]
+            Self::Metered(..) => self.clone(),
         }
     }
 
     pub fn is_claude(&self) -> bool {
-        matches!(self, Self::Claude { .. })
+        match self {
+            Self::Claude { .. } => true,
+            #[cfg(feature = "direct")]
+            Self::Direct { .. } => true,
+            #[cfg(feature = "direct")]
+            Self::Metered(..) => false,
+            Self::Other(_) => false,
+        }
     }
 }
 
 /// One talk with whoever thinks.
 pub enum Brain {
     Claude(claude::ClaudeCode),
+    #[cfg(feature = "direct")]
+    Direct(Box<direct::Direct>),
     Other(chat::Chat),
     /// Nobody, because it could not be started. Everything that needs no thinking goes on, and whoever asks hears why.
     Nobody { why: String },
@@ -97,15 +147,23 @@ impl Brain {
     pub fn start(thinker: &Thinker, instructions: &str) -> Self {
         Self::or_nobody(match thinker {
             Thinker::Claude { model, key } => claude::ClaudeCode::start(model, key.as_ref(), instructions, &[]).map(Self::Claude),
+            #[cfg(feature = "direct")]
+            Thinker::Direct { model, key, place, purse } => direct::Direct::new(*place, model, key, purse, instructions, None).map(|claude| Self::Direct(Box::new(claude))),
             Thinker::Other(endpoint) => chat::Chat::new(endpoint.clone(), instructions, None).map(Self::Other),
+            #[cfg(feature = "direct")]
+            Thinker::Metered(endpoint, purse, provider) => chat::Chat::new(endpoint.clone(), instructions, None).map(|chat| Self::Other(chat.out_of(purse, *provider))),
         })
     }
 
-    /// A Claude that can search the internet, and nothing else.
+    /// A fresh talk for a search, without the agent's history.
     pub fn start_searcher(thinker: &Thinker, instructions: &str) -> Self {
         Self::or_nobody(match thinker {
             Thinker::Claude { model, key } => claude::ClaudeCode::start_with("WebSearch", model, key.as_ref(), instructions, &[]).map(Self::Claude),
-            Thinker::Other(_) => Err(BrainError::Refused("only Claude can search the internet here".into())),
+            #[cfg(feature = "direct")]
+            Thinker::Direct { model, key, place, purse } => direct::Direct::new(*place, model, key, purse, instructions, None).map(|claude| Self::Direct(Box::new(claude))),
+            #[cfg(feature = "direct")]
+            Thinker::Metered(..) => return Self::start(thinker, instructions),
+            Thinker::Other(_) => Err(BrainError::Refused("no search for this provider on the Mac".into())),
         })
     }
 
@@ -120,9 +178,26 @@ impl Brain {
     pub fn is_there(&mut self) -> bool {
         match self {
             Self::Claude(claude) => claude.is_running(),
+            #[cfg(feature = "direct")]
+            Self::Direct(_) => true,
             Self::Other(_) => true,
             Self::Nobody { .. } => false,
         }
+    }
+
+    /// Opens the line to this provider while nobody has a question yet, which costs nothing. A question within the next minute goes over it.
+    #[cfg(feature = "direct")]
+    pub async fn dial(provider: Provider) -> Result<(), BrainError> {
+        match provider.base() {
+            None => direct::dial().await,
+            Some(base) => chat::dial(base).await,
+        }
+    }
+
+    /// The Claudes that this key may use and whose price is known, for nothing.
+    #[cfg(feature = "direct")]
+    pub async fn claudes(place: Place, key: &Secret) -> Result<Vec<String>, BrainError> {
+        direct::Direct::models(place, key).await
     }
 
     /// Whether Claude takes a key, for a few thousandths of a cent. Nothing but a question shows that it is paid for, too.
@@ -140,8 +215,20 @@ impl Brain {
                 brain.ask(message, None).await?;
                 brain.whole().await
             }
+            #[cfg(feature = "direct")]
+            Thinker::Direct { model, key, place, purse } => {
+                let mut claude = direct::Direct::new(*place, model, key, purse, instructions, Some(schema))?;
+                claude.ask(message, None)?;
+                claude.whole().await
+            }
             Thinker::Other(endpoint) => {
                 let mut chat = chat::Chat::new(endpoint.clone(), instructions, Some(schema))?;
+                chat.ask(message, None);
+                chat.whole().await
+            }
+            #[cfg(feature = "direct")]
+            Thinker::Metered(endpoint, purse, provider) => {
+                let mut chat = chat::Chat::new(endpoint.clone(), instructions, Some(schema))?.out_of(purse, *provider);
                 chat.ask(message, None);
                 chat.whole().await
             }
@@ -153,6 +240,8 @@ impl Brain {
     pub async fn ask(&mut self, message: &str, picture: Option<&[u8]>) -> Result<(), BrainError> {
         match self {
             Self::Claude(claude) => claude.ask(message, picture).await,
+            #[cfg(feature = "direct")]
+            Self::Direct(claude) => claude.ask(message, picture),
             Self::Other(chat) => {
                 chat.ask(message, picture);
                 Ok(())
@@ -165,6 +254,8 @@ impl Brain {
     pub async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
         match self {
             Self::Claude(claude) => claude.next_line().await,
+            #[cfg(feature = "direct")]
+            Self::Direct(claude) => claude.next_line().await,
             Self::Other(chat) => chat.next_line().await,
             Self::Nobody { why } => Err(BrainError::Start(std::io::Error::other(why.clone()))),
         }
@@ -174,6 +265,8 @@ impl Brain {
     pub async fn found(&mut self) -> Result<Option<String>, BrainError> {
         match self {
             Self::Claude(claude) => claude.found().await,
+            #[cfg(feature = "direct")]
+            Self::Direct(_) => Ok(None),
             Self::Other(_) => Ok(None),
             Self::Nobody { why } => Err(BrainError::Start(std::io::Error::other(why.clone()))),
         }
@@ -183,6 +276,8 @@ impl Brain {
     pub async fn whole(&mut self) -> Result<String, BrainError> {
         match self {
             Self::Claude(claude) => claude.whole().await,
+            #[cfg(feature = "direct")]
+            Self::Direct(claude) => claude.whole().await,
             Self::Other(chat) => chat.whole().await,
             Self::Nobody { why } => Err(BrainError::Start(std::io::Error::other(why.clone()))),
         }
@@ -199,6 +294,8 @@ impl Brain {
     pub fn allowance(&self) -> Allowance {
         match self {
             Self::Claude(claude) => claude.allowance.clone(),
+            #[cfg(feature = "direct")]
+            Self::Direct(_) => Allowance::default(),
             Self::Other(_) | Self::Nobody { .. } => Allowance::default(),
         }
     }

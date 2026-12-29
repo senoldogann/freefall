@@ -3,7 +3,7 @@ import FreefallVoice
 import Synchronization
 
 /// Who speaks.
-enum Voice: String, CaseIterable, Identifiable, Sendable {
+enum Voice: String, CaseIterable, Sendable {
     case ela = "female_2"
     case defne = "female_1"
     case lale = "female_3"
@@ -16,10 +16,10 @@ enum Voice: String, CaseIterable, Identifiable, Sendable {
 
     static let key = "voice"
 
-    var id: Self { self }
-
     /// The owner's choice, or the best one that is on this phone.
-    static var chosen: Self { UserDefaults.standard.string(forKey: key).flatMap(Self.init) ?? all[0] }
+    static var chosen: Self { best(of: all, wanted: UserDefaults.standard.string(forKey: key).flatMap(Self.init)) }
+
+    static func best(of here: [Self], wanted: Self?) -> Self { here.first { $0 == wanted } ?? here[0] }
 
     /// Those that are on this phone.
     static var all: [Self] { allCases.filter(\.isHere) }
@@ -149,9 +149,9 @@ actor Loudspeaker {
     private var isOpen = false
     private var watching: Task<Void, Never>?
 
-    init?() {
-        guard let format = AVAudioFormat(standardFormatWithSampleRate: Speaker.rate, channels: 1) else { return nil }
-        self.format = format
+    init() {
+        // one channel: this does not fail
+        format = AVAudioFormat(standardFormatWithSampleRate: Speaker.rate, channels: 1)!
         engine.attach(player)
         engine.attach(leveler)
     }

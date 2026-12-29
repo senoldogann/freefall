@@ -50,9 +50,10 @@ pub fn left_over(jobs: &Jobs) -> Option<Begun> {
 }
 
 /// Whether this was his, for the memory and for the next request. What nobody called for was only if something came of it: whoever thinks
-/// says with an empty no that it was not said to him (`prompt::NOT_CALLED`), and he may be stopped before he can.
-fn was_for_us(wish: &Wish<'_>, result: &ToApp) -> bool {
-    wish.is_watched && (wish.is_called || matches!(result, ToApp::Done { text } | ToApp::Answer { text } if !text.is_empty()))
+/// says with an empty no that it was not said to him (`prompt::NOT_CALLED`), and he may be stopped before he can. After a phrase only that no counts.
+fn was_for_us(wish: &Wish<'_>, by_phrase: bool, result: &ToApp) -> bool {
+    let is_refused = by_phrase && matches!(result, ToApp::Failed { text } if text.is_empty());
+    wish.is_watched && ((wish.is_called && !is_refused) || matches!(result, ToApp::Done { text } | ToApp::Answer { text } if !text.is_empty()))
 }
 
 /// Whether this may have done what broke off before, in other words. A question that was answered has not, and nor has what did not work.
@@ -82,13 +83,9 @@ pub(super) fn put_aside(message: FromApp, put_off: &mut VecDeque<FromApp>, memor
     match message {
         FromApp::Memory { correction } => memory.push(correction),
         FromApp::Brain { wish } => brain.push(wish),
-        message if counts(&message) || matches!(message, FromApp::Local { .. } | FromApp::Place { .. }) => put_off.push_back(message),
+        message if counts(&message) || matches!(message, FromApp::Local { .. } | FromApp::Place { .. } | FromApp::HasLetGo { .. } | FromApp::Took(_)) => put_off.push_back(message),
         _ => {}
     }
-}
-
-fn line(job: &Job, need: Option<Inquiry>) -> JobLine {
-    JobLine { id: job.id.clone(), request: job.words.clone(), steps: job.lines(), progress: job.progress(), need }
 }
 
 impl Service {
@@ -152,7 +149,7 @@ impl Service {
             self.runner.step_aside(now());
             let result = self.told(outcome)?;
             // what was not said to us changes nothing
-            if was_for_us(&wish, &result) {
+            if was_for_us(&wish, wish.by_phrase(&self.talk), &result) {
                 self.talk.before = match &result {
                     ToApp::Done { text } | ToApp::Answer { text } if !text.is_empty() => Some((wish.words.to_owned(), text.clone(), Instant::now())),
                     _ => None,
@@ -205,7 +202,7 @@ impl Service {
 
     /// What he said is for the memory. What was planned he said long ago.
     fn hear(&mut self, wish: &Wish<'_>, result: &ToApp, way: &[String], approved: Vec<String>) {
-        if was_for_us(wish, result) {
+        if was_for_us(wish, wish.by_phrase(&self.talk), result) {
             self.keeper.hear(remember::turn(wish.words, result, way, approved), now().date());
         }
     }
@@ -223,7 +220,7 @@ impl Service {
     }
 
     pub(super) fn has_work(&self, is_heard: bool) -> bool {
-        self.runner.has_work(&self.jobs, &self.last_app, is_heard, now())
+        !self.choices.now().works_alone && self.runner.has_work(&self.jobs, &self.last_app, is_heard, now())
     }
 
     /// Does the next part of a job.
@@ -315,8 +312,8 @@ impl Service {
         // out of reach a job stands still, and the app says so by itself
         let Some(app) = app.filter(|_| !self.is_afar) else { return };
         let job = match self.runner.open_call(&self.jobs) {
-            Some((job, card)) => Some(line(job, Some(card))),
-            None => self.jobs.all().iter().rfind(|job| !job.parts.is_empty() && !job.is_quiet()).map(|job| line(job, None)),
+            Some((job, card)) => Some(JobLine::of(job, Some(card))),
+            None => self.jobs.all().iter().rfind(|job| !job.parts.is_empty() && !job.is_quiet()).map(|job| JobLine::of(job, None)),
         };
         app.send(ToApp::Job { job });
     }
@@ -501,7 +498,7 @@ impl Crew for Shift<'_> {
 
     fn show(&mut self, job: &Job, card: Option<&Inquiry>) {
         if let Some(app) = &self.app {
-            app.send(ToApp::Job { job: Some(line(job, card.cloned())) });
+            app.send(ToApp::Job { job: Some(JobLine::of(job, card.cloned())) });
         }
     }
 
@@ -534,6 +531,8 @@ mod tests {
         assert_eq!(memory, [correction]);
         assert_eq!(brain, [wish]);
         assert_eq!(put_off.len(), 0);
+        put_aside(FromApp::HasLetGo { is_done: true }, &mut put_off, &mut memory, &mut brain, comes_next);
+        assert!(matches!(put_off.pop_back(), Some(FromApp::HasLetGo { .. })), "or it would be waited for in vain");
         put_aside(FromApp::Local { ready: false, is_outside: false, apps: Vec::new() }, &mut put_off, &mut memory, &mut brain, comes_next);
         put_aside(FromApp::Place { address: std::net::Ipv4Addr::new(100, 64, 0, 42), port: None }, &mut put_off, &mut memory, &mut brain, comes_next);
         assert_eq!(put_off.len(), 2);

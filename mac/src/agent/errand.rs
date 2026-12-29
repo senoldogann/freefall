@@ -111,6 +111,10 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let leaves_nothing = order.leaves_nothing();
         if !leaves_nothing {
             self.may_change()?;
+            // the book tells the same alarm in other words from a second one, and this one would not know of the first
+            if self.task.book.may_be_lost() {
+                return refuse("refused by the phone: nothing here would remember that it was set, so it could be there twice. The owner was not asked. End with fail and say that the phone cannot set this by itself yet");
+            }
         }
         if matches!(order, Order::Silence { .. }) && !order::speaks_of_alarms(self.task.words) {
             return refuse("only the owner himself has an alarm taken away, and he did not speak of one");
@@ -119,13 +123,17 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let Some(hands) = self.task.hands.clone() else { return refuse(format!("the phone cannot do this by itself now; {other_way}")) };
         // he may have set it himself while the line was gone. It is written down only after his yes: what stands open in the book is told to our app
         // without a question if this Mac stops now. What was told before the break only gets its number again
-        if !leaves_nothing && self.task.book.is_new_after_break(&order) {
+        let is_new_after_break = !leaves_nothing && self.task.book.is_new_after_break(&order);
+        // a television can say "alarmları kapat", too, and he would oversleep
+        let is_overheard = !self.task.is_called && matches!(order, Order::Silence { .. });
+        if is_new_after_break || is_overheard {
             if let Some(why) = self.task.book.doubt() {
                 return refuse(why);
             }
             // the page that is open has nothing to do with it, and another one would make it another card
             let (title, goal) = (order.title(), self.task.book.goal());
-            let question = Question { risk: Risk::Plan, times: 0, owner: self.task.words, people: &self.people, part: &goal, app: "Freefall", page: "", control: &title, written: &[], trail: &[], page_says: None, is_his: false };
+            let risk = if is_overheard { Risk::Delete } else { Risk::Plan };
+            let question = Question { risk, times: 0, owner: self.task.words, people: &self.people, part: &goal, app: "Freefall", page: "", control: &title, written: &[], trail: &[], page_says: None, is_his: false };
             let step = self.task.consent.ask(&question, self.task.book.answer()).await;
             self.make_way()?;
             match step {

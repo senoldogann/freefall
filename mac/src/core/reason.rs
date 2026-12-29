@@ -38,10 +38,12 @@ const REASONS: &[(&str, &str)] = &[
     ("a card or account number or a code was hidden", "hidden_number"),
     ("this is Freefall itself", "closed"),
     ("the owner closed", "closed"),
+    ("and none came", "unanswered"),
     ("the owner does not want", "owner_said_no"),
     ("refused by the phone", "not_allowed"),
     ("only the owner himself has an alarm taken away", "not_allowed"),
     ("is only for the owner's own hand", "not_allowed"),
+    ("something else is in front", "not_in_front"),
     ("the app says that it did not work", "app_says_no"),
     ("not an action line", "unreadable"),
     // what a press for good waits for

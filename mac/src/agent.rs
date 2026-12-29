@@ -47,7 +47,7 @@ use crate::phone::PhoneError;
 use crate::ports::{Device, Mind};
 use crate::store::{Layouts, Plans, StoreError};
 use crate::watch::Looked;
-use crate::web::Web;
+use crate::web::{Source, Web};
 pub use proof::Proof;
 
 /// So many looks in a row without a page that was not seen before, and a task will not get done.
@@ -124,6 +124,8 @@ pub struct Task<'a, M> {
     pub is_called: bool,
     /// What he said last and what he heard (`prompt::before`).
     pub before: String,
+    /// How a request like this was done another day (`prompt::way`), or nothing.
+    pub way: String,
     /// The maps of his apps, and those that this conversation has heard.
     pub atlas: &'a Atlas,
     pub told: &'a mut Told,
@@ -184,6 +186,8 @@ pub struct Report {
     pub steps: Vec<atlas::Step>,
     /// The apps the phone told of when a name was not in the catalog, so the next request knows them at once.
     pub apps: Option<Vec<App>>,
+    /// The pages that what was looked up is from. Whoever shows the outcome shows them, too.
+    pub sources: Vec<Source>,
 }
 
 /// Where the next line comes from.
@@ -283,9 +287,15 @@ impl AgentError {
 
 impl<E: Into<AgentError>> From<E> for Stop {
     fn from(error: E) -> Self {
-        Self::Broken(error.into())
+        match error.into() {
+            // no failure of the phone: whoever thinks looks at what is there
+            AgentError::Phone(PhoneError::NotInFront) => Self::Refused(Refusal { why: ELSEWHERE.into(), trace: Trace::Unknown }),
+            error => Self::Broken(error),
+        }
     }
 }
+
+const ELSEWHERE: &str = "something else is in front now: it led there, iOS asks something, or the app does not come; look at what is there and go on from that";
 
 fn refuse<T>(why: impl Into<String>) -> Result<T, Stop> {
     Err(Stop::Refused(Refusal { why: why.into(), trace: Trace::Nothing }))
@@ -320,6 +330,7 @@ pub struct Agent<'a, D, M> {
     /// Whether the phone was already asked what apps it has in this request. Once is enough.
     has_asked_for_apps: bool,
     fresh_apps: Option<Vec<App>>,
+    sources: Vec<Source>,
     task: Task<'a, M>,
     record: Record,
     /// The latest reading of the screen.
@@ -367,7 +378,7 @@ pub struct Agent<'a, D, M> {
     way: Vec<String>,
     /// The step that was just asked about only opens or shows something. The next one is no "really?" of it.
     was_harmless: bool,
-    /// How often in a row a step was refused because the owner does not want it.
+    /// How often in a row a step was refused because the owner does not want it, or did not say that he does.
     denials: usize,
     /// How often the model may be asked.
     calls: usize,
@@ -495,7 +506,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     fn new(phone: &'a mut D, catalog: &'a Catalog, task: Task<'a, M>, now: Screen, notify: &'a (dyn Fn(Event) + Sync)) -> Self {
         let said = task.facts.iter().chain(&task.his).fold(Said::new(&[task.request, task.words]), |said, text| said.and(text));
         Self {
-            phone, catalog: catalog.clone(), has_asked_for_apps: false, fresh_apps: None, task, record: Record::default(), now, panel: None, is_unseen: false, moving: None, early: None, left_writing: None, has_changed_something: false, pressed_on: None, is_just_opened: false, unmoved: None, passed: Passed::default(), unfinished: 0, agreed: None, did_last: None, switched: Vec::new(), gap: None, came_from: None, refusals: Vec::new(), written: Vec::new(),
+            phone, catalog: catalog.clone(), has_asked_for_apps: false, fresh_apps: None, sources: Vec::new(), task, record: Record::default(), now, panel: None, is_unseen: false, moving: None, early: None, left_writing: None, has_changed_something: false, pressed_on: None, is_just_opened: false, unmoved: None, passed: Passed::default(), unfinished: 0, agreed: None, did_last: None, switched: Vec::new(), gap: None, came_from: None, refusals: Vec::new(), written: Vec::new(),
             trail: Vec::new(), way: Vec::new(), was_harmless: false, denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), people: Vec::new(), strangers: Vec::new(), searches: Vec::new(), said, steps: Vec::new(), notify,
         }
     }
@@ -539,7 +550,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         if !is_asked || has_habit {
             let maps = self.new_maps(self.task.request);
             let screen = self.phone.is_in_reach().then_some(&self.now);
-            message = Some(first_message(self.task.request, self.task.is_following, &self.catalog, self.task.plans, &self.task.facts, &self.task.before, &maps, screen) + &before);
+            message = Some(first_message(self.task.request, self.task.is_following, &self.catalog, self.task.plans, &self.task.facts, &self.task.before, &maps, screen) + &before + &self.task.way);
         }
         let mut picture = None;
         let (mut seen, mut in_vain) = (HashSet::from([screen::render(&self.now)]), 0);
@@ -595,7 +606,9 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
 
     fn report(&mut self, outcome: Outcome, thoughts: usize, is_out_of_date: bool) -> Report {
         self.glimpse_end();
-        Report { steps: std::mem::take(&mut self.steps), outcome, way: std::mem::take(&mut self.way), page: screen::render(&self.now), thoughts, is_out_of_date, gap: self.gap, apps: self.fresh_apps.take() }
+        let (mut sources, mut known) = (std::mem::take(&mut self.sources), HashSet::new());
+        sources.retain(|source| known.insert(source.url.clone()));
+        Report { steps: std::mem::take(&mut self.steps), outcome, way: std::mem::take(&mut self.way), page: screen::render(&self.now), thoughts, is_out_of_date, gap: self.gap, apps: self.fresh_apps.take(), sources }
     }
 
     /// Carries out line after line as they come.
@@ -611,6 +624,8 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         // what our app said, as long as nothing else came after it
         let mut said: Vec<String> = Vec::new();
         let mut is_question = false;
+        // the pages before this one are not from what was said
+        let mut first_page = self.sources.len();
         let mut explained: Vec<String> = Vec::new();
         loop {
             let line = tokio::select! {
@@ -630,6 +645,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 // the app has told everything there is to tell
                 if !said.is_empty() && self.task.book.missing().is_none() {
                     let text = said.join(" ");
+                    self.sources.drain(..first_page);
                     walk.end = Some(if is_question { Outcome::Answer(text) } else { Outcome::Done(text) });
                 }
                 return Ok(walk);
@@ -690,7 +706,10 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 Err(_) => {}
             }
             match next {
-                Ok(Next::Line) => said.clear(),
+                Ok(Next::Line) => {
+                    said.clear();
+                    first_page = self.sources.len();
+                }
                 Ok(Next::Said { text, is_question: asked }) => {
                     said.push(text);
                     is_question = asked;
@@ -736,9 +755,14 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         if action != Action::Enter {
             self.phone.let_go();
         }
-        // somebody who was told no twice is on a wrong way, or on a page that wants something of him
+        if self.task.book.is_here()
+            && let Some(why) = not_here(&action, self.task.web.is_some(), self.task.plans.is_kept())
+        {
+            return Ok(Next::End(Outcome::Failed(why.into())));
+        }
+        // somebody who got no yes twice is on a wrong way, or on a page that wants something of him
         if self.denials >= MOST_DENIALS {
-            return Ok(Next::End(Outcome::Failed("İzin vermediğin bir adıma gelip durdum.".into())));
+            return Ok(Next::End(Outcome::Failed("Onayın olmadan yapamayacağım bir adıma gelip durdum.".into())));
         }
         self.task.book.sees(&self.now)?;
         if let Some(next) = self.job_line(&action).await? {
@@ -833,9 +857,12 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             }
             Action::Unschedule(id) => {
                 self.may_change()?;
-                if !self.task.plans.remove(id)? {
+                let Some(plan) = self.task.plans.all().iter().find(|plan| plan.id == id).map(|plan| format!("{}: {}", plan.when.describe(), plan.task)) else {
                     return refuse(format!("there is no scheduled task {id}"));
-                }
+                };
+                self.ask_consent(Risk::Delete, self.task.book.times(Risk::Delete), &plan, None).await?;
+                self.task.plans.remove(id)?;
+                self.task.book.settle(State::Pressed)?;
             }
             Action::Order(name, words) => {
                 if let Some(why) = order::misses_its_day(&name, &words, &format!("{} {} {}", self.task.before, self.task.words, self.task.book.goal()), now()) {
@@ -867,8 +894,19 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     }
 }
 
+/// What the owner hears of a line for which the app of the phone has nobody yet: it would have to keep a plan or how his home screen was, or search
+/// the internet. It is said before anything is asked, and nothing of it is done.
+fn not_here(action: &Action, has_web: bool, has_plans: bool) -> Option<&'static str> {
+    match action {
+        Action::Schedule { .. } | Action::Unschedule(_) if !has_plans => Some("Mac olmadan planlarına ulaşamıyorum, planlarına dokunmadım. Mac'i açınca isteğini tekrar söyle."),
+        Action::Deed(Deed { work: Work::Icons(_), .. }) => Some("Ana ekranın eski hâlini Mac olmadan saklayamıyorum, düzenlemedim. Mac'i açınca isteğini tekrar söyle."),
+        Action::Web(_) if !has_web => Some("İnternet arama aracım Mac olmadan yok, isteğini tamamlayamadım. Safari'de aramamı istersen söyle."),
+        _ => None,
+    }
+}
+
 fn now() -> jiff::civil::DateTime {
-    jiff::Zoned::now().datetime()
+    crate::clock::now()
 }
 
 /// A line that speaks of an item by its number, with the name the item had.

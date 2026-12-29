@@ -2,7 +2,7 @@
 public enum TrustPlace: Hashable, Sendable { case table }
 
 /// How much Freefall may do without asking.
-public enum TrustMode: CaseIterable, Hashable, Identifiable, Sendable {
+public enum TrustMode: String, Codable, CaseIterable, Hashable, Identifiable, Sendable {
     case ask, smart, full
 
     public var id: Self { self }

@@ -87,7 +87,7 @@ impl Service {
             }
             FromApp::Settings { settings } => {
                 info!(mode = ?settings.mode, "settings");
-                self.choices.change(settings)?;
+                self.change(settings)?;
             }
             FromApp::Unplan { id } => {
                 self.plans.remove(id)?;
@@ -95,6 +95,8 @@ impl Service {
             }
             FromApp::Memory { correction } => self.correct(&correction, guess, app)?,
             FromApp::Brain { wish } => self.choose(wish, guess, app)?,
+            FromApp::HasLetGo { is_done } => self.has_let_go(is_done)?,
+            FromApp::Took(took) => self.go_on_joining(took, app)?,
             FromApp::Hello { .. } | FromApp::Proof { .. } | FromApp::Did { .. } | FromApp::Ping => {}
             FromApp::Task { .. } | FromApp::Hearing { .. } | FromApp::Listening | FromApp::StepAside | FromApp::Place { .. } | FromApp::Local { .. } | FromApp::BridgeResult { .. } => return Ok(Some(message)),
         }

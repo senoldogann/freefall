@@ -3,6 +3,7 @@
 use tokio::net::TcpStream;
 use tracing::{info, warn};
 
+use super::farewell::Joining;
 use super::{APP, BROKE_OFF, ServeError, Service};
 use crate::agent::{AgentError, Outcome, Report};
 use crate::bell::Place;
@@ -51,7 +52,10 @@ impl Service {
     pub(super) async fn welcome(&mut self, app: &Companion) {
         self.rang = None;
         self.called = None;
+        // whatever another line was told, nobody answers it on this one
+        (self.is_letting_go, self.joining) = (false, Joining::default());
         self.is_paired = true;
+        self.wanted = self.wanted.called();
         // first what he may be waiting for: what is remembered is long, and the way may be slow
         self.tell_last(Some(app));
         self.show_job(Some(app));

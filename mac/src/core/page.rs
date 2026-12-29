@@ -10,6 +10,7 @@ use super::fact::{self, Fact, Memory, Source};
 use super::habit::Habit;
 use super::schedule::TURKISH_MONTHS;
 use super::usage::{self, Diary};
+use super::precedent;
 use super::words::fold;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -72,6 +73,8 @@ pub enum Thing {
     Fact(u32),
     /// By its pattern.
     Habit(String),
+    /// How a long request was done, by his words.
+    Way(String),
     /// What an app looks like, by its bundle id.
     Map(String),
     /// An app in the diary of use, by its bundle id.
@@ -83,6 +86,7 @@ impl Thing {
         match self {
             Self::Fact(id) => format!("fact:{id}"),
             Self::Habit(pattern) => format!("habit:{pattern}"),
+            Self::Way(said) => format!("way:{said}"),
             Self::Map(app) => format!("map:{app}"),
             Self::Use(app) => format!("use:{app}"),
         }
@@ -92,6 +96,7 @@ impl Thing {
         match id.split_once(':')? {
             ("fact", id) => id.parse().ok().map(Self::Fact),
             ("habit", pattern) => Some(Self::Habit(pattern.to_owned())),
+            ("way", said) => Some(Self::Way(said.to_owned())),
             ("map", app) => Some(Self::Map(app.to_owned())),
             ("use", app) => Some(Self::Use(app.to_owned())),
             _ => None,
@@ -150,7 +155,7 @@ fn kind(fact: &Fact, today: Date, catalog: &Catalog) -> Kind {
 }
 
 /// Everything there is, the newest of each kind first.
-pub fn page(memory: &Memory, habits: &[Habit], atlas: &Atlas, diary: &Diary, catalog: &Catalog, today: Date) -> Page {
+pub fn page(memory: &Memory, habits: &[Habit], ways: &[Habit], atlas: &Atlas, diary: &Diary, catalog: &Catalog, today: Date) -> Page {
     let of_fact = |fact: &Fact| Row {
         id: Thing::Fact(fact.id).id(),
         kind: kind(fact, today, catalog),
@@ -163,6 +168,13 @@ pub fn page(memory: &Memory, habits: &[Habit], atlas: &Atlas, diary: &Diary, cat
         kind: Kind::Habit,
         text: habit.pattern.replace('*', "…"),
         reason: format!("En son {} işe yaradı.", on(habit.last.date(), today)),
+        is_locked: None,
+    };
+    let of_way = |gone: &Habit| Row {
+        id: Thing::Way(gone.pattern.clone()).id(),
+        kind: Kind::Habit,
+        text: gone.pattern.clone(),
+        reason: format!("En son {} işe yaradı. Benzerini istediğinde düşünen yapay zekâya bu adımlar da söylenir: {}", on(gone.last.date(), today), precedent::told(gone)),
         is_locked: None,
     };
     // what makes a way quick is listed with the ways that are known
@@ -178,7 +190,7 @@ pub fn page(memory: &Memory, habits: &[Habit], atlas: &Atlas, diary: &Diary, cat
     let mut newest: Vec<&Habit> = habits.iter().filter(|habit| habit.of.is_none()).collect();
     newest.sort_by_key(|habit| std::cmp::Reverse(habit.last));
     let used = usage::week(diary, today, &|app| catalog.name(app).map(str::to_owned));
-    let mut rows: Vec<Row> = memory.facts.iter().rev().map(of_fact).chain(newest.into_iter().map(of_habit)).chain(atlas.maps.iter().map(of_map)).chain(used.into_iter().map(of_use)).collect();
+    let mut rows: Vec<Row> = memory.facts.iter().rev().map(of_fact).chain(newest.into_iter().map(of_habit)).chain(ways.iter().rev().map(of_way)).chain(atlas.maps.iter().map(of_map)).chain(used.into_iter().map(of_use)).collect();
     rows.sort_by_key(|row| row.kind);
     Page { rows, names: spoken(memory, diary, catalog, today) }
 }
@@ -244,7 +256,7 @@ mod tests {
         let memory = fact::ended(&memory(&facts, date(2026, 12, 24)), &[4], TODAY);
         let habits = habit::learned(&[], "WhatsApp'tan *'ye * yaz", vec!["look".into()], "2026-10-03T10:00:00".parse::<DateTime>().unwrap_or_default());
         let diary = Diary { uses: vec![Use { at: TODAY.at(10, 0, 0, 0), app: "com.apple.Maps".into() }], counted: None };
-        let page = page(&memory, &habits, &Atlas::default(), &diary, &catalog(), TODAY);
+        let page = page(&memory, &habits, &[], &Atlas::default(), &diary, &catalog(), TODAY);
         let rows: Vec<(Kind, &str, &str)> = page.rows.iter().map(|row| (row.kind, row.text.as_str(), row.reason.as_str())).collect();
         assert_eq!(
             rows,

@@ -1,3 +1,4 @@
+import Foundation
 import LooksStudio
 import SwiftUI
 import Testing
@@ -49,6 +50,25 @@ struct IslandTests {
         try Fonts.register()
         // a tenth smaller it is still read at a glance
         #expect(Survey.width(of: ListeningWord.Letters().onIsland(wearing: outfit)) * 0.9 <= ListeningWord.width - 4)
+    }
+
+    @Test("work of which nobody hears any more is not shown as going on")
+    func notForEver() {
+        let now = Date(timeIntervalSince1970: 1_000)
+        func until(_ phase: Phase, _ doing: Doing?) -> Date? { IslandState(phase: phase, text: "", altitude: 1, inquiry: nil, outfit: .first, doing: doing).isTrueUntil(from: now) }
+        #expect(until(.working, nil) == now + 120 && until(.working, .thinking) == now + 120 && until(.listening, nil) == now + 120)
+        // these are true until he does something, or for good
+        #expect([until(.working, .waiting), until(.asking, nil), until(.landed, nil), until(.failed, nil), until(.idle, nil)] == [nil, nil, nil, nil, nil])
+        let unknown = Samples.island(.asking, .first).unknown
+        #expect(unknown.phase == .idle && unknown.inquiry == nil && unknown.text.contains("bilmiyorum"))
+    }
+
+    @Test("what it says then has room", arguments: outfits)
+    func unknownFits(outfit: Outfit) throws {
+        try Fonts.register()
+        let state = Samples.island(.working, outfit).unknown
+        #expect(Survey.height(of: IslandCenter(state: state).onIsland(wearing: outfit), width: 260) <= Self.mostInTheMiddle)
+        #expect(Survey.height(of: LockCard(state: state) { IslandButtonLabel(.stop) } answers: { answers }.onCard(wearing: outfit), width: 408) <= 160)
     }
 
     private var answers: some View {

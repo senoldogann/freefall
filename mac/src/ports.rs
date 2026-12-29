@@ -50,12 +50,11 @@ pub trait Device: Sized {
     fn read_on(&mut self, owner: &str, now: Screen, direction: Direction, pages: usize, most: usize) -> impl Future<Output = Result<Pages, PhoneError>> {
         crate::watch::read_on(self, owner, now, direction, pages, most)
     }
-    /// Opens an app and returns when it is in front.
+    /// Opens an app and returns when it is in front, or with `NotInFront` after a while if something else is.
     fn go_to(&mut self, bundle_id: &str, link: Option<&str>) -> impl Future<Output = Result<(), PhoneError>> {
         async move {
             let process = self.open(bundle_id, link).await?;
-            crate::watch::arrive(self, process, Duration::from_secs(5)).await;
-            Ok(())
+            crate::watch::wait_for_front(self, process).await
         }
     }
     /// Reads what iOS has laid over an app (Control Center or Notifications). Overridden by `BridgeDevice` for one round trip.
@@ -104,8 +103,7 @@ impl Device for Phone {
         // the home screen is always there to be read, and an app that is sent to a page still shows the one from before
         if bundle_id == HOME_SCREEN || link.is_some() {
             let process = self.open(bundle_id, link).await?;
-            crate::watch::arrive(self, process, Duration::from_secs(5)).await;
-            return Ok(());
+            return crate::watch::wait_for_front(self, process).await;
         }
         self.go_to(bundle_id).await
     }
@@ -187,6 +185,16 @@ impl Device for Phone {
 }
 
 /// Answers a message line by line.
+impl<M: Mind + ?Sized> Mind for &mut M {
+    async fn ask(&mut self, message: &str, picture: Option<&[u8]>) -> Result<(), BrainError> {
+        (**self).ask(message, picture).await
+    }
+
+    async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
+        (**self).next_line().await
+    }
+}
+
 pub trait Mind {
     fn ask(&mut self, message: &str, picture: Option<&[u8]>) -> impl Future<Output = Result<(), BrainError>>;
     /// `None` when the answer is over.

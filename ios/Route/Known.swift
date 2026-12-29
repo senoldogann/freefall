@@ -18,6 +18,14 @@ enum Known {
         set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: placeKey) }
     }
 
+    private static let mountKey = "mountBegan"
+
+    /// Set only while Apple's developer image is being mounted, which takes the most memory of all.
+    static var mountBegan: Date? {
+        get { UserDefaults.standard.object(forKey: mountKey) as? Date }
+        set { UserDefaults.standard.set(newValue, forKey: mountKey) }
+    }
+
     /// Who has seen to it that the tunnel is let in. The names are those of the Keychain; the Mac was there first.
     enum Introducer: String {
         case mac = "itself"

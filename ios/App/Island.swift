@@ -9,6 +9,8 @@ final class Island {
 
     private var current: Live.ID?
     private var shown: IslandState?
+    /// Until when what is shown may be believed. Only a word about the work itself makes that later.
+    private var isTrueUntil: Date?
 
     var isShown: Bool { current != nil }
 
@@ -20,11 +22,11 @@ final class Island {
     /// Returns why it cannot be seen, if it cannot.
     @discardableResult
     func show(_ state: IslandState) -> String? {
-        shown = state
-        let content = ActivityContent(state: state, staleDate: nil)
+        (shown, isTrueUntil) = (state, state.isTrueUntil(from: .now))
+        let content = ActivityContent(state: state, staleDate: isTrueUntil)
         if let current {
             // a question has to be seen, whatever is on the screen
-            let alert = state.inquiry.map { AlertConfiguration(title: "\($0.question)", body: "\($0.place): \($0.content)", sound: Self.sound) }
+            let alert = state.inquiry.map { Self.alert(for: $0, sound: Self.sound) }
             Task { await Self.update(current, to: content, alert: alert) }
         } else if ActivityAuthorizationInfo().areActivitiesEnabled {
             do {
@@ -46,7 +48,7 @@ final class Island {
         guard let current, var state = shown, state.outfit != outfit else { return }
         state.outfit = outfit
         shown = state
-        Task { [state] in await Self.update(current, to: ActivityContent(state: state, staleDate: nil), alert: nil) }
+        Task { [state, isTrueUntil] in await Self.update(current, to: ActivityContent(state: state, staleDate: isTrueUntil), alert: nil) }
     }
 
     /// Opens the large island for some seconds, about six on iOS 27.2, so that he sees at a glance that he is heard: another app may have taken the
@@ -54,7 +56,17 @@ final class Island {
     func open() {
         guard let current, let shown else { return }
         let alert = AlertConfiguration(title: "Freefall", body: "Seni dinliyorum", sound: .named("silence.caf"))
-        Task { await Self.update(current, to: ActivityContent(state: shown, staleDate: nil), alert: alert) }
+        Task { [isTrueUntil] in await Self.update(current, to: ActivityContent(state: shown, staleDate: isTrueUntil), alert: alert) }
+    }
+
+    /// Opens the large island once more with the question that still waits there. Without a sound: he feels it (`Nudge.waits`).
+    func askOnceMore() {
+        guard let current, let shown, let inquiry = shown.inquiry else { return }
+        Task { [isTrueUntil] in await Self.update(current, to: ActivityContent(state: shown, staleDate: isTrueUntil), alert: Self.alert(for: inquiry, sound: .named("silence.caf"))) }
+    }
+
+    private static func alert(for inquiry: Inquiry, sound: AlertConfiguration.AlertSound) -> AlertConfiguration {
+        AlertConfiguration(title: "\(inquiry.question)", body: "\(inquiry.place): \(inquiry.content)", sound: sound)
     }
 
     #if DEBUG

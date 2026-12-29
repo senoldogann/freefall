@@ -8,6 +8,8 @@ protocol RouteHolding: Actor {
     func work(_ op: String) async -> Holder.Work?
     func rest() async
     func untilGone() async -> String
+    func hasImage() async -> Bool?
+    func seeToImage() async -> Holder.Imaged
 }
 
 /// Opens the way into this phone whenever iOS allows it, and has it ready for whoever wants something done.
@@ -22,6 +24,8 @@ actor Keeper {
     private static let timeToHold = Duration.seconds(60)
     /// So long after the last work the screen reader is let go, or it would keep the phone busy.
     private static let beforeRest = Duration.seconds(60)
+    /// Before each try to have Apple's developer image mounted. After the last one the next Wi-Fi or the next way begins anew.
+    private static let betweenImages = [Duration.zero, .seconds(5), .seconds(60), .seconds(600), .seconds(3600)]
     /// How the engine says that something may be broken. A refusal of iOS is not among it: that came over a way that works.
     private static let signsOfLoss = ["error", "ax_closed", "ax_timeout"].map { #"{"kind":"\#($0)""# }
 
@@ -35,19 +39,26 @@ actor Keeper {
     private var opening: Task<Void, Never>?
     private var resting: Task<Void, Never>?
     private var watching: Task<Void, Never>?
+    private var imaging: Task<Void, Never>?
     private var opened = ContinuousClock.now
     private var losses = 0
     private var notBefore = ContinuousClock.now
     /// Told whenever the state has changed.
     private let tell: @Sendable (Update) -> Void
     private let note: @Sendable (String) -> Void
+    /// Stands in Settings under a name until the owner has agreed.
+    private let inviting: @Sendable (String) async -> Holder.Invited
 
     init(tell: @escaping @Sendable (Update) -> Void) {
-        self.init(holder: nil, tell: tell, note: Diary.note)
+        self.init(holder: nil, inviting: Holder.invite, tell: tell, note: Diary.note)
     }
 
-    init(holder: (any RouteHolding)?, tell: @escaping @Sendable (Update) -> Void, note: @escaping @Sendable (String) -> Void) {
+    init(
+        holder: (any RouteHolding)?, inviting: @escaping @Sendable (String) async -> Holder.Invited,
+        tell: @escaping @Sendable (Update) -> Void, note: @escaping @Sendable (String) -> Void
+    ) {
         self.holder = holder
+        self.inviting = inviting
         self.tell = tell
         self.note = note
     }
@@ -73,15 +84,33 @@ actor Keeper {
 
     /// The phone pairs with itself, for which the owner goes to Settings. What was there before is given up only for what has let one in.
     func invite() {
+        // the page of the settings finds its hosts in the network at hand
+        guard network != .mobile else { return change { $0.invitation = .failed(.noWiFi) } }
         note("offered to pair with itself")
+        // whoever is near sees it in his own settings, too, so the owner has to know which one is his
+        let offer = RouteWire.Invitation.waiting(name: "Freefall \(Int.random(in: 1000...9999))")
+        guard case let .waiting(name) = offer else { return }
+        change { $0.invitation = offer }
         Task {
-            switch await Holder.invite() {
-            case let .failed(why): note("it did not pair with itself: \(why)")
-            case let .accepted(record):
-                guard let interface, await isLetIn(with: record, through: interface) else { return note("paired with itself, but iOS lets nobody in with that") }
-                note("paired with itself")
-                await goIn(with: record, by: .itself)
+            let end = await accept(inviting(name))
+            // another one may stand there by now
+            change { if $0.invitation == offer { $0.invitation = end } }
+        }
+    }
+
+    private func accept(_ invited: Holder.Invited) async -> RouteWire.Invitation? {
+        switch invited {
+        case let .failed(why):
+            note("it did not pair with itself: \(why)")
+            return .failed(why.hasPrefix(Holder.tooLate) ? .late : .refused)
+        case let .accepted(record):
+            guard let interface, await isLetIn(with: record, through: interface) else {
+                note("paired with itself, but iOS lets nobody in with that")
+                return .failed(.refused)
             }
+            note("paired with itself")
+            await goIn(with: record, by: .itself)
+            return nil
         }
     }
 
@@ -106,9 +135,10 @@ actor Keeper {
         opening?.cancel()
         await opening?.value
         watching?.cancel()
+        imaging?.cancel()
         if state.hasWay { note("given up: \(reason)") }
         await holder?.drop()
-        change { ($0.hasWay, $0.routeFailures) = (false, nil) }
+        change { ($0.hasWay, $0.routeFailures, $0.image) = (false, nil, nil) }
     }
 
     /// The phone was locked since it was started, and only now anything can be read.
@@ -116,6 +146,7 @@ actor Keeper {
         if holder == nil, let interface, let record = Known.introduction(by: .itself) ?? Known.introduction(by: .mac) { holder = Holder(interface: interface, record: record) }
         change {
             $0.isIntroduced = holder != nil
+            $0.isPairedWithItself = Known.introduction(by: .itself) != nil
             if interface != nil, $0.routeFailure?.portSource == .notSelected { $0.routeFailures = nil }
         }
         if holder == nil {
@@ -137,7 +168,11 @@ actor Keeper {
         self.network = network
         // what failed in the last network is no news about this one
         change { ($0.isShutOut, $0.routeFailures) = (network == .mobile, hasMoved && !$0.hasWay ? nil : $0.routeFailures) }
+        let hadWay = state.hasWay
         await check()
+        // one that was found just now has begun it by itself
+        guard hadWay, hasMoved, state.hasWay, let holder else { return }
+        seeToImage(over: holder)
     }
 
     /// Whether the way is still there. Only iOS wakes this process now and then, so it is asked when something has happened and not by the clock.
@@ -235,6 +270,40 @@ actor Keeper {
         opened = .now
         change { ($0.hasWay, $0.routeFailures) = (true, nil) }
         watch(holder)
+        seeToImage(over: holder)
+    }
+
+    /// The owner wants it now, whatever failed before.
+    func image() {
+        guard let holder, state.hasWay else { return }
+        seeToImage(over: holder)
+    }
+
+    /// Without the image a way that is open leads to nobody. Its 20 MB are fetched on Wi-Fi only.
+    private func seeToImage(over holder: any RouteHolding) {
+        let before = imaging
+        before?.cancel()
+        imaging = Task {
+            // two at once would be in each other's way
+            await before?.value
+            let isThere = await holder.hasImage()
+            guard !Task.isCancelled else { return }
+            if isThere == true { return change { $0.image = .ready } }
+            // whether it is missing is not known if the phone does not say
+            guard network == .wifi else { return change { $0.image = isThere == false ? .needsWiFi : nil } }
+            var told: String?
+            for pause in Self.betweenImages {
+                try? await Task.sleep(for: pause)
+                guard !Task.isCancelled else { return }
+                change { $0.image = .loading }
+                guard case let .failed(why) = await holder.seeToImage() else { return change { $0.image = .ready } }
+                // whoever has left the Wi-Fi meanwhile has begun it anew
+                guard !Task.isCancelled else { return }
+                change { $0.image = .failed(why) }
+                if why != told { note("Apple's image is missing: \(why)") }
+                told = why
+            }
+        }
     }
 
     /// iOS may close it at home, where it can be opened again. Whoever notices only outside is too late.
@@ -247,6 +316,7 @@ actor Keeper {
             note("gone after \(held.components.seconds) s, network \(network.rawValue): \(why)")
             losses = held > Self.timeToHold ? 0 : min(losses + 1, Self.afterLosses.count - 1)
             notBefore = .now + Self.afterLosses[losses]
+            imaging?.cancel()
             change { $0.hasWay = false }
             open()
         }

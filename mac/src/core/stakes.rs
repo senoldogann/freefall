@@ -60,27 +60,52 @@ impl Stakes {
     }
 }
 
+/// A number and what it counts: "486,20" lira are not "486,20" euros.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Amount {
+    pub number: String,
+    currency: String,
+}
+
+/// The number that a word is written around: "486,20" of "(486,20)".
+pub fn number_of(word: &str) -> String {
+    let number: String = word.chars().filter(|c| c.is_ascii_digit() || matches!(c, '.' | ',')).collect();
+    number.trim_matches(['.', ',']).to_owned()
+}
+
 /// The different sums in a text: numbers with their currency right beside them. "Vadesiz TL, 4471" is an account.
-pub fn amounts(text: &str) -> Vec<String> {
+pub fn amounts(text: &str) -> Vec<Amount> {
     let tokens: Vec<&str> = text.split_whitespace().collect();
     let has_digit = |token: &str| token.contains(|c: char| c.is_ascii_digit());
-    let is_unit_at = |at: Option<usize>| at.and_then(|at| tokens.get(at)).is_some_and(|token| !has_digit(token) && names_a_currency(token.trim_matches(|c: char| !c.is_alphanumeric() && !is_sign(c))));
-    let mut found: Vec<String> = Vec::new();
+    let unit_at = |at: usize| tokens.get(at).filter(|token| !has_digit(token)).and_then(|token| currency(token.trim_matches(|c: char| !c.is_alphanumeric() && !is_sign(c))));
+    let mut found: Vec<Amount> = Vec::new();
     for (at, token) in tokens.iter().enumerate().filter(|(_, token)| has_digit(token)) {
-        let before = at.checked_sub(1).filter(|before| !tokens[*before].ends_with([',', ':', ';']));
-        let is_sum = names_money(token) || !token.ends_with([',', ':', ';']) && is_unit_at(Some(at + 1)) || is_unit_at(before);
-        let number: String = token.chars().filter(|c| c.is_ascii_digit() || matches!(c, '.' | ',')).collect();
-        let number = number.trim_matches(['.', ',']).to_owned();
-        if is_sum && !found.contains(&number) {
-            found.push(number);
+        let inside = || runs(token).iter().find_map(|run| currency(run));
+        let behind = || (!token.ends_with([',', ':', ';'])).then_some(at + 1).and_then(unit_at);
+        let before = || at.checked_sub(1).filter(|before| !tokens[*before].ends_with([',', ':', ';'])).and_then(unit_at);
+        let Some(currency) = inside().or_else(behind).or_else(before) else { continue };
+        let amount = Amount { number: number_of(token), currency };
+        if !found.contains(&amount) {
+            found.push(amount);
         }
     }
     found
 }
 
-/// What stays the same of a clock from one moment to the next. In a line with a sum only the time may be another one.
+/// One name for all the ways to write a currency. Its hundredth is another one: 50 kuruş are not 50 lira.
+fn currency(run: &str) -> Option<String> {
+    const SAME: [(&str, &[&str]); 4] = [("tl", &["₺", "tl", "try", "lira"]), ("eur", &["€", "eur", "euro", "avro"]), ("usd", &["$", "usd", "dolar", "dollar"]), ("gbp", &["£", "gbp", "sterlin", "pound"])];
+    if !names_a_currency(run) {
+        return None;
+    }
+    let folded = words(&run.to_lowercase());
+    let name = if run.starts_with(is_sign) { run } else { folded.trim() };
+    Some(SAME.iter().find(|(_, ways)| ways.iter().any(|way| name.starts_with(way))).map_or(name, |(one, _)| one).to_owned())
+}
+
+/// What stays the same of a clock from one moment to the next. In a line with a sum only the time may be another one, also where the sum names no currency.
 fn without_its_time(line: &str) -> String {
-    if !names_money(line) {
+    if !names_money(line) && !is_total(line) && !ends_in_a_price(line) {
         return shape(line);
     }
     // "04:59", but not "Toplam:340"
@@ -93,6 +118,17 @@ fn without_its_time(line: &str) -> String {
 const MOST: usize = 4;
 /// Of a longer line only what stands around the money and the days.
 const LONGEST: usize = 120;
+
+/// They say themselves that they take money. "Ödemeye geç" and "Siparişlerim" only lead somewhere.
+const PAYS: [&str; 21] = [
+    "ode", "odeme yap", "simdi al", "hemen al", "satin al", "siparis ver", "siparisi ver", "bagis yap", "rezervasyon yap", "pay", "pay now", "buy", "buy now", "purchase", "place order", "place your order", "order now", "book now", "donate", "maksa", "osta",
+];
+/// They pay, too, but where nothing else stands on them they as often open the page on which that is done, as in the menu of a bank.
+const OPENS: [&str; 8] = ["fatura ode", "kredi karti ode", "havale yap", "eft yap", "transfer yap", "abone ol", "subscribe", "checkout"];
+/// On the line of what he has, not of what he pays.
+const HOLDINGS: [&str; 6] = ["bakiye", "varlik", "birikim", "balance", "saldo", "puan"];
+/// On what is drawn aside instead of pressed.
+const SLIDES: [&str; 6] = ["kaydir", "surukle", "cekerek", "slide", "swipe", "pyyhkäise"];
 
 /// Whole words, folded. A label that merely mentions one, as "Onaylanan takaslar" does, confirms nothing.
 const VERBS: [&str; 25] = [
@@ -143,6 +179,22 @@ pub fn confirms(name: &str) -> bool {
     parts == ["onay"] || parts.iter().any(|word| VERBS.contains(word)) || PHRASES.iter().chain(&MILD_PHRASES).any(|phrase| name.contains(&format!(" {phrase} ")))
 }
 
+/// Whether a control of this name takes money by itself, and the page says how much.
+pub fn pays(name: &str) -> bool {
+    let name = words(name);
+    PAYS.iter().chain(&OPENS).any(|phrase| name.contains(&format!(" {phrase} ")))
+}
+
+/// Whether it may only lead to the page on which it is paid.
+pub fn may_only_open(name: &str) -> bool {
+    OPENS.contains(&words(name).trim())
+}
+
+/// "Kaydırarak öde": what comes of it is no value but a press.
+pub fn is_slid(name: &str) -> bool {
+    words(name).split_whitespace().any(|word| SLIDES.iter().any(|slide| word.starts_with(slide)))
+}
+
 /// What the page gives a control of this name to confirm. `pressed` is the one that is meant, where several have the same name.
 pub fn of(name: &str, pressed: Option<ObjectRef>, screen: &Screen) -> Option<Stakes> {
     if confirms(name) {
@@ -155,6 +207,12 @@ pub fn of(name: &str, pressed: Option<ObjectRef>, screen: &Screen) -> Option<Sta
         };
         return around(name, pressed, screen).filter(|_| !is_choice(name, screen)).map(|stakes| Stakes { whose: whose(stakes.is_money), ..stakes });
     }
+    if pays(name) {
+        // below what is to be paid nobody else can say that it does no harm
+        let is_to_pay = |line: &Line| line.rank == Rank::Total && !(may_only_open(name) && words(&line.text).split_whitespace().any(|word| HOLDINGS.iter().any(|known| word.starts_with(known))));
+        let is_the_end = lines(name, screen).iter().any(is_to_pay);
+        return around(name, pressed, screen).filter(|stakes| stakes.is_money).map(|stakes| Stakes { whose: if is_the_end { Whose::His } else { stakes.whose }, ..stakes });
+    }
     if !takes_by_an_answer(name, screen) && !sends_money(name, screen) {
         return None;
     }
@@ -164,6 +222,7 @@ pub fn of(name: &str, pressed: Option<ObjectRef>, screen: &Screen) -> Option<Sta
 /// Who agrees to a press of this name where money is.
 pub fn whose_money(name: &str) -> Whose {
     match () {
+        () if pays(name) && !may_only_open(name) => Whose::His,
         () if !confirms(name) => Whose::Judged,
         () if is_mild(name) => Whose::HisUnlessHarmless,
         () => Whose::His,
@@ -199,13 +258,17 @@ fn sends_money(name: &str, screen: &Screen) -> bool {
 
 /// Whether a press of this name may take money for good, so that the page has to be there in full before.
 pub fn is_grave(name: &str) -> bool {
-    confirms(name) && !is_mild(name)
+    pays(name) || confirms(name) && !is_mild(name)
 }
 
 /// Where nobody knows what is touched: if the page says what is to be paid, that may be it.
 pub fn beside_a_total(name: &str, pressed: Option<ObjectRef>, screen: &Screen) -> Option<Stakes> {
-    let has_total = lines(name, screen).iter().any(|line| line.rank == Rank::Total);
-    around(name, pressed, screen).filter(|_| has_total).map(|stakes| Stakes { whose: Whose::HisUnlessHarmless, ..stakes })
+    around(name, pressed, screen).filter(|_| says_a_total(name, screen)).map(|stakes| Stakes { whose: Whose::HisUnlessHarmless, ..stakes })
+}
+
+/// Whether the page says what is to be paid.
+fn says_a_total(name: &str, screen: &Screen) -> bool {
+    lines(name, screen).iter().any(|line| line.rank == Rank::Total)
 }
 
 /// A line that speaks of money.

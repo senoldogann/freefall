@@ -50,8 +50,16 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         self.remember(risk);
         self.panel = None;
-        self.phone.go_to(&bundle_id, link).await?;
-        self.settle(risk, State::Pressed)?;
+        match self.phone.go_to(&bundle_id, link).await {
+            // a call has a screen of its own, so who is in front says nothing against it, and whoever is told so may call twice
+            Err(PhoneError::NotInFront) if risk.is_some() => self.settle(risk, State::Pressed)?,
+            Err(PhoneError::NotInFront) => {
+                // nobody can find by pressing what is there now
+                self.steps.push(Step::Turned);
+                return Err(PhoneError::NotInFront.into());
+            }
+            went => drop(self.surely(risk, went)?),
+        }
         let is_there_already = self.now.bundle_id == bundle_id;
         if !is_there_already || link.is_some() {
             // not before, and not if it was in front: then it stands where it was scrolled to

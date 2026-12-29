@@ -30,6 +30,8 @@ pub enum Provider {
 pub const SONNET: &str = "claude-sonnet-5-6";
 const CLAUDES: [&str; 3] = [SONNET, "claude-haiku-5-5", "claude-opus-5-6"];
 
+pub(crate) const OPENAI: &str = "https://api.openai.com/v1";
+
 impl Provider {
     pub const ALL: [Self; 7] = [Self::ClaudePlan, Self::ClaudeKey, Self::OpenAi, Self::Gemini, Self::OpenRouter, Self::Xai, Self::Ollama];
 
@@ -37,7 +39,7 @@ impl Provider {
     pub fn base(self) -> Option<&'static str> {
         match self {
             Self::ClaudePlan | Self::ClaudeKey => None,
-            Self::OpenAi => Some("https://api.openai.com/v1"),
+            Self::OpenAi => Some(OPENAI),
             Self::Gemini => Some("https://generativelanguage.googleapis.com/v1beta/openai"),
             Self::OpenRouter => Some("https://openrouter.ai/api/v1"),
             Self::Xai => Some("https://api.grok.com/v1"),
@@ -78,6 +80,24 @@ impl Provider {
     }
 }
 
+/// What a limit of ours is for.
+#[cfg(feature = "direct")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Span {
+    Request,
+    Day,
+}
+
+#[cfg(feature = "direct")]
+impl Span {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Request => "request",
+            Self::Day => "day",
+        }
+    }
+}
+
 /// What went wrong with a question.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Trouble {
@@ -96,6 +116,12 @@ pub enum Trouble {
     Absent,
     /// It would have to be paid for, although the owner chose his plan.
     Costs,
+    /// As much is spent as may be. That is a limit of ours and not of the provider's.
+    #[cfg(feature = "direct")]
+    Spent(Span),
+    /// What was spent cannot be written down or read, so nothing more is.
+    #[cfg(feature = "direct")]
+    NotKept,
 }
 
 impl Trouble {
@@ -110,6 +136,10 @@ impl Trouble {
             Self::Declined => "declined",
             Self::Absent => "absent",
             Self::Costs => "costs",
+            #[cfg(feature = "direct")]
+            Self::Spent(_) => "spent",
+            #[cfg(feature = "direct")]
+            Self::NotKept => "not_kept",
         }
     }
 
@@ -175,7 +205,8 @@ pub fn refusal(status: u16, body: &str, retry_after: Option<u64>) -> Trouble {
     {
         return Trouble::Limit { until };
     }
-    if [429, 402, 403].contains(&status) && (message.contains("used all available credits") || message.contains("credit balance is too low")) {
+    // Anthropic documents 402 for bills, but answers 400 when nothing is left (github.com/anthropics/anthropic-sdk-typescript/issues/618, read 2026-12-28)
+    if ([429, 402, 403].contains(&status) && message.contains("used all available credits")) || ([400, 429, 402, 403].contains(&status) && message.contains("credit balance is too low")) {
         return Trouble::NoCredit;
     }
     if status == 402 && retry_after.is_none() {
@@ -201,24 +232,49 @@ pub fn explain(provider: Provider, trouble: Trouble) -> String {
     let (name, to) = (provider.name(), provider.dative());
     match trouble {
         Trouble::Costs => "Mac'teki Claude artık aboneliğinle çalışmıyor, para harcamamak için durdum. Terminal'de claude auth login yaz.".into(),
+        #[cfg(feature = "direct")]
+        Trouble::Spent(span) => spent(span).into(),
+        #[cfg(feature = "direct")]
+        Trouble::NotKept => NOT_KEPT.into(),
         Trouble::Absent => "Mac'inde Claude Code açılmıyor. Terminal'de claude yazıp çalıştığına bak.".into(),
         Trouble::Wait { seconds: Some(seconds) } => format!("{name} şu an çok istek aldığımı söylüyor. {seconds} saniye sonra yeniden dene."),
         Trouble::Wait { seconds: None } => format!("{name} şu an çok istek aldığımı söylüyor. Biraz sonra yeniden dene."),
         Trouble::Limit { until: Some(until) } => {
             let month = TURKISH_MONTHS[usize::from(until.month().unsigned_abs()) - 1];
-            format!("{name} hesabının limiti dolmuş. Yeniden açılacağı gün: {} {month} {}. O zamana kadar Ayarlar'da Beyin sayfasından başka birini seçebilirsin.", until.day(), until.year())
+            format!("{name} hesabının limiti dolmuş, {} {month} {} yeniden açılacak. O güne kadar Ayarlar'da Beyin sayfasından başka birini seç.", until.day(), until.year())
         }
         Trouble::Limit { until: None } => {
-            format!("{name} hesabının limiti dolmuş, biraz beklemek yetmez. Limitin ne zaman yenilendiğine hesabından bak ya da Ayarlar'da Beyin sayfasından başka birini seç.")
+            format!("{name} hesabının limiti dolmuş, biraz beklemek yetmez. Ayarlar'da Beyin sayfasından başka birini seç.")
         }
-        Trouble::NoCredit => format!("{name} hesabında bakiye kalmamış. Bakiye ekle ya da Ayarlar'da Beyin sayfasından başka birini seç."),
-        Trouble::Status(401 | 403) => format!("{name} anahtarını kabul etmedi. Ayarlar'da Beyin sayfasından yenile."),
-        Trouble::Status(404) => format!("{name} bu modeli tanımıyor. Ayarlar'da Beyin sayfasından başka bir model seç."),
+        Trouble::NoCredit => format!("{name} hesabında kullanılabilir bakiye yok. Sağlayıcının sayfasından bakiyene bak."),
+        Trouble::Status(401 | 403) => format!("{name} anahtarını kabul etmedi. Ayarlar'da Beyin sayfasından anahtarına bak."),
+        Trouble::Status(404) => format!("Seçtiğin modeli {name} artık vermiyor. Ayarlar'da Beyin sayfasından başka bir model seç."),
         Trouble::Status(529) => format!("{name} şu an çok yoğun. Biraz sonra yeniden dene."),
-        Trouble::Status(status) => format!("{name} hata verdi ({status}). Biraz sonra yeniden dene."),
+        Trouble::Status(status) => format!("{name} isteği bitiremedi ({status}). Biraz sonra yeniden dene."),
         Trouble::Declined => format!("{name} kendi güvenlik kuralı yüzünden buna cevap vermedi. Başka sözlerle yeniden söyle."),
         Trouble::Unreachable if provider == Provider::Ollama => "Ollama Mac'inde çalışmıyor. Aç ve yeniden dene.".into(),
         Trouble::Unreachable => format!("{to} ulaşamadım. Mac'in internete bağlı mı?"),
+    }
+}
+
+#[cfg(feature = "direct")]
+pub const NOT_KEPT: &str = "Harcamayı kaydedemiyorum, o yüzden düşünmeyi durdurdum. Freefall'ı kapatıp yeniden aç.";
+
+/// The same as `explain` where no Mac is.
+#[cfg(feature = "direct")]
+pub fn explain_on_the_phone(provider: Provider, trouble: Trouble) -> String {
+    match trouble {
+        Trouble::Unreachable => format!("{} ulaşamadım. Telefonun internete bağlı mı?", provider.dative()),
+        trouble => explain(provider, trouble),
+    }
+}
+
+/// The same for a limit of ours, whoever thinks.
+#[cfg(feature = "direct")]
+pub fn spent(span: Span) -> &'static str {
+    match span {
+        Span::Request => "Bu iş için ayırdığın düşünme sınırına geldim, yarım kalmış olabilir. İşi parçalara bölüp tek tek söyle.",
+        Span::Day => "Bugünkü düşünme sınırına geldim. Sınırı Beyin sayfasından yükseltebilirsin.",
     }
 }
 
@@ -281,7 +337,7 @@ mod tests {
         assert!(explain(Provider::ClaudePlan, Trouble::Declined).starts_with("Claude kendi güvenlik kuralı"));
         assert!(is_declined("API Error: Sonnet 5.6's safeguards flagged this message (https://example.com)") && !is_declined("API Error: Connection error."));
         assert_eq!(explain(Provider::OpenAi, Trouble::Unreachable), "OpenAI'ye ulaşamadım. Mac'in internete bağlı mı?");
-        assert_eq!(explain(Provider::Gemini, Trouble::Status(401)), "Gemini anahtarını kabul etmedi. Ayarlar'da Beyin sayfasından yenile.");
+        assert_eq!(explain(Provider::Gemini, Trouble::Status(401)), "Gemini anahtarını kabul etmedi. Ayarlar'da Beyin sayfasından anahtarına bak.");
         assert_eq!(explain(Provider::Ollama, Trouble::Unreachable), "Ollama Mac'inde çalışmıyor. Aç ve yeniden dene.");
     }
 
@@ -300,7 +356,7 @@ mod tests {
         // OpenRouter's budget says when it resets; its empty balance is no credit
         let budget = r#"{"error":{"code":403,"message":"budget","metadata":{"limit_source":"openrouter_key_limit","resets_at":"2027-02-01T00:00:00Z"}}}"#;
         assert!(said(Provider::OpenRouter, 403, budget, None).contains("1 Şubat 2027"));
-        assert!(said(Provider::OpenRouter, 402, r#"{"error":{"code":402,"message":"Insufficient credits"}}"#, None).contains("bakiye kalmamış"));
+        assert!(said(Provider::OpenRouter, 402, r#"{"error":{"code":402,"message":"Insufficient credits"}}"#, None).contains("kullanılabilir bakiye yok"));
         // Ollama documents no code for its monthly limit, only the sentence, with a name in it
         let ollama = r#"{"error":"you (invented-name) have reached your monthly usage limit"}"#;
         assert!(said(Provider::Ollama, 429, ollama, None).contains("limiti dolmuş"));
@@ -312,7 +368,7 @@ mod tests {
         assert!(said(Provider::Gemini, 429, minute, None).contains("53 saniye"));
         // a wrong key and an unknown model stay what they were
         assert!(said(Provider::Xai, 401, "{}", None).contains("anahtarını kabul etmedi"));
-        assert!(said(Provider::OpenAi, 404, r#"{"error":{"code":"model_not_found"}}"#, None).contains("bu modeli tanımıyor"));
+        assert!(said(Provider::OpenAi, 404, r#"{"error":{"code":"model_not_found"}}"#, None).contains("artık vermiyor"));
         assert!(!refusal(429, monthly, None).may_pass());
         assert!(refusal(429, "{}", Some(5)).may_pass());
     }

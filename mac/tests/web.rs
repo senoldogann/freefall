@@ -62,10 +62,10 @@ async fn questions_are_answered_right_and_soon() {
             }
         };
         for (case, answer, seconds) in futures_util::future::join_all(part.iter().zip(&mut searchers).map(ask)).await {
-            let is_right = case.names.is_none_or(|name| fold(&answer).contains(&fold(name)));
+            let is_right = case.names.is_none_or(|name| fold(&answer.text).contains(&fold(name)));
             wrong += usize::from(!is_right);
             times.push(seconds);
-            println!("{} {seconds:4.1} s {} -> {answer}", if is_right { "ok   " } else { "WRONG" }, case.asks);
+            println!("{} {seconds:4.1} s {} -> {}", if is_right { "ok   " } else { "WRONG" }, case.asks, answer.text);
         }
     }
     times.sort_by(f64::total_cmp);
@@ -84,7 +84,7 @@ async fn what_was_searched_ahead_is_told_and_what_is_dropped_ends() {
     tokio::time::sleep(Duration::from_millis(300)).await;
     // taken: the answer that was searched ahead is told, and nobody searches again for it
     let ahead = Ahead::begin(&mut searcher, "Yarın maç saat kaçta?".into());
-    assert_eq!(ahead.answer().await.expect("an answer"), "Cevap budur.");
+    assert_eq!(ahead.answer().await.expect("an answer").text, "Cevap budur.");
     assert_eq!(asked(), 1);
     // dropped: no answer is told and the searcher process is gone
     let ahead = Ahead::begin(&mut searcher, "Son deprem nerede oldu?".into());
