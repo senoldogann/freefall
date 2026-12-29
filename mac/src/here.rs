@@ -48,6 +48,8 @@ pub struct Wish<'a> {
     pub by_phrase: bool,
     /// What was read while he spoke.
     pub seen: Option<speaking::Seen>,
+    /// What he said last and what he heard, if that was just now: "oraya" and "ona da yaz" are about it.
+    pub before: Option<(String, String)>,
     /// He answers the card of the job with this id: which card, and yes or no.
     pub answer: Option<(String, bool)>,
 }
@@ -158,7 +160,7 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
     let (sender, pump) = BridgeSender::new();
     let (stop, stopped) = watch::channel(false);
     let mut app = App {
-        id: standing.clone().unwrap_or_else(|| wish.id.to_owned()), request_id: wish.id, words, mode, catalog, minds, page, jobs, lasting,
+        id: standing.clone().unwrap_or_else(|| wish.id.to_owned()), request_id: wish.id, words, earlier: wish.before.as_ref().map(|(words, answer)| prompt::before(words, answer)).unwrap_or_default(), mode, catalog, minds, page, jobs, lasting,
         incoming, outgoing, clock, begun, sender, pump, stop, stopped,
         is_heard: true, mind: None, last_app: String::new(), was_told_locked: false, terminal: None, result: None, pending: VecDeque::new(),
     };
@@ -416,6 +418,8 @@ struct App<'a, 'm, 'j, M: Mind> {
     minds: Minds<'m, 'j, M>,
     /// The page that was read while he spoke: it is for the first part only, because the parts after it begin on pages of their own.
     page: Option<&'a speaking::Seen>,
+    /// What he may be going on about. A part of a job is not about it.
+    earlier: String,
     jobs: &'a mut dyn Keep,
     lasting: Lasting,
     incoming: &'a mut mpsc::UnboundedReceiver<FromApp>,
@@ -509,7 +513,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
             Scope::Part(number) | Scope::Proof(number) => Some(number),
         };
         let is_shut = matches!(scope, Scope::Proof(_));
-        let App { id, request_id, words, mode, catalog, jobs, lasting, incoming, outgoing, clock, begun: _, sender, pump, stop, stopped, is_heard, mind, minds, page, pending, .. } = self;
+        let App { id, request_id, words, earlier, mode, catalog, jobs, lasting, incoming, outgoing, clock, begun: _, sender, pump, stop, stopped, is_heard, mind, minds, page, pending, .. } = self;
         let (id, request_id, words) = (id.as_str(), *request_id, words.as_str());
         let effective = if is_called { *mode } else { Mode::Ask };
         let catalog: &Catalog = catalog;
@@ -530,7 +534,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
             (true, true) => prompt::BY_PHRASE,
             (true, false) => "",
         };
-        let before = format!("{}{before}", prompt::NOT_KEPT);
+        let before = format!("{}{}{before}", if plain { earlier.as_str() } else { "" }, prompt::NOT_KEPT);
         // one judge and one way to the web for the request; only a fresh mind is asked for again at each part
         let judge = minds.judge.as_deref_mut().filter(|_| is_called);
         let web = minds.web.clone();

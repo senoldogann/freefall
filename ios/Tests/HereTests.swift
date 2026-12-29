@@ -198,6 +198,8 @@ struct HereTests {
             #expect(assistant.phase == .working && !assistant.status.contains("Mac"), "\(assistant.status)")
             try await wait(for: "an answer") { !assistant.phase.isBusy }
             #expect(assistant.phase == .landed && assistant.status == "Bu sayfa boş.", "\(assistant.status)")
+            // his next words may be about it
+            #expect(assistant.here.justNow()?.words == "Bu sayfada ne yazıyor" && assistant.here.justNow()?.answer == "Bu sayfa boş.")
             #expect(model.questions == 1)
         }
     }

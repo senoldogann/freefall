@@ -23,6 +23,8 @@ final class Here {
     @ObservationIgnored var place: () throws -> BookPlace = { throw BookPlace.Trouble.noFolder("none") }
     /// Gives the engine the key and says who is to think. Nil if nobody can be asked.
     @ObservationIgnored var thinker: () -> OwnMind.Wire? = { nil }
+    /// What he may be going on about. Nil if that was long ago.
+    @ObservationIgnored var justNow: () -> Before? = { nil }
     /// For the log. Nothing of a request is in it.
     @ObservationIgnored var onNote: (String) -> Void = { _ in }
     /// Where the made-up model of a test answers. Nobody else is asked yet.
@@ -72,7 +74,14 @@ final class Here {
         let local_time: String
         let rehearsed_model: String?
         let thinker: OwnMind.Wire?
+        let before: Before?
         let answer: Errand.Given?
+    }
+
+    /// What he said last and what he heard.
+    struct Before: Encodable {
+        let words: String
+        let answer: String
     }
 
     /// Whether it does this. Unless it has begun, nothing was done.
@@ -103,7 +112,7 @@ final class Here {
             local_time: WireSettings.local(.now), rehearsed_model: rehearsedModel,
             // a made-up model answers for nothing, and then no key is touched
             thinker: rehearsedModel == nil ? thinker() : nil,
-            answer: errand.answer
+            before: justNow(), answer: errand.answer
         )
         guard let head = (try? JSONEncoder().encode(wish)).map({ String(decoding: $0, as: UTF8.self) }), head.hasSuffix("}") else { return .beyondIt }
         openBook()

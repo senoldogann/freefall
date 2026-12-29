@@ -232,6 +232,9 @@ final class Assistant {
         here.apps = { [ownWay] in await ownWay.apps() }
         here.place = { try BookPlace.open(folder: .applicationSupportDirectory.appending(path: "Agent"), entry: .keychain) }
         here.thinker = { [mind] in mind.prepare() }
+        here.justNow = { [weak self] in
+            self?.past.first.flatMap { $0.hasWorked && $0.date.timeIntervalSinceNow > -Self.memory ? .init(words: $0.request, answer: $0.answer ?? $0.result) : nil }
+        }
         mind.onDrop = { [weak self] in if self?.here.request != nil { self?.stop() } }
         mind.openBook = { [here] in here.openBook() }
         here.onNote = { [link] in link.send(.note($0)) }
@@ -1024,6 +1027,9 @@ final class Assistant {
         show(.working, status)
         if alone.isOn || here.isAlone() { doHere(errand) } else if link.isConnected { hand(errand) } else { waitForMac() }
     }
+
+    /// So many seconds he may still be speaking of what he has just heard, as on the Mac (`MEMORY` in mac/src/serve/talk.rs).
+    private static let memory = 180.0
 
     /// Longer than anything the hands do (`OwnWay.patience`).
     private static let timeToEnd = Duration.seconds(30)

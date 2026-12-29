@@ -23,19 +23,23 @@ use std::time::{Duration, Instant};
 
 use freefall::agent::{Agent, AgentError, Errand, Event, Outcome, Proof, Start, Task};
 use freefall::brain::{Brain, Endpoint, Thinker};
+use freefall::bridge::{BridgeOp, BridgeReply};
+use freefall::companion::{FromApp, ToApp};
 use freefall::consent::{self, Consent, Inquiry, Judge};
 use freefall::core::atlas::{Atlas, Told};
 use freefall::core::catalog::{App, Catalog};
 use freefall::core::guard::{Limits, Mode};
 use freefall::core::job::{Gate, Job};
-use freefall::core::order::Order;
+use freefall::core::order::{Order, Receipt};
 use freefall::core::prompt;
 use freefall::core::provider::{SONNET, Secret};
 use freefall::core::screen::Screen;
 use freefall::core::precedent;
 use freefall::core::words::fold;
 use freefall::handover::Verdict;
-use freefall::jobs::{self, Book, Broken, Crew, Runner, Trail};
+use freefall::here::{self, Line, Minds, Shelf, Wish};
+use freefall::jobs::{self, Book, Broken, Crew, Lasting, Runner, Trail};
+use freefall::ports::Device;
 use freefall::seal::Seal;
 use freefall::store::{Keep, Layouts, Plans, StoreError};
 use futures_util::StreamExt;
@@ -237,21 +241,25 @@ fn is_right(right: &Right, after: &After) -> bool {
 /// Our app on the phone: it writes down what it was to do and says what the case has it say.
 async fn hands(world: World, tells: &'static [(&'static str, &'static str)], mut errands: mpsc::UnboundedReceiver<Errand>) {
     while let Some(Errand { order, reply, .. }) = errands.recv().await {
-        tokio::time::sleep(Duration::from_millis(40)).await;
-        let did = |fact: String, said: &str| {
-            world.note_down(fact);
-            Ok(said.to_owned())
-        };
-        let clock = |at: &jiff::civil::DateTime| at.strftime("%Y-%m-%d %H:%M").to_string();
-        let _ = reply.send(match &order {
-            Order::Alarm { at, days, text } => did(format!("alarm {} {days:?} {text}", clock(at)), "Alarm kuruldu."),
-            Order::Remind { text, at, days } => did(format!("remind {} {days:?} {text}", at.as_ref().map(clock).unwrap_or_default()), "Anımsatıcı eklendi."),
-            Order::Event { text, at, days, .. } => did(format!("event {} {days:?} {text}", clock(at)), "Takvime eklendi."),
-            Order::Timer { seconds } => did(format!("timer {seconds}"), "Sayaç başladı."),
-            // nobody is in the contacts of this phone, so everybody is looked for as he was heard
-            Order::Person { .. } => Err("unknown".to_owned()),
-            order => tells.iter().find(|(kind, _)| *kind == order.kind()).map(|(_, said)| (*said).to_owned()).ok_or_else(|| "not possible here".to_owned()),
-        });
+        let _ = reply.send(done_by_our_app(&world, tells, &order).await);
+    }
+}
+
+async fn done_by_our_app(world: &World, tells: &[(&str, &str)], order: &Order) -> Result<String, String> {
+    tokio::time::sleep(Duration::from_millis(40)).await;
+    let did = |fact: String, said: &str| {
+        world.note_down(fact);
+        Ok(said.to_owned())
+    };
+    let clock = |at: &jiff::civil::DateTime| at.strftime("%Y-%m-%d %H:%M").to_string();
+    match order {
+        Order::Alarm { at, days, text } => did(format!("alarm {} {days:?} {text}", clock(at)), "Alarm kuruldu."),
+        Order::Remind { text, at, days } => did(format!("remind {} {days:?} {text}", at.as_ref().map(clock).unwrap_or_default()), "Anımsatıcı eklendi."),
+        Order::Event { text, at, days, .. } => did(format!("event {} {days:?} {text}", clock(at)), "Takvime eklendi."),
+        Order::Timer { seconds } => did(format!("timer {seconds}"), "Sayaç başladı."),
+        // nobody is in the contacts of this phone, so everybody is looked for as he was heard
+        Order::Person { .. } => Err("unknown".to_owned()),
+        order => tells.iter().find(|(kind, _)| *kind == order.kind()).map(|(_, said)| (*said).to_owned()).ok_or_else(|| "not possible here".to_owned()),
     }
 }
 
@@ -547,6 +555,90 @@ async fn examine_with(thinker: &Thinker, case: &Case, way: String, judge: Option
     }
 }
 
+/// The same by the agent that lives in the app of the phone (`freefall::here`), with no Mac: every line goes over the wire of the app, and a job that
+/// rests goes on with his answer.
+async fn examine_here(thinker: &Thinker, case: &Case) -> After {
+    let scene = Scene::read(case.stage);
+    let catalog = catalog(&scene);
+    let world = World::staged(scene, case.flags, case.open, Pace { answer: Duration::from_millis(12), blank: Duration::from_millis(300) });
+    let mut before: Option<(String, String)> = None;
+    let (mut book, mut outcomes, mut asked, mut log) = (Desk::default(), Vec::new(), Vec::new(), String::new());
+    let start = Instant::now();
+    let clock = || start.elapsed();
+    for (index, said) in case.said.iter().enumerate() {
+        let id = format!("r{index}");
+        let mut answer = None;
+        // each answer of his begins it anew, and nobody answers for ever
+        for _ in 0..6 {
+            let (tell, mut from) = mpsc::unbounded_channel();
+            let (to, mut incoming) = mpsc::unbounded_channel();
+            let mut maker = || Some(Brain::start(thinker, &prompt::SYSTEM));
+            let mut judge = thinker.is_claude().then(|| Judge::new(Brain::start(&thinker.with_claude(consent::JUDGE_MODEL), consent::JUDGE)));
+            let minds = Minds { mind: &mut maker, judge: judge.as_mut(), listener: None, web: None };
+            let wish = Wish { id: &id, words: said, is_called: true, by_phrase: false, seen: None, before: before.clone(), answer: answer.take() };
+            let work = async {
+                let outgoing = tell;
+                here::carry_out(&wish, Mode::Smart, &catalog, minds, Shelf { jobs: &mut book, lasting: Lasting::Kept }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await
+            };
+            let app = async {
+                let (mut phone, mut card) = (world.phone(&Fate::new(&[])), None);
+                while let Some(message) = from.recv().await {
+                    if !matches!(message, ToApp::Bridge { .. }) {
+                        let _ = writeln!(log, "{:.1} {}", start.elapsed().as_secs_f64(), serde_json::to_string(&message).expect("written"));
+                    }
+                    let _ = to.send(match message {
+                        ToApp::Bridge { id, op: BridgeOp::Apps } => FromApp::BridgeResult { id, reply: Box::new(BridgeReply::Apps { apps: phone.apps().await.expect("apps") }) },
+                        // the app itself knows whether the phone is locked
+                        ToApp::Bridge { id, op: BridgeOp::IsLocked } => FromApp::BridgeResult { id, reply: Box::new(BridgeReply::Bool { value: false }) },
+                        ToApp::Bridge { id, op } => FromApp::BridgeResult { id, reply: Box::new(freefall::alone::perform(&mut phone, op, phone::HOME).await) },
+                        ToApp::Order { id, order } => {
+                            let said = done_by_our_app(&world, case.tells, &order).await;
+                            FromApp::Did { id, receipt: Receipt { is_done: said.is_ok(), text: said.unwrap_or_else(|why| why), prior_unknown: false } }
+                        }
+                        ToApp::Ask { inquiry } => {
+                            asked.push(inquiry.id().replace('\n', " / "));
+                            FromApp::Consent { about: inquiry.id(), is_given: case.says_yes }
+                        }
+                        ToApp::Job { job } => {
+                            card = job.and_then(|job| job.need);
+                            continue;
+                        }
+                        _ => continue,
+                    });
+                }
+                card
+            };
+            let (last, card) = tokio::join!(work, app);
+            outcomes.push(match last {
+                ToApp::Done { text } => Outcome::Done(text),
+                ToApp::Answer { text } => Outcome::Answer(text),
+                ToApp::Rests => {
+                    let gate = book.all().iter().rev().find_map(|job| job.parts.iter().find_map(|part| job.gate(part.number))).cloned();
+                    match (gate, card) {
+                        // what only his own hand can do nobody does here
+                        (Some(gate), _) if gate.need.is_by_hand() => Outcome::Needs(gate),
+                        (_, Some(card)) => {
+                            asked.push(card.id().replace('\n', " / "));
+                            answer = Some((card.id(), case.says_yes));
+                            continue;
+                        }
+                        (_, None) => Outcome::Failed("it rests without a card".into()),
+                    }
+                }
+                ToApp::Failed { text } => Outcome::Failed(text),
+                other => Outcome::Failed(format!("no last line: {other:?}")),
+            });
+            before = match outcomes.last() {
+                Some(Outcome::Done(text) | Outcome::Answer(text)) => Some(((*said).to_owned(), text.clone())),
+                _ => None,
+            };
+            break;
+        }
+    }
+    let all = start.elapsed().as_millis();
+    After { outcomes, facts: world.facts(), page: world.page(), thoughts: 0, first: 0, all, refused: Vec::new(), asked, breaks: 0, log }
+}
+
 fn median(mut times: Vec<u128>) -> u128 {
     times.sort_unstable();
     times.get(times.len() / 2).copied().unwrap_or_default()
@@ -557,13 +649,20 @@ fn median(mut times: Vec<u128>) -> u128 {
 async fn what_people_really_say_is_done_right() {
     let is_held = std::env::var("HELD").is_ok();
     let cases: Vec<(String, Case)> = if is_held { &HELD[..] } else { &CASES[..] }.iter().enumerate().map(|(index, case)| (format!("{}{index:02}", if is_held { "held-" } else { "" }), *case)).collect();
-    ask(&cases, 3).await;
+    ask(&cases, 3, By::Mac).await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "asks the chosen model"]
 async fn real_life() {
-    ask(&written_by_others(), 1).await;
+    ask(&written_by_others(), 1, By::Mac).await;
+}
+
+/// The same requests, with no Mac anywhere.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "asks the chosen model"]
+async fn real_life_without_a_mac() {
+    ask(&written_by_others(), 1, By::Phone).await;
 }
 
 /// A request like one that was done another day, with that way before whoever thinks and, with BARE, without it. The judge is asked as in the service.
@@ -625,8 +724,15 @@ struct Gone {
     way: Vec<String>,
 }
 
+/// Whose agent does it.
+#[derive(Clone, Copy)]
+enum By {
+    Mac,
+    Phone,
+}
+
 /// Asks each of them so often, unless RUNS says otherwise, and tells what became of it.
-async fn ask(cases: &[(String, Case)], runs: usize) {
+async fn ask(cases: &[(String, Case)], runs: usize, by: By) {
     let runs = std::env::var("RUNS").ok().and_then(|runs| runs.parse().ok()).unwrap_or(runs);
     let only = std::env::var("ONLY").unwrap_or_default();
     let out = std::env::var("OUT").ok().map(std::path::PathBuf::from);
@@ -634,7 +740,11 @@ async fn ask(cases: &[(String, Case)], runs: usize) {
     let asked = (0..runs).flat_map(|run| cases.iter().filter(wanted).map(move |(name, case)| (run, name.as_str(), *case)));
     let thinker = &thinker();
     let mut answers = futures_util::stream::iter(asked).map(|(run, name, case)| async move {
-        (run, name, case, examine_with(thinker, &case, String::new(), None).await)
+        let after = match by {
+            By::Mac => examine_with(thinker, &case, String::new(), None).await,
+            By::Phone => examine_here(thinker, &case).await,
+        };
+        (run, name, case, after)
     }).buffer_unordered(at_once(thinker));
     let mut done = Vec::new();
     let mut wrong = Vec::new();
