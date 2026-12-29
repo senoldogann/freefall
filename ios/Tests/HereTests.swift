@@ -49,22 +49,26 @@ struct HereTests {
         }
     }
 
-    @Test("an attachment bypasses local answers and stays out of history and the Mac")
+    @Test("a request with an attachment is read first, then done and kept like any other, and never goes to a Mac")
     func attachments() async throws {
-        let hands = Hands(), model = try RehearsedModel(says: ["Deneme yanıtı."], after: .zero)
+        let hands = Hands(), model = try RehearsedModel(says: ["Fişte 84,50 yazıyor", #"answer "Deneme yanıtı.""#], after: .zero)
         defer { model.end() }
         let address = try #require(await model.address())
         try await with(hands, model: address) {
-            let past = assistant.past
-            let attachment = Attachment(pictures: [Data([255, 216, 1])])
+            let attachment = Attachment(pictures: [Data([255, 216, 1])], text: "")
             assistant.ask("Saat kaç", with: attachment)
+            try await wait(for: "the look at it") { assistant.status == "Eki inceliyorum" || !assistant.phase.isBusy }
             try await wait(for: "an answer") { !assistant.phase.isBusy && assistant.here.request == nil }
-            #expect(assistant.status == "Deneme yanıtı." && assistant.past == past)
-            assistant.here.isAlone = { false }
-            assistant.ask("Saat kaç", with: attachment)
+            #expect(assistant.status == "Deneme yanıtı." && model.questions == 2 && !hands.asked.isEmpty)
+            #expect(assistant.past.first?.request == "Saat kaç" && assistant.past.first?.answer == "Deneme yanıtı.")
+            assistant.here.isReady = { false }
+            assistant.ask("Bunu not al", with: attachment)
             try await wait(for: "a refusal") { !assistant.phase.isBusy }
-            #expect(assistant.status == Assistant.needsPhone && assistant.past == past)
-            #expect(model.questions == 1 && hands.asked.isEmpty)
+            assistant.here.isReady = { true }
+            assistant.here.isAlone = { false }
+            assistant.ask("Bunu not al", with: attachment)
+            try await wait(for: "a refusal") { !assistant.phase.isBusy }
+            #expect(assistant.status == Assistant.needsPhone && model.questions == 2)
         }
     }
 

@@ -61,6 +61,8 @@ pub struct Wish<'a> {
     pub is_following: bool,
     /// He answers the card of the job with this id: which card, and yes or no.
     pub answer: Option<(String, bool)>,
+    /// What he has added to it, as it was read. Whoever does not think knows nothing of it, so nothing known answers the request and nothing is learned from it.
+    pub attachment: Option<&'a str>,
 }
 
 /// Where it is written down what cannot be undone, and whether that is still there after iOS has ended the app.
@@ -210,6 +212,8 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
     let about = match task {
         // his tap says nothing about another job
         Some(_) => leave_the_last_time(jobs, wish.words).map(|()| About::SomethingElse),
+        // the same words mean another thing with another picture
+        None if wish.attachment.is_some() => Ok(About::SomethingElse),
         None => about_standing(jobs, wish, minds.listener.take().filter(|_| !is_known), begun.0).await,
     };
     let about = match about {
@@ -278,7 +282,7 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
     let (sender, pump) = BridgeSender::new();
     let (stop, stopped) = watch::channel(false);
     let mut app = App {
-        id: standing.clone().unwrap_or_else(|| wish.id.to_owned()), request_id: wish.id, words, earlier: wish.before.as_ref().filter(|_| task.is_none()).map(|(words, answer)| prompt::before(words, answer)).unwrap_or_default(), is_following: wish.is_following && task.is_none(), has_thought: false, mode, catalog, minds, page, jobs, lasting, plans,
+        id: standing.clone().unwrap_or_else(|| wish.id.to_owned()), request_id: wish.id, words, earlier: wish.before.as_ref().filter(|_| task.is_none()).map(|(words, answer)| prompt::before(words, answer)).unwrap_or_default(), attached: wish.attachment.map(prompt::attached).unwrap_or_default(), is_following: wish.is_following && task.is_none(), has_thought: false, mode, catalog, minds, page, jobs, lasting, plans,
         incoming, outgoing, clock, begun, sender, pump, stop, stopped,
         is_heard: true, mind: None, last_app: String::new(), was_told_locked: false, terminal: None, result: None, pending: VecDeque::new(),
         facts, facts_are_kept, atlas, way: None, report: None, used_pattern: None, approved: Vec::new(),
@@ -289,11 +293,12 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
     let Some(first) = (app.minds.mind)() else { return Carried { last: ToApp::Failed { text: ABSENT.into() }, finished: None } };
     app.mind = Some(first);
     let effective = if wish.is_called { mode } else { Mode::Ask };
-    let known_now = if wish.is_called { known_with(habits, request, effective, catalog, before) } else { None };
+    let may_be_known = wish.is_called && wish.attachment.is_none();
+    let known_now = if may_be_known { known_with(habits, request, effective, catalog, before) } else { None };
     let first_lines = known_now.as_ref().map(|known| known.lines.clone()).unwrap_or_default();
     app.used_pattern = known_now.and_then(|known| known.pattern);
     // whoever says "hayır, o değil" is not to get the same once more
-    app.way = if first_lines.is_empty() && wish.is_called && task.is_none() && !habit::is_correction(wish.words) { precedent::most_like(ways, wish.words, catalog) } else { None };
+    app.way = if first_lines.is_empty() && may_be_known && task.is_none() && !habit::is_correction(wish.words) { precedent::most_like(ways, wish.words, catalog) } else { None };
     let outcome = app.do_agent(request, wish.is_called, wish.by_phrase, first_lines, Scope::Plain, None).await;
     // where only he can go on it becomes a job of one part, as on the Mac: he may be done in a minute or in an hour
     if lasting == Lasting::Kept
@@ -317,7 +322,7 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
         *heard = app.mind.take();
     }
     let last = told(outcome);
-    let finished = if task.is_none() && wish.answer.is_none() {
+    let finished = if task.is_none() && wish.answer.is_none() && wish.attachment.is_none() {
         app.report.take().map(|report| {
             let pattern = app.used_pattern.take();
             let broken = pattern.as_deref().and_then(|pattern| habits.iter().find(|habit| habit.pattern == pattern).cloned());
@@ -498,15 +503,16 @@ fn told(outcome: Result<Outcome, AgentError>) -> ToApp {
     }
 }
 
-/// The attachment and its answer belong to no job, conversation or lesson.
-pub fn inspected(result: Result<String, BrainError>) -> Carried {
-    let last = match result {
-        Ok(text) if !text.trim().is_empty() => ToApp::Answer { text },
-        Ok(_) => ToApp::Failed { text: "Ek hakkında yanıt alamadım.".into() },
-        Err(BrainError::Unseen) => ToApp::Failed { text: "Seçtiğin model görselleri göremiyor, Beyin sayfasından başka bir model seç.".into() },
-        Err(error) => ToApp::Failed { text: silent(&error) },
+/// What came of looking at his pictures, together with the `text` that nobody had to look at. Without either the request is not begun, and he hears why.
+pub fn looked_at(seen: Result<String, BrainError>, text: String) -> Result<String, ToApp> {
+    let why = match seen {
+        Ok(seen) if !["", prompt::UNREADABLE].contains(&seen.trim().trim_end_matches('.')) => return Ok(format!("{}\n{text}", seen.trim())),
+        Ok(_) if !text.trim().is_empty() => return Ok(text),
+        Ok(_) => "Ekte bir şey seçemedim. Daha net bir fotoğrafla yeniden dene.".into(),
+        Err(BrainError::Unseen) => "Seçtiğin model görselleri göremiyor, Beyin sayfasından başka bir model seç.".into(),
+        Err(error) => silent(&error),
     };
-    Carried { last, finished: None }
+    Err(ToApp::Failed { text: why })
 }
 
 fn silent(error: &BrainError) -> String {
@@ -590,6 +596,8 @@ struct App<'a, 'm, 'j, M: Mind> {
     page: Option<&'a speaking::Seen>,
     /// What he may be going on about. A part of a job is not about it.
     earlier: String,
+    /// What he has added to the request (`prompt::attached`). It is nowhere but here and with whoever thinks.
+    attached: String,
     /// Whether whoever thinks has heard that himself.
     is_following: bool,
     /// Whether anybody had to think about what was done last.
@@ -699,7 +707,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
         };
         let is_shut = matches!(scope, Scope::Proof(_));
         let today = self.time().date();
-        let App { id, request_id, words, earlier, is_following, has_thought, mode, catalog, jobs, lasting, plans, incoming, outgoing, clock, begun: _, sender, pump, stop, stopped, is_heard, mind, minds, page, pending, report: recorded, facts, facts_are_kept, atlas, way, approved, .. } = self;
+        let App { id, request_id, words, earlier, attached, is_following, has_thought, mode, catalog, jobs, lasting, plans, incoming, outgoing, clock, begun: _, sender, pump, stop, stopped, is_heard, mind, minds, page, pending, report: recorded, facts, facts_are_kept, atlas, way, approved, .. } = self;
         let (id, request_id, words) = (id.as_str(), *request_id, words.as_str());
         let effective = if is_called { *mode } else { Mode::Ask };
         let catalog: &Catalog = catalog;
@@ -720,7 +728,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
             (true, true) => prompt::BY_PHRASE,
             (true, false) => "",
         };
-        let before = format!("{}{}{}{before}", if plain { earlier.as_str() } else { "" }, if *facts_are_kept { "" } else { prompt::NOT_KEPT }, if plans.is_some() { prompt::PLANS_KEPT } else { "" });
+        let before = format!("{}{}{}{before}", if plain { format!("{earlier}{attached}") } else { String::new() }, if *facts_are_kept { "" } else { prompt::NOT_KEPT }, if plans.is_some() { prompt::PLANS_KEPT } else { "" });
         let known_facts: &[Fact] = facts;
         let facts_told: Vec<String> = fact::fitting(known_facts, request, today).into_iter().map(fact::as_told).collect();
         // what he says now is his, too, and stays out of the maps

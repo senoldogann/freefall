@@ -12,9 +12,14 @@ public struct AttachmentTray: Equatable, Sendable {
 
     public static let limit = 4
     public var mode = Mode.ready
-    public var items: [Item] = []
+    public var items: [Item]
 
-    public init() {}
+    public init(items: [Item]) { self.items = items }
+
+    /// Some photos, or one file or video alone.
+    public var fits: Bool {
+        items.count <= 1 || items.count <= Self.limit && items.allSatisfy { if case .photo = $0 { true } else { false } }
+    }
 
     var canAdd: Bool {
         if case .file = items.first { return false }
@@ -31,7 +36,7 @@ struct Attachments: View {
         switch tray.mode {
         case .choosing:
             VStack(spacing: 0) {
-                choice("Fotoğraf seç", .open, .photos)
+                choice("Fotoğraf ya da video seç", .open, .photos)
                 choice("Fotoğraf çek", .camera, .camera)
                 choice("Dosya seç", .list, .file)
             }

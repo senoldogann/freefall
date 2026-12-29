@@ -54,11 +54,28 @@ final class Ear {
     private var converting: Task<Void, Never>?
 
     /// Fetches what is needed to understand Turkish, so that the first request does not have to wait for it.
-    func prepare() async { _ = try? await Self.transcriber() }
+    func prepare() async { _ = try? await Self.transcriber(.progressiveShortDictation) }
 
-    private static func transcriber() async throws -> DictationTranscriber {
+    /// What is said in a film up to this second.
+    static func written(_ film: AVURLAsset, until end: Double) async throws -> String {
+        guard try await !film.loadTracks(withMediaType: .audio).isEmpty else { return "" }
+        let transcriber = try await transcriber(.longDictation)
+        let analyzer = SpeechAnalyzer(modules: [transcriber])
+        let sound = try await AssetInputSequenceProvider.provider(from: film, compatibleWith: [transcriber])
+        async let text = transcriber.results.reduce(into: "") { if $1.isFinal { $0 += String($1.text.characters) } }
+        do {
+            let last = try await analyzer.analyzeSequence(sound.analyzerInputs.prefix { ($0.bufferStartTime?.seconds ?? 0) < end })
+            if let last { try await analyzer.finalizeAndFinish(through: last) } else { await analyzer.cancelAndFinishNow() }
+        } catch {
+            // or nobody would tell the results that no more of them come
+            await analyzer.cancelAndFinishNow()
+            throw error
+        }
+        return try await text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private static func transcriber(_ preset: DictationTranscriber.Preset) async throws -> DictationTranscriber {
         guard let locale = await DictationTranscriber.supportedLocale(equivalentTo: Locale(identifier: "tr-TR")) else { throw Failure.noTurkish }
-        let preset = DictationTranscriber.Preset.progressiveShortDictation
         let transcriber = DictationTranscriber(
             locale: locale, contentHints: preset.contentHints, transcriptionOptions: preset.transcriptionOptions,
             reportingOptions: preset.reportingOptions.union([.alternativeTranscriptions]), attributeOptions: preset.attributeOptions
@@ -115,7 +132,7 @@ final class Ear {
         let converter: AnalyzerInputConverter
         let (stream, input) = AsyncStream<AnalyzerInput>.makeStream()
         do {
-            transcriber = try await Self.transcriber()
+            transcriber = try await Self.transcriber(.progressiveShortDictation)
             // the model stays with iOS, so that the next request finds it ready
             let analyzer = SpeechAnalyzer(modules: [transcriber], options: .init(priority: .userInitiated, modelRetention: .processLifetime))
             if !names.isEmpty {

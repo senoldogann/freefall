@@ -279,6 +279,8 @@ pub struct Thinkers {
     purse: Purse,
     thinker: Thinker,
     whose: Whose,
+    /// Something that he had added was in this talk, so no way is learned from it.
+    pub has_attachment: bool,
 }
 
 impl Thinkers {
@@ -298,7 +300,7 @@ impl Thinkers {
                 Thinker::Metered(Endpoint { base, key: Some(key), model, effort: Some(choice.effort.unwrap_or(Effort::Low)) }, purse.clone(), provider)
             }
         };
-        Some(Self { choice: choice.clone(), purse, thinker, whose })
+        Some(Self { choice: choice.clone(), purse, thinker, whose, has_attachment: false })
     }
 
     /// Whoever thought about the last request, if it was just now and the owner has chosen nobody else since. He has the whole limit of a request again.
@@ -319,11 +321,12 @@ impl Thinkers {
         *locked(&TALK) = Some(Talk { mind, thinkers: self, at: now });
     }
 
-    /// A talk of its own each time, out of the same purse.
+    /// Looks at the pictures that he has added, once.
     pub fn reader(&self) -> Watched {
         self.watched(Brain::start(&self.thinker, prompt::INSPECT))
     }
 
+    /// A talk of its own each time, out of the same purse.
     pub fn mind(&self) -> Watched {
         self.watched(Brain::start(&self.thinker, &prompt::SYSTEM))
     }

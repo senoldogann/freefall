@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import ImageIO
 import Testing
@@ -35,13 +36,64 @@ struct AttachmentTests {
         #expect(throws: Picked.Failure.self) { try Picked.photo(Data()) }
     }
 
+    private func file(_ name: String, _ data: Data) throws -> URL {
+        let url = URL.temporaryDirectory.appending(path: "\(UUID().uuidString)-\(name)")
+        try data.write(to: url)
+        return url
+    }
+
+    /// A made-up document with one line on each page, or only a picture of nothing.
+    private func document(_ lines: [String?]) throws -> URL {
+        let page = CGRect(x: 0, y: 0, width: 300, height: 400)
+        return try file("deneme.pdf", UIGraphicsPDFRenderer(bounds: page).pdfData { context in
+            for line in lines {
+                context.beginPage()
+                if let line { (line as NSString).draw(in: page, withAttributes: [.font: UIFont.systemFont(ofSize: 8)]) } else { UIBezierPath(rect: page.insetBy(dx: 90, dy: 90)).fill() }
+            }
+        })
+    }
+
+    @Test("a document is read without anybody who looks, and he hears what of it was left out")
+    func documents() async throws {
+        let short = try await Picked.read(document(["Deneme faturası", "Toplam 84,50"]))
+        #expect(short.content.pictures.isEmpty && short.content.text.contains("faturası") && short.content.text.contains("84,50") && short.note == nil)
+        let long = try await Picked.read(document((1...21).map { "Sayfa \($0)" }))
+        #expect(long.content.text.contains("Sayfa 20") && !long.content.text.contains("Sayfa 21") && long.note != nil)
+        let scan = try await Picked.read(document(Array(repeating: nil, count: 5)))
+        #expect(scan.content.pictures.count == 4 && scan.content.text.isEmpty && scan.note != nil)
+        let note = try await Picked.read(file("not.txt", Data(String(repeating: "ş", count: Picked.longest + 1).utf8)))
+        #expect(note.content.text.count == Picked.longest && note.note != nil)
+        await #expect(throws: Picked.Failure.self) { try await Picked.read(file("bos.txt", Data(" \n".utf8))) }
+    }
+
+    @Test("of a video some pictures go along, and nothing else if nobody speaks in it")
+    func video() async throws {
+        let url = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).mov")
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 64])
+        let frames = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
+        writer.add(input)
+        try #require(writer.startWriting())
+        writer.startSession(atSourceTime: .zero)
+        for second in 0..<4 {
+            var frame: CVPixelBuffer?
+            CVPixelBufferCreate(nil, 64, 64, kCVPixelFormatType_32BGRA, nil, &frame)
+            while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(10)) }
+            #expect(frames.append(try #require(frame), withPresentationTime: CMTime(value: CMTimeValue(second), timescale: 1)))
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+        let video = try await Picked.read(url)
+        #expect(video.content.pictures.count == 8 && video.content.text.isEmpty && video.note == nil)
+    }
+
     @MainActor @Test("only the previews left at send time go along, once")
     func draft() async throws {
         let draft = Draft()
         draft.prepare {
             (1...4).map { number in
                 let data = Data([UInt8(number)])
-                return Picked(preview: .photo(data), content: Attachment(pictures: [data]))
+                return Picked(preview: .photo(data), content: Attachment(pictures: [data], text: ""), note: nil)
             }
         }
         while draft.tray.mode == .loading { await Task.yield() }
@@ -49,5 +101,10 @@ struct AttachmentTests {
         draft.act(.remove(1))
         #expect(draft.take()?.pictures == [Data([1]), Data([3]), Data([4])])
         #expect(draft.take() == nil && draft.tray.items.isEmpty)
+        for name in ["bir.pdf", "iki.pdf"] {
+            draft.prepare { [Picked(preview: .file(name), content: Attachment(pictures: [], text: name), note: nil)] }
+            while draft.tray.mode == .loading { await Task.yield() }
+        }
+        #expect(draft.tray.items == [.file("bir.pdf")] && draft.notice != nil)
     }
 }

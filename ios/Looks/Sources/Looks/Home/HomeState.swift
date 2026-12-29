@@ -14,7 +14,7 @@ public struct HomeState: Equatable, Sendable {
     public var hasPlaces: Bool
     /// Whether he can go on speaking after the answer without calling again.
     public var isListeningOn: Bool
-    public var tray = AttachmentTray()
+    public var tray = AttachmentTray(items: [])
     /// Of a request that takes several.
     public var steps: [JobStep]
 
