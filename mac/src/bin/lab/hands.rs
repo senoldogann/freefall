@@ -61,7 +61,7 @@ async fn first_page(phone: &mut Phone) -> Outcome<Vec<Element>> {
         tokio::time::sleep(Duration::from_millis(700)).await;
         let now = page(phone, None).await?;
         let is_searching = now.iter().any(|element| element.kind == 45 && !element.value.is_empty());
-        let closes = |element: &&Element| element.has(traits::BACK_BUTTON) || is_searching && ["Kapat", "Vazgeç"].contains(&element.label.as_str());
+        let closes = |element: &&Element| element.has(traits::BACK_BUTTON) || is_searching && ["kapat", "Kapat", "Vazgeç"].contains(&element.label.as_str());
         match now.iter().skip(1).find(closes) {
             Some(back) => drop(ax::act(phone.eyes(), back.object, Act::Press).await?),
             None => return Ok(now),
