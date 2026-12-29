@@ -467,8 +467,7 @@ fn learn_the_way(folder: &Path, seal: &Seal, finished: &here::Finished, catalog:
         if !(finished.is_called && finished.is_heard) {
             return Ok(());
         }
-        let heard = finished.before.as_ref().map(|(_, heard)| heard.as_str());
-        match teacher::way_to_keep(&finished.said, &finished.report, &finished.turn.approved, heard, catalog) {
+        match teacher::way_to_keep(&finished.said, &finished.report, &finished.turn.approved, Some(&finished.heard_before), catalog) {
             Some(Ok(lines)) => ways.learn(&finished.said, lines, finished.when),
             Some(Err(why)) => {
                 info!(why, "no way is kept");
@@ -561,7 +560,7 @@ async fn learn_after(folder: PathBuf, seal: Seal, finished: here::Finished, thin
         return;
     }
     let Some(thinker) = thinker.as_ref() else { return };
-    let is_about_before = finished.before.as_ref().is_some_and(|(_, heard)| lesson::is_about(&finished.report.way, heard, &finished.said));
+    let is_about_before = lesson::is_about(&finished.report.way, &finished.heard_before, &finished.said);
     let ready = match teacher::ready(&finished.said, &finished.report, memory::is_telling(&finished.said), is_about_before) {
         Ok(ready) => ready,
         Err(why) => return info!(why = why.kind(), "nothing learned"),

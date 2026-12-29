@@ -146,8 +146,8 @@ pub struct Finished {
     pub when: DateTime,
     /// What he said, what came of it, and what was written or agreed to on the way, for the memory.
     pub turn: Turn,
-    /// What he said and heard just before, for the habit check.
-    pub before: Option<(String, String)>,
+    /// What he had heard shortly before, all of it: what is about that is another thing the next time.
+    pub heard_before: String,
 }
 
 /// What the app has to do in its book for what is remembered. Both calls take the lock of the book and read the files
@@ -323,7 +323,7 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
             let pattern = app.used_pattern.take();
             let broken = pattern.as_deref().and_then(|pattern| habits.iter().find(|habit| habit.pattern == pattern).cloned());
             let turn = memory::turn(wish.words, &last, &report.way, app.approved.clone());
-            Finished { said: wish.words.to_owned(), report, pattern, broken, way: app.way.cloned(), is_heard: app.is_heard, is_called: wish.is_called, when: app.time(), turn, before: wish.before.last().cloned() }
+            Finished { said: wish.words.to_owned(), report, pattern, broken, way: app.way.cloned(), is_heard: app.is_heard, is_called: wish.is_called, when: app.time(), turn, heard_before: wish.before.iter().map(|(_, answer)| answer.as_str()).collect::<Vec<_>>().join("\n") }
         })
     } else {
         None
