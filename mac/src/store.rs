@@ -234,6 +234,11 @@ impl Plans {
         Shelf::unseal(folder, "plans", seal).map(Self)
     }
 
+    /// Whether anybody keeps them here.
+    pub fn is_kept(&self) -> bool {
+        !self.0.path.as_os_str().is_empty()
+    }
+
     pub fn all(&self) -> &[Plan] {
         &self.0.content
     }

@@ -137,17 +137,24 @@ struct Errand: Equatable {
     let isCalled: Bool
     /// Whether he called with a phrase. iOS hears it in other talk, too, so whoever thinks looks first whether this was meant for us.
     let byPhrase: Bool
+    /// The plan of this phone that he has started.
+    let plan: KeptPlans.Time?
     let answer: Given?
 
     /// What he has just said.
     init(text: String, isCalled: Bool, byPhrase: Bool) {
-        (id, self.text, self.isCalled, self.byPhrase, answer) = (UUID(), text, isCalled, byPhrase, nil)
+        (id, self.text, self.isCalled, self.byPhrase, plan, answer) = (UUID(), text, isCalled, byPhrase, nil, nil)
+    }
+
+    /// A plan that he starts. `text` is what he reads of it meanwhile.
+    init(text: String, plan: KeptPlans.Time) {
+        (id, self.text, isCalled, byPhrase, self.plan, answer) = (UUID(), text, true, false, plan, nil)
     }
 
     /// His answer to what this job waits for. Nil if no app has given it its number.
     init?(_ job: Job, _ given: Given) {
         guard let id = UUID(uuidString: job.id) else { return nil }
-        (self.id, text, isCalled, byPhrase, answer) = (id, job.request, true, false, given)
+        (self.id, text, isCalled, byPhrase, plan, answer) = (id, job.request, true, false, nil, given)
     }
 }
 

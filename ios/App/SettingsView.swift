@@ -39,7 +39,8 @@ struct SettingsView: View {
                 case .buttons: ButtonsPage()
                 case .permissions: PermissionsPage(phone: phone)
                 case .alarms: AlarmsPage(phone: phone)
-                case .plans: PlansPage(assistant: assistant)
+                case .plans:
+                    if assistant.isByItself { PhonePlansPage(assistant: assistant) { dismiss() } } else { PlansPage(assistant: assistant) }
                 }
             }
             .toolbar {
@@ -65,7 +66,7 @@ struct SettingsView: View {
             asking: Asking(mode: trust.mode.name, isFullTrust: trust.mode == .full),
             permissions: phone.permissions,
             alarms: phone.alarms.map { $0.forLater(told: phone.hands) },
-            plans: assistant.planBook.listing
+            plans: assistant.isByItself ? .current((assistant.phonePlans?.plans ?? []).map(\.forLater)) : assistant.planBook.listing
         )
     }
 }
@@ -175,6 +176,74 @@ private struct PlansPage: View {
         .modifier(Removal(title: "Plan silinsin mi?", word: "Sil", doomed: $doomed, name: { $0.forLater.confirmation }) { hasChanged = !assistant.cancel($0) })
         .alert("Plan silinmedi", isPresented: $hasChanged) { Button("Tamam") {} } message: { Text("Bu sırada liste değişti ya da Mac'inle bağlantı koptu. Bir daha bak.") }
     }
+}
+
+/// What this phone has planned by itself.
+private struct PhonePlansPage: View {
+    let assistant: Assistant
+    /// He sees on the first page how it goes, and is asked there.
+    let close: () -> Void
+    @State private var doomed: PhonePlan?
+    @State private var isEditing = false
+    @State private var isKept = false
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        let plans = assistant.phonePlans
+        PhonePlansScreen(
+            state: PhonePlansState(plans, atTheMac: assistant.planBook.listing.rows, canTell: assistant.canTellPlans), isEditing: isEditing,
+            actions: PhonePlansActions(start: start, remove: { doomed = $0 }, allow: allow)
+        )
+        .toolbar { EditingItem(isEmpty: plans?.plans.isEmpty != false, isEditing: $isEditing) }
+        .modifier(Removal(title: "Plan silinsin mi?", word: "Sil", doomed: $doomed, name: { "\($0.task), \($0.when)" }) { isKept = Int($0.id).map(assistant.removePhonePlan) != true })
+        .alert("Plan silinmedi", isPresented: $isKept) { Button("Tamam") {} } message: { Text("Şu anda bir iş yapılıyor olabilir. Bitince yeniden dene.") }
+        // a time may come while he looks at it
+        .task {
+            while !Task.isCancelled {
+                assistant.lookAtPlans()
+                try? await Task.sleep(for: .seconds(20))
+            }
+        }
+    }
+
+    private func start(_ one: DuePlan) {
+        guard let due = assistant.phonePlans?.due.first(where: { String($0.plan) == one.id }) else { return }
+        close()
+        assistant.startPlan(due.time)
+    }
+
+    private func allow() {
+        Task {
+            if await !assistant.allowPlans(), let settings = URL(string: UIApplication.openNotificationSettingsURLString) { openURL(settings) }
+        }
+    }
+}
+
+extension PhonePlansState {
+    init(_ kept: KeptPlans?, atTheMac: [ForLater], canTell: Bool) {
+        let plans = (kept?.plans ?? []).map { PhonePlan(id: String($0.id), task: $0.task, when: Turkish.dotted($0.when)) }
+        self.init(
+            due: (kept?.due ?? []).compactMap { due in plans.first { $0.id == String(due.plan) }.map { DuePlan(plan: $0, until: Self.clock(due.until)) } },
+            troubles: (kept?.troubles ?? []).map { PlanTrouble(id: "\($0.plan) \($0.at)", task: $0.task, at: Self.day($0.at), kind: $0.isUncertain ? .uncertain : .missed) },
+            plans: plans, atTheMac: atTheMac, canTell: canTell
+        )
+    }
+
+    /// "08.30" of "2026-12-29T08:30:00"
+    private static func clock(_ time: String) -> String { Turkish.dotted(String(time.dropFirst(11).prefix(5))) }
+
+    /// "Bugün 08.00", "Dün 08.00"
+    private static func day(_ time: String) -> String {
+        let reader = DateFormatter(), writer = DateFormatter()
+        (reader.locale, reader.dateFormat) = (Locale(identifier: "en_US_POSIX"), "yyyy-MM-dd")
+        (writer.locale, writer.dateStyle, writer.timeStyle, writer.doesRelativeDateFormatting) = (Locale(identifier: "tr_TR"), .long, .none, true)
+        let day = reader.date(from: String(time.prefix(10))).map(writer.string) ?? ""
+        return "\(day) \(clock(time))".capitalizedFirst
+    }
+}
+
+private extension KeptPlans.Row {
+    var forLater: ForLater { ForLater(id: String(id), title: task, detail: Turkish.dotted(when)) }
 }
 
 private extension PlanBook {

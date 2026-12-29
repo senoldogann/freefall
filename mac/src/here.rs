@@ -2,6 +2,7 @@
 //! questions are those of the service. The hands are the tunnel of the app, which is told a `BridgeOp` in the same words as by a Mac, and
 //! what the service keeps besides, such as plans, habits and jobs, is not there.
 
+pub mod plans;
 pub mod speaking;
 
 use std::cell::Cell;
@@ -61,6 +62,16 @@ pub struct Wish<'a> {
 pub struct Shelf<'a> {
     pub jobs: &'a mut dyn Keep,
     pub lasting: Lasting,
+    pub planning: Planning<'a>,
+}
+
+/// What is planned on this phone.
+#[derive(Default)]
+pub struct Planning<'a> {
+    /// `None` where nobody keeps any. Then none is taken either.
+    pub plans: Option<&'a mut Plans>,
+    /// He has just started a plan, and this is what it asks for. The words of the request are those with which he planned it.
+    pub task: Option<&'a str>,
 }
 
 /// To the app and back. What comes in is about this request only: nobody else hears it.
@@ -124,14 +135,20 @@ fn is_free(line: &str, mode: Mode) -> bool {
 /// job (`Minds`); where there is nobody yet, that is `Brain::Nobody`. `clock` has to go on while the phone sleeps, as the timers here do not: an open question ends
 /// by it, and it may count from any moment.
 pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, catalog: &'a Catalog, mut minds: Minds<'m, 'j, M>, shelf: Shelf<'a>, line: Line<'a>, clock: &'a dyn Fn() -> Duration) -> ToApp {
-    let (Shelf { jobs, lasting }, Line { incoming, outgoing }) = (shelf, line);
+    let (Shelf { jobs, lasting, planning: Planning { plans, task } }, Line { incoming, outgoing }) = (shelf, line);
+    let request = task.unwrap_or(wish.words);
     let begun = (clock::now(), clock());
     // the app asks again for what it has not heard the end of. An answer is for a job that rests
     if let Some(job) = jobs::find(jobs, wish.id).filter(|job| wish.answer.is_none() || job.end.is_some()) {
         return left_over(job);
     }
-    let is_known = known(wish.words, mode, catalog).is_some();
-    let about = match about_standing(jobs, wish, minds.listener.take().filter(|_| !is_known), begun.0).await {
+    let is_known = known(request, mode, catalog).is_some();
+    let about = match task {
+        // his tap says nothing about another job
+        Some(_) => leave_the_last_time(jobs, wish.words).map(|()| About::SomethingElse),
+        None => about_standing(jobs, wish, minds.listener.take().filter(|_| !is_known), begun.0).await,
+    };
+    let about = match about {
         Ok(about) => about,
         Err(error) => {
             warn!(%error, "what he wants of a job that stands still is not in the book");
@@ -171,7 +188,7 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
     let (sender, pump) = BridgeSender::new();
     let (stop, stopped) = watch::channel(false);
     let mut app = App {
-        id: standing.clone().unwrap_or_else(|| wish.id.to_owned()), request_id: wish.id, words, earlier: wish.before.as_ref().map(|(words, answer)| prompt::before(words, answer)).unwrap_or_default(), is_following: wish.is_following, has_thought: false, mode, catalog, minds, page, jobs, lasting,
+        id: standing.clone().unwrap_or_else(|| wish.id.to_owned()), request_id: wish.id, words, earlier: wish.before.as_ref().filter(|_| task.is_none()).map(|(words, answer)| prompt::before(words, answer)).unwrap_or_default(), is_following: wish.is_following && task.is_none(), has_thought: false, mode, catalog, minds, page, jobs, lasting, plans,
         incoming, outgoing, clock, begun, sender, pump, stop, stopped,
         is_heard: true, mind: None, last_app: String::new(), was_told_locked: false, terminal: None, result: None, pending: VecDeque::new(),
     };
@@ -181,20 +198,25 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
     let Some(first) = (app.minds.mind)() else { return ToApp::Failed { text: ABSENT.into() } };
     app.mind = Some(first);
     let effective = if wish.is_called { mode } else { Mode::Ask };
-    let first_lines = if wish.is_called { known(wish.words, effective, catalog).unwrap_or_default() } else { Vec::new() };
-    let outcome = app.do_agent(wish.words, wish.is_called, wish.by_phrase, first_lines, Scope::Plain, None).await;
+    let first_lines = if wish.is_called { known(request, effective, catalog).unwrap_or_default() } else { Vec::new() };
+    let outcome = app.do_agent(request, wish.is_called, wish.by_phrase, first_lines, Scope::Plain, None).await;
     // where only he can go on it becomes a job of one part, as on the Mac: he may be done in a minute or in an hour
     if lasting == Lasting::Kept
         && let Ok(outcome) = &outcome
-        && let Some(job) = jobs::made_of(app.jobs, wish.id, wish.words, !wish.is_called, outcome, app.time())
+        && let Some(mut job) = jobs::made_of(app.jobs, wish.id, wish.words, !wish.is_called, outcome, app.time())
     {
+        // the one part of it is what the plan asks for. With the words of the planning it would plan it once more
+        if let (Some(task), Outcome::Needs(_)) = (task, outcome) {
+            job.parts.iter_mut().for_each(|part| part.goal = task.to_owned());
+        }
         if let Err(error) = jobs::save(app.jobs, job) {
             warn!(%error, "a job is not in the book");
             return ToApp::Failed { text: BROKE_OFF.into() };
         }
         return app.run_job().await;
     }
-    let is_talk = matches!(outcome, Ok(Outcome::Done(_) | Outcome::Answer(_) | Outcome::Failed(_)));
+    // his next words are not about a plan that he has started
+    let is_talk = task.is_none() && matches!(outcome, Ok(Outcome::Done(_) | Outcome::Answer(_) | Outcome::Failed(_)));
     // where nothing had to be thought about, a new one has not even heard which apps there are
     if is_talk && app.is_heard && (app.has_thought || wish.is_following) && let Some(heard) = app.minds.heard.as_deref_mut() {
         *heard = app.mind.take();
@@ -228,6 +250,12 @@ enum About {
     /// He does not want it any more, and hears this.
     ItsEnd(Option<Box<Job>>, String),
     SomethingElse,
+}
+
+/// A plan that he starts anew: what is left of the last time is out of date, as on the Mac.
+fn leave_the_last_time(jobs: &mut dyn Keep, words: &str) -> Result<(), StoreError> {
+    let left: Vec<String> = jobs.all().iter().filter(|job| !job.parts.is_empty() && job.end.is_none() && fold(&job.words) == fold(words)).map(|job| job.id.clone()).collect();
+    left.iter().try_for_each(|id| jobs::give_up(jobs, id))
 }
 
 /// A job rests in the book as long as only he can go on, and after the app was ended in the middle of it. Whatever else he wants is done meanwhile.
@@ -449,6 +477,7 @@ struct App<'a, 'm, 'j, M: Mind> {
     has_thought: bool,
     jobs: &'a mut dyn Keep,
     lasting: Lasting,
+    plans: Option<&'a mut Plans>,
     incoming: &'a mut mpsc::UnboundedReceiver<FromApp>,
     outgoing: &'a mpsc::UnboundedSender<ToApp>,
     clock: &'a dyn Fn() -> Duration,
@@ -540,7 +569,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
             Scope::Part(number) | Scope::Proof(number) => Some(number),
         };
         let is_shut = matches!(scope, Scope::Proof(_));
-        let App { id, request_id, words, earlier, is_following, has_thought, mode, catalog, jobs, lasting, incoming, outgoing, clock, begun: _, sender, pump, stop, stopped, is_heard, mind, minds, page, pending, .. } = self;
+        let App { id, request_id, words, earlier, is_following, has_thought, mode, catalog, jobs, lasting, plans, incoming, outgoing, clock, begun: _, sender, pump, stop, stopped, is_heard, mind, minds, page, pending, .. } = self;
         let (id, request_id, words) = (id.as_str(), *request_id, words.as_str());
         let effective = if is_called { *mode } else { Mode::Ask };
         let catalog: &Catalog = catalog;
@@ -553,7 +582,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
         let mut device = BridgeDevice::new(sender.clone());
         let (ask, mut questions) = mpsc::unbounded_channel();
         let (hands, mut orders) = mpsc::unbounded_channel();
-        let (mut plans, mut layouts, mut heard) = (Plans::none(), Layouts::none(), Told::new());
+        let (mut nowhere, mut layouts, mut heard) = (Plans::none(), Layouts::none(), Told::new());
         let tell = |message: ToApp| drop(outgoing.send(message));
         let notify = |event: Event| if let Some(message) = shown(event) { tell(message) };
         let before = match (is_called || !plain, by_phrase) {
@@ -561,7 +590,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
             (true, true) => prompt::BY_PHRASE,
             (true, false) => "",
         };
-        let before = format!("{}{}{before}", if plain { earlier.as_str() } else { "" }, prompt::NOT_KEPT);
+        let before = format!("{}{}{}{before}", if plain { earlier.as_str() } else { "" }, prompt::NOT_KEPT, if plans.is_some() { prompt::PLANS_KEPT } else { "" });
         // one judge and one way to the web for the request; only a fresh mind is asked for again at each part
         let judge = minds.judge.as_deref_mut().filter(|_| is_called);
         let web = minds.web.clone();
@@ -573,7 +602,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
         // only Claude has shown that it can judge, so the owner decides himself; a part asks on the card of the job
         let owner = plain.then_some(ask);
         let task = Task {
-            request, words, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), is_called, before: before.to_owned(), way: String::new(), atlas: &Atlas::default(), told: &mut heard, his: Vec::new(), is_following: plain && *is_following,
+            request, words, plans: plans.as_deref_mut().unwrap_or(&mut nowhere), layouts: &mut layouts, facts: Vec::new(), is_called, before: before.to_owned(), way: String::new(), atlas: &Atlas::default(), told: &mut heard, his: Vec::new(), is_following: plain && *is_following,
             known,
             limits: Limits { may_change: proof.is_none(), apps: None },
             consent: Consent { mode: effective, judge, owner },

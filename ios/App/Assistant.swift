@@ -87,9 +87,9 @@ final class Assistant {
         }
     }
     /// Whether he wants no Mac.
-    private(set) var alone = Alone.load() { didSet { if alone != oldValue { alone.save() } } }
+    private(set) var alone = Alone.load() { didSet { if alone != oldValue { alone.save(); lookAtPlans() } } }
     /// Nobody but this phone does anything: there was never a Mac, or he wants none.
-    private var isByItself: Bool { link.pairing == .missing || alone.isOn }
+    var isByItself: Bool { link.pairing == .missing || alone.isOn }
 
     @ObservationIgnored let link = Link()
     @ObservationIgnored private let ear = Ear()
@@ -222,7 +222,12 @@ final class Assistant {
         link.onChange = { [weak self] in self?.macCame($0) }
         link.onReplacement = { [weak self] in self?.pairingChanged() }
         ownWay.onChange = { [weak self] in self?.ownWayChanged() }
-        here.onMessage = { [weak self] in self?.take($0) }
+        here.onMessage = { [weak self] message in
+            self?.take(message)
+            // one may have been planned, taken away or begun
+            if [.done, .answer, .failed, .rests].contains(message.type) { self?.lookAtPlans() }
+        }
+        bell.onTouch = { [weak self] in self?.startTouched($0) }
         here.onKnown = { [weak self] in self?.isUnderstood($0) }
         // one that was told to go may still be in the phone
         here.isAlone = { [weak self] in self.map { $0.isByItself && !$0.link.isConnected } ?? false }
@@ -279,6 +284,7 @@ final class Assistant {
         wake()
         hands.visits.goOn()
         showWaiting()
+        lookAtPlans()
     }
 
     /// Runs for as long as the app is in front. A Mac that did not hear the first call, because it was just starting or the network was
@@ -506,6 +512,74 @@ final class Assistant {
             self?.planBook.timedOut()
         }
         return true
+    }
+
+    // MARK: the plans of this phone
+
+    /// What this phone has planned by itself. Nil while a Mac does that.
+    private(set) var phonePlans: KeptPlans?
+    /// Whether iOS may say that a time has come.
+    private(set) var canTellPlans = true
+    @ObservationIgnored private let bell = PlanBell()
+    /// One change of what iOS announces after the other.
+    @ObservationIgnored private var ringing: Task<Void, Never>?
+
+    /// Reads them anew and has iOS announce just these. While a Mac is wanted nothing is announced.
+    func lookAtPlans() {
+        let plans = isByItself ? here.plans() : nil
+        phonePlans = plans
+        // a phone that is still locked after a start gives nothing to read, and then all of it stays as it was
+        guard plans != nil || !isByItself else { return }
+        let before = ringing
+        ringing = Task {
+            await before?.value
+            let rows = plans?.plans ?? []
+            if !rows.isEmpty, UIApplication.shared.applicationState == .active, await bell.leave() == .notAsked { _ = await bell.ask() }
+            canTellPlans = await bell.leave() == .given
+            let (alerts, left) = PlanAlert.all(for: rows)
+            if !left.isEmpty { link.send(.note("iOS has no room to announce \(left.count) plans")) }
+            do { try await bell.set(alerts) } catch { link.send(.note("iOS does not announce the plans: \(error)")) }
+            if plans?.due.isEmpty != false { await bell.clear() }
+        }
+    }
+
+    /// Asks iOS for leave to announce them. False if he has said no before: then only the settings of iOS help.
+    func allowPlans() async -> Bool {
+        guard await bell.leave() == .notAsked else { return false }
+        canTellPlans = await bell.ask()
+        return true
+    }
+
+    /// False: it is still there, because something is being done or the disk refuses.
+    func removePhonePlan(_ id: Int) -> Bool {
+        defer { lookAtPlans() }
+        return here.unplan(id)
+    }
+
+    /// He has touched what iOS said about this plan.
+    private func startTouched(_ plan: Int) {
+        Task {
+            // iOS may have started the app with that, and the tunnel is still being asked how it is
+            let start = ContinuousClock.now
+            while !canWork, ContinuousClock.now - start < .seconds(5) { try? await Task.sleep(for: .milliseconds(100)) }
+            lookAtPlans()
+            if let due = phonePlans?.due.first(where: { $0.plan == plan }) { return startPlan(due.time) }
+            guard isByItself, !phase.isBusy else { return }
+            turnToOwner()
+            finish(.failed, "Bu planın zamanı geçti, o sefer yapılmadı.")
+        }
+    }
+
+    /// Does a plan whose time has come.
+    func startPlan(_ time: KeptPlans.Time) {
+        // a job that waits for him goes on waiting
+        guard !phase.isBusy || isRestingHere, let task = phonePlans?.plans.first(where: { $0.id == time.plan })?.task else { return }
+        turnToOwner()
+        ear.release()
+        heard = task
+        hands.people.hear([task])
+        hands.beginRequest()
+        begin(Errand(text: task, plan: time), saying: task)
     }
 
     func ask(_ request: String) {
@@ -1200,6 +1274,7 @@ final class Assistant {
     }
 
     private func pairingChanged() {
+        lookAtPlans()
         // what is being done in this app has nothing to do with a Mac, and no Mac may do it once more
         let hadOldWork = here.request == nil && (shownJob != nil || left != nil || (errand != nil && wasSent) || (phase == .asking && deciding == nil))
         job = nil

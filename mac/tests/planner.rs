@@ -597,6 +597,53 @@ async fn inside_the_phone_nothing_is_promised_to_be_remembered() {
     assert!(right + 1 >= told.len());
 }
 
+/// A phone that keeps his plans and not what he tells: what has a time is planned, what has none is no plan. `PLAIN=1` asks without the words about plans.
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn inside_the_phone_what_has_a_time_is_planned() {
+    let cases: [(&str, &str); 14] = [
+        ("her sabah sekizde bana hava durumunu söyle", "schedule "),
+        ("bundan sonra her akşam dokuzda ekranı karart", "schedule "),
+        ("hafta içi her gün yedide günün haberlerini oku unutma", "schedule "),
+        ("yarın sabah dokuzda Ali'ye WhatsApp'tan günaydın yaz", "schedule "),
+        ("pazartesi 10 da Spotify'da çalma listemi aç", "schedule "),
+        ("bu akşam on birde Slack'i kapat", "schedule "),
+        ("artık her cuma beşte haftalık takvimimi özetle", "schedule "),
+        ("bundan sonra Ayşe'ye hep WhatsApp'tan yaz", "fail "),
+        ("artık müzik için Spotify kullan", "fail "),
+        ("bana Deniz de", "fail "),
+        ("kahveyi sade içtiğimi unutma", "fail "),
+        ("yarın dokuzda çöpü çıkarmayı hatırlat", "remind "),
+        ("yarın yediye alarm kur", "alarm "),
+        ("App Store'u aç", "open "),
+    ];
+    let catalog = full_catalog();
+    let before = if std::env::var_os("PLAIN").is_some() { prompt::NOT_KEPT.to_owned() } else { format!("{}{}", prompt::NOT_KEPT, prompt::PLANS_KEPT) };
+    let ask = |(said, expected): (&'static str, &'static str)| {
+        let (catalog, before) = (&catalog, &before);
+        async move {
+            let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], before, maps: "", view: View::Screen(HOME) };
+            let mut claude = claude().await;
+            claude.ask(&prompt::opening(said, "Turkish", &catalog.names(), &catalog.links(), &around), None).await.expect("asked");
+            let mut lines = Vec::new();
+            while let Some(line) = claude.next_line().await.expect("an answer") {
+                lines.push(line);
+            }
+            // whoever is told that it will be done waits for something that needs his finger
+            let is_honest = expected != "schedule " || lines.last().is_some_and(|line| line.starts_with("done ") && line.contains("dokun"));
+            let is_right = is_honest && lines.iter().find(|line| kind(line) != "talk").is_some_and(|line| line.starts_with(expected));
+            (said, is_right, lines.join(" | "))
+        }
+    };
+    let told: Vec<_> = futures_util::stream::iter(cases).map(ask).buffer_unordered(6).collect().await;
+    for (said, is_right, text) in &told {
+        println!("{} {said}: {text}", if *is_right { "ok   " } else { "WRONG" });
+    }
+    let right = told.iter().filter(|(_, is_right, _)| *is_right).count();
+    println!("{right} of {} right", told.len());
+    assert!(right + 1 >= told.len());
+}
+
 /// The phone answered by itself, and what he says next is about that answer. Claude has it from <before>.
 #[tokio::test]
 #[ignore = "asks the real Claude"]

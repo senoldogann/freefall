@@ -251,6 +251,35 @@ struct HereTests {
         #expect(FileManager.default.fileExists(atPath: folder.appending(path: "jobs.sealed").path))
     }
 
+    @Test("what he asks for later is planned on this phone, and one that is not due does nothing")
+    func plans() async throws {
+        let folder = URL.temporaryDirectory.appending(path: "plans-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let hands = Hands(), model = try RehearsedModel(says: ["schedule \"daily 08:00\" \"Hava durumunu söyle\"\ndone \"Planladım.\""], after: .zero)
+        defer { model.end() }
+        let address = await model.address(), here = Here()
+        var ends: [FromMac] = []
+        (here.isAlone, here.isReady, here.work, here.apps, here.rehearsedModel) = ({ true }, { true }, { hands.work($0) }, { #"[{"bundle_id":"com.apple.mobilenotes","name":"Notes","schemes":[]}]"# }, address)
+        here.place = { BookPlace(folder: folder, key: Data(repeating: 7, count: 32)) }
+        here.onMessage = { message in
+            // nobody judges here, so he is asked
+            if message.type == .ask, let inquiry = message.inquiry { here.hear(.consent(true, to: inquiry.id)) }
+            if [.done, .answer, .failed].contains(message.type) { ends.append(message) }
+        }
+        #expect(await here.begin(Errand(text: "Her sabah sekizde hava durumunu söyle", isCalled: true, byPhrase: false), mode: .smart) == .begun)
+        try await wait(for: "its end") { here.request == nil }
+        let plan = try #require(here.plans()?.plans.first)
+        #expect(plan.task == "Hava durumunu söyle" && plan.when == "Her gün 08:00" && ends.last?.text == "Planladım.")
+        #expect(PlanAlert.all(for: [plan]).alerts.map(\.repeats) == [true])
+        // as if an old page stood there
+        let late = Errand(text: plan.task, plan: .init(plan: plan.id, at: "2026-01-05T08:00:00"))
+        #expect(await here.begin(late, mode: .smart) == .begun)
+        try await wait(for: "its end") { here.request == nil }
+        #expect(ends.last?.type == .failed && ends.last?.text?.contains("zamanı geçmiş") == true)
+        #expect(here.unplan(plan.id) && here.plans()?.plans == [])
+    }
+
     /// Until his turn comes, with a book of its own and a model that calls him first.
     private func called(_ says: [String], _ work: (RehearsedModel) async throws -> Void) async throws {
         let folder = URL.temporaryDirectory.appending(path: "rests-\(UUID().uuidString)"), here = assistant.here, place = here.place

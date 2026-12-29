@@ -19,7 +19,7 @@ use freefall::core::job::{self, Job};
 use freefall::core::ledger::{self, Entry, State as LedgerState, Step};
 use freefall::core::order::Order;
 use freefall::core::provider::Trouble;
-use freefall::here::{Line, Minds, Shelf, Wish, carry_out};
+use freefall::here::{Line, Minds, Planning, Shelf, Wish, carry_out};
 use freefall::jobs::{self, Lasting};
 use freefall::ports::{Device, Mind};
 use freefall::store::{Keep, Passing};
@@ -289,6 +289,7 @@ async fn attend(world: &World, mut from: mpsc::UnboundedReceiver<ToApp>, to: mps
 async fn run_all(
     world: &World,
     wish: &Wish<'_>,
+    task: Option<&str>,
     mode: Mode,
     scripts: &Scripts,
     with_judge: bool,
@@ -307,7 +308,7 @@ async fn run_all(
     let app_future = attend(world, from, to, app, start);
     let work = async {
         let outgoing = tell;
-        carry_out(wish, mode, &apps(), minds, Shelf { jobs: book, lasting: Lasting::Kept }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await
+        carry_out(wish, mode, &apps(), minds, Shelf { jobs: book, lasting: Lasting::Kept, planning: Planning { plans: None, task } }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await
     };
     let (last, seen) = tokio::join!(work, app_future);
     let last = serde_json::from_str(&serde_json::to_string(&last).expect("written")).expect("read");
@@ -323,15 +324,15 @@ async fn run_with_clock(
     app: PhoneApp,
     uptime: Duration,
 ) -> (Value, Seen) {
-    run_all(world, wish, mode, scripts, false, book, app, uptime).await
+    run_all(world, wish, None, mode, scripts, false, book, app, uptime).await
 }
 
 async fn run(world: &World, wish: &Wish<'_>, mode: Mode, scripts: &Scripts, book: &mut dyn Keep, app: PhoneApp) -> (Value, Seen) {
-    run_all(world, wish, mode, scripts, false, book, app, Duration::ZERO).await
+    run_all(world, wish, None, mode, scripts, false, book, app, Duration::ZERO).await
 }
 
 async fn run_judged(world: &World, wish: &Wish<'_>, mode: Mode, scripts: &Scripts, book: &mut dyn Keep, app: PhoneApp) -> (Value, Seen) {
-    run_all(world, wish, mode, scripts, true, book, app, Duration::ZERO).await
+    run_all(world, wish, None, mode, scripts, true, book, app, Duration::ZERO).await
 }
 
 /// He answers the card that the last request left there.
@@ -707,6 +708,27 @@ async fn a_plain_request_waits_for_a_sign_in_too() {
     assert_eq!(world.count("gönderildi: Ali: Geliyorum"), 1);
 }
 
+/// What he said when he planned it would plan it once more, and what is left of the last time is out of date.
+#[tokio::test(start_paused = true)]
+async fn a_plan_that_waits_for_a_sign_in_goes_on_with_what_it_asks_for() {
+    const SAID: &str = "Her sabah sekizde sepetimi aç";
+    const SCRIPT: &[&str] = &["open \"Safari\" at \"https://www.ornek.fi/sepet\"", "tap \"Giriş Yap\"", "need login \"ornek.fi'ye giriş yap\""];
+    // only the task is known to whoever goes on: with the words of the planning alone the part would be unknown
+    const PARTS: &[(&str, Reply)] = &[("devam: YOUR PART: Sepetimi aç", Reply::Lines(&["open \"Safari\" at \"https://www.ornek.fi/sepet\"", "done \"Sepetin açık.\""]))];
+    let (world, scripts, mut book) = (World::new(), Scripts::new(SCRIPT, PARTS, &[]), Passing::default());
+    for id in ["monday", "tuesday"] {
+        let (last, seen) = run_all(&world, &wish(id, SAID), Some("Sepetimi aç"), Mode::Smart, &scripts, true, &mut book, PhoneApp::default(), Duration::ZERO).await;
+        assert_eq!((last_line(&last).0, seen.job_cards.len()), ("rests", 1), "{last}");
+        let open: Vec<&str> = book.all().iter().filter(|job| !job.parts.is_empty() && job.end.is_none()).map(|job| job.id.as_str()).collect();
+        assert_eq!(open, [id]);
+        if id == "tuesday" {
+            world.sign_in();
+            let (last, _) = answered(&world, id, SAID, &seen, true, &scripts, &mut book).await;
+            assert_eq!(last_line(&last), ("done", "Sepetin açık."), "{:?}", scripts.asks());
+        }
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn who_looks_at_the_proof_did_not_do_the_part() {
     let world = World::new();
@@ -886,7 +908,7 @@ title Alarmlar
         let minds = Minds { mind: &mut maker, judge: Some(&mut judge), listener: Some(&mut listener), web: None, heard: None };
         let work = async {
             let outgoing = tell;
-            carry_out(wish, Mode::Smart, &apps(), minds, Shelf { jobs: book, lasting: Lasting::Kept }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await
+            carry_out(wish, Mode::Smart, &apps(), minds, Shelf { jobs: book, lasting: Lasting::Kept, planning: Planning::default() }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await
         };
         let (last, seen) = tokio::join!(work, attend(world, from, to, PhoneApp::default(), start));
         (serde_json::from_str(&serde_json::to_string(&last).expect("written")).expect("read"), seen)

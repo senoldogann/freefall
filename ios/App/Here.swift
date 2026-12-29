@@ -35,6 +35,8 @@ final class Here {
     /// Whether the engine has it. Before that it can still be taken back without a word.
     @ObservationIgnored private var hasBegun = false
     @ObservationIgnored private var hasBook = false
+    /// His next words are not about a plan that he has started.
+    @ObservationIgnored private var wasPlan = false
     /// What the hands did last. One thing after the other, also from one request to the next.
     @ObservationIgnored private var hands: Task<Void, Never>?
     /// What was done last with what a Mac has learned.
@@ -74,6 +76,7 @@ final class Here {
         let local_time: String
         let rehearsed_model: String?
         let thinker: OwnMind.Wire?
+        let plan: KeptPlans.Time?
         let before: Before?
         let answer: Errand.Given?
     }
@@ -112,7 +115,7 @@ final class Here {
             local_time: WireSettings.local(.now), rehearsed_model: rehearsedModel,
             // a made-up model answers for nothing, and then no key is touched
             thinker: rehearsedModel == nil ? thinker() : nil,
-            before: justNow(), answer: errand.answer
+            plan: errand.plan, before: wasPlan ? nil : justNow(), answer: errand.answer
         )
         guard let head = (try? JSONEncoder().encode(wish)).map({ String(decoding: $0, as: UTF8.self) }), head.hasSuffix("}") else { return .beyondIt }
         openBook()
@@ -123,7 +126,7 @@ final class Here {
             context.release()
             return .beyondIt
         }
-        hasBegun = true
+        (hasBegun, wasPlan) = (true, errand.plan != nil)
         Task {
             for await line in lines { take(line, about: id) }
             request = nil
@@ -230,6 +233,19 @@ final class Here {
         } catch {
             onNote("the book of the agent has no place: \(error)")
         }
+    }
+
+    /// What is planned on this phone, after what nobody started in its time was written down. Nil if the book is shut.
+    func plans() -> KeptPlans? {
+        openBook()
+        let page = Self.told { tell, context in freefall_here_plans(WireSettings.local(.now), tell, context) }
+        return page.flatMap { try? JSONDecoder().decode(KeptPlans.self, from: Data($0.utf8)) }
+    }
+
+    /// Takes a plan away. False: it is still there, because a request is being done or the disk refuses.
+    func unplan(_ plan: Int) -> Bool {
+        openBook()
+        return UInt32(exactly: plan).map { freefall_here_unplan($0) } ?? false
     }
 
     /// The job that waits for him in the book, after iOS has ended this app meanwhile.

@@ -1,6 +1,7 @@
 //! The agent inside the app of the phone (`freefall::here`), one request at a time, and the voice (`../voice`) beside it. Swift reaches it through
 //! the C calls at the end; `include/freefall_here.h` describes them.
 
+mod planned;
 mod thinkers;
 
 use std::ffi::{CStr, CString, c_char, c_void};
@@ -17,7 +18,8 @@ use freefall::core::catalog::{App, Catalog};
 use freefall::core::guard::Mode;
 use freefall::core::prompt;
 use freefall::here::speaking::{self, Seen};
-use freefall::here::{self, Line, Minds, Shelf, Wish};
+use freefall::here::plans::{Occurrence, Started};
+use freefall::here::{self, Line, Minds, Planning, Shelf, Wish};
 use freefall::jobs::Lasting;
 use freefall::seal::Seal;
 use freefall::store::{self, Jobs, Keep, Passing, StoreError};
@@ -32,6 +34,7 @@ pub use freefall_voice::*;
 type Tell = extern "C" fn(*const c_char, *mut c_void);
 
 const BROKE: &str = "Bir aksilik oldu, işin bitip bitmediğini bilmiyorum. Sonucu kontrol edip gerekirse yeniden söyle.";
+const NOT_DUE: &str = "Bu plan başlatılmış ya da zamanı geçmiş. Planlananlar sayfasına bak.";
 
 /// One request, as the app has it.
 #[derive(serde::Deserialize)]
@@ -52,6 +55,8 @@ struct Request {
     /// The page that was read while he spoke, as the tunnel told it, and how many milliseconds ago that began.
     seen: Option<BridgeReply>,
     seen_ms: Option<u64>,
+    /// The plan that he has started. What it asks for and what he said then are in the diary, and `words` do not count.
+    plan: Option<Occurrence>,
     /// What he said last and what he heard, if that was just now.
     before: Option<Before>,
     /// He answers the card of a job that rests; `id` and `words` are those of the job then.
@@ -190,7 +195,7 @@ fn is_here(address: &str) -> bool {
     address.strip_prefix("http://127.0.0.1:").is_some_and(|rest| rest.split_once('/').map_or(rest, |(port, _)| port).parse::<u16>().is_ok())
 }
 
-/// Whoever thinks for this request, and with a key also who made him. `None` if it cannot be begun.
+/// Whoever thinks for a request, and with a key also who made him.
 struct Thinking {
     mind: Watched,
     thinkers: Option<Thinkers>,
@@ -206,10 +211,15 @@ fn rehearsed(address: &str) -> Option<Brain> {
     })
 }
 
-fn mind(request: &Request, catalog: &Catalog) -> Option<Thinking> {
+/// `task` is what is to be done. `None` if it cannot be begun.
+fn mind(request: &Request, task: &str, catalog: &Catalog) -> Option<Thinking> {
     // a test that names a made-up model must never reach a real one
     if request.thinker.is_some() && request.rehearsed_model.is_some() {
         return None;
+    }
+    // a plan that he starts is not what they were just talking about
+    if request.plan.is_some() {
+        thinkers::forget_talk();
     }
     if let Some((mind, thinkers)) = request.thinker.as_ref().and_then(|choice| Thinkers::who_heard(choice, clock())) {
         return Some(Thinking { mind, thinkers: Some(thinkers), is_following: true });
@@ -219,7 +229,7 @@ fn mind(request: &Request, catalog: &Catalog) -> Option<Thinking> {
     }
     let brain = match &request.rehearsed_model {
         Some(address) => rehearsed(address),
-        None => (request.is_called && here::known(&request.words, request.mode, catalog).is_some()).then(|| Brain::Nobody { why: "nobody thinks on the phone yet".into() }),
+        None => (request.is_called && here::known(task, request.mode, catalog).is_some()).then(|| Brain::Nobody { why: "nobody thinks on the phone yet".into() }),
     };
     brain.map(|brain| Thinking { mind: Watched::without_key(brain), thinkers: None, is_following: false })
 }
@@ -301,13 +311,29 @@ fn take(piece: Piece) -> Took {
     took
 }
 
+/// The one line about a plan of which nothing is done now.
+fn not_due(listener: Listener) -> bool {
+    listener.end(Some(&ToApp::Failed { text: NOT_DUE.into() }));
+    true
+}
+
 fn begin(request: Request, listener: Listener) -> bool {
     if !freefall::clock::shows(request.local_time) {
         warn!("the clock of the app is in no time zone");
         return false;
     }
+    let now = freefall::clock::now();
+    // before anything is begun: a plan that nobody can do now goes on waiting
+    let planned = match request.plan {
+        None => None,
+        Some(occurrence) => match planned::diary().and_then(|diary| diary.look_up(occurrence, now)) {
+            Some(planned) => Some(planned),
+            None => return not_due(listener),
+        },
+    };
     let catalog = Catalog::new(request.apps.clone());
-    let Some(Thinking { mind: brain, thinkers, is_following }) = mind(&request, &catalog) else { return false };
+    let task = planned.as_ref().map_or(request.words.as_str(), |Started { task, .. }| task);
+    let Some(Thinking { mind: brain, thinkers, is_following }) = mind(&request, task, &catalog) else { return false };
     let (say, mut incoming) = mpsc::unbounded_channel();
     let held = {
         let mut open = open();
@@ -328,6 +354,12 @@ fn begin(request: Request, listener: Listener) -> bool {
         warn!(reason = "not_open", "the book is not open");
     }
     let guard = BookGuard(held);
+    // from here on it is begun, and whatever happens it is not done a second time
+    let Some(mut plans) = planned::Held::take(request.plan.filter(|_| guard.0.is_some()), now).filter(|held| request.plan.is_none() || held.started.is_some()) else {
+        drop(guard);
+        drop(incoming);
+        return not_due(listener);
+    };
     let done = std::thread::Builder::new().name("agent".into()).stack_size(AGENT_STACK).spawn(move || {
         let mut held = guard;
         // kept here, not inside the closure of the maker, so that whatever is left of him is dropped with the runtime entered
@@ -336,11 +368,15 @@ fn begin(request: Request, listener: Listener) -> bool {
         let last = catch_unwind(AssertUnwindSafe(|| {
             Some(thinkers::runtime()?.block_on(async {
                 let (outgoing, mut lines) = mpsc::unbounded_channel();
-                let wish = Wish { id: &request.id, words: &request.words, is_called: request.is_called, by_phrase: request.by_phrase, seen: seen(request.seen, request.seen_ms), before: request.before.map(|before| (before.words, before.answer)), is_following, answer: request.answer.map(|given| (given.about, given.is_given)) };
+                let started = plans.started.as_ref().map(|(_, started)| started);
+                let words = started.map_or(request.words.as_str(), |started| &started.words);
+                let planning = Planning { plans: plans.diary.as_mut().map(|diary| &mut diary.plans), task: started.map(|started| started.task.as_str()) };
+                let wish = Wish { id: &request.id, words, is_called: request.is_called, by_phrase: request.by_phrase, seen: seen(request.seen, request.seen_ms), before: request.before.map(|before| (before.words, before.answer)), is_following, answer: request.answer.map(|given| (given.about, given.is_given)) };
                 let mut passing = Passing::default();
                 let shelf = match held.0.as_mut() {
-                    Some(jobs) => Shelf { jobs: jobs as &mut dyn Keep, lasting: Lasting::Kept },
-                    None => Shelf { jobs: &mut passing, lasting: Lasting::Lost },
+                    Some(jobs) => Shelf { jobs: jobs as &mut dyn Keep, lasting: Lasting::Kept, planning },
+                    // what is not in a book that lasts is not planned either
+                    None => Shelf { jobs: &mut passing, lasting: Lasting::Lost, planning: Planning::default() },
                 };
                 // the first mind was made before we answered true; each part after it gets a fresh one, out of the same purse and the same till
                 let another = || match &request.rehearsed_model {
@@ -366,6 +402,10 @@ fn begin(request: Request, listener: Listener) -> bool {
                 last
             }))
         }));
+        let last = last.ok().flatten();
+        if last.is_some() {
+            plans.ended();
+        }
         // the book is back before the app may begin the next request with the last line
         drop(held);
         if let Some((mind, thinkers)) = heard.zip(thinkers) {
@@ -373,7 +413,7 @@ fn begin(request: Request, listener: Listener) -> bool {
         }
         // whoever hears the last line may begin the next request at once
         incoming.close();
-        listener.end(last.ok().flatten().as_ref());
+        listener.end(last.as_ref());
         // what the thinking cost is heard to its end in there
         let _runtime = thinkers::runtime().map(tokio::runtime::Runtime::enter);
         drop(brain);
@@ -499,6 +539,26 @@ pub unsafe extern "C" fn freefall_here_learned(line: *const c_char, tell: Tell, 
 }
 
 /// # Safety
+/// `local_time` ends with a zero; `tell` can be called with `context` until this returns.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn freefall_here_plans(local_time: *const c_char, tell: Tell, context: *mut c_void) -> bool {
+    // SAFETY: see above.
+    let local_time = unsafe { CStr::from_ptr(local_time) };
+    catch_unwind(AssertUnwindSafe(|| {
+        let Some(now) = local_time.to_str().ok().and_then(|time| time.parse::<DateTime>().ok()).filter(|time| freefall::clock::shows(*time)) else { return false };
+        let Some(page) = planned::page(now).and_then(|page| serde_json::to_string(&page).ok()) else { return false };
+        Listener(tell, context).say(&page);
+        true
+    }))
+    .unwrap_or(false)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn freefall_here_unplan(plan: u32) -> bool {
+    catch_unwind(|| planned::remove(plan)).unwrap_or(false)
+}
+
+/// # Safety
 /// `line` ends with a zero.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn freefall_here_hear(line: *const c_char) -> bool {
@@ -575,6 +635,11 @@ mod tests {
 
     /// A local model that answers each request with this one line.
     fn model_answers(answer: &str) -> String {
+        model_that_keeps(answer, std::sync::Arc::default())
+    }
+
+    /// The same, and what it was asked.
+    fn model_that_keeps(answer: &str, asked: std::sync::Arc<Mutex<Vec<String>>>) -> String {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
         let base = format!("http://{}/v1", listener.local_addr().expect("an address"));
         let answer = answer.to_owned();
@@ -597,6 +662,7 @@ mod tests {
                         }
                     }
                 }
+                asked.lock().unwrap_or_else(PoisonError::into_inner).push(String::from_utf8_lossy(&request).into_owned());
                 if stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n").is_err() {
                     continue;
                 }
@@ -905,5 +971,101 @@ mod tests {
         assert!(!unsafe { freefall_here_open(folder.as_ptr(), key.as_ptr(), 33) }, "a long key");
         let not_utf8 = CString::new(vec![0xffu8]).expect("no zero");
         assert!(!unsafe { freefall_here_open(not_utf8.as_ptr(), key.as_ptr(), 32) }, "a folder that is no UTF-8");
+    }
+
+    // What this phone plans
+
+    const PLANNED: &str = "her sabah yedide alarmımı kur";
+
+    fn plans(now: DateTime) -> Value {
+        let (told, lines) = std::sync::mpsc::channel::<String>();
+        let now = CString::new(now.to_string()).expect("no zero");
+        // SAFETY: both live until this returns.
+        assert!(unsafe { freefall_here_plans(now.as_ptr(), keep, std::ptr::from_ref(&told).cast_mut().cast()) });
+        serde_json::from_str(&lines.try_recv().expect("one line")).expect("json")
+    }
+
+    /// One that came due five minutes ago, as an earlier request left it, and how it stands on the page.
+    fn a_plan_that_is_due(folder: &Path, now: DateTime) -> Value {
+        assert!(open_book(folder, &[7u8; 32]));
+        let mut diary = freefall::here::plans::Diary::load_from(folder, &Seal::new(&[7u8; 32])).expect("opened");
+        let when = freefall::core::schedule::When::Once { at: now - jiff::Span::new().minutes(5) };
+        diary.plans.add(when, ALARM, PLANNED, now - jiff::Span::new().hours(1)).expect("written");
+        let due = plans(now)["due"][0].clone();
+        assert_eq!(due["plan"], 1, "{due}");
+        due
+    }
+
+    fn start(id: &str, due: &Value, model: &str) -> String {
+        let mut request: Value = serde_json::from_str(&task(id, "", Some(model))).expect("json");
+        request["plan"] = serde_json::json!({ "plan": due["plan"], "at": due["at"] });
+        request.to_string()
+    }
+
+    #[test]
+    fn a_plan_that_he_starts_does_what_it_asks_for_once() {
+        let _serial = one_at_a_time();
+        let (folder, now) = (temp_folder(), jiff::Zoned::now().datetime());
+        let due = a_plan_that_is_due(&folder, now);
+        let asked = std::sync::Arc::<Mutex<Vec<String>>>::default();
+        let base = model_that_keeps(ALARM_LINE, asked.clone());
+        let mut orders = 0;
+        let (last, _) = run(start("p1", &due, &base), |line| answer_phone(line, &mut orders));
+        assert_eq!((last["type"].as_str(), orders), (Some("done"), 1), "{last}");
+        {
+            let asked = asked.lock().expect("the list");
+            // his words alone would have it planned once more
+            assert!(asked[0].contains(ALARM) && !asked[0].contains(PLANNED), "{}", asked[0]);
+        }
+        let page = plans(now);
+        assert_eq!((&page["plans"], &page["due"], &page["troubles"]), (&serde_json::json!([]), &serde_json::json!([]), &serde_json::json!([])));
+        // a second touch, also after the app was opened again
+        assert!(open_book(&folder, &[7u8; 32]));
+        let (last, _) = run(start("p2", &due, &base), |line| answer_phone(line, &mut orders));
+        assert_eq!((last["type"].as_str(), last["text"].as_str(), orders), (Some("failed"), Some(NOT_DUE), 1));
+        assert_eq!(asked.lock().expect("the list").len(), 1);
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_plan_that_nobody_can_do_now_goes_on_waiting() {
+        let _serial = one_at_a_time();
+        let (folder, now) = (temp_folder(), jiff::Zoned::now().datetime());
+        let due = a_plan_that_is_due(&folder, now);
+        let (told, _lines) = std::sync::mpsc::channel::<String>();
+        // nobody thinks there
+        assert!(!ask(&start("p1", &due, "https://example.com/v1"), &told));
+        assert_eq!(plans(now)["due"][0], due);
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn what_he_asks_for_later_is_planned_here_and_can_be_taken_away() {
+        let _serial = one_at_a_time();
+        let (folder, now) = (temp_folder(), jiff::Zoned::now().datetime());
+        assert!(open_book(&folder, &[7u8; 32]));
+        let asked = std::sync::Arc::<Mutex<Vec<String>>>::default();
+        let base = model_that_keeps("schedule \"daily 08:00\" \"Hava durumunu söyle\"\ndone \"Planladım.\"", asked.clone());
+        let mut orders = 0;
+        let (last, _) = run(task("a1", "Her sabah sekizde hava durumunu söyle", Some(&base)), |line| {
+            // nobody judges here, so he is asked
+            if line["type"] == "ask" {
+                // the request surely waits now, and until it is over nobody else writes there
+                assert!(!freefall_here_unplan(1));
+                let inquiry: Inquiry = serde_json::from_value(line.clone()).expect("a question");
+                assert_eq!((inquiry.question.as_str(), inquiry.yes.as_str()), ("Planlayayım mı?", "Planla"));
+                assert!(hear(&serde_json::json!({ "type": "consent", "about": inquiry.id(), "is_given": true }).to_string()));
+            }
+            answer_phone(line, &mut orders);
+        });
+        assert_eq!((last["type"].as_str(), last["text"].as_str()), (Some("done"), Some("Planladım.")), "{last}");
+        // or it is told that nothing can be kept here, and refuses
+        assert!(asked.lock().expect("what was asked")[0].contains("<plans_are_kept>"));
+        let page = plans(now);
+        assert_eq!((page["plans"][0]["task"].as_str(), page["plans"][0]["when"].as_str()), (Some("Hava durumunu söyle"), Some("Her gün 08:00")));
+        assert_eq!(page["plans"][0]["slots"], serde_json::json!([{ "kind": "daily", "hour": 8, "minute": 0 }]));
+        assert!(freefall_here_unplan(1));
+        assert_eq!(plans(now)["plans"], serde_json::json!([]));
+        let _ = std::fs::remove_dir_all(&folder);
     }
 }

@@ -17,7 +17,7 @@ use freefall::core::catalog::{App, Catalog};
 use freefall::core::guard::Mode;
 use freefall::core::job::State;
 use freefall::core::order::Order;
-use freefall::here::{Minds, Line, Shelf, Wish, carry_out};
+use freefall::here::{Line, Minds, Planning, Shelf, Wish, carry_out};
 use freefall::jobs::{self, Lasting};
 use freefall::ports::{Device, Mind};
 use freefall::seal::Seal;
@@ -240,7 +240,7 @@ async fn run(world: &World, wish: &Wish<'_>, scripts: &Scripts, book: &mut dyn K
     let app_future = attend(world, from, to, app, start, kill);
     let work = async {
         let outgoing = tell;
-        carry_out(wish, Mode::Smart, &apps(), minds, Shelf { jobs: book, lasting }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await
+        carry_out(wish, Mode::Smart, &apps(), minds, Shelf { jobs: book, lasting, planning: Planning::default() }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await
     };
     let (last, seen) = {
         tokio::pin!(work);

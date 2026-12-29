@@ -10,7 +10,7 @@ use freefall::bridge::{BridgeOp, BridgeReply};
 use freefall::companion::{FromApp, ToApp};
 use freefall::core::catalog::{App, Catalog};
 use freefall::core::guard::Mode;
-use freefall::here::{Line, Minds, Shelf, Wish, carry_out};
+use freefall::here::{Line, Minds, Planning, Shelf, Wish, carry_out};
 use freefall::jobs::Lasting;
 use freefall::ports::{Device, Mind};
 use freefall::store::{Keep, Passing};
@@ -103,7 +103,7 @@ async fn done<M: Mind>(world: &World, request: &Request<'_>, mind: &mut M, book:
         let mut first = Some(mind);
         let mut maker = || first.take();
         let minds = Minds::alone(&mut maker);
-        carry_out(&request.wish, request.mode, &apps(), minds, Shelf { jobs: book, lasting: request.lasting }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await
+        carry_out(&request.wish, request.mode, &apps(), minds, Shelf { jobs: book, lasting: request.lasting, planning: Planning::default() }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await
     };
     let (last, seen) = tokio::join!(work, attend(world, from, to, request.trouble));
     let last: Value = serde_json::from_str(&serde_json::to_string(&last).expect("written")).expect("read");

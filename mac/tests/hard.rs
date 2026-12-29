@@ -37,7 +37,7 @@ use freefall::core::screen::Screen;
 use freefall::core::precedent;
 use freefall::core::words::fold;
 use freefall::handover::Verdict;
-use freefall::here::{self, Line, Minds, Shelf, Wish};
+use freefall::here::{self, Line, Minds, Planning, Shelf, Wish};
 use freefall::jobs::{self, Book, Broken, Crew, Lasting, Runner, Trail};
 use freefall::ports::Device;
 use freefall::seal::Seal;
@@ -581,7 +581,7 @@ async fn examine_here(thinker: &Thinker, case: &Case) -> After {
             let wish = Wish { id: &id, words: said, is_called: true, by_phrase: false, seen: None, before: before.clone(), is_following, answer: answer.take() };
             let work = async {
                 let outgoing = tell;
-                here::carry_out(&wish, Mode::Smart, &catalog, minds, Shelf { jobs: &mut book, lasting: Lasting::Kept }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await
+                here::carry_out(&wish, Mode::Smart, &catalog, minds, Shelf { jobs: &mut book, lasting: Lasting::Kept, planning: Planning::default() }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await
             };
             let app = async {
                 let (mut phone, mut card) = (world.phone(&Fate::new(&[])), None);
