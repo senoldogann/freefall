@@ -102,6 +102,8 @@ GLYPHS: Dict[str, Tuple[Recipe, Recipe]] = {
     "palette": (solid("palette"), line("palette", 0.95)),
     "button": (solid("hand-tap"), line("pointer", 1)),
     "camera": (solid("camera"), line("camera", 1)),
+    "picture": (solid("image"), line("image", 1)),
+    "file": (solid("file-text"), line("file-text", 1)),
     "switches": (solid("toggle-right"), line("toggle-right", 1)),
     "phone": (solid("device-mobile"), line("smartphone", 1)),
     "mac": (solid("desktop"), line("monitor", 1)),

@@ -36,9 +36,9 @@ struct Attachments: View {
         switch tray.mode {
         case .choosing:
             VStack(spacing: 0) {
-                choice("Fotoğraf ya da video seç", .open, .photos)
+                choice("Fotoğraf ya da video seç", .picture, .photos)
                 choice("Fotoğraf çek", .camera, .camera)
-                choice("Dosya seç", .list, .file)
+                choice("Dosya seç", .file, .file)
             }
             .padding(.vertical, 6)
             .surface(.card, in: look.corners[\.card])
@@ -96,7 +96,7 @@ struct Attachments: View {
                 .accessibilityLabel("\(index + 1). fotoğrafı kaldır")
             case let .file(name):
                 HStack(spacing: 10) {
-                    Sign(.list).foregroundStyle(.signalText)
+                    Sign(.file).foregroundStyle(.signalText)
                     Text(name).lineLimit(1).truncationMode(.middle).foregroundStyle(.ink)
                     Sign(.close).foregroundStyle(.signalText)
                 }
