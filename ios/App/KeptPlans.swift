@@ -54,4 +54,17 @@ struct KeptPlans: Decodable, Equatable, Sendable {
     let plans: [Row]
     let due: [Due]
     let troubles: [Trouble]
+
+    enum TouchStatus: Equatable {
+        case unreadable, uncertain, missed, notPending, notFound
+    }
+
+    /// Without a due occurrence, report only what is in the book. A plan number alone does not identify an occurrence.
+    static func touchStatus(_ plan: Int, in page: KeptPlans?) -> TouchStatus {
+        guard let page else { return .unreadable }
+        let matches = page.troubles.filter { $0.plan == plan }
+        if matches.contains(where: { $0.isUncertain }) { return .uncertain }
+        if !matches.isEmpty { return .missed }
+        return page.plans.contains(where: { $0.id == plan }) ? .notPending : .notFound
+    }
 }

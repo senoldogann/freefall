@@ -577,18 +577,82 @@
         }
       }
     },
-    "Bu planın zamanı geçti, o sefer yapılmadı." : {
+    "Bu planı bulamadım." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The time for this plan is over, so it wasn't done."
+            "value" : "I couldn't find this plan."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Bu planın zamanı geçti, o sefer yapılmadı."
+            "value" : "Bu planı bulamadım."
+          }
+        }
+      }
+    },
+    "Bu plan başlamıştı, nasıl bittiğini bilmiyorum." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This plan was started, but I don't know how it ended."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu plan başlamıştı, nasıl bittiğini bilmiyorum."
+          }
+        }
+      }
+    },
+    "Bu planın yapılmadığı bir zaman var, Planlananlar'da yazıyor." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This plan was missed once. It's on the list of your plans."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu planın yapılmadığı bir zaman var, Planlananlar'da yazıyor."
+          }
+        }
+      }
+    },
+    "Planlarını şu an okuyamıyorum." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I can't read your plans right now."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Planlarını şu an okuyamıyorum."
+          }
+        }
+      }
+    },
+    "Bu planın şu an bekleyen bir zamanı yok." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This plan isn't waiting to be started right now."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu planın şu an bekleyen bir zamanı yok."
           }
         }
       }
