@@ -48,7 +48,6 @@ the phone it was not tried.
 ## Open
 
 - The page still says that the memory waits on the Mac. It lies on the phone now, but nothing there uses it before task 60.
-- The order of the farewell in `serve/farewell.rs` (first the answer to a letting go, then the pieces) was read and not tested: a `Service` cannot be made without the Keychain.
 - For whoever lets a request on the phone learn (task 60): these files are written under the lock of the book. A request that has read them before has to read them again before it
   writes, or it puts the old ones back.
 
