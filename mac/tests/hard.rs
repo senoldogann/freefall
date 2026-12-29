@@ -576,7 +576,7 @@ async fn examine_here(thinker: &Thinker, case: &Case) -> After {
             let is_following = kept.is_some();
             let mut first = kept;
             let mut maker = || first.take().or_else(|| Some(Brain::start(thinker, &prompt::SYSTEM)));
-            let mut judge = thinker.is_claude().then(|| Judge::new(Brain::start(&thinker.with_claude(consent::JUDGE_MODEL), consent::JUDGE)));
+            let mut judge = thinker.is_claude().then(|| Judge::giving_way_to_the_owner(Brain::start(&thinker.with_claude(consent::JUDGE_MODEL), consent::JUDGE)));
             let minds = Minds { mind: &mut maker, judge: judge.as_mut(), listener: None, web: None, heard: Some(&mut left) };
             let wish = Wish { id: &id, words: said, is_called: true, by_phrase: false, seen: None, before: before.clone(), is_following, answer: answer.take() };
             let work = async {
