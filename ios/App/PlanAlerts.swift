@@ -56,9 +56,11 @@ final class PlanBell: NSObject, UNUserNotificationCenterDelegate {
         center.delegate = self
     }
 
+    private func touched(_ plan: Int) { onTouch(plan) }
+
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         guard let plan = PlanAlert.plan(in: response.notification.request.identifier) else { return }
-        await onTouch(plan)
+        await touched(plan)
     }
 
     /// Also while he looks at the app.
