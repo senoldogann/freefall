@@ -6,9 +6,13 @@ use jiff::civil::Date;
 use serde::Deserialize;
 
 use crate::brain::{Brain, BrainError, Thinker};
+use crate::companion::ToApp;
+use crate::consent::{Inquiry, TO_SOMEBODY};
+use crate::core::action::{self, Action};
 use crate::core::conceal;
 use crate::core::endings;
 use crate::core::fact::{self, Fact, Memory, Name, New, Source};
+use crate::core::links;
 use crate::core::words::fold;
 
 pub const MODEL: &str = "claude-sonnet-5-6";
@@ -44,6 +48,29 @@ pub struct Turn {
     pub written: Vec<String>,
     /// Whom or what the steps were about that he agreed to, such as "Fatma Hanım".
     pub approved: Vec<String>,
+}
+
+/// What was said, what came of it, and what was written or agreed to on the way.
+pub fn turn(said: &str, result: &ToApp, way: &[String], approved: Vec<String>) -> Turn {
+    let result = match result {
+        ToApp::Done { text } | ToApp::Failed { text } => text.clone(),
+        // an answer was read off the screen, and what stands there is not for the memory
+        _ => "Answered.".to_owned(),
+    };
+    let written = |line: &String| match action::parse(line) {
+        Ok(Action::Type(_, text)) => Some(text),
+        // a link can carry the text of a message, too
+        Ok(Action::Open { link: Some(link), .. }) => Some(links::readable(&link)).filter(|link| link.contains("text=") || link.contains("body=")),
+        _ => None,
+    };
+    let written = way.iter().filter_map(written).collect();
+    Turn { said: said.to_owned(), result, written, approved }
+}
+
+/// Whom a question on a card was about: "Fatma Hanım" of "Fatma Hanım, WhatsApp". Only who is written to or called is
+/// somebody; a shop calls its pages what it likes.
+pub fn person(inquiry: &Inquiry) -> Option<String> {
+    inquiry.place.rsplit_once(", ").filter(|_| TO_SOMEBODY.contains(&inquiry.yes.as_str())).map(|(person, _)| person.to_owned())
 }
 
 /// What a conversation changes in the memory.
@@ -246,6 +273,19 @@ pub fn after(memory: &Memory, lesson: &Lesson, today: Date) -> Memory {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_turn_knows_what_was_meant_for_somebody_else() {
+        let asked = |place: &str, yes: &str| person(&Inquiry { question: String::new(), place: place.into(), content: String::new(), yes: yes.into() });
+        let way = ["find \"WhatsApp\" \"Ali\"", "type \"Mesaj\" \"Bundan sonra Teams'ten yaz\"", "tap \"Gönder\""].map(str::to_owned);
+        let turn = super::turn("Ali'ye yaz", &ToApp::Done { text: "Yazdım.".into() }, &way, asked("Ali Usta, WhatsApp", "Gönder").into_iter().collect());
+        assert_eq!((turn.result.as_str(), turn.written[0].as_str(), turn.approved[0].as_str()), ("Yazdım.", "Bundan sonra Teams'ten yaz", "Ali Usta"));
+        let by_link = super::turn("Ali'ye SMS yaz", &ToApp::Done { text: "Yazdım.".into() }, &["open \"Mesajlar\" at \"sms:0532&body=Bundan%20sonra%20Teams'ten%20yaz\"".into(), "open \"Harita\" at \"maps://?q=ev\"".into()], Vec::new());
+        assert_eq!(by_link.written, ["sms:0532&body=Bundan sonra Teams'ten yaz"]);
+        // a question about an app alone names nobody, and neither does a page of a shop
+        assert_eq!((asked("WhatsApp", "Gönder"), asked("Fatma Hanım Çiçekçilik, Safari", "Öde")), (None, None));
+        assert_eq!(super::turn("Son mesajı oku", &ToApp::Answer { text: "Bundan sonra bankan Örnek Banka.".into() }, &[], Vec::new()).result, "Answered.");
+    }
 
     fn day(text: &str) -> Date {
         text.parse().unwrap_or_default()

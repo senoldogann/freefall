@@ -8,7 +8,7 @@ use std::collections::VecDeque;
 use std::time::Duration;
 
 use jiff::ToSpan;
-use jiff::civil::DateTime;
+use jiff::civil::{Date, DateTime};
 use tokio::sync::{mpsc, oneshot, watch};
 use tracing::warn;
 
@@ -23,18 +23,22 @@ use crate::core::action::{self, Action};
 use crate::core::atlas::{Atlas, Told};
 use crate::core::habit::{self, Habit};
 use crate::core::catalog::Catalog;
+use crate::core::fact::{self, Fact};
 use crate::core::guard::{self, Limits, Mode, Rule};
 use crate::core::narrate::Doing;
 use crate::core::inquiry::Inquiry;
 use crate::core::job::{End, Gate, Job, State as PartState};
 use crate::core::ledger::Entry;
 use crate::core::order::{self, Order};
+use crate::core::page::Correction;
 use crate::core::prompt;
 use crate::core::provider::Trouble;
 use crate::core::screen::Screen;
 use crate::core::words::fold;
 use crate::handover::Verdict;
 use crate::jobs::{self, Book, Broken, Crew, Lasting, Runner};
+use crate::keeper;
+use crate::memory::{self, Turn};
 use crate::phone::PhoneError;
 use crate::ports::Mind;
 use crate::serve::question::{OpenQuestion, expired};
@@ -109,6 +113,19 @@ pub struct Finished {
     pub broken: Option<Habit>,
     pub is_heard: bool,
     pub when: DateTime,
+    /// What he said, what came of it, and what was written or agreed to on the way, for the memory.
+    pub turn: Turn,
+}
+
+/// What the app has to do in its book for what is remembered. All of it takes the lock of the book, reads the files
+/// again and writes only through `Habits`, `Facts` and `Maps`.
+pub trait Remembering {
+    /// What is remembered now, for the page of the app at the start of a request, and what was forgotten while it was away.
+    fn welcome(&mut self, catalog: &Catalog, today: Date) -> Result<Option<ToApp>, StoreError>;
+    /// Does what the owner asked on the page.
+    fn correct(&mut self, correction: &Correction, catalog: &Catalog, today: Date) -> Result<Option<ToApp>, StoreError>;
+    /// Does what he said about the memory itself, if it is that at all. The last line ends the request.
+    fn command(&mut self, said: &str, catalog: &Catalog, today: Date) -> Result<Option<Vec<ToApp>>, StoreError>;
 }
 
 /// The last line, and what the request leaves to learn while nobody waits.
@@ -156,6 +173,12 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
 /// The same, with the habits that opened with the book, and what the request used of them.
 #[allow(clippy::too_many_arguments, reason = "the request already takes its shelf, line and clock separately")]
 pub async fn carry_out_with<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, catalog: &'a Catalog, minds: Minds<'m, 'j, M>, shelf: Shelf<'a>, line: Line<'a>, clock: &'a dyn Fn() -> Duration, habits: Option<&[Habit]>) -> Carried {
+    carry_out_with_memory(wish, mode, catalog, minds, shelf, line, clock, habits, None, None).await
+}
+
+/// The same, with the facts that opened with the book and the book's memory for corrections and commands.
+#[allow(clippy::too_many_arguments, reason = "the request already takes its shelf, line, clock and habits separately")]
+pub async fn carry_out_with_memory<'a, 'b, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, catalog: &'a Catalog, minds: Minds<'m, 'j, M>, shelf: Shelf<'a>, line: Line<'a>, clock: &'a dyn Fn() -> Duration, habits: Option<&[Habit]>, facts: Option<&'b [Fact]>, mut memory: Option<&'b mut dyn Remembering>) -> Carried {
     let Shelf { jobs, lasting } = shelf;
     // the app asks again for what it has not heard the end of
     if let Some(job) = jobs::find(jobs, wish.id) {
@@ -196,6 +219,31 @@ pub async fn carry_out_with<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode,
             return Carried { last: ToApp::Failed { text: not_done(&title) }, finished: None };
         }
     }
+    if wish.is_called && let Some(book) = memory.as_deref_mut() {
+        match book.command(wish.words, catalog, clock::now().date()) {
+            Ok(Some(lines)) => {
+                let mut last = None;
+                for line in lines {
+                    last = Some(line.clone());
+                    let _ = outgoing.send(line);
+                }
+                if let Some(last) = last {
+                    return Carried { last, finished: None };
+                }
+            }
+            Ok(None) => {}
+            Err(error) => warn!(%error, "what he said about the memory cannot be done, and the request goes on"),
+        }
+    }
+    if let Some(book) = memory.as_deref_mut() {
+        match book.welcome(catalog, clock::now().date()) {
+            Ok(Some(line)) => {
+                let _ = outgoing.send(line);
+            }
+            Ok(None) => {}
+            Err(error) => warn!(%error, "what is remembered is not told to the app"),
+        }
+    }
     let base = clock::now();
     if let Some(id) = resume.as_deref() {
         let Some(job) = jobs::find(jobs, id).cloned() else { return Carried { last: ToApp::Failed { text: BROKE_OFF.into() }, finished: None } };
@@ -212,7 +260,7 @@ pub async fn carry_out_with<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode,
         id: resume.as_deref().unwrap_or(wish.id), request_id: wish.id, words: wish.words, mode, catalog, minds, page, jobs, lasting,
         incoming, outgoing, clock, base, sender, pump, stop, stopped,
         is_heard: true, mind: None, last_app: String::new(), was_told_locked: false, terminal: None, result: None, pending: VecDeque::new(),
-        report: None, used_pattern: None,
+        report: None, used_pattern: None, facts, memory, approved: Vec::new(),
     };
     if resume.is_some() {
         return Carried { last: app.run_job().await, finished: None };
@@ -241,13 +289,13 @@ pub async fn carry_out_with<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode,
             return Carried { last: app.run_job().await, finished: None };
         }
     }
-    let finished = habits.and_then(|habits| {
-        let report = app.report.take()?;
-        let pattern = app.used_pattern.take();
-        let broken = pattern.as_deref().and_then(|pattern| habits.iter().find(|habit| habit.pattern == pattern).cloned());
-        Some(Finished { said: wish.words.to_owned(), report, pattern, broken, is_heard: app.is_heard, when: app.time() })
-    });
     let last = told(outcome);
+    let finished = app.report.take().map(|report| {
+        let pattern = app.used_pattern.take();
+        let broken = pattern.as_deref().and_then(|pattern| habits.unwrap_or(&[]).iter().find(|habit| habit.pattern == pattern).cloned());
+        let turn = memory::turn(wish.words, &last, &report.way, app.approved.clone());
+        Finished { said: wish.words.to_owned(), report, pattern, broken, is_heard: app.is_heard, when: app.time(), turn }
+    });
     let ended = match &last {
         ToApp::Done { text } | ToApp::Answer { text } => jobs::end(app.jobs, wish.id, text, true),
         // something was done for good before that. He hears that it failed and may say it again, so the book goes on knowing of it
@@ -413,7 +461,7 @@ enum Scope {
 }
 
 /// The request, the job it became and the way to the app. It is also the `Crew` that `jobs::Runner` drives.
-struct App<'a, 'm, 'j, M: Mind> {
+struct App<'a, 'b, 'm, 'j, M: Mind> {
     /// The id of the job in the book, or of the request when no job stands.
     id: &'a str,
     /// The id the app gave this request; a standing job may be another one.
@@ -443,9 +491,15 @@ struct App<'a, 'm, 'j, M: Mind> {
     pending: VecDeque<FromApp>,
     report: Option<Report>,
     used_pattern: Option<String>,
+    /// What is remembered about the owner, as it was when the request began.
+    facts: Option<&'b [Fact]>,
+    /// The book's memory, for corrections on the page and commands about the memory itself.
+    memory: Option<&'b mut dyn Remembering>,
+    /// Whom and what the owner agreed to write to or call in this request.
+    approved: Vec<String>,
 }
 
-impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
+impl<'a, 'b, 'm, 'j, M: Mind> App<'a, 'b, 'm, 'j, M> {
     fn time(&self) -> DateTime {
         self.base.saturating_add(i64::try_from((self.clock)().as_secs()).unwrap_or(i64::MAX).seconds())
     }
@@ -509,6 +563,19 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
         }
     }
 
+    /// Does what the owner asked on the page, and tells the app what is remembered now.
+    fn correct_memory(&mut self, correction: &Correction) {
+        let today = self.time().date();
+        let App { memory, catalog, outgoing, .. } = self;
+        let Some(book) = memory.as_deref_mut() else { return };
+        let catalog: &Catalog = catalog;
+        match book.correct(correction, catalog, today) {
+            Ok(Some(line)) => { let _ = outgoing.send(line); }
+            Ok(None) => {}
+            Err(error) => warn!(%error, "the memory correction is not kept"),
+        }
+    }
+
     /// Runs the agent for one piece of work, pumping the app and handling stop, questions and orders.
     async fn do_agent(&mut self, request: &str, is_called: bool, by_phrase: bool, known: Vec<String>, scope: Scope, proof: Option<&Proof>) -> Result<Outcome, AgentError> {
         let plain = matches!(scope, Scope::Plain);
@@ -517,7 +584,8 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
             Scope::Part(number) | Scope::Proof(number) => Some(number),
         };
         let is_shut = matches!(scope, Scope::Proof(_));
-        let App { id, request_id, words, mode, catalog, jobs, lasting, incoming, outgoing, clock, base: _, sender, pump, stop, stopped, is_heard, mind, minds, page, pending, report: recorded, .. } = self;
+        let today = self.time().date();
+        let App { id, request_id, words, mode, catalog, jobs, lasting, incoming, outgoing, clock, base: _, sender, pump, stop, stopped, is_heard, mind, minds, page, pending, report: recorded, facts, memory, approved, .. } = self;
         let (id, request_id) = (*id, *request_id);
         let words = *words;
         let effective = if is_called { *mode } else { Mode::Ask };
@@ -550,8 +618,11 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
         };
         // only Claude has shown that it can judge, so the owner decides himself; a part asks on the card of the job
         let owner = plain.then_some(ask);
+        let known_facts: &[Fact] = facts.as_deref().unwrap_or(&[]);
+        let facts_told: Vec<String> = fact::fitting(known_facts, request, today).into_iter().map(fact::as_told).collect();
+        let his = keeper::facts_as_his(known_facts);
         let task = Task {
-            request, words, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), is_called, before: before.to_owned(), way: String::new(), atlas: &Atlas::default(), told: &mut heard, his: Vec::new(), is_following: false,
+            request, words, plans: &mut plans, layouts: &mut layouts, facts: facts_told, is_called, before: before.to_owned(), way: String::new(), atlas: &Atlas::default(), told: &mut heard, his, is_following: false,
             known,
             limits: Limits { may_change: proof.is_none(), apps: None },
             consent: Consent { mode: effective, judge, owner },
@@ -615,15 +686,29 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
                         Some(FromApp::Consent { about, is_given }) => {
                             // the phone may have slept since, and the clock is looked at only now
                             let is_late = asked.is_late(clock);
-                            if let Some(question) = asked.question.take_if(|question| question.inquiry.id() == about)
-                                && (is_late || question.answer(is_given).is_err())
-                            {
-                                tell(ToApp::Expired { about });
+                            if let Some(question) = asked.question.take_if(|question| question.inquiry.id() == about) {
+                                if is_late {
+                                    tell(ToApp::Expired { about });
+                                } else {
+                                    match question.answer(is_given) {
+                                        Ok(person) => approved.extend(person),
+                                        Err(about) => tell(ToApp::Expired { about }),
+                                    }
+                                }
                             }
                         }
                         Some(FromApp::Stop { id: stop_id }) if stop_id == id || stop_id == request_id => {
                             asked.question = None;
                             stop.send_replace(true);
+                        }
+                        Some(FromApp::Memory { correction }) => {
+                            if let Some(book) = memory.as_deref_mut() {
+                                match book.correct(&correction, catalog, today) {
+                                    Ok(Some(line)) => tell(line),
+                                    Ok(None) => {}
+                                    Err(error) => warn!(%error, "the memory correction is not kept"),
+                                }
+                            }
                         }
                         Some(other) => pending.push_back(other),
                     },
@@ -668,7 +753,8 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
                         self.show_job(runner);
                     }
                 }
-                                    FromApp::Stop { id } if id == self.id || id == self.request_id => { self.stop.send_replace(true); }
+                FromApp::Memory { correction } => self.correct_memory(&correction),
+                FromApp::Stop { id } if id == self.id || id == self.request_id => { self.stop.send_replace(true); }
                 _ => {}
             }
         }
@@ -784,7 +870,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
     }
 }
 
-impl<'m, 'j, M: Mind> Crew for App<'_, 'm, 'j, M> {
+impl<'m, 'j, M: Mind> Crew for App<'_, '_, 'm, 'j, M> {
     fn jobs(&mut self) -> &mut dyn Keep {
         self.jobs
     }
