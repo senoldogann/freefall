@@ -105,7 +105,7 @@ async fn farewell(mac: &mut impl Leaving, app: &mut Companion, breaks: &mut u32)
             Ok(Reply::Gone) => {
                 *breaks += 1;
                 warn!(pieces, bytes, ms, "the line ended before the phone had what was learned");
-                return Ok(Farewell::Unheard);
+                break true;
             }
             Ok(Reply::Refused) => {
                 warn!(pieces, bytes, ms, "the phone did not take what was learned");
@@ -117,6 +117,7 @@ async fn farewell(mac: &mut impl Leaving, app: &mut Companion, breaks: &mut u32)
             }
         }
     };
+    // a line that ended is no farewell
     if app.is_gone() {
         return Ok(Farewell::Unheard);
     }
