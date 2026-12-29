@@ -166,6 +166,9 @@ as fast as the Mac at home, and whoever has no Mac in between needs none that is
    that is always open: tried only with its cost for the battery measured. Dictation writes "heyecan" for "hey ajan".
 9. For others than the owner (2026-12-27, after 6): English in what is shown, said and understood; a setup without help; the phones on which it is proved, by name; a look from
    outside at its safety; a name of its own; and who pays for the thinking.
+   English is built since 2026-12-29 (`feat/english`): the app and the agent inside it speak the language that iOS has chosen for the app, and what the service on the Mac says stays Turkish. Without a
+   phone: 19 of 20 requests right with the real Claude, and a Turkish phone tells the model to the byte what it told it before. Open: all of it on an iPhone in English, above all dictation,
+   the voice, and the pages of the settings by their English names; and a small parser for the most common requests, all of which need a thought there now.
 10. A photo, a file or a video in the typing field, and an agent that can watch the video (the owner, 2026-12-28). Photos first. Claude takes pictures, not video: some pictures of it
    and what is said in it, both made on the phone. The design as pictures before it is built.
 
