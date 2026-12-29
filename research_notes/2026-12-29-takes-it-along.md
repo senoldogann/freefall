@@ -12,7 +12,7 @@ the phone it was not tried.
 - An app that cannot do it does not say `takes_along` when it greets, and the Mac leaves at once. Otherwise it leaves after 20 s at the latest, says so in the log
   (counts and bytes, nothing else), and tries again the next time it leaves.
 - A line that ends in the middle is no farewell: the phone has to hear the last word once, or it goes on ringing for a Mac that does not come. Until then this is owed, also after a restart. The Mac
-  looks for the app for 10 s, and again after a ring or after two minutes. If the line ended twice in the middle of the pieces, the last word comes first: it may be the taking that ends the app.
+  looks for the app for 10 s, and again after a ring or after five minutes. If the line ended twice in the middle of the pieces, the last word comes first: it may be the taking that ends the app.
 - A request that still waits when the Mac leaves is told as not done. Nothing of what waited is carried out when the Mac is back days later.
 - The package says what day it is where the Mac is. An app of the iPhone does not find that out by itself (`mac/src/clock.rs`).
 - What he forgets or changes on the page "Hafıza" while the pieces are on their way, or while the Mac was still at work, is done first, and the sending begins anew. If he turns the switch off, the Mac stays.

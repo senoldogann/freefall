@@ -35,7 +35,7 @@ const TIME_TO_OPEN: Duration = Duration::from_secs(10);
 const BETWEEN_BELLS: Duration = Duration::from_secs(5);
 
 /// How long after a farewell that nobody heard the phone is looked for again. A ring ends that sooner.
-const BETWEEN_FAREWELLS: Duration = Duration::from_secs(120);
+const BETWEEN_FAREWELLS: Duration = Duration::from_secs(300);
 
 /// While something planned is due so soon the phone is not left to itself.
 const SOON: Duration = Duration::from_secs(60);
