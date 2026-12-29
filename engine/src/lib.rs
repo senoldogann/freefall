@@ -52,8 +52,16 @@ struct Request {
     /// The page that was read while he spoke, as the tunnel told it, and how many milliseconds ago that began.
     seen: Option<BridgeReply>,
     seen_ms: Option<u64>,
+    /// What he said last and what he heard, if that was just now.
+    before: Option<Before>,
     /// He answers the card of a job that rests; `id` and `words` are those of the job then.
     answer: Option<Given>,
+}
+
+#[derive(serde::Deserialize)]
+struct Before {
+    words: String,
+    answer: String,
 }
 
 /// Which card he answered, and how.
@@ -316,7 +324,7 @@ fn begin(request: Request, listener: Listener) -> bool {
         let last = catch_unwind(AssertUnwindSafe(|| {
             Some(thinkers::runtime()?.block_on(async {
                 let (outgoing, mut lines) = mpsc::unbounded_channel();
-                let wish = Wish { id: &request.id, words: &request.words, is_called: request.is_called, by_phrase: request.by_phrase, seen: seen(request.seen, request.seen_ms), answer: request.answer.map(|given| (given.about, given.is_given)) };
+                let wish = Wish { id: &request.id, words: &request.words, is_called: request.is_called, by_phrase: request.by_phrase, seen: seen(request.seen, request.seen_ms), before: request.before.map(|before| (before.words, before.answer)), answer: request.answer.map(|given| (given.about, given.is_given)) };
                 let mut passing = Passing::default();
                 let shelf = match held.0.as_mut() {
                     Some(jobs) => Shelf { jobs: jobs as &mut dyn Keep, lasting: Lasting::Kept },
