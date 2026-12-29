@@ -13,6 +13,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use reqwest::{Client, RequestBuilder, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tracing::warn;
 
@@ -116,6 +117,8 @@ pub struct Chat {
     /// The form the answers have to have, if any.
     form: Option<Value>,
     answer: Option<Answer>,
+    /// What has come of the lines nobody has taken yet, for whoever says the opening of a long answer before its end (`core::action::opening`).
+    written: watch::Sender<String>,
     #[cfg(feature = "direct")]
     purse: Option<(Purse, provider::Provider)>,
 }
@@ -142,6 +145,7 @@ struct Answer {
     raw: Vec<u8>,
     /// Text that is not a whole line yet.
     pending: String,
+    written: watch::Sender<String>,
     all: String,
     is_over: bool,
     held: Option<Held>,
@@ -158,7 +162,7 @@ impl Chat {
     pub fn new(endpoint: Endpoint, instructions: &str, schema: Option<&str>) -> Result<Self, BrainError> {
         let read = |schema: &str| serde_json::from_str::<Value>(schema).map_err(|error| BrainError::Refused(format!("no schema: {error}")));
         let form = schema.map(read).transpose()?.map(|schema| json!({ "type": "json_schema", "json_schema": { "name": "form", "strict": true, "schema": schema } }));
-        Ok(Self { client: client()?, endpoint, messages: vec![json!({ "role": "system", "content": instructions })], form, answer: None, #[cfg(feature = "direct")] purse: None })
+        Ok(Self { client: client()?, endpoint, messages: vec![json!({ "role": "system", "content": instructions })], form, answer: None, written: watch::Sender::new(String::new()), #[cfg(feature = "direct")] purse: None })
     }
 
     /// Asks only as long as there is enough in it.
@@ -222,7 +226,7 @@ impl Chat {
         let held = self.hold(&mut body);
         let (client, endpoint) = (self.client.clone(), self.endpoint.clone());
         let asked = Asked(tokio::spawn(async move { send(client, endpoint, body, held?, vision).await }));
-        self.answer = Some(Answer { asked: Some(asked), response: None, raw: Vec::new(), pending: String::new(), all: String::new(), is_over: false, held: None, #[cfg(feature = "direct")] told: None, #[cfg(feature = "direct")] is_rest: false });
+        self.answer = Some(Answer { asked: Some(asked), response: None, raw: Vec::new(), pending: String::new(), written: self.written.clone(), all: String::new(), is_over: false, held: None, #[cfg(feature = "direct")] told: None, #[cfg(feature = "direct")] is_rest: false });
     }
 
     fn question(&mut self, message: &str, picture: Option<&[u8]>) -> Value {
@@ -260,6 +264,10 @@ impl Chat {
         without_pictures(&mut self.messages, instead);
     }
 
+    pub fn written(&self) -> watch::Receiver<String> {
+        self.written.subscribe()
+    }
+
     pub async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
         let Some(answer) = &mut self.answer else { return Ok(None) };
         let line = answer.next_line().await?;
@@ -292,7 +300,7 @@ impl Drop for Answer {
     fn drop(&mut self) {
         // without a program to hear it in, it counts as much as it may have cost
         let (false, Ok(program)) = (self.is_over || self.is_rest || self.held.is_none(), tokio::runtime::Handle::try_current()) else { return };
-        let mut rest = Self { asked: None, response: self.response.take(), raw: std::mem::take(&mut self.raw), pending: String::new(), all: String::new(), is_over: false, held: self.held.take(), told: self.told, is_rest: true };
+        let mut rest = Self { asked: None, response: self.response.take(), raw: std::mem::take(&mut self.raw), pending: String::new(), written: watch::Sender::new(String::new()), all: String::new(), is_over: false, held: self.held.take(), told: self.told, is_rest: true };
         program.spawn(async move { tokio::time::timeout(REST_OF_ANSWER, async { while let Ok(Some(_)) = rest.next_line().await {} }).await });
     }
 }
@@ -373,6 +381,7 @@ impl Answer {
         for text in chunk.choices.into_iter().filter_map(|choice| choice.delta.content) {
             self.pending += &text;
             self.all += &text;
+            self.written.send_replace(self.pending.clone());
         }
         Ok(())
     }

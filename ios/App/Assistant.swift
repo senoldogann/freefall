@@ -160,6 +160,8 @@ final class Assistant {
     @ObservationIgnored private var telling: UUID?
     /// What is being said right now: a result, or an answer once more because the owner asked for it.
     private var reading: UUID?
+    /// The opening of a long answer to this errand, as it is said while the rest is written, and its saying (`FromMac.Kind.opening`).
+    @ObservationIgnored private var early: (errand: UUID?, opening: String, saying: Task<Void, Never>)?
     @ObservationIgnored private var waiting: Task<Void, Never>?
     @ObservationIgnored private var saving: Task<Void, Never>?
     /// The request at hand makes sense in every word.
@@ -1523,6 +1525,11 @@ final class Assistant {
             brains.show(message.used, message.providers ?? [])
             (lastSeen.brain, lastSeen.brains) = (message.used, message.providers ?? [])
         case .notices: notices = message.notices ?? []
+        case .opening:
+            // the opening of a long answer, said while the rest of it is written; the answer follows
+            guard phase == .working, !text.isEmpty, early?.errand != errand?.id else { return }
+            let opening = Markdown.aloud(text)
+            early = (errand?.id, opening, Task { await mouth.say(opening) })
         case .working:
             guard phase == .working else { return }
             // a thought is no step on the way
@@ -1641,6 +1648,8 @@ final class Assistant {
     /// `kept` is what the list of past requests says about it once the app has been gone.
     private func finish(_ result: Phase, _ text: String, kept: String) {
         guard phase == .working || phase == .asking else { return }
+        let early = self.early.flatMap { $0.errand == errand?.id ? $0 : nil }
+        self.early = nil
         errand = nil
         waiting?.cancel()
         show(result, text)
@@ -1650,9 +1659,17 @@ final class Assistant {
         let id = UUID()
         (telling, reading) = (id, id)
         hearing = Task {
-            // nobody wants to listen to a whole summary, and he may be in another app
-            let opening = Markdown.opening(text)
-            await mouth.say(Markdown.isLong(text) ? said("\(opening) Tamamı Freefall'da yazıyor.", "\(opening) The rest is in Freefall.") : Markdown.aloud(text))
+            if let early {
+                // its opening is being said already, and is said to its end
+                await early.saying.value
+                guard !Task.isCancelled, telling == id else { return }
+                let rest = Markdown.isLong(text) ? said("Tamamı Freefall'da yazıyor.", "The rest is in Freefall.") : Markdown.aloud(text, after: early.opening)
+                if !rest.isEmpty { await mouth.say(rest) }
+            } else {
+                // nobody wants to listen to a whole summary, and he may be in another app
+                let opening = Markdown.opening(text)
+                await mouth.say(Markdown.isLong(text) ? said("\(opening) Tamamı Freefall'da yazıyor.", "\(opening) The rest is in Freefall.") : Markdown.aloud(text))
+            }
             guard !Task.isCancelled, telling == id else { return }
             reading = nil
             // time to read it before a job that went on meanwhile is there again

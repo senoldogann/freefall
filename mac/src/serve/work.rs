@@ -248,6 +248,10 @@ impl Service {
             }
             Event::Step { line, ms, problem, .. } if is_traced => info!(line, ms = ms.round(), problem, "step"),
             Event::Thought { ms } => info!(ms = ms.round(), "thought"),
+            Event::Opening { text } => {
+                info!(letters = text.chars().count(), "the opening of an answer is said before its end");
+                let _ = steps.send(ToApp::Opening { text });
+            }
             // where the time goes may be read there, but not what was done
             Event::Step { line, ms, problem, .. } => info!(kind = action::kind(&line), ms = ms.round(), fits = problem.is_none(), why = problem.as_deref().map(reason::word), "step"),
             Event::Shown { screen } => info!(lines = screen.lines().count(), "page"),

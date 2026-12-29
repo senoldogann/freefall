@@ -280,6 +280,8 @@ struct Notes {
     thoughts: usize,
     trail: Trail,
     breaks: usize,
+    /// When the opening of a long answer was said, until the answer is whole.
+    opened: Option<Instant>,
 }
 
 impl Notes {
@@ -288,7 +290,12 @@ impl Notes {
         let _ = match event {
             Event::Thought { ms } => {
                 self.firsts.push(ms as u128);
-                writeln!(self.log, "  [{ms:.0} ms]")
+                let early = self.opened.take().map(|at| format!(", whole {} ms after its opening was said", at.elapsed().as_millis())).unwrap_or_default();
+                writeln!(self.log, "  [{ms:.0} ms{early}]")
+            }
+            Event::Opening { text } => {
+                self.opened = Some(Instant::now());
+                writeln!(self.log, "  said before its end: {text}")
             }
             Event::Shown { screen } => writeln!(self.log, "    | {}", screen.replace('\n', "\n    | ")),
             Event::Step { line, ms, problem, .. } => {

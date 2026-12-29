@@ -13,6 +13,7 @@ use anthropic::types::messages::{
 use anthropic::types::models::ModelListParams;
 use anthropic::{ApiError, CallError, Client, StreamError};
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender, unbounded_channel};
+use tokio::sync::watch;
 use tracing::instrument::WithSubscriber;
 use tracing::subscriber::NoSubscriber;
 use tracing::{info, warn};
@@ -80,6 +81,8 @@ pub struct Direct {
     answer: Option<Answer>,
     /// Text that is not a whole line yet.
     pending: String,
+    /// The same while it comes, for whoever says the opening of a long answer before its end (`core::action::opening`).
+    written: watch::Sender<String>,
 }
 
 pub(super) fn photo(jpeg: String) -> ContentBlockParam {
@@ -146,6 +149,7 @@ impl Direct {
             size: most(instructions) + schema.map_or(0, most),
             answer: None,
             pending: String::new(),
+            written: watch::Sender::new(String::new()),
         })
     }
 
@@ -180,6 +184,10 @@ impl Direct {
             .inference_geo("global")
     }
 
+    pub fn written(&self) -> watch::Receiver<String> {
+        self.written.subscribe()
+    }
+
     pub async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
         loop {
             if let Some(line) = take_line(&mut self.pending) {
@@ -201,6 +209,7 @@ impl Direct {
         match heard {
             Some(Heard::Text(text)) => {
                 self.pending += &text;
+                self.written.send_replace(self.pending.clone());
                 if let Some(answer) = &mut self.answer {
                     answer.said += &text;
                 }

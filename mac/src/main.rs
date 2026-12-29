@@ -144,6 +144,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             Event::Shown { .. } | Event::Starting { .. } => {}
             Event::Look { .. } => println!("    the owner has to look at the phone"),
             Event::Thought { ms } => println!("  thought {ms:.0} ms"),
+            Event::Opening { text } => println!("  said before the end: {text}"),
             Event::Step { line, ms, problem, .. } => println!("    {line}  {ms:.0} ms{}", problem.map(|why| format!("  -> {why}")).unwrap_or_default()),
         };
         let (_stop, stopped) = tokio::sync::watch::channel(false);

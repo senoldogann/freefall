@@ -170,6 +170,9 @@ pub enum ToApp {
     /// Something the app does by itself, once for each `id`.
     Order { id: String, order: Order },
     Done { text: String },
+    /// The opening of a long answer, said before its end, which follows as `Answer`. An app from before 2026-12-30 passes over it and says the
+    /// opening with the answer, as before.
+    Opening { text: String },
     Answer { text: String },
     Failed { text: String },
     /// What came of something planned, which the app did not ask for itself.

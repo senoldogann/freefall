@@ -44,6 +44,13 @@ public enum Markdown {
         .joined(separator: " ")
     }
 
+    /// What is left to be said of it once `opening` has been said aloud while the rest was written; all of it if it does not begin so.
+    public static func aloud(_ text: String, after opening: String) -> String {
+        let whole = aloud(text)
+        guard !opening.isEmpty, whole.hasPrefix(opening) else { return whole }
+        return whole.dropFirst(opening.count).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     /// Whether it takes longer to say than somebody listens, some twenty seconds, and says more than its opening.
     public static func isLong(_ text: String) -> Bool { isIn(text) && plain(text).count > 320 && opening(text) != plain(text) }
 

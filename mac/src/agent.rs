@@ -217,6 +217,41 @@ impl<M: Mind> Lines<'_, M> {
         }
     }
 
+    /// What the model has written of the lines it has not handed over yet. Known lines are all there at once.
+    fn written(&self) -> Option<watch::Receiver<String>> {
+        match self {
+            Self::Known(_) => None,
+            Self::Model(brain) => brain.written(),
+        }
+    }
+
+    /// The next whole line, and meanwhile, once, the opening of a long answer as soon as it is written, if the answer will be taken: it is
+    /// said while the rest is written. On 2026-12-29 the owner heard a long answer 8.5 s after the model began to write it.
+    async fn next_told(&mut self, written: &mut Option<watch::Receiver<String>>, is_told: &mut bool, may_tell: bool, notify: &(dyn Fn(Event) + Sync)) -> Result<Option<String>, BrainError> {
+        let watching = may_tell && !*is_told;
+        let next = self.next_whole();
+        tokio::pin!(next);
+        loop {
+            let more = async {
+                match written.as_mut().filter(|_| watching) {
+                    Some(written) => written.changed().await.is_ok(),
+                    None => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                biased;
+                line = &mut next => return line,
+                true = more => {
+                    if let Some(text) = written.as_ref().and_then(|written| action::opening(&written.borrow())) {
+                        *is_told = true;
+                        notify(Event::Opening { text });
+                        return next.await;
+                    }
+                }
+            }
+        }
+    }
+
     /// A text of several lines, such as a list that goes into a note, is written as it is, over several lines.
     async fn next_whole(&mut self) -> Result<Option<String>, BrainError> {
         let Some(mut line) = self.next().await? else { return Ok(None) };
@@ -250,6 +285,8 @@ pub enum Event {
     Shown { screen: String },
     /// iOS waits for the owner's face to sign in to this site or app.
     Look { place: String },
+    /// The opening of a long answer, said while the rest of it is written (`action::opening`).
+    Opening { text: String },
 }
 
 struct Moving {
@@ -634,7 +671,10 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         // the pages before this one are not from what was said
         let mut first_page = self.sources.len();
         let mut explained: Vec<String> = Vec::new();
+        let (mut written, mut is_told) = (lines.written(), false);
         loop {
+            // nothing of an answer is said before it, if it is not taken then
+            let may_tell = !self.is_unseen && self.denials < MOST_DENIALS && self.task.book.missing().is_none();
             let line = tokio::select! {
                 // a line that is ready must not come before his stop
                 biased;
@@ -642,7 +682,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                     walk.end = Some(Outcome::Stopped);
                     return Ok(walk);
                 }
-                line = lines.next_whole() => line?,
+                line = lines.next_told(&mut written, &mut is_told, may_tell, self.notify) => line?,
             };
             let Some(line) = line else {
                 if !self.parts.is_empty() {
