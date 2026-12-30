@@ -1,6 +1,6 @@
 # Research notes
 
-These 57 notes hold the sources behind Freefall's decisions: Apple documentation, disassembled system binaries, open-source code, and measurements on the owner's iPhone and Mac. Dead ends and reverted ideas stay here so nobody builds them twice. Notes are grouped by subject, newest first within each group, and later corrections are noted where an earlier claim was overturned. Paths that begin with `scratch/` were tries of the moment and were not kept.
+These 58 notes hold the sources behind Freefall's decisions: Apple documentation, disassembled system binaries, open-source code, and measurements on the owner's iPhone and Mac. Dead ends and reverted ideas stay here so nobody builds them twice. Notes are grouped by subject, newest first within each group, and later corrections are noted where an earlier claim was overturned. Paths that begin with `scratch/` were tries of the moment and were not kept.
 
 ## Reaching the phone without a computer
 
