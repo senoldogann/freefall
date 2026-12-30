@@ -63,7 +63,7 @@ struct Trail: Equatable {
         guard let end else { return nil }
         let between = names.isEmpty ? Self.named(steps) : names.map { Descent.Moment(at: $0.at, what: $0.what, more: $0.more, kind: .step) }
         let asked = questions.flatMap { question in
-            [Descent.Moment(at: question.at, what: localized("Sana soruldu"), more: Self.cut(question.question, to: Self.longestMore), kind: .asked)]
+            [Descent.Moment(at: question.at, what: localized("Sana soruldu"), more: Self.cut(Self.shareable(question.question), to: Self.longestMore), kind: .asked)]
                 + (question.reply.map { [Descent.Moment(at: $0.at, what: $0.isGiven ? localized("Evet dedin") : localized("Hayır dedin"), more: "", kind: $0.isGiven ? .yes : .no)] } ?? [])
         }
         // at the same second a step comes before the question about it
@@ -71,9 +71,9 @@ struct Trail: Equatable {
         let first = Descent.Moment(at: 0, what: localized("Söyledin"), more: "", kind: .said)
         let last = Descent.Moment(
             at: max(end.at, middle.last?.at ?? 0), what: end.hasWorked ? localized("Bitti") : localized("Olmadı"),
-            more: Self.cut(Self.firstSentence(of: end.text), to: Self.longestMore), kind: end.hasWorked ? .landed : .failed
+            more: Self.cut(Self.shareable(Self.firstSentence(of: end.text)), to: Self.longestMore), kind: end.hasWorked ? .landed : .failed
         )
-        return Descent(said: said, moments: [first] + middle + [last], thoughts: thoughts, steps: steps.count)
+        return Descent(said: Self.shareable(said), moments: [first] + middle + [last], thoughts: thoughts, steps: steps.count)
     }
 
     /// The moments by the kinds of the steps, where nobody who thinks has named them: the opening of each app, and between two of them what was done most.
@@ -136,6 +136,12 @@ struct Trail: Equatable {
         }
         let trimmed = first.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.hasSuffix(".") ? String(trimmed.dropLast()) : trimmed
+    }
+
+    /// Others may see the picture: digits of a card, an account, an order or a telephone are not in it, also not the last four. They may have spaces or hyphens
+    /// between them. A year may stay. `tells_a_number` in `mac/src/recount.rs` does the same with what whoever thinks has written.
+    static func shareable(_ text: String) -> String {
+        text.replacing(/…?\d(?:[ -]*\d){3,}/) { run in (1900..<2100).contains(Int(run.output) ?? 0) ? String(run.output) : "…" }
     }
 
     /// At most so many letters, cut at a word.

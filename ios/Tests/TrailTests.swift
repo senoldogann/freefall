@@ -72,6 +72,21 @@ struct TrailTests {
         #expect(Trail.cut("kısa", to: 34) == "kısa" && Trail.cut(String(repeating: "a", count: 40), to: 34).count == 34)
     }
 
+    @Test("digits that others must not see are not in the picture", arguments: [
+        ("Kart sonu 4242 ile ödeyeyim mi?", "Kart sonu … ile ödeyeyim mi?"), ("Sipariş KS-62123 verildi", "Sipariş KS-… verildi"), ("Numaram 040 123 45 67, ara", "Numaram …, ara"),
+        ("22 Mart 2027, 07.16, 118,80 €", "22 Mart 2027, 07.16, 118,80 €"), ("IBAN …1326, …2027", "IBAN …, …"),
+    ])
+    func shareable(text: String, shown: String) throws {
+        #expect(Trail.shareable(text) == shown)
+        var trails = Trails()
+        let turn = UUID()
+        trails.begin("a1", said: text, at: time(0))
+        trails.asked("a1", text, at: time(1))
+        trails.end("a1", turn: turn, text, hasWorked: true, at: time(2))
+        let descent = try #require(trails.of(turn: turn)?.descent)
+        #expect(descent.said == shown && descent.moments.map(\.more).filter { !$0.isEmpty }.allSatisfy { $0 == Trail.cut(shown, to: 34) })
+    }
+
     @Test("without anybody who thinks, each app is named and between two of them what was done most")
     func named() {
         let moments = Trail.named([
