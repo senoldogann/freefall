@@ -77,7 +77,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             self.written.clear();
             self.pressed_on = Some(self.now.clone());
         }
-        self.passed = std::mem::take(&mut self.passed).pressed(&self.now);
+        self.leave_page();
         self.did_last = Some(Instant::now());
     }
 
@@ -112,7 +112,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// full, if it is one of the page. Without one it is a link or an order, which is asked about each time.
     pub(super) async fn consent(&mut self, risk: Option<Risk>, control: &str, pressed: Option<Pressed<'_>>) -> Result<Option<Risk>, Stop> {
         self.was_harmless = false;
-        self.passed = std::mem::take(&mut self.passed).turned(&self.now);
+        self.turn_page();
         // from a basket to the pages behind it nothing is asked
         let is_way = pressed.is_some_and(|pressed| self.leads_there(&pressed));
         let (risk, pressed) = if is_way && matches!(risk, None | Some(Risk::Pay | Risk::SignIn | Risk::Commit)) { (None, None) } else { (risk, pressed) };

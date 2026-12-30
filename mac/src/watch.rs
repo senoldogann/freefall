@@ -183,6 +183,8 @@ pub struct Pages {
     pub is_all: bool,
     /// A page went on by more than a screen, so lines between two readings may have been skipped unseen.
     pub has_gap: bool,
+    /// What can be pressed on the pages before the last one. The phone still knows it.
+    pub left: Vec<Item>,
 }
 
 /// The longest wait for a page that was pushed on to change, and to come to rest.
@@ -212,6 +214,7 @@ pub async fn read_on<D: Device>(phone: &mut D, owner: &str, now: Screen, directi
         read.is_all = came.is_empty();
         let found = std::mem::take(&mut read.found);
         read.found = if direction == Direction::Down { [found, came].concat() } else { [came, found].concat() };
+        read.left = screen::out_of_sight(&read.left, &read.now, &next);
         read.now = next;
         if read.is_all || read.found.iter().map(String::len).sum::<usize>() > most {
             break;

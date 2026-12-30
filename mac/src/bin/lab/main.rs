@@ -6,10 +6,12 @@ mod hands;
 use std::time::{Duration, Instant};
 
 use freefall::ax::{self, Act, Element, ObjectRef};
+use freefall::core::action::Direction;
 use freefall::core::command::{Command, Place};
 use freefall::core::layout::Layout;
 use freefall::core::screen::Screen;
 use freefall::phone::{Phone, Spot};
+use freefall::ports::Device;
 
 use idevice::RsdService;
 use idevice::diagnostics_relay::DiagnosticsRelayClient;
@@ -373,6 +375,39 @@ async fn run(phone: &mut Phone, what: &str, rest: &str) -> Outcome<String> {
                 Some(object) => format!("{} in {:.0} ms", built(&ax::look_at(phone.eyes(), object).await?), ms(start)),
                 None => "nothing".into(),
             }
+        }
+        // reach:<screens>: goes down so many screens and then asks for one thing of each of them by itself, without scrolling back: how long until it stands on the screen, and
+        // whether it is still the same thing under the same number
+        "reach" => {
+            let screens: usize = rest.parse()?;
+            let mut now = freefall::agent::read(phone, "", &Screen::default()).await?;
+            let height = now.frame.height;
+            let (mut passed, mut lines) = (Vec::new(), String::new());
+            for at in 0..screens {
+                let from_middle = |item: &&freefall::core::screen::Item| (item.frame.center().1 - height / 2.0).abs();
+                let is_known = |item: &&freefall::core::screen::Item| !item.role.is_passive() && passed.iter().all(|(_, old): &(usize, freefall::core::screen::Item)| old.object != item.object);
+                if let Some(item) = now.items.iter().filter(is_known).min_by(|a, b| from_middle(a).total_cmp(&from_middle(b))) {
+                    passed.push((at, item.clone()));
+                }
+                let start = Instant::now();
+                now = phone.read_on("", now, Direction::Down, 1, usize::MAX).await?.now;
+                lines += &format!("\n     screen {}: {:.0} ms, {} items", at + 1, ms(start), now.items.len());
+            }
+            for (at, item) in passed.iter().rev().step_by(2).chain(passed.iter().step_by(2)) {
+                let was = ax::look_at(phone.eyes(), item.object).await?.frame.center().1;
+                let start = Instant::now();
+                let did = ax::act(phone.eyes(), item.object, Act::ScrollToVisible).await;
+                let asked = ms(start);
+                let mut there = None;
+                while there.is_none() && ms(start) < 1500.0 {
+                    let y = ax::look_at(phone.eyes(), item.object).await?.frame.center().1;
+                    there = (60.0..height - 90.0).contains(&y).then(|| (ms(start), y));
+                }
+                let screen = freefall::agent::read(phone, "", &now).await?;
+                let is_same = screen.items.iter().any(|other| other.object == item.object && other.label == item.label);
+                lines += &format!("\n     from screen {at}, {}: said {did:?} after {asked:.0} ms, was at {was:.0}, there {}, read after {:.0} ms, still the same {is_same}", item.role.name(), there.map_or_else(|| "NEVER".to_owned(), |(ms, y)| format!("after {ms:.0} ms at {y:.0}")), ms(start));
+            }
+            lines
         }
         // how the home screen is told, and whether it would come back the same. Nothing is changed
         "icons" => {

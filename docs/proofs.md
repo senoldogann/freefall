@@ -320,7 +320,11 @@ What others cannot do: whole exams, purchases under conditions, long books, long
       asked about the next one. His yes began the part anew, the page still had the new hour on it, only chosen, and he heard "tamam" though nothing was moved: once in 23
       runs. A press that the app itself says did not work is struck from the book now, so it is taken again after his yes. A test plays that very evening; simulated phone,
       2026-12-30: 12 of 12, forty pairs of faults for every job as before. Open: on the phone.
+- [~] H10 What was read further up or down on a long page is not looked for by scrolling. In an exam of forty questions 80 presses took 60 of 112 s. The phone brings back what it knows by
+      itself: on the owner's iPhone, 2026-12-30, it stood on the screen after 0.06 to 0.16 s in Safari and after 0.06 to 0.43 s in Settings, where one screen of scrolling takes 0.7 to 1.5 s. And the
+      long wait after a choice is kept for what cannot be undone; a clock on the page no longer counts as a page that slides away. The 102 lines of that exam, played again without a model on the phone made
+      of a browser: 58 s before, 21 s after. Open: the same exam on the iPhone. There reading a long page took 8 s for each `read down`, which comes next.
 - [~] H11 A request that comes to one message, booking or order is done in one go, whatever it needs of other apps. Until 2026-12-30 it was cut into parts as soon as one app needed what another one
       shows, and each part began a new talk. Twelve hard requests in English by somebody who did not know the code (`mac/tests/life-english`), simulated phone, 2026-12-30: 28 and 41 s in the middle with
-      parts, on the Mac's agent and on the phone's, and 10 of 12 right on each; 18 and 21 s in one go. The requests that are still cut, for several people or with several steps for good, 13 of 13 twice.
+      parts, on the Mac's agent and on the phone's, and 10 of 12 right on each; 17 and 21 s in one go, 12 of 12. The requests that are still cut, for several people or with several steps for good, 13 of 13 twice.
       And whether to do something again is asked once: a proof that no page ever shows had him asked six times. Open: on the phone.
