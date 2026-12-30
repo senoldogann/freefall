@@ -4321,18 +4321,18 @@
         }
       }
     },
-    "Geri alınamayan her adımı sana sorarım; onları kendi başına tartabilen yalnızca Claude." : {
+    "Tam yetki vermediysen geri alınamayan her adımı sana sorarım; onları kendi başına tartabilen yalnızca Claude." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "I ask you before every step that can't be undone. Only Claude can weigh those by itself."
+            "value" : "Unless you gave full trust, I ask you before every step that can't be undone. Only Claude can weigh those by itself."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Geri alınamayan her adımı sana sorarım; onları kendi başına tartabilen yalnızca Claude."
+            "value" : "Tam yetki vermediysen geri alınamayan her adımı sana sorarım; onları kendi başına tartabilen yalnızca Claude."
           }
         }
       }

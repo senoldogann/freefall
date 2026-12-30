@@ -127,10 +127,12 @@ pub fn for_owner(question: &Question) -> Inquiry {
         Risk::Commit => (both("Bunu böyle onaylayayım mı?", "Should I confirm it like this?"), both("Onayla", "Confirm")),
     };
     let place = [question.page, question.app].into_iter().filter(|name| !name.is_empty()).collect::<Vec<_>>().join(", ");
-    let content = question.written.last().map(String::as_str).filter(|_| question.risk == Risk::Send).unwrap_or(question.control);
-    let content = match question.page_says {
-        Some(given) => format!("{content} · {given}"),
-        None => content.to_owned(),
+    let written = question.written.last().map(String::as_str).filter(|_| question.risk == Risk::Send);
+    let is_there = |text: &&str| !text.trim().is_empty();
+    let content = match (written.into_iter().chain([question.control]).find(is_there), question.page_says.filter(is_there)) {
+        (Some(name), Some(given)) => format!("{name} · {given}"),
+        (Some(text), None) | (None, Some(text)) => text.to_owned(),
+        (None, None) => both("Adını okuyamadığım bir düğme", "A button whose name I can't read").into(),
     };
     Inquiry { question: what.into(), place, content, yes: yes.into(), vault: None }
 }
@@ -234,7 +236,7 @@ pub type AskOwner = mpsc::UnboundedSender<(Inquiry, oneshot::Sender<bool>)>;
 pub struct Consent<'a, M> {
     pub mode: Mode,
     /// `None` if somebody else than Claude thinks: only Claude has shown in our cases that it can judge. Then the owner
-    /// decides whatever the judge would.
+    /// decides whatever the judge would, unless he has given full trust.
     pub judge: Option<&'a mut Judge<M>>,
     /// `None` when nobody is there to ask, for example at planned work.
     pub owner: Option<AskOwner>,
@@ -271,6 +273,8 @@ impl<M: Mind> Consent<'_, M> {
         let (step, is_harmless) = match opinion {
             Some(opinion) => (decide(rule, opinion), opinion == Opinion::Harmless),
             None if rule == Rule::HandOver => (Step::ByHand, false),
+            // he has said that he does not want to be asked about these, and that holds whoever thinks
+            None if rule == Rule::Trust && self.judge.is_none() => (Step::Go, false),
             None => (Step::AskOwner, false),
         };
         Ok(match step {
@@ -335,6 +339,43 @@ mod tests {
     }
 
     #[test]
+    fn cards_explain_an_unreadable_button_in_both_languages() {
+        let question = Question { risk: Risk::Send, times: 0, owner: "sample", people: &[], part: "", app: "Safari", page: "", control: "", written: &[], trail: &[], page_says: None, is_his: false };
+        for (language, wording) in [
+            (Language::Turkish, "Adını okuyamadığım bir düğme"),
+            (Language::English, "A button whose name I can't read"),
+        ] {
+            for control in ["", "  "] {
+                let card = language.within(|| for_owner(&Question { control, ..question.clone() }));
+                assert_eq!(card.content, wording);
+                assert_eq!(card.place, "Safari");
+                let old = Inquiry { content: control.into(), ..card.clone() };
+                assert_ne!(card.id(), old.id());
+            }
+            let card = language.within(|| for_owner(&Question { page_says: Some(""), ..question.clone() }));
+            assert_eq!(card.content, wording);
+        }
+    }
+
+    #[test]
+    fn a_named_button_on_a_card_is_unchanged() {
+        let question = Question { risk: Risk::Send, times: 0, owner: "sample", people: &[], part: "", app: "Safari", page: "Sample", control: "Example", written: &[], trail: &[], page_says: None, is_his: false };
+        let empty = [String::new()];
+        let text = ["Sample text".to_owned()];
+        for (language, title, yes) in [
+            (Language::Turkish, "Göndereyim mi?", "Gönder"),
+            (Language::English, "Should I send it?", "Send"),
+        ] {
+            for (written, expected) in [(question.written, "Example"), (&empty[..], "Example"), (&text[..], "Sample text")] {
+                let card = language.within(|| for_owner(&Question { written, ..question.clone() }));
+                assert_eq!(card, Inquiry { question: title.into(), place: "Sample, Safari".into(), content: expected.into(), yes: yes.into(), vault: None });
+            }
+            let card = language.within(|| for_owner(&Question { page_says: Some("Sample detail"), ..question.clone() }));
+            assert_eq!(card, Inquiry { question: title.into(), place: "Sample, Safari".into(), content: "Example · Sample detail".into(), yes: yes.into(), vault: None });
+        }
+    }
+
+    #[test]
     fn he_is_asked_in_his_language() {
         let pay = Question { risk: Risk::Pay, times: 0, owner: "order it", people: &[], part: "", app: "Safari", page: "Checkout", control: "Place order", written: &[], trail: &[], page_says: Some("Total $49.99"), is_his: true };
         let asked = Language::English.within(|| for_owner(&pay));
@@ -392,6 +433,21 @@ mod tests {
         async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
             Ok(Some("harmless".into()))
         }
+    }
+
+    #[tokio::test]
+    async fn full_trust_is_full_trust_whoever_thinks() {
+        let send = Question { risk: Risk::Send, times: 0, owner: "bunu ara", people: &[], part: "", app: "Safari", page: "", control: "", written: &[], trail: &[], page_says: None, is_his: false };
+        // somebody else than Claude thinks, so nobody judges, and nobody answers a card
+        let step = async |mode: Mode, question: &Question<'_>| Consent::<Harmless> { mode, judge: None, owner: None }.find(question, None).await.expect("an answer");
+        assert_eq!(step(Mode::Full, &send).await, Step::Go);
+        assert_eq!((step(Mode::Smart, &send).await, step(Mode::Ask, &send).await), (Step::AskOwner, Step::AskOwner));
+        // these are his in every mode
+        for risk in [Risk::Pay, Risk::Account, Risk::Connection] {
+            assert_eq!(step(Mode::Full, &Question { risk, ..send.clone() }).await, Step::AskOwner, "{risk:?}");
+        }
+        assert_eq!(step(Mode::Full, &Question { risk: Risk::Security, ..send.clone() }).await, Step::ByHand);
+        assert_eq!(step(Mode::Full, &Question { is_his: true, ..send.clone() }).await, Step::AskOwner);
     }
 
     #[tokio::test]
