@@ -27,6 +27,7 @@ public struct Answer: Hashable, Sendable {
         /// What only a text in Markdown has: words that may be bold, points, and lines that stay as they are.
         case text(AttributedString)
         case points([Markdown.Point])
+        case table(Markdown.Table)
         case code(String)
     }
 
@@ -186,6 +187,7 @@ extension Answer.Unfolded {
             case .heading: lines
             case .prose, .text, .code: lines + 1
             case let .points(points): lines + points.count
+            case let .table(table): lines + table.rows.count
             case let .rows(rows): lines + rows.count
             }
         }
@@ -198,6 +200,7 @@ extension Answer.Block {
         case let .heading(text), let .prose(text), let .code(text): text
         case let .text(text): text.plain
         case let .points(points): points.map(\.text.plain).joined(separator: " ")
+        case let .table(table): table.points.map(\.text.plain).joined(separator: " ")
         case let .rows(rows): rows.map(\.text).joined(separator: " ")
         }
     }

@@ -13,6 +13,7 @@ struct AnswerBlocks: View {
                 case let .prose(text): Text(text).typeset(\.body).lineSpacing(5).fixedSize(horizontal: false, vertical: true).wholeInSight()
                 case let .text(text): Text(text).typeset(\.body).lineSpacing(5).fixedSize(horizontal: false, vertical: true).wholeInSight()
                 case let .points(points): AnswerPoints(points: points)
+                case let .table(table): AnswerGrid(table: table)
                 case let .code(text): Text(text).typeset(Cut(.mono, .callout, .regular)).fixedSize(horizontal: false, vertical: true).wholeInSight()
                 }
             }
@@ -97,6 +98,53 @@ private struct AnswerPoints: View {
                 .wholeInSight()
             }
         }
+    }
+}
+
+/// A table with columns. What does not fit beside each other is drawn into sight.
+private struct AnswerGrid: View {
+    let table: Markdown.Table
+    @Environment(\.dynamicTypeSize) private var textSize
+
+    var body: some View {
+        // columns of very large words would have one word in each line
+        if textSize.isAccessibilitySize { AnswerPoints(points: table.points) } else { grid }
+    }
+
+    private var grid: some View {
+        ScrollView(.horizontal) {
+            Grid(alignment: .topLeading, horizontalSpacing: 18, verticalSpacing: 11) {
+                GridRow {
+                    ForEach(Array(table.names.enumerated()), id: \.offset) { _, name in Column { Text(name).typeset(\.label) } }
+                }
+                .foregroundStyle(.soft)
+                .accessibilityHidden(true)
+                ForEach(Array(zip(table.rows, table.points).enumerated()), id: \.offset) { _, row in
+                    Hairline().gridCellUnsizedAxes(.horizontal)
+                    GridRow {
+                        ForEach(Array(row.0.enumerated()), id: \.offset) { at, cell in Column { Text(cell).typeset(at == 0 ? \.heading : \.body) } }
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(row.1.text.plain)
+                }
+            }
+        }
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .wholeInSight()
+    }
+}
+
+/// As wide as its words, and at most so wide that two of them stand beside each other; then the words go on below.
+private struct Column: Layout {
+    private static let widest: CGFloat = 168
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let words = subviews.first else { return .zero }
+        return words.sizeThatFits(ProposedViewSize(width: min(words.sizeThatFits(.unspecified).width, Self.widest), height: nil))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: min(bounds.width, Self.widest), height: nil))
     }
 }
 
