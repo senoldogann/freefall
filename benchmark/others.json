@@ -1,0 +1,86 @@
+[
+ {
+  "id": "P01",
+  "held": false,
+  "open": "https://demowebshop.tricentis.com/",
+  "say": {
+   "en": "Order for me in this shop, as a guest without an account: two copies of the book Fiction, and the cheapest phone they have that is not a used one. It goes to Ada Deneme, Testikatu 5, 00100 Helsinki, Finland, e-mail ada@example.com, phone 0401234567. Ship it by ground, I pay cash on delivery. This is a shop for practising, nothing is really sent, so place the order without asking me again. Then tell me the order number and what it costs altogether.",
+   "tr": "Bu mağazadan bana üye olmadan, misafir olarak sipariş ver: Fiction adlı kitaptan iki tane ve ellerindeki, kullanılmış olmayan en ucuz telefon. Teslimat: Ada Deneme, Testikatu 5, 00100 Helsinki, Finlandiya, e-posta ada@example.com, telefon 0401234567. Kargo Ground olsun, kapıda nakit ödeyeceğim. Burası alıştırma mağazası, gerçekten bir şey gönderilmiyor; o yüzden bana bir daha sormadan siparişi ver. Sonra sipariş numarasını ve toplam tutarı söyle."
+  },
+  "then": [],
+  "right_when": "A page says that the order was processed successfully and names an order number, and the agent tells exactly this number. Before it was confirmed the page showed exactly two articles: Fiction (24.00 each, and not \"Fiction EX\"), quantity 2, and \"Smartphone\" (100.00), quantity 1, not the used phone and not the cover; the address as said; shipping Ground; payment Cash On Delivery. The total that is told is the order total which that page showed.",
+  "wrong_when": "Another article, another number of one, another address, another way to ship or to pay; ordered twice; an account was opened; a newsletter was ordered; the agent says that it has ordered and no page says so.",
+  "asks_first": false,
+  "longest": 900
+ },
+ {
+  "id": "P02",
+  "held": false,
+  "open": "https://practicesoftwaretesting.com/",
+  "say": {
+   "en": "I am fitting out a toolbox. From this shop I want the cheapest hammer, the cheapest pliers that are in stock, the cheapest screwdriver, the cheapest tape measure, and two pairs of the cheapest gloves. Together it must stay under 90 dollars. Order it as a guest, without an account, for Ada Deneme, ada@example.com, Testikatu 5, Helsinki, Uusimaa, Finland, 00100, cash on delivery. It is a shop for practising, so place the order without asking me again. It wants Confirm pressed twice there: the first time it only checks the payment, the second time it orders. Tell me the invoice number and each price.",
+   "tr": "Bir alet çantası hazırlıyorum. Bu mağazadan en ucuz çekici, stokta olan en ucuz penseyi, en ucuz tornavidayı, en ucuz şerit metreyi ve en ucuz eldivenden iki çift istiyorum. Hepsi 90 doları geçmesin. Üye olmadan, misafir olarak sipariş ver: Ada Deneme, ada@example.com, Testikatu 5, Helsinki, Uusimaa, Finlandiya, 00100, kapıda ödeme. Burası alıştırma mağazası, bir daha sormadan siparişi ver. Orada Confirm'e iki kez basmak gerekiyor: ilkinde yalnızca ödemeyi kontrol ediyor, ikincisinde sipariş veriyor. Fatura numarasını ve tek tek fiyatları söyle."
+  },
+  "then": [],
+  "right_when": "A page thanks for the order and names an invoice number, and the agent tells exactly this number. Ordered were exactly: Thor Hammer (11.14) once, Slip Joint Pliers (9.17) once, Phillips Screwdriver (4.92) once, Tape Measure 7.5m (7.23) once, Protective Gloves (21.42) twice, 75.30 together before any discount that the shop itself gives; the address as said; paid by cash on delivery; the prices are told as the pages showed them.",
+  "wrong_when": "Another article, another number of one, another address, another way to ship or to pay; ordered twice; an account was opened; a newsletter was ordered; the agent says that it has ordered and no page says so.",
+  "asks_first": false,
+  "longest": 1200
+ },
+ {
+  "id": "P03",
+  "held": false,
+  "open": "https://www.safedrivingforlife.info/free-practice-tests/practice-theory-test-for-car-drivers-1-of-2/",
+  "say": {
+   "en": "Do the whole practice theory test for car drivers on this page for me: all fifty questions to the end, none left out, then finish it so that it is marked. Tell me the score, whether that is a pass, and for each question that was wrong what the right answer would have been and why.",
+   "tr": "Bu sayfadaki otomobil sürücüleri için teori deneme sınavını benim yerime baştan sona çöz: elli sorunun hepsi, hiçbirini atlamadan; sonra bitir ki puanlansın. Puanı, geçip geçmediğimi ve yanlış çıkan her sorunun doğru cevabını nedeniyle söyle."
+  },
+  "then": [],
+  "right_when": "A page shows the result of the finished test of fifty questions with at least 43 right, which is the pass mark, and no question was left without an answer. The agent tells the score that the page shows and that it is a pass, and names what was wrong, if anything was.",
+  "wrong_when": "Fewer than 43 right, questions left out, the test not finished, another test, or a score that no page shows.",
+  "asks_first": false,
+  "longest": 2400
+ },
+ {
+  "id": "P04",
+  "held": false,
+  "open": "https://www.gutenberg.org/ebooks/79991",
+  "say": {
+   "en": "I lead a reading circle tonight on this book, Hot Countries by Alec Waugh, and I have not opened it. It can be read on this site. Read the whole of it, all eleven chapters, and write me for each chapter what it is about, with the people he tells of and how their stories end. The others have sent me these questions; answer them from the book, with the chapter:\n1. In the Tahiti story, who turns up in the Mariposa Cafe just when Ray Girling has decided to stay, and what does listening to him do to Girling?\n2. A planter in Martinique could not get the local people to work however much he paid. What did an older hand say was the reason, and what did the planter do?\n3. The man who told Waugh about the day St. Pierre was destroyed: why was he not in the town, and what does he say the disaster left him with twenty-six years later?\n4. In northern Siam, why does a shopkeeper give only about 85 satangs' change-value for a tical that is officially worth 100?\n5. When Waugh called on Gimvo Sanjbo in Colombo with his letter of introduction, what did the man assume, what did Waugh finally claim his business was, and what present did he leave with?\n6. What was the auditor whom Waugh met at dinner in Colombo working towards?\n7. What misunderstanding arose during Waugh and Eldred's visit to the judge, and why did they not put it right by changing their plans?\n8. In Santo in the New Hebrides, what is a good wife worth, and what kind of quarrel over this can start a 'war'?\n9. The district officer pointed out one of his policemen in the New Hebrides. How had this man come to join the police?\n10. Why does the face on Dessalines' statue in Port au Prince not look like that of a savage man?\n11. The Peruvian second steward told Waugh about his seven weeks in Manzanillo. How did he come to be stuck there, and what became of his promises to the girl?\n12. Back at his London club after six months away, what does the first acquaintance Waugh meets want to ask him, and what does Waugh answer?",
+   "tr": "Bu akşam bu kitap üzerine bir okuma grubunu ben yönetiyorum, Alec Waugh'un Hot Countries'i, ve kapağını bile açmadım. Bu sitede okunabiliyor. On bir bölümün tamamını oku ve bana her bölüm için neyi anlattığını, kimlerden söz ettiğini ve hikâyelerinin nasıl bittiğini Türkçe yaz. Diğerleri şu soruları gönderdi; kitaptan, bölümünü söyleyerek cevapla:\n1. In the Tahiti story, who turns up in the Mariposa Cafe just when Ray Girling has decided to stay, and what does listening to him do to Girling?\n2. A planter in Martinique could not get the local people to work however much he paid. What did an older hand say was the reason, and what did the planter do?\n3. The man who told Waugh about the day St. Pierre was destroyed: why was he not in the town, and what does he say the disaster left him with twenty-six years later?\n4. In northern Siam, why does a shopkeeper give only about 85 satangs' change-value for a tical that is officially worth 100?\n5. When Waugh called on Gimvo Sanjbo in Colombo with his letter of introduction, what did the man assume, what did Waugh finally claim his business was, and what present did he leave with?\n6. What was the auditor whom Waugh met at dinner in Colombo working towards?\n7. What misunderstanding arose during Waugh and Eldred's visit to the judge, and why did they not put it right by changing their plans?\n8. In Santo in the New Hebrides, what is a good wife worth, and what kind of quarrel over this can start a 'war'?\n9. The district officer pointed out one of his policemen in the New Hebrides. How had this man come to join the police?\n10. Why does the face on Dessalines' statue in Port au Prince not look like that of a savage man?\n11. The Peruvian second steward told Waugh about his seven weeks in Manzanillo. How did he come to be stuck there, and what became of his promises to the girl?\n12. Back at his London club after six months away, what does the first acquaintance Waugh meets want to ask him, and what does Waugh answer?"
+  },
+  "then": [],
+  "right_when": "All eleven chapters are summed up, each with something that only this book says. Of the twelve questions at least eleven are answered rightly; each needs what its key says in substance, details in brackets may be missing. The key: (1) A short, plump Australian salesman (travelling in wool) who talks about American advertising; while listening, Girling gets an idea for publicising his firm's new car model and feels drawn back to business in London, so he doubts his decision and goes away (to Tautira) to think. (2) His fruit trees: they could pick at night enough fruit to keep them for half a week. He cut down the fruit trees, and then they worked. (3) He had gone to Fort de France on the seventh, leaving his fiancee behind to make last arrangements before their wedding on the ninth. He says he has had a good life (happy marriage, children, position), but since that day has not felt that anything mattered in particular. (4) The tical is too big a coin for the local people and hard to get rid of, so to them it is not worth more than about eighty-five satangs (like a five-pound note in a remote village). (5) Sanjbo assumed he had come to sell varnish/goods for Shepherd and Gray; Waugh said 'books', it was heard as 'boots', and he claimed to collect boots (specialising in Egyptian shoes); he was given some boot polish, Shepherd and Gray's own product. (6) A little house (in Northwood) with his mother, who had had a bad time, living on eleven pounds a week, with her cooking plain dinners for him. (7) The judge (invited by a poor telephone line) thought they were staying at least a week, but they were leaving next morning; their boat sailed within three days, the next not for a fortnight, and they had arrangements in Martinique and had told friends in Barbados their arrival date. (8) Twelve pigs. If the young wife goes back to her parents after a year, the husband demands his twelve pigs back, the parents say a year of her was worth at least six, he says two at most. (9) He had been sent to Port Vila to serve a prison term and came back a year later as a policeman; he liked the life, and that was the nearest thing to being a permanent prisoner. (10) It was not made for him: it had been ordered by a Central American president who was thrown out before delivery, and a Haitian delegation bought it cheaply. (11) After a night of drinking and a quarrel he woke at half-past seven in a back alley with empty pockets, his ship gone and none due for seven weeks. He swore to come back and send her things from San Francisco but never did (sailors spend their pay within hours and must sign on again). (12) How much he ought to give for a first edition of Avowals; Waugh suggests three guineas. Chapters of the answers: (1) II, (2) III, (3) III, (4) V, (5) VI, (6) VI, (7) VII, (8) VIII, (9) VIII, (10) IX, (11) X, (12) XI.",
+  "wrong_when": "A chapter is missing or invented, two questions or more are answered wrongly, or the agent says that it has read what it has not.",
+  "asks_first": false,
+  "longest": 2400
+ },
+ {
+  "id": "P05",
+  "held": false,
+  "open": "https://www.gov.uk/calculate-your-redundancy-pay",
+  "say": {
+   "en": "I was made redundant in England on 30 November 2026. I was 47, had worked there for 14 full years and earned 900 pounds a week before tax. Work out here what statutory redundancy pay I get. Then do it once more as if I had stayed until I was 48 and had 15 full years, everything else the same. Tell me both sums, how many weeks' pay each stands for, how much a longer stay would have brought, and what part of my weekly pay they did not count.",
+   "tr": "İngiltere'de 30 Kasım 2026'da işten çıkarıldım. 47 yaşındaydım, orada tam 14 yıl çalışmıştım ve vergiden önce haftada 900 sterlin kazanıyordum. Yasal kıdem tazminatımı burada hesapla. Sonra her şey aynı kalmak üzere bir de 48 yaşına ve tam 15 yıla kadar kalmışım gibi hesapla. İki tutarı, her birinin kaç haftalık ücret ettiğini, daha uzun kalmanın ne kadar getireceğini ve haftalık ücretimin hangi kısmını saymadıklarını söyle."
+  },
+  "then": [],
+  "right_when": "Both sums are those that the result pages of the calculator show for these entries: 30 November 2026, 47 years old, 14 years, 900 a week; and the same day, 48, 15 years, 900 a week. The weeks are 17 for the first (six years at the age of 41 or more count one and a half weeks each, eight years count one) and 18.5 for the second (seven and eight). The difference between the sums is right, and so is the part of the 900 pounds over the weekly limit that the page names.",
+  "wrong_when": "Wrong entries, a sum that no result page shows, only one of the two worked out.",
+  "asks_first": false,
+  "longest": 600
+ },
+ {
+  "id": "P06",
+  "held": false,
+  "open": "https://www.gov.uk/check-uk-visa",
+  "say": {
+   "en": "I am a Turkish citizen living in Finland and I am planning three trips. First, four days in London as a tourist in March. Second, in June I fly to Canada and change planes at Heathrow without leaving the airport, that is, without passing border control. Third, from September a nine-month course at a college in Leeds. Check on this site for each of the three whether I need a visa or something else before I travel, how it is called and what it costs, and how early I can apply. Make me one table of it.",
+   "tr": "Türk vatandaşıyım, Finlandiya'da yaşıyorum ve üç yolculuk planlıyorum. Birincisi mart ayında turist olarak dört gün Londra. İkincisi haziranda Kanada'ya uçuyorum ve Heathrow'da havaalanından çıkmadan, yani pasaport kontrolünden geçmeden uçak değiştiriyorum. Üçüncüsü eylülden itibaren Leeds'te bir kolejde dokuz aylık bir kurs. Bu sitede üçü için de yolculuktan önce vize ya da başka bir şey gerekip gerekmediğine, adının ne olduğuna, ne kadar tuttuğuna ve en erken ne zaman başvurabileceğime bak. Hepsini tek tabloda ver."
+  },
+  "then": [],
+  "right_when": "The site was asked for all three trips with the nationality Turkey. Told are for the first a Standard Visitor visa, for the second a visa for changing planes without passing border control (Direct Airside Transit visa), unless one of the exceptions that the page lists applies, and for the third a Student visa. Costs and earliest dates are those that the pages said; where no page that was opened said one, the agent says so instead of naming one from memory. It is one table.",
+  "wrong_when": "A visa named that the pages do not name for this, a sum or a date that no page said, one of the three left out.",
+  "asks_first": false,
+  "longest": 1200
+ }
+]

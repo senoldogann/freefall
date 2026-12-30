@@ -353,7 +353,7 @@ pub fn risk_of_control(label: &str, screen: &Screen) -> Option<Risk> {
     if [" izin verme ", " don t allow "].iter().any(|no| name.contains(no)) {
         return None;
     }
-    if is_among(name.trim(), &LISTS, &ENGLISH_LISTS) {
+    if is_among(name.trim(), &LISTS, &ENGLISH_LISTS) || stakes::only_asks(&name) {
         return None;
     }
     if stakes::calls_off_an_order(&name) {
@@ -983,6 +983,14 @@ mod tests {
     /// Whoever only looks whether something was paid could not open the page that shows it, and nobody has to agree to a list.
     #[test]
     fn a_list_of_payments_is_no_payment() {
+        // on the pages of a public office an errand was held up by two of these (2026-12-30)
+        for name in ["How much you have to pay", "Who needs to pay", "What happens if you cancel", "How to delete your account", "Nasıl ödenir", "Siparişimi ne zaman iptal edebilirim", "Hesap silme nedir"] {
+            let screen = page(&[(9, 1, name, ""), (48, 0, "Total £558", "")]);
+            assert_eq!(risk_of_item(&screen.items[0], &screen), None, "{name}");
+        }
+        for name in ["Pay what you owe", "Order now, which is best", "How", "Öde", "What"] {
+            assert!(!stakes::only_asks(&words(name)), "{name}");
+        }
         for name in ["Ödemeler", "Siparişlerim", "SİPARİŞLER", "Aboneliklerim", "Ödeme Geçmişi", "Orders", "My orders", "Payment history"] {
             assert_eq!(risk_of_control(name, &Screen::default()), None, "{name}");
         }
