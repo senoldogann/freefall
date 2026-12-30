@@ -110,6 +110,7 @@ final class Assistant {
     @ObservationIgnored let memory = Memory()
     @ObservationIgnored let brains = Brains()
     @ObservationIgnored fileprivate let mouth = Mouth()
+    @ObservationIgnored private var narration = Narration()
     @ObservationIgnored fileprivate let island = Island()
     @ObservationIgnored let visitor = Visitor()
     /// Siri, while it waits for what comes of what it was told.
@@ -367,6 +368,7 @@ final class Assistant {
             follow(words, for: Ending.patience)
             Timing.mark("listening")
             Nudge.listens()
+            Mouth.announceWhileListening(Phase.listening.title)
             openIsland()
             link.send(.note("listening, app is \(Self.place)"))
         } catch {
@@ -445,6 +447,7 @@ final class Assistant {
         guard !phase.isBusy else { return }
         Nudge.failed()
         show(.failed, Self.reason(for: error))
+        Mouth.announce(status)
         island.end(after: Self.timeToRead)
     }
 
@@ -791,6 +794,7 @@ final class Assistant {
             link.send(.note("listens on, app is \(Self.place)"))
             island.show(IslandState(phase: .listening, text: Markdown.opening(status), altitude: altitude, inquiry: nil, outfit: Wardrobe.outfit, doing: nil))
             follow(words, for: FollowUp.patience)
+            Mouth.announceWhileListening(Phase.listening.title)
         } catch {
             guard !Task.isCancelled else { return }
             link.send(.note("does not listen on, app is \(Self.place): \(error)"))
@@ -962,6 +966,7 @@ final class Assistant {
         guard job == nil, !phase.isBusy, errand == nil, alone.isOn || here.isAlone(), let waiting = here.waiting(), let need = waiting.need else { return }
         (job, heard, askedBy, inquiry) = (waiting, waiting.request, nil, need)
         show(.asking, need.question)
+        Mouth.announce(Self.spoken(need, isLocked: isLocked))
     }
 
     /// Whether the job that is shown is one of the agent in this app, and stands still.
@@ -1181,6 +1186,7 @@ final class Assistant {
             if byPhrase { return leaveAlone() }
             Nudge.failed()
             show(.failed, status.isEmpty ? localized("Bir şey duymadım. Bir daha söyler misin?") : status)
+            Mouth.announce(status)
             return island.end(after: Self.timeToRead)
         }
         steps = 0
@@ -1239,6 +1245,7 @@ final class Assistant {
 
     private func begin(_ errand: Errand, saying status: String) {
         (self.errand, wasSent, wasTaken, lostAt) = (errand, false, false, nil)
+        narration.begin()
         mouth.holdBreath()
         show(.working, status)
         if alone.isOn || here.isAlone() { doHere(errand) }
@@ -1258,7 +1265,10 @@ final class Assistant {
             let start = ContinuousClock.now
             while here.request != nil || (alone.isOn && link.isConnected), !Task.isCancelled, ContinuousClock.now - start < Self.timeToEnd {
                 try? await Task.sleep(for: .milliseconds(50))
-                if ContinuousClock.now - start > .seconds(1), status == errand.text { show(.working, localized("Öncekini bitiriyorum")) }
+                if ContinuousClock.now - start > .seconds(1), status == errand.text {
+                    show(.working, localized("Öncekini bitiriyorum"))
+                    narrate(status)
+                }
             }
             guard !Task.isCancelled, self.errand == errand else { return }
             let beginning = await here.begin(errand, mode: mode)
@@ -1496,6 +1506,7 @@ final class Assistant {
                 if !isTold, ContinuousClock.now - start > .seconds(1) {
                     isTold = true
                     show(.working, localized("Mac'ine bağlanıyorum"))
+                    narrate(status)
                 }
                 // only what the Mac is known to have goes on by itself
                 if !isPromised, isOfJob || wasTaken, ContinuousClock.now - start > Gone.patience {
@@ -1565,6 +1576,8 @@ final class Assistant {
             if message.doing != .thinking { steps += 1 }
             doing = message.doing
             show(.working, text)
+            // nor is it worth a word, and ten of them would drown the steps
+            if message.doing != .thinking { narrate(text) }
         case .look:
             // iOS waits for his face, and he may have put the phone down
             guard phase == .working || job != nil else { return }
@@ -1722,7 +1735,7 @@ final class Assistant {
         errand = nil
         waiting?.cancel()
         show(.landed, localized("Tamam"))
-        siri.tell(.answered(localized("Tamam")))
+        if !siri.tell(.answered(localized("Tamam"))) { Mouth.announce(localized("Tamam")) }
         guard !returnToJob() else { return }
         // "aşağı kaydır" is mostly said more than once
         hearing = Task { await listenOn(hasWorked: true, orRestFor: .seconds(1)) }
@@ -1793,7 +1806,11 @@ final class Assistant {
             }
         } else {
             show(.working, news.progress ?? (phase == .working ? status : news.request))
-            if isNew, !siri.isWaiting { Task { await mouth.say(localized("Bunu \(news.steps.count) adımda yapıyorum.")) } }
+            if isNew, !siri.isWaiting {
+                Task { await mouth.say(localized("Bunu \(news.steps.count) adımda yapıyorum.")) }
+            } else if let progress = news.progress {
+                narrate(progress)
+            }
         }
     }
 
@@ -1927,6 +1944,8 @@ final class Assistant {
     fileprivate func show(_ phase: Phase, _ text: String) {
         // whatever takes the place of a question ends it
         if phase != .asking { settle(nil) }
+        // the steps say more than this one word
+        if phase == .working, self.phase != .working, !(Mouth.saysSteps && Mouth.isLoud) { Mouth.announce(phase.title) }
         // no request came of what he said, or it is over
         if phase != .listening, phase != .working { here.forget() }
         if phase == .idle { siri.tell(.stopped) }
@@ -1939,6 +1958,19 @@ final class Assistant {
         if phase != .working { doing = nil }
         let state = IslandState(phase: phase, text: Markdown.opening(text), altitude: altitude, inquiry: inquiry, outfit: Wardrobe.outfit, doing: doing)
         if let problem = island.show(state) { link.send(.note("no island: \(problem)")) }
+    }
+
+    /// Says a step that stands in the island, if he wants to hear them. The work goes on meanwhile.
+    private func narrate(_ text: String) {
+        guard Mouth.saysSteps, Mouth.isLoud, !siri.isWaiting, var next = narration.step(text, in: phase, isAnotherSaid: mouth.isSaying) else { return }
+        Task {
+            while true {
+                // it may be over before the voice has begun
+                if phase == .working { await mouth.say(next) }
+                guard let newer = narration.said(in: phase, isAnotherSaid: mouth.isSaying) else { return }
+                next = newer
+            }
+        }
     }
 
     private static var place: String {

@@ -14,6 +14,8 @@ public struct VoiceScreen: View {
         PageScreen(localized("Ses")) {
             PageGroup(nil, note: state.isLoud ? nil : localized("Kapalıyken konuşmam, sonucu yalnızca yazarım.")) {
                 SwitchRow(RowLabel(localized("Sonucu sesli söyle")), isOn: Binding { state.isLoud } set: { actions.setLoud($0) })
+                // without the voice there is nothing to say them with
+                if state.isLoud { SwitchRow(RowLabel(localized("Her adımı söyle")), isOn: Binding { state.saysSteps } set: { actions.setSaysSteps($0) }) }
             }
             PageGroup(localized("Ne zaman dinleyeyim"), note: state.listeningNote) {
                 SwitchRow(RowLabel(localized("Seslendiğinde")), isOn: Binding { state.hearsPhrase } set: { actions.setHearsPhrase($0) })
