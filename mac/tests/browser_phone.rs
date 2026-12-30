@@ -457,8 +457,39 @@ let left = 5400; const tick = () => {{ clock.replaceChildren(`Time left: ${{left
     let Some(went) = run_on("exam.html", &exam, "Do this exam.", script).await else { return };
     let answers = ["1 no", "9 yes", "2 neither", "3 yes", "12 no", "4 no", "5 yes", "11 neither", "6 no", "handed in"];
     assert!(answers.iter().all(|answer| went.receipt.contains(answer)), "{}", went.receipt);
-    // only to read it once from its top to its end; with a search for every answer it was pushed on 12 times
-    assert!(went.pushes <= 6, "{}", went.pushes);
+    // it is read where it lies and only at its end pushed on, to see whether more comes; with a search for every answer it was pushed on 12 times
+    assert_eq!(went.pushes, 1);
+}
+
+/// A list that has more for whoever comes near its end, three times. It must not be told as all there is before that, and nothing of it twice.
+#[tokio::test]
+async fn a_list_that_grows_at_its_end_is_read_to_its_last_line() {
+    const NEWS: &str = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>News</title><h1>News</h1><main></main>
+<script>
+const more = () => { const from = document.querySelectorAll("p").length + 1; document.querySelector("main").insertAdjacentHTML("beforeend", Array.from({ length: 30 }, (_, at) => `<p>Item ${from + at}. Something has happened.</p>`).join("")) };
+more(); let left = 3;
+const near = () => { if (left && innerHeight + scrollY > document.body.scrollHeight - 200) { left--; more() } };
+// at once: how soon a page hears of being scrolled depends on what else this Mac does
+for (const how of ["scrollIntoView", "scrollBy"]) { const scroll = Element.prototype[how]; Element.prototype[how] = function (...by) { scroll.apply(this, by); near() } }
+</script>"#;
+    let script: Script = |message| if message.contains("That is all there is.") { &[r#"done "Read.""#] } else { &["read down 5"] };
+    let Some(went) = run_on("news.html", NEWS, "Read all the news.", script).await else { return };
+    assert!(matches!(went.outcome, Outcome::Done(_)), "{:?}\n{}", went.outcome, went.asked.join("\n---\n"));
+    let (told, read) = (went.asked.concat(), went.asked.iter().flat_map(|message| message.split("<read>").skip(1).filter_map(|rest| rest.split("</read>").next())).collect::<String>());
+    let wrong: Vec<_> = (1..=120).map(|item| format!("Item {item}. ")).filter(|item| !told.contains(item) || read.matches(item).count() > 1).collect();
+    assert!(wrong.is_empty(), "never told, or read twice: {wrong:?}");
+}
+
+/// What nobody who thinks may see is cut out of a page that is read at once as well.
+#[tokio::test]
+async fn numbers_further_down_are_hidden_when_a_page_is_read_at_once() {
+    const ACCOUNT: &str = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Account</title><h1>Account</h1><p style="height: 1500px">Your payments</p>
+<p>Card 4539 1488 0343 6467</p><p>IBAN FI21 1234 5600 0007 85</p><label>Password <input type="password" value="hunter2-secret"></label><p>The rent is paid.</p>"#;
+    let script: Script = |message| if message.contains("The rent is paid.") { &[r#"done "Read.""#] } else { &["read down 5"] };
+    let Some(went) = run_on("account.html", ACCOUNT, "Is the rent paid?", script).await else { return };
+    let told = went.asked.join("\n");
+    assert!(told.contains("The rent is paid.") && told.contains("IBAN"), "{told}");
+    assert!(["1488 0343", "1234 5600", "hunter2"].iter().all(|secret| !told.contains(secret)), "{told}");
 }
 
 /// A book of a library that was never made for phones is laid out 980 points wide, and Safari shows it smaller. All of its text is on the screen all the same.
