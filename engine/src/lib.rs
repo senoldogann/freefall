@@ -910,8 +910,7 @@ fn begin(request: Request, listener: Listener) -> bool {
                     learn_the_way(&folder, &seal, &finished, &catalog, today);
                 }
                 learn_facts(&folder, &seal, &finished, teacher.as_ref(), today).await;
-                // a habit is known again by Turkish endings (`here::known_with`)
-                if !has_attachment && language == Language::Turkish {
+                if !has_attachment {
                     learn_habit(&folder, &seal, &finished, teacher.as_ref()).await;
                 }
             }));

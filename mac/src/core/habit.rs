@@ -372,7 +372,7 @@ fn is_search(star: &Star) -> bool {
 /// the star has to say that it is: "saying". "Tell Tom that I am late" and "write a poem about spring" are not.
 fn is_described(star: &Star, before: Option<&Word>) -> bool {
     if is_english() {
-        return !before.is_some_and(english::is_dictating) || english::is_about_a_text(&star.words);
+        return !before.is_some_and(english::is_dictating) || english::is_more_than_the_text(&star.words);
     }
     let Some(last) = star.words.last() else { return false };
     let is_object = last.plain.len() > 5 && ["imi", "umu", "ini", "unu", "imizi", "umuzu", "inizi", "unuzu"].iter().any(|ending| last.plain.ends_with(ending));
@@ -562,7 +562,9 @@ fn written(line: &str) -> Vec<String> {
 /// Whether somebody thought this text up, such as a good morning that is to be another one every day. Written from memory it would be
 /// the same one again. "Anne, yoldayım" for "anneme yolda olduğumu yaz" is his own words in another form.
 fn is_made_up(text: &str, said: &[Word], names: &[Name]) -> bool {
-    let known: Vec<String> = said.iter().flat_map(|word| fold(&word.whole.to_lowercase()).split_whitespace().map(str::to_owned).collect::<Vec<_>>()).chain(names.iter().flat_map(|name| fold(&name.means).split_whitespace().map(str::to_owned).collect::<Vec<_>>())).collect();
+    // "I'm" is written with its apostrophe and compared as the two words that leaves
+    let spoken = |word: &Word| if is_english() { fold(&word.whole.to_lowercase()).split_whitespace().map(str::to_owned).collect() } else { vec![word.plain.clone()] };
+    let known: Vec<String> = said.iter().flat_map(spoken).chain(names.iter().flat_map(|name| fold(&name.means).split_whitespace().map(str::to_owned).collect::<Vec<_>>())).collect();
     let is_his = |word: &&str| known.iter().any(|other| other == word || word.chars().zip(other.chars()).take_while(|(a, b)| a == b).count() >= 4);
     let text = fold(text);
     let words: Vec<&str> = text.split_whitespace().collect();

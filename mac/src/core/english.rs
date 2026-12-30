@@ -36,6 +36,9 @@ const TIMES: [&str; 14] = ["today", "tonight", "tomorrow", "yesterday", "now", "
 const FURTHER: [&str; 19] = ["for", "from", "with", "in", "on", "at", "to", "about", "near", "by", "without", "like", "into", "as", "if", "when", "while", "because", "until"];
 /// After "saying", these say what to write about and are not the text itself.
 const ABOUT: [&str; 6] = ["something", "anything", "whatever", "that", "if", "whether"];
+/// By which something is sent, and after which words: "saying hi on Telegram" is not all to be written.
+const CARRIERS: [&str; 13] = ["whatsapp", "telegram", "instagram", "messenger", "signal", "imessage", "email", "mail", "sms", "messages", "snapchat", "discord", "slack"];
+const BY: [&str; 6] = ["on", "via", "in", "by", "through", "using"];
 /// Only after one of these are the words he said the words to write.
 const DICTATING: [&str; 2] = ["saying", "says"];
 /// With which something new is got.
@@ -111,9 +114,10 @@ pub(super) fn is_pointing(words: &[Word]) -> bool {
     }
 }
 
-/// Whether what stands after "saying" only tells what to write about.
-pub(super) fn is_about_a_text(words: &[Word]) -> bool {
-    words.first().is_some_and(|word| is_in(&ABOUT, word))
+/// Whether what stands after "saying" only tells what to write about, or ends with where to send it.
+pub(super) fn is_more_than_the_text(words: &[Word]) -> bool {
+    let is_sent_so = matches!(words, [.., by, carrier] if is_in(&BY, by) && is_in(&CARRIERS, carrier));
+    words.first().is_some_and(|word| is_in(&ABOUT, word)) || is_sent_so
 }
 
 /// "Download a puzzle game" and "get Spotify for the kids" say more than what something is called.
