@@ -350,6 +350,33 @@ final class Here {
         return isTold ? line : nil
     }
 
+    private struct Recount: Encodable {
+        let language = Language.now.rawValue
+        let id: String
+        let said: String
+        let told: String
+        let steps: [Trail.Recount.Step]
+        let rehearsed_model: String?
+        let thinker: OwnMind.Wire?
+    }
+
+    /// Has whoever thinks name the moments of a request that is over. Nil if nobody is asked, because a request is being done or nobody can be.
+    func recount(_ told: Trail.Recount) async -> FromMac? {
+        guard request == nil else { return nil }
+        openBook()
+        let recount = Recount(id: told.id, said: told.said, told: told.told, steps: told.steps, rehearsed_model: rehearsedModel, thinker: rehearsedModel == nil ? thinker() : nil)
+        guard let data = try? JSONEncoder().encode(recount) else { return nil }
+        let line = await withCheckedContinuation { (answer: CheckedContinuation<String?, Never>) in
+            let context = Unmanaged.passRetained(Waiting(answer))
+            // otherwise nobody is ever told
+            if !freefall_here_recount(String(decoding: data, as: UTF8.self), once, context.toOpaque()) { context.takeRetainedValue().answer.resume(returning: nil) }
+        }
+        return line.flatMap { try? JSONDecoder().decode(FromMac.self, from: Data($0.utf8)) }
+    }
+
+    /// He speaks, or asks for something else, and that goes first.
+    func stopRecount() { freefall_here_recount_stop() }
+
     /// What the owner or this app has to say to the request that is being done.
     func hear(_ message: ToMac) {
         if case .stop = message, !hasBegun { return request = nil }
@@ -388,6 +415,18 @@ final class Here {
     }
 
     private func answer(_ number: Int, with reply: String) -> Bool { freefall_here_hear(#"{"type":"bridge_result","id":\#(number),"reply":\#(reply)}"#) }
+}
+
+/// Is answered once, from a thread of the engine.
+private final class Waiting: Sendable {
+    let answer: CheckedContinuation<String?, Never>
+    init(_ answer: CheckedContinuation<String?, Never>) { self.answer = answer }
+}
+
+/// Belongs to no actor, like `tell`.
+private nonisolated func once(_ line: UnsafePointer<CChar>?, _ context: UnsafeMutableRawPointer?) {
+    guard let context else { return }
+    Unmanaged<Waiting>.fromOpaque(context).takeRetainedValue().answer.resume(returning: line.map { String(cString: $0) })
 }
 
 /// Lines come from a thread of the engine, one after the other.
