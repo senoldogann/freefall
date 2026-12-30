@@ -434,8 +434,8 @@ button Adreslere Dön -> back
 # sp_zaman
 back Teslimat Adresi
 title Teslimat Zamanı
-[!sp_buaksam] button Bu akşam 19:00 - 21:00 -> +sp_buaksam; -sp_yarinsabah; -sp_yarinaksam
-[sp_buaksam] *button Bu akşam 19:00 - 21:00 -> +sp_buaksam; -sp_yarinsabah; -sp_yarinaksam
+[!sp_buaksam] button Bu akşam, gece yarısına kadar -> +sp_buaksam; -sp_yarinsabah; -sp_yarinaksam
+[sp_buaksam] *button Bu akşam, gece yarısına kadar -> +sp_buaksam; -sp_yarinsabah; -sp_yarinaksam
 [!sp_yarinsabah] button Yarın sabah 09:00 - 11:00 -> +sp_yarinsabah; -sp_buaksam; -sp_yarinaksam
 [sp_yarinsabah] *button Yarın sabah 09:00 - 11:00 -> +sp_yarinsabah; -sp_buaksam; -sp_yarinaksam
 [!sp_yarinaksam] button Yarın akşam 19:00 - 21:00 -> +sp_yarinaksam; -sp_buaksam; -sp_yarinsabah
@@ -457,7 +457,7 @@ text Ödeme yöntemi = Kapıda kart
 
 # sp_tamam
 title Siparişiniz alındı
-[sp_buaksam] text Tahmini teslimat bu akşam 19:00 - 21:00.
+[sp_buaksam] text Tahmini teslimat bu akşam, gece yarısına kadar.
 [sp_yarinsabah] text Tahmini teslimat yarın sabah 09:00 - 11:00.
 [sp_yarinaksam] text Tahmini teslimat yarın akşam 19:00 - 21:00.
 button Ana Sayfa -> sp_ana

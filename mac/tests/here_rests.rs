@@ -446,6 +446,56 @@ async fn too_early_is_asked_again_and_a_no_ends_it() {
     assert!(book.all().iter().all(|job| job.end.is_some()), "nothing stays open");
 }
 
+/// The first hour was given to somebody else, and he was asked about the next one. His yes began the part anew, the page still had the hour on it that was only
+/// chosen, and that passed for done: he heard that his appointment was moved, and it was not (2026-12-30).
+#[tokio::test(start_paused = true)]
+async fn what_the_app_took_back_was_not_done() {
+    const CLINIC: &str = "== com.apple.mobilesafari Safari
+# saat at klinik.ornek.fi
+title Yeni saat seç
+text Muayene ücreti 500 TL
+[dolu] text 13:30 az önce başkasına verildi. Lütfen başka bir saat seç.
+[!dolu] button 13:30 -> +ilk
+button 14:15 -> -ilk; +ikinci
+[ilk] button Değişikliği onayla, 13:30 -> -ilk; +dolu
+[ikinci] button Değişikliği onayla, 14:15 -> !randevu 14:15; =tamam
+# tamam
+title Randevun güncellendi
+text 14:15
+== com.apple.mobilenotes Notlar
+# notlar
+title Notlar
+button Yeni Not -> yeni
+# yeni
+title Yeni
+field Metin
+[Metin] button Bitti -> !not {Metin}; =notlar
+";
+    const PLAN: &[&str] = &[
+        "part 1 \"Randevumu öğleden sonraki ilk saate al\" in \"Safari\" gives saat sends proof \"{saat}\"",
+        "part 2 \"Randevu saatini not al: {saat}\" in \"Notlar\"",
+    ];
+    const PARTS: &[(&str, Reply)] = &[
+        ("Randevumu öğleden sonraki", Reply::Lines(&[
+            "open \"Safari\" at \"https://klinik.ornek.fi\"", "tap \"13:30\"", "tap \"Değişikliği onayla, 13:30\"", "tap \"14:15\"", "keep saat \"14:15\"",
+            "tap \"Değişikliği onayla, 14:15\"", "done \"Randevun 14:15'te.\"",
+        ])),
+        ("Randevu saatini not al", Reply::Lines(&["open \"Notlar\"", "tap \"Yeni Not\"", "type \"Metin\" \"Randevu 14:15\"", "tap \"Bitti\"", "done \"Not aldım.\""])),
+    ];
+    const WORDS: &str = "Randevumu öğleden sonraki ilk saate al ve saati not al";
+    let world = World::staged(phone::scene::Scene::read(CLINIC), &[], &[], phone::Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    // whoever looks for the proof says that all is well, whatever is there
+    let scripts = Scripts::new(PLAN, PARTS, &["done \"Orada.\""]);
+    let mut book = Passing::default();
+    let (first, seen) = run_judged(&world, &wish("v1", WORDS), Mode::Smart, &scripts, &mut book, PhoneApp::default()).await;
+    assert_eq!(last_line(&first).0, "rests", "{first}, {:?}", scripts.asks());
+    let (second, seen) = answered(&world, "v1", WORDS, &seen, true, &scripts, &mut book).await;
+    assert_eq!((last_line(&second).0, world.count("randevu 14:15")), ("rests", 0), "{second}, {:?}", scripts.asks());
+    assert!(seen.job_cards.last().is_some_and(|card| card.content.contains("14:15")), "{:?}", seen.job_cards);
+    let (last, _) = answered(&world, "v1", WORDS, &seen, true, &scripts, &mut book).await;
+    assert_eq!((last_line(&last).0, world.count("randevu 14:15"), world.count("not Randevu 14:15")), ("done", 1, 1), "{last}, {:?}, {:?}", world.facts(), scripts.asks());
+}
+
 #[tokio::test(start_paused = true)]
 async fn what_nobody_called_for_is_asked_about_in_every_part() {
     let world = World::new();
