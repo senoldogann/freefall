@@ -71,7 +71,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.has_changed_something |= risk.is_some();
         let counts = risk.filter(|_| !std::mem::take(&mut self.was_harmless));
         self.record = std::mem::take(&mut self.record).after(counts);
+        self.was_for_good = risk.is_some();
         if risk.is_some() {
+            self.failed = None;
             self.written.clear();
             self.pressed_on = Some(self.now.clone());
         }
@@ -155,7 +157,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         } else if let Verdict::Ask(risk, times) = self.verdict(risk, pressed) {
             // "Öde" says itself what it does, and he sees how much. If the page does not say it, it must not say it only after his yes
             let around = pressed.filter(|_| risk == Risk::Pay).map(|pressed| Seen { stakes: stakes::around(pressed.name, pressed.object, &self.now), above: Vec::new(), missing: None, pressed, read: stakes::around });
-            self.ask_consent(risk, times + self.task.book.times(risk), control, pressed.and_then(|pressed| pressed.object), around).await?;
+            // the book has what was done in this session, too
+            self.ask_consent(risk, times.max(self.task.book.times(risk)), control, pressed.and_then(|pressed| pressed.object), around).await?;
         }
         // he may have stopped it while the control was looked for
         self.make_way()?;
@@ -221,9 +224,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if self.task.book.doubt().is_some() {
             return;
         }
-        let (page, app, goal, times) = (self.heading(button), self.place(), self.task.book.goal(), times + self.task.book.times(risk));
+        let (page, app, goal, times) = (self.heading(button), self.place(), self.task.book.goal(), times.max(self.task.book.times(risk)).saturating_sub(usize::from(self.failed.is_some())));
         let written = [self.written.as_slice(), &[text.to_owned()]].concat();
-        let question = Question { risk, times, owner: self.task.words, people: &self.people, part: &goal, app: &app, page: &page, control: &control, written: &written, trail: &self.trail, page_says: None, is_his: false };
+        let question = Question { risk, times, owner: self.task.words, people: &self.people, part: &goal, app: &app, page: &page, control: &control, written: &written, trail: &self.trail, page_says: None, is_his: false, failed: self.failed.as_deref() };
         self.task.consent.ask_early(&question).await;
     }
 
@@ -234,12 +237,14 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             self.denials += 1;
             return if self.denials < MOST_DENIALS { refuse(unkept(risk, control)) } else { Err(Stop::Ended(Box::new(Outcome::Failed(LEFT_TO_HIM.into())))) };
         }
+        // what the app itself says has failed was not done, and "send again" is no second message. Only the last one: a page may say so every time
+        let times = times.saturating_sub(usize::from(self.failed.is_some()));
         let (page, app) = (self.heading(button), self.place());
         let goal = self.task.book.goal();
         let page_says = seen.as_ref().map(Seen::text).filter(|text| !text.is_empty());
         let whose = seen.as_ref().map_or(Whose::Judged, Seen::whose);
         let is_his = whose == Whose::His;
-        let question = Question { risk, times, owner: self.task.words, people: &self.people, part: &goal, app: &app, page: &page, control, written: &self.written, trail: &self.trail, page_says: page_says.as_deref(), is_his };
+        let question = Question { risk, times, owner: self.task.words, people: &self.people, part: &goal, app: &app, page: &page, control, written: &self.written, trail: &self.trail, page_says: page_says.as_deref(), is_his, failed: self.failed.as_deref() };
         // he may have gone on by himself while the line was gone, so nothing is done for good without his yes, and with it once more
         let is_new_ground = self.task.book.is_after_break() && !risk.may_be_repeated() && risk != Risk::Security;
         let step = match is_new_ground || whose == Whose::HisUnlessHarmless {

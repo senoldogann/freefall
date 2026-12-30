@@ -164,4 +164,5 @@ print "\nOn the iPhone:"
 print "  Open Freefall."
 print "  Allow this Mac with your face."
 print "  Allow the microphone."
-print "  Tap the dial and say “what time is it” (in Turkish: “saat kaç”)."
+# the time would be told by the phone itself, and show nothing of the way to the Mac
+print "  Tap the dial and say “open the Calculator” (in Turkish: “Hesap Makinesi'ni aç”). When it opens, everything works together."
