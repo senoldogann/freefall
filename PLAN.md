@@ -19,8 +19,11 @@ What was proved, part by part, is in [docs/proofs.md](docs/proofs.md); a letter 
 
 ## Now
 
-One after the other, from the top (`AGENTS.md`, the rule for every message). What is finished leaves this list, and its proof goes to `docs/proofs.md`. Two words of
-the owner's stand over all of it: the computer goes (2026-12-28), and no overengineering, but finish (2026-12-29).
+Two lanes since 2026-12-30, at the owner's word. What needs the phone is done one after the other, from the top (`AGENTS.md`, the rule for every message). What does not is
+written by agents in the cloud meanwhile (`AGENTS.md`, "Where the work is done"). What is finished leaves this list, and its proof goes to `docs/proofs.md`. Two words of the
+owner's stand over all of it: the computer goes (2026-12-28), and no overengineering, but finish (2026-12-29).
+
+**On the phone**
 
 1. **It can be shown.** A README for whoever comes from outside, one setting for whoever signs it with an account of his own, English to the end. Done when somebody else has
    followed the steps on his own phone.
@@ -37,16 +40,28 @@ the owner's stand over all of it: the computer goes (2026-12-28), and no overeng
 7. **Named, and not measured yet.** A yes that is given while the line is broken; a message that waits for a yes over mobile data; a sign-in with pauses, done by the owner's hand; ten names in his own
    voice (S12).
 
+**In the cloud**: the owner's wishes of 2026-12-30, in this order. Whenever the phone is free, lines 2 and 3 come before all of them.
+
+8. **Set up with one command, and without a paid account.** `tools/setup.sh` finds the phone and the team by itself. A free account gets the app without the tunnel, for use at home with the
+   Mac. Done when somebody has set it up with a free account.
+9. **English as fast as Turkish.** The phone understands plain English by itself, as `ios/Reflex` does it in Turkish, and what was done once is done again without a model. Proof: 180 sentences
+   of others, none taken for something else, and "what time is it" answered as fast as "saat kaç".
+10. **Measured so that others believe it.** 50 tasks, the same ones for Freefall, for Siri and for one other agent, with how many were right, how long and at what cost. `SECURITY.md` and an open
+    invitation to examine it from outside. Then the steps of a request as a timeline that can be shown to others; its design as pictures first.
+11. **Together with Siri.** "Siri, tell Freefall …", and the actions that an app offers (App Intents) before its screen, as far as iOS lets another app ask for them.
+12. **For whoever cannot see or move well,** and "when I come home …" beside "every morning at eight …".
+13. **Open to other agents.** An MCP server on the Mac, so that Claude Code, Cursor or Dot can hand something to the phone, under the same questions to the owner; a format in which others write
+    what they know about an app.
+
 ## Later
 
-8. **Without any computer for others, too.** A build through TestFlight: it is the only way that has been seen to work for an app of this kind, and everything is told to the review
+14. **Without any computer for others, too.** A build through TestFlight: it is the only way that has been seen to work for an app of this kind, and everything is told to the review
    (`research_notes/2026-12-27-without-a-computer.md`). A phone that never saw a Mac.
-9. **English without a model** for the most common requests, as `ios/Reflex` does it in Turkish.
-10. **The Dynamic Island that stays open**, in the design the owner chooses (L5).
-11. **"Hey ajan, saat kaç" in one breath.** iOS keeps what is said right after the phrase to itself, so this needs a microphone of our own that is always open. Tried only with its cost for
+15. **The Dynamic Island that stays open**, in the design the owner chooses (L5).
+16. **"Hey ajan, saat kaç" in one breath.** iOS keeps what is said right after the phrase to itself, so this needs a microphone of our own that is always open. Tried only with its cost for
     the battery measured (`research_notes/2026-12-26-update-and-wake.md`).
-12. **For others:** a setup without help, the phones on which it is proved, by name, a look from outside at its safety, a name of its own, and who pays for the thinking.
-13. **An agent that can watch a video:** some pictures of it and what is said in it, both made on the phone.
+17. **For others:** the phones on which it is proved, by name, a name of its own, and who pays for the thinking.
+18. **An agent that can watch a video:** some pictures of it and what is said in it, both made on the phone.
 
 ## Decided, so that nobody asks again
 
@@ -54,6 +69,8 @@ the owner's stand over all of it: the computer goes (2026-12-28), and no overeng
 - The Claude app is not asked through its intent "Ask Claude": its terms forbid that to an app (`research_notes/2026-12-28-who-thinks-on-the-phone.md`).
 - The passcode is not kept on the phone, and the agent has no door to the keypad of a locked phone, until the owner says so.
 - Nothing is drawn on the screen where something is pressed (#259).
+- No model on the phone itself for now: the one that was tried, with 4 billion parameters, did 1 of 32 tasks and said "done" to 30 others (`research_notes/2026-12-29-other-models.md`). Looked at
+  again when a better one is there.
 - Asking a model for several presses at once was measured three times and dropped: as many thoughts, twice as many refused lines.
 
 ## How to work with this file
