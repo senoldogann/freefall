@@ -1,6 +1,7 @@
 import AVFoundation
 import Looks
 import Reflex
+import SwiftUI
 import Synchronization
 
 /// Says the result out loud and, between hearing and answering, keeps the app awake with silence.
@@ -23,6 +24,22 @@ final class Mouth: NSObject, AVSpeechSynthesizerDelegate {
     nonisolated private let waiting = SystemSpeechWait()
 
     static let isLoudKey = "isLoud"
+    static var isLoud: Bool { UserDefaults.standard.object(forKey: isLoudKey) as? Bool ?? true }
+
+    static let saysStepsKey = "saysSteps"
+    /// Whoever has VoiceOver on hears the steps without having asked for it.
+    static var saysSteps: Bool { UserDefaults.standard.object(forKey: saysStepsKey) as? Bool ?? UIAccessibility.isVoiceOverRunning }
+
+    var isSaying: Bool { speaking != nil }
+
+    /// For VoiceOver, where nothing of ours says it. Two voices at once nobody understands.
+    static func announce(_ text: String) { AccessibilityNotification.Announcement(text).post() }
+
+    /// The microphone is open and takes what a loudspeaker says for the owner's words. Only what goes into an ear may be said then.
+    static func announceWhileListening(_ text: String) {
+        let ears: [AVAudioSession.Port] = [.headphones, .bluetoothHFP, .bluetoothLE]
+        if AVAudioSession.sharedInstance().currentRoute.outputs.allSatisfy({ ears.contains($0.portType) }) { announce(text) }
+    }
 
     override init() {
         super.init()
@@ -77,7 +94,7 @@ final class Mouth: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     func say(_ text: String) async {
-        guard UserDefaults.standard.object(forKey: Self.isLoudKey) as? Bool ?? true else { return }
+        guard Self.isLoud else { return Self.announce(text) }
         await say(text, as: Voice.chosen)
     }
 
@@ -89,6 +106,7 @@ final class Mouth: NSObject, AVSpeechSynthesizerDelegate {
         }
         speaking = task
         await task.value
+        if speaking == task { speaking = nil }
     }
 
     func hush() {

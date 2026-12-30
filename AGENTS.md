@@ -65,6 +65,8 @@ passed on the phone.
   `said("Türkçe", "English")`. `cd ios/Looks && swift test --filter LanguageTests` names every text without English; `swift run LooksShots english [look]` draws the screens in it.
 - The app's own tests without a phone, in a simulator that takes a quarter of the memory and is gone afterwards: `tools/test-app.sh`. Such a simulator for
   anything else: `tools/light-simulator.sh nothing <command>`, which finds it in `$SIMULATOR`; `widgets` instead of `nothing` leaves Live Activities on.
+- Apple's accessibility audit of the first page and every page of the settings, in English, at the usual and the largest text size: `tools/test-app.sh FreefallScreens`
+  (`ios/ScreenTests`), about fifteen minutes. After a change to a page, not in every pull request; `TEST_RUNNER_SCREENS=<folder>` keeps a picture of every screen.
 - Without a phone: GitHub checks every pull request by itself, the app in a simulator with its own tests (`ios/Tests`). A branch:
   `gh workflow run check.yml --ref <branch> -f part=mac|tailnet|packages|app`. It costs nothing since the repository is public.
 - Signs, fonts and app icons: `uv run tools/looks/glyphs.py`, `fonts.py`, `icons.py`. Never edit by hand what they write.

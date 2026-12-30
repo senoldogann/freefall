@@ -9,7 +9,8 @@ struct FreefallApp: App {
     /// Light or dark whatever the phone is, only from a rehearsal.
     @State private var rehearsedColors: ColorScheme?
     #if DEBUG
-    @State private var rehearsedPage = ""
+    /// Also from a launch argument, `-page page:setup`, for the audit of the screens.
+    @State private var rehearsedPage = UserDefaults.standard.string(forKey: "page") ?? ""
     #endif
 
     init() { Assistant.shared.wake() }
@@ -18,6 +19,8 @@ struct FreefallApp: App {
         WindowGroup {
             HomeView(assistant: .shared, sheet: $sheet)
                 #if DEBUG
+                // what lies under a rehearsed page is not to be read
+                .accessibilityHidden(rehearsedPage.hasPrefix("page:"))
                 .overlay {
                     switch rehearsedPage {
                     case "page:voice": NavigationStack { VoicePage(assistant: .shared) }
@@ -29,6 +32,8 @@ struct FreefallApp: App {
                     case let page where page.hasPrefix("page:brain:"):
                         if let provider = Provider(rawValue: page.replacing("page:brain:", with: "")) { NavigationStack { ProviderPage(provider: provider, brains: Assistant.shared.brains) }.id(provider) }
                     case "page:setup": NavigationStack { SetupPage(ownWay: Assistant.shared.ownWay, mind: Assistant.shared.mind) }
+                    case "page:pairing": NavigationStack { PairingPage(ownWay: Assistant.shared.ownWay) }
+                    case "page:ownKey": NavigationStack { OwnKeyPage(mind: Assistant.shared.mind) }
                     case "page:vault": NavigationStack { VaultPage(assistant: .shared) }
                     case "page:look": NavigationStack { AppearanceView() }
                     case "page:buttons": NavigationStack { ButtonsPage() }
@@ -41,6 +46,7 @@ struct FreefallApp: App {
                 .task {
                     #if DEBUG
                     Assistant.shared.onRehearsal = open
+                    if rehearsedPage == "question" { Assistant.shared.rehearseInquiry() }
                     #endif
                     await Assistant.shared.prepare()
                 }
