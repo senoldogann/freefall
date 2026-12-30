@@ -273,10 +273,10 @@ struct EnglishTime {
             if let part = Self.parts[word(end, words)] { return Piece(day: date, part: part, length: end + 1 - start) }
             return Piece(day: date, length: end - start)
         }
-        if word(at, words) == "the", word(at + 1, words) == "day", word(at + 2, words) == "after", word(at + 3, words) == "tomorrow" { return with(after(2), at + 4) }
+        if word(at, words) == "the", word(at + 1, words) == "day", word(at + 2, words) == "after", word(at + 3, words) == "tomorrow" { return with(after(calendar.daysToTomorrow(now) + 1), at + 4) }
         switch word(at, words) {
         case "today", "todays": return with(today(), at + 1)
-        case "tomorrow", "tomorrows": return with(after(1), at + 1)
+        case "tomorrow", "tomorrows": return with(after(calendar.daysToTomorrow(now)), at + 1)
         case "tonight", "tonights": return Piece(day: today(), part: .night, length: at + 1 - start)
         case "this":
             let next = word(at + 1, words)

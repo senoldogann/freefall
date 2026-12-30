@@ -47,11 +47,17 @@ pub fn catalog() -> Catalog {
     Catalog::new(installed_apps())
 }
 
+/// The day that is not over yet for whoever is still up: until four in the morning the one before (`prompt::clock`).
+pub fn evening() -> jiff::civil::Date {
+    let now = jiff::Zoned::now();
+    if now.hour() < 4 { now.date().yesterday().expect("a day") } else { now.date() }
+}
+
 /// "27 Aralık Pazar", so many days from now. The real Claude knows which day it is.
 fn day(from_now: i64) -> String {
     const MONTHS: [&str; 12] = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
     const DAYS: [&str; 7] = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"];
-    let day = jiff::Zoned::now().date().saturating_add(jiff::Span::new().days(from_now));
+    let day = evening().saturating_add(jiff::Span::new().days(from_now));
     format!("{} {} {}", day.day(), MONTHS[usize::from(day.month().unsigned_abs()) - 1], DAYS[usize::from(day.weekday().to_monday_zero_offset().unsigned_abs())])
 }
 
