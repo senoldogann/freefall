@@ -1,0 +1,27 @@
+name: A step of "Try it" failed
+description: Which one, and what it printed
+body:
+  - type: markdown
+    attributes:
+      value: Please take out what is yours before you send this, such as your name, the UDID of the phone and your team id. A hole in the safety belongs under Security, "Report a vulnerability", and not here.
+  - type: input
+    id: step
+    attributes:
+      label: Which step?
+      placeholder: tools/build-app.sh
+    validations:
+      required: true
+  - type: textarea
+    id: printed
+    attributes:
+      label: What did it print?
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: iPhone, iOS, macOS and Xcode
+      placeholder: iPhone 17 Pro, iOS 27.3.1, macOS 26.6.2, Xcode 27.3
+    validations:
+      required: true

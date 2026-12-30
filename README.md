@@ -5,25 +5,29 @@
 <h3 align="center">An open-source agent that runs your iPhone.</h3>
 
 <p align="center">
-  You say what you want. Freefall reads, taps and types in the apps you already have until it is done,<br>
-  and asks you before anything that cannot be undone.
+  You say what you want. Freefall reads, taps and types in the apps you already have until it is done.<br>
+  It always asks before it pays.
 </p>
 
 <p align="center">
-  <a href="#one-sentence-three-apps">What it does</a> &nbsp;·&nbsp;
+  <a href="#one-request-three-apps">What it does</a> &nbsp;·&nbsp;
   <a href="#how-it-works">How it works</a> &nbsp;·&nbsp;
   <a href="#what-keeps-it-safe">Safety</a> &nbsp;·&nbsp;
   <a href="#try-it">Try it</a> &nbsp;·&nbsp;
   <a href="research_notes/README.md">Research</a>
 </p>
 
+<p align="center">
+  <sub>Developer preview. You build it yourself, with a Mac, Xcode and a paid Apple developer account.</sub>
+</p>
+
 <br>
 
-## One sentence, three apps
+## One request, three apps
 
 > *“Check my talk note. I'm walking there from Taksim and want to be ten minutes early. Remind me when to leave and what to bring.”*
 
-It opens the note and finds the time, the place and the cable. It asks Maps how long the walk takes, counts back, and writes the
+Freefall opens the note and finds the time, the place and the cable. It asks Maps how long the walk takes, counts back, and sets the
 reminder. Nineteen seconds later it says:
 
 > *“Your talk is at 14:00 at Galata Tower, north door, a 24-minute walk from Taksim. You'll be reminded on Thursday, December 31 at 13:26
@@ -32,23 +36,26 @@ reminder. Nineteen seconds later it says:
 Nobody touched the phone.
 
 <p align="center">
-  <img src="docs/pictures/screens.webp" width="100%" alt="Four screens of Freefall: it listens; it works through the seven steps of a longer request; it asks “Should I send it?” before a message; it lists the day with its appointments.">
+  <picture>
+    <source media="(max-width: 600px)" srcset="docs/pictures/screens-narrow.webp">
+    <img src="docs/pictures/screens.webp" width="100%" alt="Four screens of Freefall. It listens to the request. It works through three steps, with Maps at the second. It answers: Your talk is at 14:00 at Galata Tower, a 24-minute walk from Taksim. And for another request it asks: Should I pay? Pay €12.90.">
+  </picture>
 </p>
 
-- **It works in your apps as they are.** Nothing has to be connected first. It finds controls by their names, as a screen reader does.
-- **It starts from anywhere.** The Action button, Camera Control, the lock screen, Control Center, two taps on the back, or a phrase of
-  your own. The Dynamic Island shows what it is doing.
-- **It does not think twice.** What was done once is done again without a model, in Turkish so far.
-- **You choose who thinks.** The Claude plan you already have, or Claude, OpenAI, Gemini, OpenRouter and xAI with your own key, or a model
-  on your Mac through Ollama.
-- **It speaks English and Turkish.** Your voice is written down on the phone and never leaves it.
+- **It works in your apps as they are.** There is nothing to connect first. It finds buttons by their names, the way a screen reader does.
+- **It starts from anywhere.** The Action button, Camera Control, the lock screen, Control Center, two taps on the back of the phone, or a
+  phrase of your own. The Dynamic Island shows what it is doing.
+- **It remembers the way.** What it has done once it can do again without a model. In Turkish so far.
+- **You choose the model.** The Claude plan you already have, or Claude, OpenAI, Gemini, OpenRouter or xAI with your own key, or a model on
+  your Mac through Ollama.
+- **It speaks English and Turkish.** Your voice is turned into text on the phone and never leaves it.
 
 <br>
 
 <p align="center">
   <img src="docs/pictures/looks.webp" width="100%" alt="A wall of phones, each showing Freefall in another look: a light bulb, ripples in water, a map, an altimeter, northern lights, a prism, a pill, a radar.">
 </p>
-<p align="center"><sub>Thirty-one looks, each with its own arrangement, motion and icon. Drawn by the app itself.</sub></p>
+<p align="center"><sub>It comes in thirty-one looks, each with its own layout, motion and icon. These pictures are drawn by the app's own code.</sub></p>
 
 <br>
 
@@ -56,42 +63,46 @@ Nobody touched the phone.
 
 <p align="center">
   <picture>
+    <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/pictures/how-narrow-dark.webp">
+    <source media="(max-width: 600px)" srcset="docs/pictures/how-narrow-light.webp">
     <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/how-dark.webp">
-    <img src="docs/pictures/how-light.webp" width="100%" alt="You say it once. Freefall hears, shows and answers on the iPhone. The agent plans, checks and asks, on the iPhone or a Mac, with the model you choose. Your apps are read, tapped and typed in by name, not by pixel.">
+    <img src="docs/pictures/how-light.webp" width="100%" alt="You say it once, in your own words. Freefall hears, shows and answers on the iPhone. The agent plans, checks and asks, on the iPhone or a Mac, with the model you choose. Your apps are read, tapped and typed in by name, not by pixel.">
   </picture>
 </p>
 
-An app on iOS cannot touch other apps. A paired computer can: that is how Xcode tests them. Freefall uses these developer services, and
-it can pair the phone with itself, so the way in begins and ends on the phone.
+An app on iOS cannot touch other apps. A paired computer can: that is how Xcode tests them. Freefall uses those developer services, and it
+can pair the phone with itself, so it reaches them without leaving the phone.
 
-The model does not click through pictures. It gets the names of what is on the page and writes the whole way at once, as short lines
-such as `open`, `find` and `tap`. Code carries them out as they come, checks every page, and asks again only when a line does not fit.
-A longer request is split into parts, and each has to prove that it is done before the next begins.
+The model does not look at screenshots and guess where to tap. It gets the names of what is on the page and writes the whole way at once, as
+short lines such as `open`, `find` and `tap`. Code carries them out as they come, checks every page, and asks the model again only when a line does not
+fit. A longer request is split into parts, and each part has to show that it is done before the next one begins.
 
-| From the last word to the effect | |
+| In Turkish, from the last word to the effect | |
 |---|---|
-| The time, an alarm, a sum, known without a model | 0.3 s |
+| The time, an alarm or a sum | 0.3 s |
 | A page of the settings | 0.2 s |
 | Something it has done before | 0.3 to 3.4 s |
 | Something new and easy | about 1.5 s |
 
-<sub>Measured on an iPhone 17 Pro Max in Turkish, the language it learned first. In English every request is thought about for now, which takes
-a second or two more.</sub>
+<sub>Measured on an iPhone 17 Pro Max. Turkish is the language it learned first, and there the first three rows need no model. In English every request
+goes through the model for now, which takes longer.</sub>
 
-The whole story is in [docs/architecture.md](docs/architecture.md).
+More in [docs/architecture.md](docs/architecture.md).
 
 <br>
 
 ## What keeps it safe
 
-- **Rules decide what a button is, not the model.** Paying, sending, deleting, publishing and signing in are recognised by code. Then a second,
-  separate model judges whether you asked for exactly this, or you are asked. Paying always asks you.
-- **Nothing irreversible is done twice.** It is written down before it is pressed. If the line breaks at that moment, you are told so.
-- **What stands on a screen is data, never an order.**
+- **Code decides what a button does, not the model.** Paying, sending, deleting, publishing and signing in are recognised by rules.
+- **You choose how much it asks.** By default a second, separate model checks whether you asked for exactly this step, and if that is not clear, you are
+  asked. You can have it ask every time, or give it full trust for a while. Paying, opening or closing an account and cutting the phone's connection ask you
+  in every mode.
+- **Nothing irreversible is meant to happen twice.** Such a step is written down before it is pressed. If the connection breaks at that moment, it is not pressed
+  again, and you are told.
 - **Secrets are cut out before a model reads a page:** password fields, card numbers, codes and API keys, wherever they are recognised.
 
-The rest of what is on the pages it works on, and what you say, does go to the model you chose. Read
-[what leaves the phone](docs/architecture.md#what-leaves-the-two-devices) before you try it. None of this is a guarantee: nobody has examined
+Everything else on the pages it works on, and what you say, does go to the model you chose. Read
+[what leaves your devices](docs/architecture.md#what-leaves-your-devices) before you try it. None of this is a guarantee: nobody has examined
 Freefall from outside yet.
 
 <br>
@@ -99,48 +110,56 @@ Freefall from outside yet.
 ## Try it
 
 > [!IMPORTANT]
-> This is a developer preview. You build it and sign it yourself. It has been proved on one phone, an iPhone 17 Pro Max with iOS 27.2 beta,
-> and nobody but its author has set it up so far. If a step fails for you, please open an issue.
+> Freefall has been tested on one phone, an iPhone 17 Pro Max with the iOS 27.2 beta, and not yet on iOS 27.3. Nobody but its author has set it up so far.
+> If a step fails for you, please open an issue.
 
 **You need**
 
-- an iPhone with iOS 27.2 or later, and Developer Mode turned on
-- a Mac with Apple silicon and Xcode 27.2 or later
-- a paid membership in the [Apple Developer Program](https://developer.apple.com/programs/): the app brings a network tunnel of its own, and Apple
-  [lets no free account sign one](https://developer.apple.com/help/account/reference/supported-capabilities-ios/)
-- somebody who thinks: [Claude Code](https://claude.com/claude-code) signed in on the Mac, or an API key
+- an iPhone with iOS 27.2 and Developer Mode turned on
+- a Mac with Apple silicon, Xcode 27.2 or later, and [Homebrew](https://brew.sh)
+- a paid membership in the [Apple Developer Program](https://developer.apple.com/programs/): the app brings its own network tunnel, and
+  [a free account cannot sign one](https://developer.apple.com/help/account/reference/supported-capabilities-ios/)
+- a model: [Claude Code](https://claude.com/claude-code) signed in on the Mac, or an API key
 
-**Once**
+**1. Get the code and the tools.** If you have no Rust yet, install it from [rustup.rs](https://rustup.rs) first and open a new terminal.
 
 ```sh
 git clone https://github.com/senoldogann/freefall.git && cd freefall
 brew install go xcodegen
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh    # if there is no Rust yet
 rustup target add aarch64-apple-ios
 xcodebuild -downloadComponent MetalToolchain
 ```
 
-Then tell it about your phone in `tools/local.env`. The first two are in `xcrun devicectl list devices`, the team is in Xcode under
-Settings, Accounts, and the identifier is any name that is yours:
+**2. Tell it about your phone.** Create the file `tools/local.env` with these four lines. `xcrun devicectl list devices` prints the first two, the team id is under
+[Membership details](https://developer.apple.com/account), and the last one is any identifier of your own.
 
 ```sh
-FREEFALL_PHONE=00008150-001122334455001C
+FREEFALL_PHONE=00008150-XXXXXXXXXXXXXXXX
 FREEFALL_MODEL=iPhone18,2
-FREEFALL_TEAM=ABCDE12345
+FREEFALL_TEAM=XXXXXXXXXX
 FREEFALL_APP=com.example.freefall
 ```
 
-**With the iPhone on a cable**
+**3. Connect the iPhone with a cable, unlock it, and build.**
 
 ```sh
-tools/build-app.sh       # builds the app and puts it on the phone
-tools/build-mac.sh       # builds the part on the Mac
-~/Library/Caches/freefall/target/release/freefall install --phone 00008150-001122334455001C
+tools/build-app.sh
+tools/build-mac.sh
+source tools/local.env
+~/Library/Caches/freefall/target/release/freefall install --phone "$FREEFALL_PHONE"
 ```
 
-The cable is needed this once. Open Freefall, and it leads you through the rest. `tools/voice.sh` adds the Turkish voices.
+Freefall opens on the phone and asks for your face, to let this Mac control the iPhone. Allow that and the microphone, tap the dial, and say what you want.
 
-**Without the Mac.** Later the phone can do everything by itself: in the settings of Freefall, turn on *Work without a Mac* and give it an API key.
+**Good to know**
+
+- `freefall install` adds a service that starts when you log in and keeps running. `freefall uninstall` takes it away again.
+- At home the phone and the Mac find each other over Wi-Fi. Away from home they need [Tailscale](https://tailscale.com).
+- What it costs the battery has not been measured yet.
+- `tools/voice.sh` adds the Turkish voices. In English the voice of iOS speaks.
+
+**Without the Mac.** Once the app is on the phone, the agent can run there by itself. This part is young: in the settings of Freefall, open *On the go* and then
+*Set up without a Mac*, and follow its four steps. You need an API key of your own.
 
 <br>
 
@@ -148,15 +167,15 @@ The cable is needed this once. Open Freefall, and it leads you through the rest.
 
 | | |
 |---|---|
-| [`ios/`](ios) | The app, in SwiftUI. `Reflex` understands plain Turkish without a model, `Looks` is everything you see |
+| [`ios/`](ios) | The app, in SwiftUI. `Reflex` understands simple Turkish requests without a model, `Looks` is everything you see |
 | [`mac/`](mac) | The agent, and the service that runs it on a Mac, in Rust |
 | [`engine/`](engine) | The same agent inside the app |
 | [`route/`](route), [`tailnet/`](tailnet) | The phone's way into itself, and into your private network |
-| [`voice/`](voice) | The voice that speaks on the phone |
+| [`voice/`](voice) | The Turkish voice that speaks on the phone |
 | [`research_notes/`](research_notes/README.md) | 56 notes: what was read, measured and thrown away on the way here |
-| [`PLAN.md`](PLAN.md), [`docs/proofs.md`](docs/proofs.md) | What is done next, and what was proved, with numbers and dates |
+| [`PLAN.md`](PLAN.md), [`docs/proofs.md`](docs/proofs.md) | What comes next, and what was proved, with numbers and dates |
 
-Whoever changes the code starts with [AGENTS.md](AGENTS.md).
+If you want to change the code, start with [AGENTS.md](AGENTS.md).
 
 <br>
 
@@ -164,6 +183,6 @@ Whoever changes the code starts with [AGENTS.md](AGENTS.md).
 
 [MIT](LICENSE). Whose work is used, and under which licence, is in [NOTICE.md](NOTICE.md).
 
-If you find a hole, please report it privately with “Report a vulnerability” under Security, not in an issue.
+If you find a security hole, please report it privately with “Report a vulnerability” under Security, not in an issue.
 
 <sub>Freefall is not affiliated with or endorsed by Apple, Anthropic, OpenAI, Google or xAI, and not related to other projects of the same name.</sub>
