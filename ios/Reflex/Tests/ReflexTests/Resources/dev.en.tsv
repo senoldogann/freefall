@@ -656,7 +656,7 @@ E0654	none	remind me to not forget the keys	-
 E0655	none	remind me to call her when she lands	-
 E0656	none	i need to set an alarm	-
 E0657	none	wake me at 7 tomorrow or 8	-
-E0658	none	set a timer for 5 minutes 10	-
+E0658	timer	set a timer for 5 minutes 10	timer 310
 E0659	none	set a timer for minus five minutes	-
 E0660	none	set an alarm for 7 tomorrow not today	-
 E0661	none	cancel the alarm i set yesterday	-
@@ -676,3 +676,242 @@ E0674	none	set an alarm for tonight	-
 E0675	none	wake me at 7 tonight tomorrow	-
 E0676	none	cancel my timer for 5 minutes	-
 E0677	none	what's my battery at tomorrow	-
+E0678	fact	yo what time is it	fact time
+E0679	fact	time please	fact time
+E0680	fact	the time please	fact time
+E0681	fact	tell me time	fact time
+E0682	fact	can check the time	fact time
+E0683	fact	uh what time is it ive lost track	fact time
+E0684	fact	what time is it at the moment	fact time
+E0685	fact	ive lost track what day is it	fact date
+E0686	fact	what's the date again	fact date
+E0687	fact	date today please	fact date
+E0688	fact	which day is it today	fact date
+E0689	fact	battery percentage	fact battery
+E0690	fact	how much battery left	fact battery
+E0691	fact	how much battery have i left	fact battery
+E0692	fact	how much charge is still left on here	fact battery
+E0693	fact	um hows the battery looking	fact battery
+E0694	fact	what percent am i on	fact battery
+E0695	fact	whats my battery at right now	fact battery
+E0696	fact	check battery would you	fact battery
+E0697	fact	how much battery is still available on this iphone	fact battery
+E0698	fact	which ios am i on	fact version
+E0699	fact	what ios version am i running	fact version
+E0700	fact	what version of ios have i got here	fact version
+E0701	fact	which ios version is this phone on	fact version
+E0702	fact	how much free storage on my phone	fact storage
+E0703	fact	how much storage is still available	fact storage
+E0704	fact	how much space have i left on this iphone	fact storage
+E0705	fact	what storage do i have left	fact storage
+E0706	fact	what volume is the phone on at the moment	fact loudness
+E0707	fact	what's the volume on right now	fact loudness
+E0708	fact	how loud is this phone	fact loudness
+E0709	alarms	what alarms do i have on here	alarms
+E0710	alarms	which alarms have i got	alarms
+E0711	alarms	uh show me all my alarms	alarms
+E0712	alarms	list all of my alarms	alarms
+E0713	timer	set a set a timer for one hour and fifteen minutes	timer 4500
+E0714	timer	pop a timer on for two and a half minutes	timer 150
+E0715	timer	stick a ten minute timer on	timer 600
+E0716	timer	uh timer two minutes thirty	timer 150
+E0717	timer	set a timer for two and a quarter hours	timer 8100
+E0718	timer	get me a timer for twenty minutes would you	timer 1200
+E0719	timer	yo put a five minute timer on	timer 300
+E0720	timer	can set timer 8 minutes	timer 480
+E0721	timer	whack a timer on for 3 minutes	timer 180
+E0722	silence	kill all the timers	silence timers
+E0723	silence	scrap my timers	silence timers
+E0724	silence	bin all of my timers	silence timers
+E0725	silence	actually get rid of those timers	silence timers
+E0726	silence	turn all timers off now	silence timers
+E0727	silence	kill the workout alarm	silence workout
+E0728	silence	scrap the school alarm	silence school
+E0729	silence	knock off that yoga alarm	silence yoga
+E0730	silence	switch this gym alarm off	silence gym
+E0731	silence	cancel that alarm	silence the only one
+E0732	silence	kill alarm	silence the only one
+E0733	silence	turn alarm off	silence the only one
+E0734	silence	yeah stop this alarm	silence the only one
+E0735	silence	kill all of my alarms	silence all
+E0736	silence	delete all the alarms the lot of them	silence all
+E0737	silence	scrap my alarms	silence all
+E0738	silence	get rid of every alarm on this iphone	silence all
+E0739	silence	turn all my alarms off again	silence all
+E0740	silence	cancel the alarms all of them	silence all
+E0741	loudness	uh turn the sound up a little	louder
+E0742	loudness	crank up the volume	louder
+E0743	loudness	bring the volume up a bit	louder
+E0744	loudness	make it a bit louder	louder
+E0745	loudness	make it quieter	less loud
+E0746	loudness	knock the volume down a touch	less loud
+E0747	loudness	put the sound down a bit	less loud
+E0748	loudness	bring the sound down would you	less loud
+E0749	loudness	turn volume up again	louder
+E0750	loudness	put the volume on 35%	loud 35
+E0751	loudness	sound to 35 per cent	loud 35
+E0752	loudness	crank the volume to max	loud 100
+E0753	loudness	kill the sound	loud 0
+E0754	alarm	alarm for 5.20 am	alarm 2026-12-25 05:20
+E0755	alarm	a 6:30 am alarm every weekday	alarm 2026-12-25 06:30 days [2, 3, 4, 5, 6]
+E0756	alarm	alarm 3 p.m. today	alarm 2026-12-24 15:00
+E0757	alarm	alarm tomorrow nine morning name medicine	alarm 2026-12-25 09:00 Medicine
+E0758	alarm	alarm named pills for 2 30	alarm 2026-12-24 14:30 Pills
+E0759	alarm	alarm for 7 tomorrow name school	alarm 2026-12-25 07:00 School
+E0760	alarm	set alarm name bins 8 tonight	alarm 2026-12-24 20:00 Bins
+E0761	alarm	add a repeating alarm for eight in the morning every monday and wednesday	alarm 2026-12-28 08:00 days [2, 4]
+E0762	alarm	uh new recurring alarm 7 am weekdays	alarm 2026-12-25 07:00 days [2, 3, 4, 5, 6]
+E0763	alarm	pop an alarm on for half six tomorrow morning	alarm 2026-12-25 06:30
+E0764	alarm	stick an alarm on for quarter to nine tonight	alarm 2026-12-24 20:45
+E0765	alarm	yo wake me up at 7 would you	alarm 2026-12-25 07:00
+E0766	alarm	can make alarm for 6 pm	alarm 2026-12-24 18:00
+E0767	alarm	set a set an alarm for 4 pm	alarm 2026-12-24 16:00
+E0768	alarm	alarm for christmas day at 9	alarm 2026-12-25 09:00
+E0769	alarm	wake me at 8 on boxing day	alarm 2026-12-26 08:00
+E0770	reminder	remind me buy bread this evening	remind Buy bread 2026-12-24 19:00
+E0771	reminder	remind me call the bank tomorrow	remind Call the bank 2026-12-25 09:00
+E0772	reminder	a reminder to water the plants	remind Water the plants
+E0773	reminder	reminder to lock the shed tonight	remind Lock the shed 2026-12-24 21:00
+E0774	reminder	i need a reminder to post the letter on monday	remind Post the letter 2026-12-28 09:00
+E0775	reminder	give me a reminder to feed the dog at 5	remind Feed the dog 2026-12-24 17:00
+E0776	reminder	uh remind me to ring the garage on boxing day	remind Ring the garage 2026-12-26 09:00
+E0777	reminder	remind me to buy crackers on christmas eve at 4 pm	remind Buy crackers 2026-12-24 16:00
+E0778	reminder	remind me to take the tree down on new year's day	remind Take the tree down 2027-01-01 09:00
+E0779	reminder	remind me remind me to sign the form tomorrow at 10	remind Sign the form 2026-12-25 10:00
+E0780	event	schedule tea with clara saturday afternoon	event Tea with clara 2026-12-26 15:00
+E0781	event	calendar entry for 3 pm today dentist	event Dentist 2026-12-24 15:00
+E0782	event	block out noon tomorrow for lunch with sam	event Lunch with sam 2026-12-25 12:00
+E0783	event	block off 2 pm on monday for revision	event Revision 2026-12-28 14:00
+E0784	event	new calendar entry tomorrow at 11 called haircut	event Haircut 2026-12-25 11:00
+E0785	event	pop dentist in my diary for tuesday at 10	event Dentist 2026-12-29 10:00
+E0786	event	stick football on my calendar saturday at 2 p.m.	event Football 2026-12-26 14:00
+E0787	event	add drinks to my calendar on halloween at 9 pm	event Drinks 2027-10-31 21:00
+E0788	event	book yoga on my calendar for sunday at 11	event Yoga 2026-12-27 11:00
+E0789	event	put swimming on my calendar tomorrow evening	event Swimming 2026-12-25 19:00
+E0790	agenda	am i free on tuesday the twenty ninth	agenda 2026-12-29
+E0791	agenda	what have we got on friday	agenda 2026-12-25
+E0792	agenda	what do we have on saturday	agenda 2026-12-26
+E0793	agenda	uh anything on my calendar today	agenda 2026-12-24
+E0794	agenda	am i free on boxing day	agenda 2026-12-26
+E0795	agenda	whats in my diary on new years eve	agenda 2026-12-31
+E0796	agenda	what have i got on christmas day	agenda 2026-12-25
+E0797	agenda	am i busy on valentines day	agenda 2027-02-14
+E0798	undo	take back last thing	undo
+E0799	undo	take back the last one	undo
+E0800	undo	undo the last thing	undo
+E0801	undo	uh undo that again	undo
+E0802	undo	reverse that	undo
+E0803	weather	do i need a brolly today	weather 2026-12-24
+E0804	weather	do i need an umbrella in leeds tomorrow	weather 2026-12-25 Leeds
+E0805	weather	do i need a raincoat on saturday	weather 2026-12-26
+E0806	weather	will i need a coat tonight	weather 2026-12-24
+E0807	weather	is it gonna snow on christmas day	weather 2026-12-25
+E0808	weather	any chance of rain tomorrow	weather 2026-12-25
+E0809	weather	any chance of snow in oslo on boxing day	weather 2026-12-26 Oslo
+E0810	weather	will there be frost tonight	weather 2026-12-24
+E0811	weather	is it going to freeze tomorrow	weather 2026-12-25
+E0812	weather	will it be sunny in penzance on sunday	weather 2026-12-27 Penzance
+E0813	weather	hows it looking outside	weather 2026-12-24
+E0814	weather	how's it looking in llanfair tomorrow	weather 2026-12-25 Llanfair
+E0815	weather	weather in kuopio friday	weather 2026-12-25 Kuopio
+E0816	weather	yo weather tomorrow	weather 2026-12-25
+E0817	near	any pharmacy near me	near pharmacy
+E0818	near	any atm around here	near ATM
+E0819	near	whats the closest chemist	near pharmacy
+E0820	near	where can i find a cash machine	near ATM
+E0821	near	where can i get petrol	near gas station
+E0822	near	is there a drugstore around here	near pharmacy
+E0823	near	any gas near me	near gas station
+E0824	near	closest petrol	near gas station
+E0825	near	is there a pizza place near me	near pizza
+E0826	near	where can i find coffee near here	near cafe
+E0827	near	nearest coffee	near cafe
+E0828	near	uh find me a pizza place nearby	near pizza
+E0829	answer	uh what's 12 times 12 again	That's 144.
+E0830	answer	what is 15 per cent of 200	That's 30.
+E0831	exchange	yo how much is 20 dollars in euros right now	20 USD EUR
+E0832	chance	uh flip a coin would you	coin
+E0833	none	kill the lights	-
+E0834	none	kill the alarm system	-
+E0835	none	kill the music	-
+E0836	none	crank up the heating	-
+E0837	none	bring up my photos	-
+E0838	none	turn the tv up a bit	-
+E0839	none	turn the heating down a little	-
+E0840	none	knock the price down a bit	-
+E0841	none	pop the kettle on	-
+E0842	none	put the timer in the kitchen	-
+E0843	none	stick the bins out	-
+E0844	none	whack the oven on	-
+E0845	none	scrap the meeting	-
+E0846	none	scrap the whole idea	-
+E0847	none	get rid of that photo	-
+E0848	none	get rid of my cold	-
+E0849	none	make it a bit warmer	-
+E0850	none	make it a bit brighter	-
+E0851	none	how much battery does emma have left	-
+E0852	none	how much battery is left in the car	-
+E0853	none	how much storage on my laptop	-
+E0854	none	how much space is left in the fridge	-
+E0855	none	how much battery does a drone need	-
+E0856	none	what volume is the tv on	-
+E0857	none	what volume is this book	-
+E0858	none	how much is the battery	-
+E0859	none	how much is a charge	-
+E0860	none	what ios version is emma running	-
+E0861	none	which ios should i get	-
+E0862	none	what time do we have dinner	-
+E0863	none	what time have we got to leave	-
+E0864	none	time to go	-
+E0865	none	time to get up please	-
+E0866	none	what a time we had	-
+E0867	none	remind me the name of that song	-
+E0868	none	remind me my password	-
+E0869	none	remind me again what she said	-
+E0870	none	remind me about the bins	-
+E0871	none	remind me when the match is	-
+E0872	none	remind me why i came here	-
+E0873	none	remind me buy bread and milk	-
+E0874	none	remind me call her	-
+E0875	none	remind me to do that again	-
+E0876	none	a reminder of home	-
+E0877	none	schedule a text to mum at 5	-
+E0878	none	schedule an email to the boss for monday at 9	-
+E0879	none	schedule a message with emma tomorrow at 10	-
+E0880	none	book a taxi on saturday at 3	-
+E0881	none	book a table with sam at 7 pm	-
+E0882	none	block the sender tomorrow at noon	-
+E0883	none	block out the noise	-
+E0884	none	calendar entry for emma at 3 pm today	-
+E0885	none	pop it in my diary for saturday at 3	-
+E0886	none	any chance of snow boots near me	-
+E0887	none	any chance of a lift tomorrow	-
+E0888	none	any jobs near me	-
+E0889	none	any news around here	-
+E0890	none	where can i find my keys	-
+E0891	none	where can i get a visa	-
+E0892	none	where can i find a cheap pharmacy	-
+E0893	none	is there a dentist around here	-
+E0894	none	is there a bank holiday	-
+E0895	none	where can i get coffee beans online	-
+E0896	none	do i need a visa for oslo	-
+E0897	none	do i need a ticket tomorrow	-
+E0898	none	do i need a coat of paint	-
+E0899	none	how's it looking	-
+E0900	none	how's it looking with the builders	-
+E0901	none	will it be ready tomorrow	-
+E0902	none	is it going to work on sunday	-
+E0903	none	what do we have in the fridge	-
+E0904	none	what have we got for dinner tonight	-
+E0905	none	take back the parcel tomorrow	-
+E0906	none	reverse the car	-
+E0907	none	cancel that	-
+E0908	none	scrap that	-
+E0909	none	stop the timer now	-
+E0910	none	kill the timer	-
+E0911	none	set a timer for two minutes thirty emma	-
+E0912	none	set a repeating alarm for 8	-
+E0913	none	alarm for tomorrow	-
+E0914	none	alarm named pills	-
+E0915	none	christmas is coming	-
+E0916	none	add christmas dinner to my calendar	-
