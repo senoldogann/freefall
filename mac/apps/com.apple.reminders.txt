@@ -1,0 +1,4 @@
+Reminders
+Bundled with iOS 27; Apple's iPhone User Guide, read on 2026-12-30, not tried on a phone.
+"Today" has overdue reminders, too, not only those of today.
+Completing a reminder completes its subtasks as well.

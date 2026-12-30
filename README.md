@@ -188,13 +188,15 @@ then *Set up without a Mac*, and follow its four steps. You need an API key of y
 |---|---|
 | [`ios/`](ios) | The app, in SwiftUI. `Reflex` understands simple Turkish and English requests without a model, `Looks` is everything you see |
 | [`mac/`](mac) | The agent, and the service that runs it on a Mac, in Rust |
+| [`mac/apps/`](mac/apps) | What others know about an app, one small text file each |
 | [`engine/`](engine) | The same agent inside the app |
 | [`route/`](route), [`tailnet/`](tailnet) | The phone's way into itself, and into your private network |
 | [`voice/`](voice) | The Turkish voice that speaks on the phone |
 | [`research_notes/`](research_notes/README.md) | 56 notes: what was read, measured and thrown away on the way here |
 | [`PLAN.md`](PLAN.md), [`docs/proofs.md`](docs/proofs.md) | What comes next, and what was proved, with numbers and dates |
 
-If you want to change the code, start with [AGENTS.md](AGENTS.md).
+If you want to change the code, start with [AGENTS.md](AGENTS.md). **You don't have to know Rust or Swift to help:** if you use an app every day and know something about it that nobody sees at a glance, write it into
+[a file of twelve lines at most](mac/apps/README.md).
 
 <br>
 

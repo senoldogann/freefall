@@ -516,7 +516,7 @@ pub fn maps(request: &str, catalog: &Catalog, atlas: &Atlas, told: &Told, screen
     let app = named.map_or(screen.bundle_id.as_str(), |app| &app.bundle_id);
     let Some(name) = catalog.name(app) else { return (String::new(), told.clone()) };
     let is_found_at_once = named.is_some() && links::search(app, request).is_some() && atlas::is_seeking(request, name);
-    if is_found_at_once { (String::new(), told.clone()) } else { atlas::tell(atlas, &[(app, name)], told) }
+    if is_found_at_once { (String::new(), told.clone()) } else if named.is_some() { atlas::tell_named(atlas, app, name, told) } else { atlas::tell(atlas, &[(app, name)], told) }
 }
 
 /// What the model is told first. Without a screen nobody can enter the phone, and then its apps do not matter either.
