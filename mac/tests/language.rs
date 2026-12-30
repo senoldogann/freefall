@@ -44,7 +44,7 @@ fn a_turkish_phone_tells_the_model_what_it_always_told() {
     let sum = |text: &str| Sha256::digest(text.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect::<String>();
     let told = told(&catalog());
     assert!(told.contains("Phone language: Turkish"));
-    assert_eq!(sum(&told), "87148cc8954f58cca9eb918a8bc344f321723b3bd40489fa2a244472e9056030");
+    assert_eq!(sum(&told), "c112cdf4e3a835c36d2be7364c9130b3ec9b0f53368b27c4c7b92d59e961c6e1");
     assert_eq!(sum(&Language::Turkish.within(|| self::told(&catalog()))), sum(&told));
 }
 

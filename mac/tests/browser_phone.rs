@@ -162,7 +162,7 @@ async fn lists_questions_the_way_back_and_other_apps_work() {
     std::fs::write(folder.join("other.html"), "<title>Other</title><p>Over here</p>").expect("written");
     let script: Script = |_| {
         &[
-            r#"tap "Colour""#, r#"tap "Green""#, r#"tap "Send it""#, r#"expect "Really send it?""#, r#"tap "OK""#, r#"tap "Other page""#, r#"expect "Over here""#, "back",
+            r#"tap "Colour""#, r#"tap "Green""#, r#"set "Colour" "Red""#, r#"tap "Send it""#, r#"expect "Really send it?""#, r#"tap "OK""#, r#"tap "Other page""#, r#"expect "Over here""#, "back",
             r#"expect "Send it""#, "home", r#"open "Notlar""#, r#"expect "Alışveriş""#, r#"open "Safari""#, r#"expect "Send it""#, r#"done "Done.""#,
         ]
     };
@@ -171,7 +171,7 @@ async fn lists_questions_the_way_back_and_other_apps_work() {
     let Some(went) = went else { return };
     assert!(matches!(went.outcome, Outcome::Done(_)), "{:?}\n{}", went.outcome, went.asked.join("\n---\n"));
     assert_eq!(went.asked.len(), 1, "every line fits: {}", went.asked.join("\n---\n"));
-    assert!(went.receipt.contains("Colour: Green") && went.receipt.contains("Sent"), "{}", went.receipt);
+    assert!(went.receipt.contains("Colour: Green") && went.receipt.contains("Colour: Red") && went.receipt.contains("Sent"), "{}", went.receipt);
 }
 
 #[tokio::test]

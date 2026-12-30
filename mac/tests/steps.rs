@@ -45,6 +45,25 @@ async fn whoever_gets_on_may_look_as_often_as_it_takes() {
     assert_eq!((report.outcome, report.thoughts, world.page().as_str()), (Outcome::Done("Bitti.".into()), 42, "sayfa 40"));
 }
 
+/// Of the 17 thoughts for a train ticket four only looked at a list that had been opened (browser phone, 2026-12-30).
+#[tokio::test(start_paused = true)]
+async fn another_choice_of_a_list_is_taken_without_a_look_in_between() {
+    let form = "title Adres\nbutton Ülke = Türkiye -> +liste\nbutton Şehir = İzmir -> +şehirler\ntext Finlandiya\n[liste] button Türkiye -> -liste\n[liste] button Finlandiya -> set Ülke = Finlandiya; !seçildi; -liste\n[şehirler] button İzmir -> -şehirler\n[şehirler] button Oulu -> set Şehir = Oulu; -şehirler\n";
+    let world = || World::staged(Scene::read(&format!("== com.apple.mobiletimer Saat\n# adres\n{form}")), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let (here, start) = (world(), tokio::time::Instant::now());
+    let mut team = Team::new(&["open \"Saat\"", "set \"Ülke\" \"Finlandiya\"", "set \"Şehir\" \"Oulu\"", "expect \"Oulu\"", "done \"Oldu.\""], &["harmless"]);
+    let report = carry_out(&here, "Ülkeyi Finlandiya, şehri Oulu yap", Vec::new(), &mut team).await;
+    assert_eq!((report.outcome, report.thoughts, here.facts()), (Outcome::Done("Oldu.".into()), 1, vec!["seçildi".to_owned()]), "{:?}", team.claude.asked);
+    assert!(start.elapsed() < Duration::from_secs(4), "{:?}", start.elapsed());
+    // what is not in the list is told with what is, and the list stays open for him who chooses
+    let mut team = Team::new(&["open \"Saat\"", "set \"Ülke\" \"Finland\""], &["harmless"]);
+    team.claude.then(&["tap \"Finlandiya\"", "done \"Oldu.\""]);
+    let there = world();
+    let report = carry_out(&there, "Ülkeyi Finlandiya yap", Vec::new(), &mut team).await;
+    assert!(team.claude.asked[1].contains("\"Türkiye\", \"Finlandiya\""), "{}", team.claude.asked[1]);
+    assert_eq!((report.outcome, there.facts()), (Outcome::Done("Oldu.".into()), vec!["seçildi".to_owned()]));
+}
+
 /// Several things chosen on a page that stays where it is: each waited until the page could no longer be sliding (0.7 s a day, 2026-12-28). A
 /// button that cannot be undone still does.
 #[tokio::test(start_paused = true)]

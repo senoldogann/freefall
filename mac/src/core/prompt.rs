@@ -57,6 +57,7 @@ fn in_english(text: &str) -> String {
 /// Every place where a text for a model speaks Turkish, and what stands there on an English phone. What holds another one comes before it.
 const EXAMPLES: &[(&str, &str)] = &[
     // the frame. What is remembered of him may be in the other language, and a model that is only told of "his" goes by that
+    (r#"set "Ülke" "Finlandiya""#, r#"set "Country" "Finland""#),
     ("a complete request in the owner's language", "a complete request in English"),
     ("the answer itself, short, in the owner's language", "the answer itself, short, in English"),
     ("a few words in the owner's language", "a few words in English"),
@@ -131,7 +132,7 @@ find "App" "words"          go straight to what an app finds for these words; th
 tap N   or   tap "Name"     press item N of the list, or something you expect to find by its name
 hold N                      press and hold
 type N "text"               replace the text of a field; also type "Name" "text"
-set N "value"               bring a switch (1 or 0), wheel, slider or stepper to a value
+set N "value"               bring a switch (1 or 0), wheel, slider or stepper to a value; and where a button shows what is chosen from a list, choose something else in it without opening it first: set "Ülke" "Finlandiya"
 enter                       press the keyboard's Return, Search or Send key
 scroll down                 also: scroll up, scroll top, back, home, wait
 read down 5                 show me all of up to 5 more screens at once; also: read up 5
