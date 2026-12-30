@@ -115,6 +115,9 @@ func endsAsItSounds(number: Int, ending: String) {
     let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 23, minute: 40))!
     let names = [0, 1, 2, 6, 7].map { turkish.day(calendar.date(byAdding: .day, value: $0, to: now)!, now: now) }
     #expect(names == ["bugün", "yarın", "cumartesi günü", "çarşamba günü", "31 Aralık perşembe"])
+    // whoever is still up after midnight takes "yarın" for the day that has begun, so the next one has its name
+    let night = calendar.date(bySettingHour: 0, minute: 50, second: 0, of: now)!
+    #expect([0, 1, 2].map { turkish.day(calendar.date(byAdding: .day, value: $0, to: night)!, now: night) } == ["bugün", "cuma günü", "cumartesi günü"])
     #expect(turkish.days([2, 3, 4, 5, 6]) == "hafta içi her gün")
     #expect(turkish.days([1, 3, 6]) == "salı, cuma ve pazar günleri")
     #expect(Turkish.duration(4_800) == "1 saat 20 dakika")

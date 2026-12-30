@@ -19,8 +19,8 @@ struct Days {
         let distance = calendar.dateComponents([.day], from: calendar.startOfDay(for: .now), to: calendar.startOfDay(for: date)).day ?? 0
         return switch distance {
         case 0: "today"
-        case 1: "tomorrow"
-        case 2...6: "on \(date.formatted(style.weekday(.wide)))"
+        case 1 where calendar.daysToTomorrow(.now) == 1: "tomorrow"
+        case 1...6: "on \(date.formatted(style.weekday(.wide)))"
         default: "on \(date.formatted(style.weekday(.wide).month(.wide).day()))"
         }
     }
