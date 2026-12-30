@@ -4,10 +4,11 @@ use tokio::net::TcpStream;
 use tracing::{info, warn};
 
 use super::farewell::Joining;
-use super::{APP, BROKE_OFF, ServeError, Service};
+use super::{BROKE_OFF, ServeError, Service};
 use crate::agent::{AgentError, Outcome, Report};
 use crate::bell::Place;
 use crate::companion::{self, Companion, Missing, PlanLine, ToApp};
+use crate::core::guard::OWN;
 use crate::core::schedule::{self, Plan};
 use crate::language::{Both, both};
 use crate::phone::{Phone, PhoneError};
@@ -34,7 +35,7 @@ impl Service {
             Err(Missing::Unpaired) => {
                 info!("introducing this Mac to the app");
                 self.is_paired = true;
-                phone.open(APP, Some(&companion::pairing_link(self.pairing.key()))).await?;
+                phone.open(OWN, Some(&companion::pairing_link(self.pairing.key()))).await?;
             }
             Err(Missing::Stranger) => warn!("something on the phone answers in the app's place"),
             // These have their own diagnostic from the floor check.

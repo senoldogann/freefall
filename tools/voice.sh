@@ -19,5 +19,5 @@ for file in ema.pt decoder.pt; do [ -s $published/$file ] || curl -fL --progress
 echo "95aec03dafbe0e1d69bca774ab597c779464729a14bc99bfcb52480090c7dfe6  $published/ema.pt
 9595819b173f411340f63d11332695121a97f8bf1f6d8b6fef0b21cf99c7ad67  $published/decoder.pt" | shasum -a 256 -c --quiet || exit 1
 python3 -I $ROOT/tools/unpack-ema.py $published $pack/ema.safetensors || exit 1
-xcrun devicectl device copy to --device $FREEFALL_PHONE --domain-type appDataContainer --domain-identifier dev.freefall.app \
+xcrun devicectl device copy to --device $FREEFALL_PHONE --domain-type appDataContainer --domain-identifier $FREEFALL_APP \
   --source $pack --destination "Library/Application Support/Voice" 2>&1 | grep -iE 'error|failed|copied|bytes' | cut -c1-200

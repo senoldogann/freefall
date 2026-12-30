@@ -10,7 +10,7 @@ CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 CARGO_PROFI
   build_route aarch64-apple-ios-sim || exit 1
 build_tailnet iphonesimulator || exit 1
 cd $ROOT/ios && xcodegen generate --quiet || exit 1
-what=(-project Freefall.xcodeproj -scheme Freefall -only-testing:FreefallTests -derivedDataPath $CACHE/sim-dd CODE_SIGNING_ALLOWED=NO)
+what=(-project Freefall.xcodeproj -scheme Freefall -only-testing:FreefallTests -derivedDataPath $CACHE/sim-dd CODE_SIGNING_ALLOWED=NO FREEFALL_APP=$FREEFALL_APP)
 xcodebuild build-for-testing $what -destination "generic/platform=iOS Simulator" ONLY_ACTIVE_ARCH=YES ARCHS=arm64 COMPILER_INDEX_STORE_ENABLE=NO \
   ASSETCATALOG_COMPILER_OPTIMIZATION=time EXCLUDED_SOURCE_FILE_NAMES='Icon-*.icon' > $log 2>&1 ||
   { grep -E "error:" $log | sort -u | head -20; exit 1; }

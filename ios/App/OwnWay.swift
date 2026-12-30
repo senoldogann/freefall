@@ -128,7 +128,7 @@ final class OwnWay {
     func turnOn() async throws {
         let manager = try await NETunnelProviderManager.loadAllFromPreferences().first ?? NETunnelProviderManager()
         let way = NETunnelProviderProtocol()
-        way.providerBundleIdentifier = RouteWire.bundle
+        way.providerBundleIdentifier = Bundle.main.bundleIdentifier.map { "\($0).route" }
         way.serverAddress = localized("Bu iPhone")
         way.disconnectOnSleep = false
         manager.protocolConfiguration = way

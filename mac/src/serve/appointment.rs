@@ -5,10 +5,11 @@ use std::time::{Duration, Instant};
 use tracing::info;
 
 use super::work::Wish;
-use super::{APP, ServeError, Service, now, shift};
+use super::{ServeError, Service, now, shift};
 use crate::afar::Reach;
 use crate::companion::{Companion, ToApp};
 use crate::core::catalog::Catalog;
+use crate::core::guard::OWN;
 use crate::core::schedule::{self, Plan, Said};
 use crate::jobs;
 use crate::language::{Both, both};
@@ -100,7 +101,7 @@ impl Service {
         }
         // the owner hears of it from the app, which has to be in front to speak; a locked phone shows it to nobody
         if !phone.is_locked().await? {
-            phone.open(APP, None).await?;
+            phone.open(OWN, None).await?;
             let start = Instant::now();
             while app.is_none() && start.elapsed() < TIME_TO_APPEAR {
                 tokio::time::sleep(GLANCE).await;

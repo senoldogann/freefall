@@ -1,5 +1,5 @@
-"""usage: update-page.py <folder> <address> <link to the Mac> <version>: writes the page from which an iPhone installs the
-Freefall-<version>.ipa in the folder, and serves it.
+"""usage: update-page.py <folder> <address> <link to the Mac> <version> <identifier of the app>: writes the page from which
+an iPhone installs the Freefall-<version>.ipa in the folder, and serves it.
 
 It is served to this Mac only (127.0.0.1:8794). `by-link.sh` has Tailscale bring it to the owner's own devices under `address`, with a
 certificate, which iOS asks for before it installs anything (https://support.apple.com/guide/deployment/depce7cefc4d/web).
@@ -29,14 +29,14 @@ class Handler(SimpleHTTPRequestHandler):
         super().end_headers()
 
 
-def write(folder: Path, address: str, mac: str, version: str) -> None:
+def write(folder: Path, address: str, mac: str, version: str, app: str) -> None:
     package = {"assets": [{"kind": "software-package", "url": f"{address}/Freefall-{version}.ipa"}],
-               "metadata": {"bundle-identifier": "dev.freefall.app", "bundle-version": version, "kind": "software", "title": "Freefall"}}
+               "metadata": {"bundle-identifier": app, "bundle-version": version, "kind": "software", "title": "Freefall"}}
     (folder / "manifest.plist").write_bytes(plistlib.dumps({"items": [package]}))
     link = "itms-services://?action=download-manifest&amp;url=" + urllib.parse.quote(f"{address}/manifest.plist", safe="")
     (folder / "index.html").write_text(PAGE.format(size=round((folder / f"Freefall-{version}.ipa").stat().st_size / 1e6), version=version, link=link, mac=html.escape(mac, quote=True)))
 
 
 if __name__ == "__main__":
-    write(Path(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4])
+    write(Path(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5])
     ThreadingHTTPServer(("127.0.0.1", 8794), functools.partial(Handler, directory=sys.argv[1])).serve_forever()

@@ -229,6 +229,7 @@ mod tests {
     use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
 
     use super::*;
+    use crate::core::guard::OWN;
 
     const APP: &str = "Freefall.app";
     const PACKAGE: &[u8] = b"app bundle";
@@ -236,7 +237,7 @@ mod tests {
     const NEW: &str = "26.1226.1200";
 
     fn bundle() -> Bundle {
-        Bundle { id: "dev.freefall.app".into(), build: NEW.into() }
+        Bundle { id: OWN.into(), build: NEW.into() }
     }
 
     async fn stalled_upload(accepted: usize, installed_after_upload: &str) -> (Result<(), IdeviceError>, String) {

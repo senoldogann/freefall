@@ -127,11 +127,12 @@ struct VaultTests {
     private final class Hands {
         private(set) var asked: [String] = []
         private var front = "fi.mercan"
+        private static let own = Bundle.main.bundleIdentifier!
 
         func work(_ op: String) -> String {
             asked.append(op)
             if op.hasPrefix(#"{"op":"is_locked""#) { return #"{"kind":"bool","value":false}"# }
-            if op.hasPrefix(#"{"op":"go_to""#) { front = op.contains("dev.freefall.app") ? "dev.freefall.app" : "fi.mercan" }
+            if op.hasPrefix(#"{"op":"go_to""#) { front = op.contains(Self.own) ? Self.own : "fi.mercan" }
             if op.hasPrefix(#"{"op":"read_front""#) { return page }
             return #"{"kind":"ok"}"#
         }

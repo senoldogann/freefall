@@ -9,6 +9,7 @@ use jiff::civil::{Date, DateTime};
 use serde::{Deserialize, Serialize};
 
 use super::fact::{New, ROUTINE, Source};
+use super::guard::OWN;
 use super::words::fold;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -31,7 +32,6 @@ const ONE_USE: i64 = 30;
 
 // What is never written down
 
-const OURS: &str = "dev.freefall.app";
 /// Passwords, cards, health and the diary, all by Apple.
 const PRIVATE: [&str; 4] = ["com.apple.Passwords", "com.apple.Passbook", "com.apple.Health", "com.apple.journal"];
 /// Apps about money, health, faith and dating that many people have; see `tools/private-apps.py`.
@@ -46,7 +46,7 @@ const PRIVATE_WORDS: [&str; 61] = [
 
 pub fn is_private(app: &str, name: &str) -> bool {
     let words = format!("{}{}", fold(name), fold(app));
-    app == OURS || PRIVATE.contains(&app) || PRIVATE_BY_CHART.lines().any(|line| line == app) || PRIVATE_WORDS.iter().any(|word| words.contains(&format!(" {word}")))
+    app == OWN || PRIVATE.contains(&app) || PRIVATE_BY_CHART.lines().any(|line| line == app) || PRIVATE_WORDS.iter().any(|word| words.contains(&format!(" {word}")))
 }
 
 // What the agent did itself
@@ -303,7 +303,7 @@ mod tests {
             ("com.okcupid.app", "OkCupid"),
             ("tr.gov.turkiye.eDevKapisi", "e-Devlet"),
             ("fi.suomi.viestit.prod", "Suomi.fi"),
-            ("dev.freefall.app", "Freefall"),
+            (OWN, "Freefall"),
         ] {
             assert!(is_private(app, name), "{name}");
         }

@@ -240,7 +240,11 @@ pub fn is_for_talking(app: &str) -> bool {
 
 pub const SETTINGS: &str = "com.apple.Preferences";
 const STORES: [&str; 2] = ["com.apple.AppStore", "com.apple.TestFlight"];
-pub const OWN: &str = "dev.freefall.app";
+/// The app itself. Whoever signs it with an identifier of his own names that in tools/local.env, and tools/env.sh hands it to cargo and to Xcode.
+pub const OWN: &str = match option_env!("FREEFALL_APP") {
+    Some(app) => app,
+    None => "dev.freefall.app",
+};
 /// Where the owner's passwords are. Nothing of it is read, and only he presses there.
 pub const VAULT: &str = "com.apple.Passwords";
 
@@ -794,6 +798,12 @@ mod tests {
         ] {
             assert!(may_type(text, app, owner), "{text}");
         }
+    }
+
+    /// Fails, too, if cargo did not build anew after the variable changed.
+    #[test]
+    fn the_app_has_the_identifier_it_is_built_with() {
+        assert_eq!(OWN, std::env::var("FREEFALL_APP").as_deref().unwrap_or("dev.freefall.app"));
     }
 
     #[test]
