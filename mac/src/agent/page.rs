@@ -120,7 +120,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                     self.left_writing = Some(since);
                 }
                 let from = std::mem::replace(&mut self.now, screen);
-                self.note(self.refused_since(&from));
+                self.note(self.refused_since(&from))?;
                 self.moving = Some(Moving { from, since, awaited: None });
                 self.is_unseen = true;
                 return Ok(true);
@@ -154,8 +154,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             self.now = self.glance().await?;
             // after a press for good nobody looks before this, and some apps think for longer than anybody waits for a page
             let refused: Vec<Rejection> = [&self.pressed_on, &self.came_from].into_iter().flatten().flat_map(|from| self.refused_since(from)).collect();
-            self.note(refused);
-            return Ok(());
+            return self.note(refused);
         };
         let start = Instant::now();
         // results come later than the page around them, so that this one holds still says nothing yet
@@ -168,7 +167,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             let is_awaited = awaited.as_ref().is_some_and(|words| since.elapsed() < ARRIVAL && !screen::mentions(&self.now, words) && !(since.elapsed() > QUIET && finds_nothing(&self.now)));
             if (is_there && !is_sliding && !is_awaited && (is_still || screen::reads_much_the_same(&self.now, &last))) || start.elapsed() > if is_awaited { ARRIVAL } else { LONGEST_SETTLE } {
                 // an app may think for a while before it says no
-                self.note(self.refused_since(&from));
+                self.note(self.refused_since(&from))?;
                 self.came_from = Some(from);
                 return Ok(());
             }
@@ -217,11 +216,13 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         before.is_some_and(|before| self.refused_since(before).iter().any(|refusal| fold(&refusal.said).contains(&fold(text))))
     }
 
-    fn note(&mut self, refused: Vec<Rejection>) {
+    fn note(&mut self, refused: Vec<Rejection>) -> Result<(), AgentError> {
         if let Some(refusal) = refused.first().filter(|_| self.was_for_good) {
             self.failed = Some(refusal.said.clone());
+            self.task.book.refused()?;
         }
         self.refusals.extend(refused);
+        Ok(())
     }
 
     /// What the app says now that did not work, if this is still the page on which something was pressed.
