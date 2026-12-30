@@ -66,7 +66,7 @@ Nobody touched the phone.
 - **It works in your apps as they are.** There is nothing to connect first. It finds buttons by their names, the way a screen reader does.
 - **It starts from anywhere.** The Action button, Camera Control, the lock screen, Control Center, two taps on the back of the phone, or a
   phrase of your own. The Dynamic Island shows what it is doing.
-- **It remembers the way.** What it has done once it can do again without a model. In Turkish so far.
+- **It remembers the way.** What it has done once it can do again without a model. In English and Turkish.
 - **You choose the model.** The Claude plan you already have, or Claude, OpenAI, Gemini, OpenRouter or xAI with your own key, or a model on
   your Mac through Ollama.
 - **It speaks English and Turkish.** Your voice is turned into text on the phone and never leaves it.
@@ -92,7 +92,7 @@ Nobody touched the phone.
 </p>
 
 An app on iOS cannot touch other apps. A paired computer can: that is how Xcode tests them. Freefall uses those developer services, and it
-can pair the phone with itself, so it reaches them without leaving the phone.
+can pair the phone with itself, so it can reach them without a Mac.
 
 The model does not look at screenshots and guess where to tap. It gets the names of what is on the page and writes the whole way at once, as
 short lines such as `open`, `find` and `tap`. Code carries them out as they come, checks every page, and asks the model again only when a line does not
@@ -154,7 +154,7 @@ and installs both. Run it again whenever you want the newest version.
 **On the phone.** Open Freefall and allow this Mac with your face, to let it control the iPhone. Allow the microphone, tap the dial, and say
 *“open the Calculator”*. When it opens, everything works together.
 
-**With a free account** it is enough for use at home, with the Mac. You also have to trust your developer account once, under Settings, General,
+**With a free account** Freefall is enough for use at home, with the Mac. You also have to trust your developer account once, under Settings, General,
 VPN & Device Management. Such an account does not give you:
 
 - the way outside without another VPN
@@ -170,7 +170,7 @@ The same steps by hand are in [docs/setup.md](docs/setup.md).
 
 **Good to know**
 
-- `freefall install` adds a service that starts when you log in and keeps running. `freefall uninstall` takes it away again.
+- Below, `freefall` means the program at `~/Library/Application Support/Freefall/freefall`. `freefall install` adds a service that starts when you log in and keeps running; `freefall uninstall` takes it away again.
 - At home the phone and the Mac find each other over Wi-Fi. Away from home they need [Tailscale](https://tailscale.com).
 - What it costs the battery has not been measured yet.
 - `tools/voice.sh` adds the Turkish voices. In English the voice of iOS speaks.
@@ -192,11 +192,11 @@ then *Set up without a Mac*, and follow its four steps. You need an API key of y
 | [`engine/`](engine) | The same agent inside the app |
 | [`route/`](route), [`tailnet/`](tailnet) | The phone's way into itself, and into your private network |
 | [`voice/`](voice) | The Turkish voice that speaks on the phone |
-| [`research_notes/`](research_notes/README.md) | 56 notes: what was read, measured and thrown away on the way here |
+| [`research_notes/`](research_notes/README.md) | 58 notes: what was read, measured and thrown away on the way here |
 | [`PLAN.md`](PLAN.md), [`docs/proofs.md`](docs/proofs.md) | What comes next, and what was proved, with numbers and dates |
 
 If you want to change the code, start with [AGENTS.md](AGENTS.md). **You don't have to know Rust or Swift to help:** if you use an app every day and know something about it that nobody sees at a glance, write it into
-[a file of twelve lines at most](mac/apps/README.md).
+[a file of two lines and twelve facts at most](mac/apps/README.md).
 
 <br>
 
