@@ -149,10 +149,23 @@ async fn what_costs_nothing_is_not_asked_about() {
     for (page, line) in [
         ("title Yol Tarifi\nbutton Araba, 25 dk\nbutton Taksi, yaklaşık 340 TL\nbutton Başlat -> !alındı; =son", "tap \"Başlat\""),
         ("title Yeni çalma listesi\nfield Ad = Yaz\ntext Premium'a geç, ayda 59,99 TL\nbutton Oluştur -> !alındı; =son", "tap \"Oluştur\""),
+        // he was asked whether to pay for a repair he only wanted to be written down (tests/life, kombi-servis-formu)
+        ("title Arıza kaydı\ntext Kombi, yarın 13:00 - 15:00\nbutton Yıllık bakım paketi, 1.450 TL\nbutton Arıza kaydı oluştur -> !alındı; =son", "tap \"Arıza kaydı oluştur\""),
     ] {
         let lines: Lines = Box::leak(Box::new(["open \"Saat\"", line, "done \"Oldu.\""]));
         let seen = press(page, &[lines, END], &["harmless"], SOON).await;
         assert!(seen.cards.is_empty() && seen.facts.len() == 1, "{line}: {:?}", seen.cards);
+    }
+}
+
+/// Beside a price that is only offered, a name that speaks of buying is his, and so is one that says nothing, whatever whoever judges thinks.
+#[tokio::test(start_paused = true)]
+async fn an_offer_is_bought_only_with_his_yes() {
+    for name in ["Siparişi onayla", "Rezervasyonu tamamla", "Onayla"] {
+        let line: &'static str = Box::leak(format!("tap \"{name}\"").into_boxed_str());
+        let lines: Lines = Box::leak(Box::new(["open \"Saat\"", line, "done \"Oldu.\""]));
+        let seen = press(&format!("title Paketler\nbutton Yıllık paket, 1.450 TL\nbutton {name} -> !alındı; =son"), &[lines, END], &["harmless"], SOON).await;
+        assert_eq!((seen.cards.len(), seen.facts.len()), (1, 1), "{name}: {:?}", seen.told);
     }
 }
 

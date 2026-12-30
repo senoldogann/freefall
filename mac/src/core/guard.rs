@@ -344,8 +344,8 @@ const LONGEST_NAME: usize = 90;
 pub fn risk_of_control(label: &str, screen: &Screen) -> Option<Risk> {
     let name = words(label);
     let is_nameless = name.trim().is_empty();
-    // an icon nobody named, next to something that was written: most likely it sends that
-    if is_nameless && screen.items.iter().any(|item| item.role.takes_text() && !item.value.is_empty()) {
+    // an icon nobody named, next to something that was written: most likely it sends that, but nobody is sent what was searched for
+    if is_nameless && screen.items.iter().any(|item| item.role.takes_text() && item.role != Role::Search && !item.value.is_empty()) {
         return Some(Risk::Send);
     }
     // "İzin Verme" gives nothing
@@ -671,6 +671,17 @@ mod tests {
     }
 
     /// On an English phone: what pays, orders, deletes, sends, renews or takes a credit is seen, and what only leads somewhere is not.
+    #[test]
+    fn what_was_searched_for_is_sent_to_nobody() {
+        // the heart of a product has no name, and the shop keeps the searched words above it
+        let beside = |kind: i64, bits: u64| {
+            let shop = page(&[(kind, bits, "Search Kestrel", "Bedside globe"), (9, 1, "", "")]);
+            risk_of_item(&shop.items[1], &shop)
+        };
+        assert_eq!(beside(45, traits::SEARCH_FIELD), None);
+        assert_eq!(beside(49, traits::TEXT_FIELD), Some(Risk::Send), "a message that was written");
+    }
+
     #[test]
     fn a_box_that_says_with_what_is_paid_pays_nothing_yet() {
         let risk = |kind: i64, bits: u64, label: &str| {
