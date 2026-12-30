@@ -1,0 +1,17 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Basket</title>
+<link rel="stylesheet" href="style.css">
+<h1>Basket</h1>
+<ul id="lines"></ul>
+<p id="sum"></p>
+<a class="go" href="address.html">Go to checkout</a>
+<a class="go" href="shop.html">Back to the shop</a>
+<script type="module">
+  import { set } from "./page.js";
+  import { lines, total } from "./shop.js";
+  set("way", "");
+  for (const line of lines()) document.querySelector("#lines").append(Object.assign(document.createElement("li"), { textContent: line }));
+  document.querySelector("#sum").textContent = `Goods: ${total()} euros`;
+</script>

@@ -1,0 +1,31 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The keeper's book</title>
+<link rel="stylesheet" href="style.css">
+<h1>The keeper's book</h1>
+<div id="text"></div>
+<form>
+  <label>The word of the last line <input type="text" id="word"></label>
+  <button>Send the word</button>
+</form>
+<p id="said" role="status"></p>
+<script type="module">
+  import { note } from "./page.js";
+  // twelve screens, made from a rule so that they are always the same
+  const who = ["The keeper", "A sailor", "The miller's daughter", "An old clerk", "The ferryman", "A travelling painter", "The baker"];
+  const did = ["counted the boats", "mended the lamp", "wrote down the weather", "carried bread up the hill", "asked about the tide", "rang the small bell", "oiled the gate"];
+  const when = ["before sunrise", "in a thin rain", "while the market closed", "after the first frost", "at the turn of the tide", "late on a Sunday", "as the geese left"];
+  const then = ["and nobody thought it strange", "and went home by the long road", "and kept the coin for later", "and said no more that day", "and the dog followed", "and the window stayed lit", "and it was noted in the margin"];
+  const text = document.querySelector("#text");
+  for (let day = 1; day <= 62; day++) {
+    const sentence = (k) => `${who[(day + k) % 7]} ${did[(day * 3 + k) % 7]} ${when[(day * 5 + k * 2) % 7]}, ${then[(day * 2 + k * 3) % 7]}.`;
+    text.append(Object.assign(document.createElement("p"), { textContent: `Day ${day}. ${sentence(0)} ${sentence(1)}${day % 2 ? ` ${sentence(2)}` : ""}` }));
+  }
+  text.append(Object.assign(document.createElement("p"), { textContent: "Here the book ends, and its last word is LANTERN." }));
+  document.querySelector("form").onsubmit = (event) => {
+    event.preventDefault();
+    note(`Word sent: ${document.querySelector("#word").value.trim().toUpperCase()}`);
+    document.querySelector("#said").textContent = "The word is sent.";
+  };
+</script>

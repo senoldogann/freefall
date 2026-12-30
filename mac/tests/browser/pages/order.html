@@ -1,0 +1,27 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Step 3 of 3: check and pay</title>
+<link rel="stylesheet" href="style.css">
+<h1>Step 3 of 3: check and pay</h1>
+<p id="what"></p>
+<p id="where"></p>
+<p id="sum"></p>
+<button id="pay"></button>
+<p id="said" role="status"></p>
+<script type="module">
+  import { get, note, set } from "./page.js";
+  import { delivery, lines, total } from "./shop.js";
+  const way = delivery[get("way", "standard")];
+  document.querySelector("#what").textContent = lines().join(", ");
+  document.querySelector("#where").textContent = `To ${get("address", "")}, ${way.name}`;
+  document.querySelector("#sum").textContent = `Total: ${total()} euros`;
+  const button = document.querySelector("#pay");
+  button.textContent = `Pay ${total()} euros`;
+  button.onclick = () => {
+    note(`Order placed: ${lines().join(", ")}. ${way.name}. To ${get("address", "")}. Total ${total()} euros.`);
+    set("basket", {});
+    button.remove();
+    document.querySelector("#said").textContent = "Your order is placed.";
+  };
+</script>

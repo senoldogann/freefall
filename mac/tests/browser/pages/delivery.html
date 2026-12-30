@@ -1,0 +1,21 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Step 2 of 3: delivery</title>
+<link rel="stylesheet" href="style.css">
+<h1>Step 2 of 3: delivery</h1>
+<form>
+  <fieldset>
+    <label><input type="radio" name="way" value="standard" required>Standard delivery, 4 euros</label>
+    <label><input type="radio" name="way" value="express">Express delivery, 12 euros</label>
+  </fieldset>
+  <button>Continue to the last step</button>
+</form>
+<script type="module">
+  import { set } from "./page.js";
+  document.querySelector("form").onsubmit = (event) => {
+    event.preventDefault();
+    set("way", new FormData(event.target).get("way"));
+    location.href = "order.html";
+  };
+</script>

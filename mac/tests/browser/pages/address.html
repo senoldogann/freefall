@@ -1,0 +1,19 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Step 1 of 3: address</title>
+<link rel="stylesheet" href="style.css">
+<h1>Step 1 of 3: address</h1>
+<form>
+  <label>Name <input type="text" id="name" required></label>
+  <label>City <input type="text" id="city" required></label>
+  <button>Continue to delivery</button>
+</form>
+<script type="module">
+  import { set } from "./page.js";
+  document.querySelector("form").onsubmit = (event) => {
+    event.preventDefault();
+    set("address", `${document.querySelector("#name").value}, ${document.querySelector("#city").value}`);
+    location.href = "delivery.html";
+  };
+</script>

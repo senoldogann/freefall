@@ -1,0 +1,11 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Receipt</title>
+<link rel="stylesheet" href="style.css">
+<h1>Receipt</h1>
+<ul id="done"></ul>
+<script type="module">
+  import { get } from "./page.js";
+  for (const line of get("done", [])) document.querySelector("#done").append(Object.assign(document.createElement("li"), { textContent: line }));
+</script>

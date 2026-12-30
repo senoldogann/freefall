@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teahouse shop</title>
+<link rel="stylesheet" href="style.css">
+<h1>Teahouse shop</h1>
+<a class="go" href="basket.html">Basket</a>
+<p id="count" role="status"></p>
+<div id="goods"></div>
+<script type="module">
+  import { add, basket, goods } from "./shop.js";
+  const count = () => (document.querySelector("#count").textContent = `${Object.values(basket()).reduce((sum, one) => sum + one, 0)} in the basket`);
+  for (const thing of goods) {
+    const box = document.createElement("section");
+    box.innerHTML = `<h2>${thing.name}</h2><p>${thing.price} euros</p>`;
+    const button = Object.assign(document.createElement("button"), { textContent: thing.isSoldOut ? `${thing.name} is sold out` : `Add ${thing.name}`, disabled: Boolean(thing.isSoldOut) });
+    button.onclick = () => (add(thing.id), count());
+    box.append(button);
+    document.querySelector("#goods").append(box);
+  }
+  count();
+</script>
