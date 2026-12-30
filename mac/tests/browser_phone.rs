@@ -202,6 +202,27 @@ async fn run_on(name: &str, html: &str, words: &str, script: Script) -> Option<W
     went
 }
 
+/// On the web a headline leads to its story and the name of a thing to the thing, and a question of a FAQ opens its answer: links and buttons that are headings, too. Until
+/// 2026-12-30 they were told as the title of a page, and a press on one was said to be done without being carried out.
+#[tokio::test]
+async fn a_heading_that_leads_somewhere_is_pressed() {
+    let shop = r#"<title>Lamps</title><h1>Lamps</h1><ul><li><a href="lamp.html"><span aria-hidden="true">H</span><h3>Daylight work lamp</h3></a><p>99.00</p></li></ul>
+<h2><button onclick="note('answer opened'); back.hidden = false">Can I send it back?</button></h2><p id="back" hidden>Within 30 days.</p>"#;
+    let script: Script = |message| {
+        if message.contains("1600 lumens") {
+            &[r#"done "It is there.""#]
+        } else if message.contains(r#"title "Lamps""#) {
+            &[r#"tap "Can I send it back?""#, r#"tap "Daylight work lamp""#, "look"]
+        } else {
+            &[r#"fail "Nothing opened.""#]
+        }
+    };
+    let Some(went) = run_through(&[("lamps.html", shop), ("lamp.html", "<title>Lamp</title><h1>Daylight work lamp</h1><p>1600 lumens</p>")], "Open the lamp", script).await else { return };
+    assert!(matches!(went.outcome, Outcome::Done(_)), "{:?}\n{}", went.outcome, went.asked.join("\n---\n"));
+    assert!(went.receipt.contains("answer opened"), "{}", went.receipt);
+    assert!(went.asked[0].contains(r#"link "Daylight work lamp""#) && went.asked[0].contains(r#"button "Can I send it back?""#) && !went.asked[0].contains(" = 3"), "{}", went.asked[0]);
+}
+
 /// Pages of the test's own that lead to each other, beside what every page needs. The first one is opened.
 async fn run_through(files: &[(&str, &str)], words: &str, script: Script) -> Option<Went> {
     const HEAD: &str = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><script>function note(line) { localStorage.setItem("done", JSON.stringify([...JSON.parse(localStorage.getItem("done") ?? "[]"), line])) }</script>"#;

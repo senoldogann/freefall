@@ -331,3 +331,6 @@ What others cannot do: whole exams, purchases under conditions, long books, long
       shows, and each part began a new talk. Twelve hard requests in English by somebody who did not know the code (`mac/tests/life-english`), simulated phone, 2026-12-30: 28 and 41 s in the middle with
       parts, on the Mac's agent and on the phone's, and 10 of 12 right on each; 17 and 21 s in one go, 12 of 12. The requests that are still cut, for several people or with several steps for good, 13 of 13 twice.
       And whether to do something again is asked once: a proof that no page ever shows had him asked six times. Open: on the phone.
+- [~] H12 A headline and the name of a thing in a shop are pressed. On the web they are headings and links in one, and so is a question of a FAQ with its button. They were told as the title of a page, on which a
+      press is passed over: it was said to be done and was not, so the agent looked for another way with pictures, touches and once a wrong icon. On the browser phone with the real Claude, 2026-12-31, twice each: a shopping plan
+      122 and 113 s instead of 153 and 171, a purchase 69 and 57 instead of 78 and 87, all right. Open: on the phone.
