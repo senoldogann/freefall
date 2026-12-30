@@ -114,6 +114,8 @@ owner's phone, not in a simulator and not in the head.
 - [~] S23 A long answer from the internet is written once. "Araştır ve özetle", "açıkla" and "karşılaştır" were written by the model that reads the pages and then once more by the one that asked: 22.4 s in his own
       use on 2026-12-30, 17.7 to 23.4 s with made-up questions. The query asks for the form he is to get it in now, and what comes in it is the answer: 8.6 to 10.3 s, six of six, and the short
       questions as before (28, 4.3 s in the median; `research_notes/2026-12-26-web.md`). A table from the internet keeps its rows. Open: on the phone.
+- [~] S24 Research begins while he is still silent. Whoever says "araştır" wants the internet, whatever it is about: the search starts beside the thought, and Claude takes his words as they are (10 of 10, before 2 of 5).
+      Such a question took 12.2 s in his own use on 2026-12-31 and should take some 8. Open: `searched ahead` in the log.
 
 ## 3 Buttons
 
@@ -334,3 +336,7 @@ What others cannot do: whole exams, purchases under conditions, long books, long
 - [~] H12 A headline and the name of a thing in a shop are pressed. On the web they are headings and links in one, and so is a question of a FAQ with its button. They were told as the title of a page, on which a
       press is passed over: it was said to be done and was not, so the agent looked for another way with pictures, touches and once a wrong icon. On the browser phone with the real Claude, 2026-12-31, twice each: a shopping plan
       122 and 113 s instead of 153 and 171, a purchase 69 and 57 instead of 78 and 87, all right. Open: on the phone.
+- [~] H13 Tomorrow begins with the morning. "Yarın sekize alarm kur" at twenty to one in the night was set for a day later, and nothing would have rung that morning. Until four in the morning the parser, Claude and the
+      exams mean the day that has begun, and the answer says "bugün". 15 of 15 requests at one in the night, 2026-12-31. Open: on the phone.
+- [~] H14 Thirty patterns of real web pages, by somebody who does not know how pages are read here, each done by the names a person hears (`patterns_of_real_pages_are_done_by_their_names`, no model, 20 s). 24 worked at
+      first; a press after which only a button goes grey no longer counts as one that changed nothing. Open: the same page on the phone.

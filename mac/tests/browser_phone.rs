@@ -21,13 +21,16 @@ use freefall::jobs::Book;
 use freefall::ports::{Device, Mind};
 use freefall::seal::Seal;
 use freefall::store::{Layouts, Passing, Plans};
+use futures_util::StreamExt;
 use tokio::sync::{mpsc, watch};
 
 /// What it writes for what it is told.
 type Script = fn(&str) -> &'static [&'static str];
+/// The same with something of its own in it.
+type Writes = Box<dyn Fn(&str) -> &'static [&'static str] + Send>;
 
 struct Scripted {
-    script: Script,
+    script: Writes,
     asked: Vec<String>,
     coming: Vec<&'static str>,
     /// The pictures that came several at a time.
@@ -83,6 +86,10 @@ async fn run(start: &str, words: &str, script: Script) -> Option<Went> {
 }
 
 async fn run_in(folder: &Path, start: &str, words: &str, script: Script) -> Option<Went> {
+    run_with(folder, start, words, Box::new(script)).await
+}
+
+async fn run_with(folder: &Path, start: &str, words: &str, script: Writes) -> Option<Went> {
     let mut phone = open(folder, start).await?;
     let (catalog, seal) = (phone::catalog(), Seal::new(&[7; 32]));
     let (mut plans, mut layouts) = (Plans::load_from(&phone::nowhere(), &seal).expect("no plans"), Layouts::load_from(&phone::nowhere(), &seal).expect("nothing kept"));
@@ -221,6 +228,36 @@ async fn a_heading_that_leads_somewhere_is_pressed() {
     assert!(matches!(went.outcome, Outcome::Done(_)), "{:?}\n{}", went.outcome, went.asked.join("\n---\n"));
     assert!(went.receipt.contains("answer opened"), "{}", went.receipt);
     assert!(went.asked[0].contains(r#"link "Daylight work lamp""#) && went.asked[0].contains(r#"button "Can I send it back?""#) && !went.asked[0].contains(" = 3"), "{}", went.asked[0]);
+}
+
+/// Thirty patterns as big sites build them, each done with the lines of somebody who goes by what a person hears of the page. Whoever wrote them did not know how pages are read here.
+/// What the page kept counts, once and no more: where the words that say so stand below the edge of the screen, nobody has seen them. ONLY=name does those with this in their name.
+#[tokio::test(flavor = "multi_thread")]
+async fn patterns_of_real_pages_are_done_by_their_names() {
+    #[derive(serde::Deserialize)]
+    struct Pattern {
+        name: String,
+        lines: Vec<String>,
+        kept: String,
+    }
+    let all = std::fs::read_to_string(pages().join("patterns.json")).expect("the patterns");
+    let only = std::env::var("ONLY").unwrap_or_default();
+    let patterns = serde_json::from_str::<Vec<Pattern>>(&all).expect("a list").into_iter().filter(|pattern| pattern.name.contains(&only));
+    let wrong: Vec<String> = futures_util::stream::iter(patterns).map(|Pattern { name, lines, kept }| async move {
+        let lines: &'static [&'static str] = lines.into_iter().chain(["done \"Done.\"".to_owned()]).map(|line| &*line.leak()).collect::<Vec<_>>().leak();
+        let is_begun = std::sync::atomic::AtomicBool::new(false);
+        // before it may say that something for others is done it is shown the page once more, and whatever does not fit ends it
+        let script = move |told: &str| match is_begun.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            false => lines,
+            true if told.contains(r#"done "Done.": ok"#) => &[r#"done "Done.""#][..],
+            true => &[r#"fail "No.""#][..],
+        };
+        let went = run_with(&pages(), "patterns.html", "Do this on the page.", Box::new(script)).await?;
+        let is_right = went.receipt.matches(&kept).count() == 1;
+        let told = went.asked.get(1).map_or("nothing was refused", String::as_str);
+        (!is_right).then(|| format!("{name}: {:?}, kept: {:?}\n{}\n", went.outcome, went.receipt, told.chars().take(700).collect::<String>()))
+    }).buffer_unordered(5).filter_map(std::future::ready).collect().await;
+    assert!(wrong.is_empty(), "{} do not work:\n{}", wrong.len(), wrong.join("\n"));
 }
 
 /// Pages of the test's own that lead to each other, beside what every page needs. The first one is opened.

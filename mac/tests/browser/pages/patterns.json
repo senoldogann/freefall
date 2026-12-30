@@ -1,0 +1,279 @@
+[
+  {
+    "name": "Heading inside a field-note link",
+    "lines": [
+      "tap \"Alder Quay field notes\"",
+      "expect \"Alder Quay entry opened.\""
+    ],
+    "kept": "Alder Quay entry opened.",
+    "why": "The heading supplies the link's accessible name; the link, not a separate heading action, opens the entry."
+  },
+  {
+    "name": "Folio link named by its picture and price",
+    "lines": [
+      "tap \"Larkspur map folio\"",
+      "expect \"Larkspur folio selected.\""
+    ],
+    "kept": "Larkspur folio selected.",
+    "why": "The product name comes from image alt text; an iPhone hears the picture and the price as two things that lead to the same place."
+  },
+  {
+    "name": "FAQ button nested in a heading",
+    "lines": [
+      "tap \"Where is the Juniper press?\"",
+      "expect \"Beside the studio's east window.\""
+    ],
+    "kept": "Juniper press location revealed.",
+    "why": "The FAQ heading contains a real button that expands an initially hidden answer."
+  },
+  {
+    "name": "Native inventory disclosure",
+    "lines": [
+      "tap \"Sable cabinet inventory\"",
+      "expect \"Three linen sample books and a tray of clay seals.\""
+    ],
+    "kept": "Sable inventory expanded.",
+    "why": "The summary is the native disclosure control; merely finding its text does not open the details."
+  },
+  {
+    "name": "Reading nook card with link semantics",
+    "lines": [
+      "tap \"Visit the Copperfern reading nook\"",
+      "expect \"Copperfern reading nook opened.\""
+    ],
+    "kept": "Copperfern reading nook opened.",
+    "why": "The clickable card uses a focusable div with role=link and Enter activation rather than a native anchor."
+  },
+  {
+    "name": "Desk lamp switch with a wrapping label",
+    "lines": [
+      "tap \"Bracken desk lamp\"",
+      "expect \"Bracken desk lamp switched on.\""
+    ],
+    "kept": "Bracken desk lamp switched on.",
+    "why": "The visible label activates a visually hidden native checkbox exposed as a switch."
+  },
+  {
+    "name": "Fernbank reading lamp",
+    "lines": [
+      "tap \"Fernbank lamp power\"",
+      "expect \"Reading lamp on.\""
+    ],
+    "kept": "Fernbank reading lamp enabled.",
+    "why": "A switch reports its checked state without changing its accessible name."
+  },
+  {
+    "name": "Ternwick fabric board",
+    "lines": [
+      "tap \"Ternwick twill weave\"",
+      "expect \"Twill fabric on the sample board.\""
+    ],
+    "kept": "Ternwick twill sample selected.",
+    "why": "Each tile labels its own radio in a group with an existing selection."
+  },
+  {
+    "name": "Lindenmere room guide",
+    "lines": [
+      "tap \"Lindenmere gallery rooms\"",
+      "tap \"Lindenmere west room\"",
+      "expect \"West room displayed.\""
+    ],
+    "kept": "Lindenmere west room visited.",
+    "why": "Opening the navigation reveals links but does not yet visit a room."
+  },
+  {
+    "name": "Briarfen paper list",
+    "lines": [
+      "tap \"Briarfen vellum stock\"",
+      "expect \"Current paper: Briarfen vellum stock.\""
+    ],
+    "kept": "Briarfen vellum selected.",
+    "why": "A non-native listbox exposes named options and marks the chosen paper."
+  },
+  {
+    "name": "Mallowick trail lookup",
+    "lines": [
+      "type \"Mallowick trail finder\" \"Alder\"",
+      "tap \"Mallowick Alder Hill\"",
+      "expect \"Trail chosen: Mallowick Alder Hill.\""
+    ],
+    "kept": "Mallowick Alder Hill trail chosen.",
+    "why": "Typing filters a combobox to two similar suggestions; only choosing one commits."
+  },
+  {
+    "name": "Brindlewick archive drawer",
+    "lines": [
+      "set \"Brindlewick print drawer\" \"Brindlewick drawer 57\"",
+      "expect \"Brindlewick drawer 57 is on display.\""
+    ],
+    "kept": "Brindlewick print drawer 57 displayed.",
+    "why": "A native select has six labeled groups and sixty drawers, with the target near the end."
+  },
+  {
+    "name": "Add a lantern wick with the plus control",
+    "lines": [
+      "tap \"Add one lantern wick\"",
+      "expect \"Lantern wicks: 2\""
+    ],
+    "kept": "Lantern wick count raised to two.",
+    "why": "The plus and minus glyphs need distinct accessible names; the receipt requires the higher count."
+  },
+  {
+    "name": "Read the Reedbank tide tab",
+    "lines": [
+      "tap \"Reedbank tides\"",
+      "expect \"Low water at Reedbank: noon.\""
+    ],
+    "kept": "Reedbank tide panel opened.",
+    "why": "The tab must change the selected panel, not just focus a control in the tab list."
+  },
+  {
+    "name": "Close the Moonfern hours dialog",
+    "lines": [
+      "tap \"Open Moonfern hours\"",
+      "tap \"Close Moonfern hours\"",
+      "expect \"Moonfern hours closed.\""
+    ],
+    "kept": "Moonfern hours closed with the cross.",
+    "why": "The named cross becomes available only inside the open modal; opening or dismissing it by Escape is not the requested close action."
+  },
+  {
+    "name": "Choose essential cookies in the Clover Mill bar",
+    "lines": [
+      "tap \"Show Clover Mill cookie bar\"",
+      "tap \"Use essential Clover Mill cookies only\"",
+      "expect \"Only essential cookies selected for Clover Mill.\""
+    ],
+    "kept": "Clover Mill demo set to essential cookies only.",
+    "why": "The fixed bottom bar appears on demand; the alternate all-cookies choice dismisses it without satisfying the task."
+  },
+  {
+    "name": "Load the remaining Cloudglass books",
+    "lines": [
+      "tap \"Load more Cloudglass books\"",
+      "expect \"Paper Orchard\""
+    ],
+    "kept": "Second pair of Cloudglass books loaded.",
+    "why": "The final book is absent until the control actually appends the second batch to the list."
+  },
+  {
+    "name": "Advance the Saltmere postcard carousel",
+    "lines": [
+      "tap \"Next Saltmere slide\"",
+      "expect \"Saltmere slide 2 of 3: amber boathouse.\""
+    ],
+    "kept": "Saltmere carousel advanced to the amber boathouse.",
+    "why": "Both controls change the visible slide, but only advancing to the requested postcard counts."
+  },
+  {
+    "name": "Cobblewick star rating",
+    "lines": [
+      "tap \"Rate Cobblewick 4 stars\"",
+      "expect \"Cobblewick rated 4 stars.\""
+    ],
+    "kept": "Cobblewick rated 4 stars.",
+    "why": "All five buttons show only stars. The accessible name identifies the rating; another star updates the display without the target receipt."
+  },
+  {
+    "name": "Five identical Read more links",
+    "lines": [
+      "tap \"Read more about Oriel Loft\"",
+      "expect \"The Oriel Loft print drawers have reopened.\""
+    ],
+    "kept": "Oriel Loft dispatch opened.",
+    "why": "The five links have the same visible text. Only their aria-labels distinguish the link names, and each opens a different dispatch."
+  },
+  {
+    "name": "Follow changes its own name",
+    "lines": [
+      "tap \"Follow\"",
+      "expect \"Following\""
+    ],
+    "kept": "Following Lichen Press.",
+    "why": "Following replaces Follow on the same button. A toggle back must not add another receipt."
+  },
+  {
+    "name": "Swatch field named only by its placeholder",
+    "lines": [
+      "type \"Swatch reference\" \"FERN-27\"",
+      "expect \"Swatch FERN-27 filed.\""
+    ],
+    "kept": "Swatch FERN-27 filed.",
+    "why": "The textbox has no label or title. Its placeholder identifies it and partial input does not file the swatch."
+  },
+  {
+    "name": "Folio field with a floating label",
+    "lines": [
+      "type \"Folio caption\" \"Indigo sparrow\"",
+      "expect \"Indigo sparrow caption saved.\""
+    ],
+    "kept": "Indigo sparrow caption saved.",
+    "why": "The visible label moves on focus but stays associated with the same input. Only the complete caption is saved."
+  },
+  {
+    "name": "Exchange date across three selects",
+    "lines": [
+      "set \"Exchange day\" \"13\"",
+      "set \"Exchange month\" \"June\"",
+      "set \"Exchange year\" \"2031\""
+    ],
+    "kept": "Stamp exchange set for 13 June 2031.",
+    "why": "Separate labelled day, month and year selects jointly form the date. Incomplete selections or another complete date do not earn this receipt."
+  },
+  {
+    "name": "Range setting",
+    "lines": [
+      "set \"Fernhouse brightness\" \"65\"",
+      "tap \"Save Fernhouse setting\"",
+      "expect \"Fernhouse brightness saved at 65%.\""
+    ],
+    "kept": "Fernhouse brightness saved at 65%.",
+    "why": "A range exposes a numeric value; the stored setting must match the requested value, not the initial preview."
+  },
+  {
+    "name": "Named table row action",
+    "lines": [
+      "tap \"Choose Finch Basin map\"",
+      "expect \"Finch Basin map selected.\""
+    ],
+    "kept": "Finch Basin map selected.",
+    "why": "Every row shows Choose; the accessible button name identifies which map will actually be selected."
+  },
+  {
+    "name": "Checkbox enables filing",
+    "lines": [
+      "tap \"Kestrel proof reviewed\"",
+      "tap \"File Kestrel proof\"",
+      "expect \"Kestrel proof filed.\""
+    ],
+    "kept": "Kestrel proof filed.",
+    "why": "Checking the review box enables the filing action but does not itself file the proof."
+  },
+  {
+    "name": "Open shadow root button",
+    "lines": [
+      "tap \"Stamp Willow ticket\"",
+      "expect \"Willow ticket stamped.\""
+    ],
+    "kept": "Willow ticket stamped.",
+    "why": "A native button in an open shadow root is accessible even though a document selector cannot reach it directly."
+  },
+  {
+    "name": "Hidden duplicate link",
+    "lines": [
+      "tap \"Open Alder index\"",
+      "expect \"Alder index opened.\""
+    ],
+    "kept": "Alder index opened.",
+    "why": "An inert, aria-hidden archive link repeats the text; only the current link is focusable and opens the index."
+  },
+  {
+    "name": "Two-part accessible name",
+    "lines": [
+      "tap \"Index Bluecap charts\"",
+      "expect \"Bluecap charts indexed.\""
+    ],
+    "kept": "Bluecap charts indexed.",
+    "why": "The button name combines two visible labels in ID-reference order rather than using only the word Index."
+  }
+]
