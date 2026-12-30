@@ -104,6 +104,7 @@ final class Assistant {
     @ObservationIgnored private let ear = Ear()
     /// What the phone understands and does by itself. Everything else is for the Mac.
     @ObservationIgnored private let reflex = Reflex(calendar: .autoupdatingCurrent)
+    @ObservationIgnored private let englishReflex = EnglishReflex(calendar: .autoupdatingCurrent)
     @ObservationIgnored let hands = Hands()
     /// What the Mac remembers about the owner.
     @ObservationIgnored let memory = Memory()
@@ -1102,8 +1103,9 @@ final class Assistant {
         #if DEBUG
         if ear.rehearsal != nil { link.send(.note("heard \(text)")) }
         #endif
-        let isKnown = order(for: text).map(hands.can) ?? false
-        isClear = isKnown
+        let order = order(for: text).flatMap { hands.can($0) ? $0 : nil }
+        let isKnown = order != nil
+        isClear = order.map(Self.endsEarly) ?? false
         // what the phone does by itself the Mac need not think about. Without a call it may not be meant for us, so nothing opens before all of it is said
         if !isKnown, followUps == 0 {
             link.send(.hearing(text, byPhrase: byPhrase))
@@ -1701,11 +1703,25 @@ final class Assistant {
     // MARK: jobs
 
     /// What the phone does by itself for these words. As long as there is a job, "vazgeç" is meant for that.
-    private func order(for words: String) -> Order? {
-        // the parser knows Turkish only, so in English whoever thinks gets every request
-        guard Language.now == .turkish else { return nil }
-        let order = reflex.order(for: words, now: .now)
-        return order == .undo && job != nil && !words.localizedLowercase.contains("geri") ? nil : order
+    func order(for words: String) -> Order? {
+        switch Language.now {
+        case .turkish:
+            let order = reflex.order(for: words, now: .now)
+            return order == .undo && job != nil && !words.localizedLowercase.contains("geri") ? nil : order
+        // in English only "undo" and "take that back" are understood as that, which mean nothing else
+        case .english: return englishReflex.order(for: words, now: .now)
+        }
+    }
+
+    /// Whether the sentence may be taken as over after a short pause once these words are an order. In Turkish the verb comes last and
+    /// closes it. In English what was said so far may already be one, "set an alarm for seven" before "tomorrow", so there only what
+    /// hardly goes on ends early.
+    static func endsEarly(_ order: Order) -> Bool {
+        guard Language.now == .english else { return true }
+        return switch order {
+        case .fact, .chance: true
+        default: false
+        }
     }
 
     /// The request that goes on with the job in the agent of this app, or that has begun it.

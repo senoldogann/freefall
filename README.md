@@ -84,8 +84,8 @@ fit. A longer request is split into parts, and each part has to show that it is 
 | Something it has done before | 0.3 to 3.4 s |
 | Something new and easy | about 1.5 s |
 
-<sub>Measured on an iPhone 17 Pro Max. Turkish is the language it learned first, and there the first three rows need no model. In English every request
-goes through the model for now, which takes longer.</sub>
+<sub>Measured on an iPhone 17 Pro Max. Turkish is the language it learned first, and there the first three rows need no model. In English the phone
+understands the time, alarms, sums and other plain requests by itself, too, and has not been timed yet. The rest goes through the model in English.</sub>
 
 More in [docs/architecture.md](docs/architecture.md).
 
@@ -167,7 +167,7 @@ Freefall opens on the phone and asks for your face, to let this Mac control the 
 
 | | |
 |---|---|
-| [`ios/`](ios) | The app, in SwiftUI. `Reflex` understands simple Turkish requests without a model, `Looks` is everything you see |
+| [`ios/`](ios) | The app, in SwiftUI. `Reflex` understands simple Turkish and English requests without a model, `Looks` is everything you see |
 | [`mac/`](mac) | The agent, and the service that runs it on a Mac, in Rust |
 | [`engine/`](engine) | The same agent inside the app |
 | [`route/`](route), [`tailnet/`](tailnet) | The phone's way into itself, and into your private network |
