@@ -12,11 +12,16 @@ def plain(text):
     return " ".join(str(text).split())
 
 
+def is_here(connection):
+    """Whether the phone can be reached now, over whatever way."""
+    return connection.get("transportType") is not None and connection.get("state") != "unavailable"
+
+
 def missing(properties, wanted):
     """What keeps one iPhone from being used, one sentence each. `wanted` is the phone that was set up before."""
     connection = properties.get("connection", {})
     transport = connection.get("transportType")
-    is_here = transport is not None and connection.get("state") != "unavailable"
+    here = is_here(connection)
     is_paired = connection.get("pairingState") == "paired"
     mode = properties.get("state", {}).get("developerModeStatus")
     version = properties.get("software", {}).get("osVersionNumber", {})
@@ -24,11 +29,11 @@ def missing(properties, wanted):
     # the first time this Mac gets to know the phone over a cable; after that the Wi-Fi does
     if not wanted and transport != "wired":
         found.append("connect it to this Mac with a cable")
-    elif wanted and not is_here:
+    elif wanted and not here:
         found.append("connect it with a cable, or bring it into the Wi-Fi of this Mac")
     if not is_paired:
         found.append("unlock it and tap Trust")
-    if (mode is not None and "enabled" not in mode) or (mode is None and is_here):
+    if (mode is not None and "enabled" not in mode) or (mode is None and here):
         found.append("turn on Developer Mode: Settings, Privacy & Security, Developer Mode")
     if version and version.get("components", [])[:2] < OLDEST:
         found.append(f"update it to iOS 27.2 or later, it has {plain(version.get('stringValue'))}")
@@ -52,11 +57,13 @@ def phones(path, wanted):
         name = plain(properties.get("state", {}).get("name", "iPhone"))
         label = f"{name} ({plain(hardware.get('marketingName', model))})"
         lacks = missing(properties, wanted)
-        (unfit if lacks else fit).append((udid, model, label, lacks))
-    for udid, model, label, _ in fit:
+        is_away = not is_here(properties.get("connection", {}))
+        (unfit if lacks else fit).append((udid, model, label, lacks, is_away))
+    for udid, model, label, _, _ in fit:
         print("fit", udid, model, label, sep="\t")
     if not fit and unfit:
-        _, _, label, lacks = min(unfit, key=lambda phone: len(phone[3]))
+        # of two that lack as much, the one that is here comes closer
+        _, _, label, lacks, _ = min(unfit, key=lambda phone: (len(phone[3]), phone[4]))
         for what in lacks:
             print("lacks", label, what, sep="\t")
 

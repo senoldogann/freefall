@@ -153,6 +153,7 @@ refused() {
 fresh; print '{"result": {"devices": []}}' > $top/devices.json; setup ''; refused "no phone" "No iPhone was found. Connect it with a cable"
 fresh; devices; setup ''; refused "a phone that is not here" "Gone (iPhone 17 Pro Max): connect it to this Mac with a cable"
 fresh; devices "$(phone transport=localNetwork)"; setup ''; refused "no cable the first time" "A phone (iPhone 17 Pro Max): connect it to this Mac with a cable"
+fresh; devices "$(phone udid=CCCC state=unavailable transport= name=Away)" "$(phone transport=localNetwork)"; setup ''; refused "one phone away, one on Wi-Fi" "A phone (iPhone 17 Pro Max): connect it to this Mac with a cable"
 fresh; devices "$(phone pairing=unpaired)"; setup ''; refused "not trusted" "tap Trust"
 fresh; devices "$(phone mode=disabled)"; setup ''; refused "no Developer Mode" "A phone (iPhone 17 Pro Max): turn on Developer Mode"
 fresh; devices "$(phone version=27.1)"; setup ''; refused "iOS too old" "update it to iOS 27.2 or later, it has 27.1"
