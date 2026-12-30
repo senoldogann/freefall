@@ -154,7 +154,7 @@ The cable is needed this once. Open Freefall, and it leads you through the rest.
 | [`route/`](route), [`tailnet/`](tailnet) | The phone's way into itself, and into your private network |
 | [`voice/`](voice) | The voice that speaks on the phone |
 | [`research_notes/`](research_notes/README.md) | 56 notes: what was read, measured and thrown away on the way here |
-| [`PLAN.md`](PLAN.md) | What is being built, and what was proved when |
+| [`PLAN.md`](PLAN.md), [`docs/proofs.md`](docs/proofs.md) | What is done next, and what was proved, with numbers and dates |
 
 Whoever changes the code starts with [AGENTS.md](AGENTS.md).
 

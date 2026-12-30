@@ -4,7 +4,7 @@ Freefall operates the iPhone of its owner, whoever has built and signed it: he s
 an App Store app, and it needs a phone that was prepared for it. Beyond a Claude plan he has already it costs nothing, unless he chooses a
 provider that he pays by use.
 
-What is planned and what was proved stands in `PLAN.md`; the sources behind the decisions are in `research_notes/`; whose work
+What is planned stands in `PLAN.md`, what was proved in `docs/proofs.md`; the sources behind the decisions are in `research_notes/`; whose work
 is used is in `NOTICE.md`.
 
 ## Four levels
