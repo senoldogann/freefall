@@ -15,6 +15,8 @@ struct KeptPlans: Decodable, Equatable, Sendable {
         /// "Her gün 08:00"
         let when: String
         let slots: [Slot]
+        /// Only of a plan of a place, which has no slots.
+        var watch: Watched? = nil
     }
 
     /// When iOS has to say something.

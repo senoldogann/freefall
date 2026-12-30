@@ -29,6 +29,8 @@ enum ToMac: Encodable {
     /// The task or job with this number.
     case stop(String)
     case unplan(Int)
+    /// He has arrived at a place or left it, so many seconds ago.
+    case reached(Watched, ago: UInt32)
     /// What the owner does about something that is remembered.
     case memory(Correction)
     /// What the owner does on the page "Beyin".
@@ -52,6 +54,7 @@ enum ToMac: Encodable {
         case byPhrase = "by_phrase"
         case isDone = "is_done"
         case hasChanged = "has_changed"
+        case place, edge, ago
         case priorUnknown = "prior_unknown"
     }
 
@@ -96,6 +99,11 @@ enum ToMac: Encodable {
         case let .unplan(id):
             try fields.encode("unplan", forKey: .type)
             try fields.encode(id, forKey: .id)
+        case let .reached(crossed, ago):
+            try fields.encode("reached", forKey: .type)
+            try fields.encode(crossed.place, forKey: .place)
+            try fields.encode(crossed.edge, forKey: .edge)
+            try fields.encode(ago, forKey: .ago)
         case let .brain(wish):
             try fields.encode("brain", forKey: .type)
             try fields.encode(wish, forKey: .wish)
@@ -164,6 +172,8 @@ struct Plan: Codable, Identifiable, Equatable, Sendable {
     let id: Int
     let when: String
     let task: String
+    /// Only of a plan of a place.
+    var watch: Watched? = nil
 }
 
 struct FromMac: Decodable {

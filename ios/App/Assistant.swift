@@ -217,6 +217,9 @@ final class Assistant {
         readPast()
         hands.people.ask = { [weak self] in await self?.decide($0, until: $1) }
         hands.people.onNote = { [link] in link.send(.note($0)) }
+        hands.arrivals.ask = { [weak self] in await self?.decide($0, until: $1) }
+        hands.arrivals.onNote = { [link] in link.send(.note($0)) }
+        hands.arrivals.onArrival = { [weak self] in self?.arrived() }
         showLastSeen()
         link.onMessage = { [weak self] message in
             guard let self else { return }
@@ -263,6 +266,7 @@ final class Assistant {
         here.take = { [weak self] in self?.vault.take($0, of: $1, for: $2) }
         here.onEnd = { [weak self] in self?.vault.close() }
         vault.onNote = { [link] in link.send(.note($0)) }
+        hands.arrivals.start()
         here.justNow = { [weak self] in
             Turn.lately(self?.past ?? [], at: .now)
         }
@@ -587,8 +591,13 @@ final class Assistant {
 
     /// Reads them anew and has iOS announce just these. While a Mac is wanted nothing is announced.
     func lookAtPlans() {
+        // the engine takes them only between requests, and keeps what comes due by them
+        var crossed: [Arrival] = []
+        if isByItself { crossed = hands.arrivals.waiting.filter { here.reached($0) } }
+        for arrival in crossed { hands.arrivals.told(arrival) }
         let plans = isByItself ? here.plans() : nil
         phonePlans = plans
+        if let plans { hands.arrivals.watch(plans.plans.compactMap(\.watch)) }
         // a phone that is still locked after a start gives nothing to read, and then all of it stays as it was
         guard plans != nil || !isByItself else { return }
         let before = ringing
@@ -601,6 +610,43 @@ final class Assistant {
             if !left.isEmpty { link.send(.note("iOS has no room to announce \(left.count) plans")) }
             do { try await bell.set(alerts) } catch { link.send(.note("iOS does not announce the plans: \(error)")) }
             if plans?.due.isEmpty != false { await bell.clear() }
+            let arrived = rows.filter { row in row.watch.map { watch in crossed.contains { $0.place == watch.place && $0.edge == watch.edge } } ?? false }
+            for due in plans?.due ?? [] where arrived.contains(where: { $0.id == due.plan }) {
+                do { try await bell.say(plan: due.plan) } catch { link.send(.note("iOS does not announce a plan: \(error)")) }
+            }
+        }
+    }
+
+    /// So long the app stays awake to say that he has arrived. iOS gives about half a minute.
+    private static let timeToSayArrival = Duration.seconds(20)
+
+    /// iOS may have started the app for this, on a locked phone, and ends it again soon.
+    private func arrived() {
+        let time = UIApplication.shared.beginBackgroundTask()
+        Task {
+            defer { UIApplication.shared.endBackgroundTask(time) }
+            if isByItself {
+                lookAtPlans()
+                await ringing?.value
+                return
+            }
+            let start = ContinuousClock.now
+            while !link.isConnected, ContinuousClock.now - start < Self.timeToSayArrival {
+                link.open()
+                try? await Task.sleep(for: .milliseconds(700))
+            }
+            tellArrivals()
+            // so that it is on its way before iOS stops the app
+            try? await Task.sleep(for: .seconds(2))
+        }
+    }
+
+    /// The Mac begins what is due by it. It is said again on every new line for two days, and the Mac takes it once: a line may break with it.
+    private func tellArrivals() {
+        guard !isByItself, link.isConnected else { return }
+        for arrival in hands.arrivals.waiting {
+            let ago = UInt32(max(0, Date.now.timeIntervalSince(arrival.at)).rounded(.up))
+            link.send(.reached(Watched(place: arrival.place, edge: arrival.edge), ago: ago))
         }
     }
 
@@ -1450,6 +1496,7 @@ final class Assistant {
             // it leaves as soon as it has read this, and everything else is only for one that stays
             if alone.isOn { return }
             if let address = PrivateNetwork.address { link.send(.place(address, port: ownWay.state.port)) }
+            tellArrivals()
             // before what he has asked for since, or it would end that
             if let stopped { link.send(.stop(stopped)) }
             // what broke off does not go on by itself then: it may be what the phone has done meanwhile, in other words
@@ -1542,6 +1589,7 @@ final class Assistant {
             let list = message.plans ?? []
             planBook.receive(list)
             if planBook.removal == nil { planTimeout?.cancel() }
+            hands.arrivals.watch(list.compactMap(\.watch))
             lastSeen.record(plans: list)
         case .memory:
             memory.show(message.rows ?? [])
