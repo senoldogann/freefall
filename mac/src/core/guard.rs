@@ -344,8 +344,9 @@ const LONGEST_NAME: usize = 90;
 pub fn risk_of_control(label: &str, screen: &Screen) -> Option<Risk> {
     let name = words(label);
     let is_nameless = name.trim().is_empty();
-    // an icon nobody named, next to something that was written: most likely it sends that, but nobody is sent what was searched for
-    if is_nameless && screen.items.iter().any(|item| item.role.takes_text() && item.role != Role::Search && !item.value.is_empty()) {
+    // an icon nobody named, next to something that was written: most likely it sends that, but nobody is sent what was searched for or how many of a thing
+    let is_quantity = |item: &Item| item.is_web && item.value.len() <= 2 && item.value.bytes().all(|byte| byte.is_ascii_digit());
+    if is_nameless && screen.items.iter().any(|item| item.role.takes_text() && item.role != Role::Search && !item.value.is_empty() && !is_quantity(item)) {
         return Some(Risk::Send);
     }
     // "İzin Verme" gives nothing
@@ -680,6 +681,14 @@ mod tests {
         };
         assert_eq!(beside(45, traits::SEARCH_FIELD), None);
         assert_eq!(beside(49, traits::TEXT_FIELD), Some(Risk::Send), "a message that was written");
+        // on the page of a product he was asked six times whether to send the quantity
+        let beside_web = |value: &str| {
+            let mut shop = page(&[(49, traits::TEXT_FIELD, "Quantity", value), (9, 1, "", "")]);
+            shop.items[0].is_web = true;
+            risk_of_item(&shop.items[1], &shop)
+        };
+        assert_eq!((beside_web("1"), beside_web("12")), (None, None));
+        assert_eq!((beside_web("500"), beside_web("ok")), (Some(Risk::Send), Some(Risk::Send)), "an amount or an answer");
     }
 
     #[test]
