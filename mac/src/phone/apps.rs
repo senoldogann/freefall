@@ -12,6 +12,7 @@ use plist::{Dictionary, Value};
 use super::{Coming, Phone, PhoneError, dictionary, from};
 use crate::ax::{self, AxError, ObjectRef};
 use crate::core::catalog::App;
+use crate::core::links;
 use crate::core::screen::HOME_SCREEN;
 
 /// Whoever has to wait longer to hear which app is in front opens it.
@@ -46,7 +47,7 @@ impl Phone {
             ("user", dictionary(vec![("active", true.into())])),
             ("platformSpecificOptions", Value::Data(NO_OPTIONS.to_vec())),
         ];
-        options.extend(link.map(|link| ("payloadURL", dictionary(vec![("relative", link.into())]))));
+        options.extend(link.map(|link| ("payloadURL", dictionary(vec![("relative", links::in_code(link).into())]))));
         let name = dictionary(vec![("bundleIdentifier", dictionary(vec![("_0", bundle_id.into())]))]);
         let request = [("applicationSpecifier", name), ("options", dictionary(options)), ("standardIOIdentifiers", dictionary(Vec::new()))];
         let request = request.into_iter().map(|(key, value)| (key.to_owned(), value)).collect();
