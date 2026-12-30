@@ -156,6 +156,19 @@ fn with_whole_places(link: &str) -> String {
     pieces.fold(first, |done, piece| done + if is_field(piece) { "&" } else { "%26" } + piece)
 }
 
+/// The link as it leaves for the phone: whatever may not stand in one is in code, and what is in code already stays as it is.
+pub fn in_code(link: &str) -> String {
+    let bytes = link.as_bytes();
+    let is_hex = |at: usize| bytes.get(at).is_some_and(u8::is_ascii_hexdigit);
+    let is_plain = |byte: u8| byte.is_ascii_alphanumeric() || b"-._~:/?#@!$&'()*+,;=".contains(&byte);
+    let written = |(at, byte): (usize, &u8)| match *byte {
+        b'%' if is_hex(at + 1) && is_hex(at + 2) => "%".to_owned(),
+        byte if is_plain(byte) => char::from(byte).to_string(),
+        byte => format!("%{byte:02X}"),
+    };
+    bytes.iter().enumerate().map(written).collect()
+}
+
 /// A link with the words in it as people write them.
 pub fn readable(link: &str) -> String {
     let as_form = link.replace('+', "%2B").replace('&', "%26").replace('=', "%3D");
@@ -178,6 +191,25 @@ mod tests {
             ("maps://?daddr=Kadıköy&dirflg=d", "maps://?daddr=Kadıköy&dirflg=d"),
         ] {
             assert_eq!(with_whole_text(link), expected);
+        }
+    }
+
+    /// iOS takes a link in which one letter is not in code for one of which nothing is, and writes every % in it anew. "Galata%20Kulesi" beside a "Meydanı" was looked for
+    /// as house number 20 somewhere in Italy (on the phone, 2026-12-30).
+    #[test]
+    fn a_link_leaves_for_the_phone_all_in_code() {
+        for (link, expected) in [
+            ("maps://?saddr=Taksim%20Meydanı&daddr=Galata%20Kulesi&dirflg=w", "maps://?saddr=Taksim%20Meydan%C4%B1&daddr=Galata%20Kulesi&dirflg=w"),
+            ("maps://?daddr=Kadıköy İskelesi&dirflg=d", "maps://?daddr=Kad%C4%B1k%C3%B6y%20%C4%B0skelesi&dirflg=d"),
+            // what was in code already stays, and a % that stands for itself becomes one
+            ("whatsapp://send?text=%2550 indirim var%0Ayarın", "whatsapp://send?text=%2550%20indirim%20var%0Ayar%C4%B1n"),
+            ("maps://?q=100%", "maps://?q=100%25"), ("maps://?q=%zz", "maps://?q=%25zz"),
+            ("https://ornek.fi/a?b=[1]&c=x#d", "https://ornek.fi/a?b=%5B1%5D&c=x#d"),
+            ("settings-navigation://com.apple.Settings.Apps/com.apple.reminders", "settings-navigation://com.apple.Settings.Apps/com.apple.reminders"),
+            ("prefs:root=General&path=CONTINUITY_SPEC", "prefs:root=General&path=CONTINUITY_SPEC"),
+        ] {
+            assert_eq!(in_code(link), expected, "{link}");
+            assert_eq!(in_code(&in_code(link)), expected, "twice: {link}");
         }
     }
 
