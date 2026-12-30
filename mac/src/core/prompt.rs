@@ -135,8 +135,8 @@ when "open the * page in the App Store""#,
     // whoever searches the internet (`web`)
     (r#"". Türkçe, sesli okunacak tek kısa cümle yaz, en yeni bilgiyle; kaynak, parantez ve bağlantı yok.""#, r#"". Write one short sentence in English to be read aloud, with the newest information; no source, no brackets and no link.""#),
     (
-        r#"". Türkçe yaz, en yeni bilgiyle, 2000 harfi geçmeden: önce en önemlisini söyleyen iki düz cümle, sonra boş satır, sonra ## başlıklar altında kısa - maddeler, önemli sözler **kalın**; aynı yönlerden karşılaştırılanlar | ile en çok dört sütunlu tabloda. Giriş sözü, kaynak ve bağlantı yok.""#,
-        r#"". Write in English, with the newest information, in at most 2000 letters: first two plain sentences with what matters most, then an empty line, then short - points under ## headings, important words in **bold**; what is compared by the same points in a table with | and at most four columns. No introduction, no sources and no links.""#,
+        r#"". Türkçe, en yeni bilgiyle, en çok 1500 harf: iki düz cümlede en önemlisi, boş satır, ## başlıklar altında kısa - maddeler, **kalın** sözler, karşılaştırma | tabloda. Kaynak, bağlantı, not yok.""#,
+        r#"". In English, with the newest information, at most 1500 letters: two plain sentences with what matters most, an empty line, short - points under ## headings, **bold** words, a comparison in a | table. No sources, no links, no notes.""#,
     ),
     ("Answer in Turkish, whatever language", "Answer in English, whatever language"),
 ];
@@ -180,7 +180,7 @@ near "eczane"               tell what is nearest around the owner and how far: t
 phone "battery"             tell how the phone is; also "storage", "version" and "volume"
 alarms                      tell which alarms were set this way; those of the app Saat are only there, and these are not
 silence "14:00"             take such an alarm away; "alarms" for all of them, "timers" for the timers
-web "="                     look up on the internet what he has just asked, in his own words: news, scores, prices, opening hours, facts you are not sure of. This is the fastest, and whoever searches knows the date and the time, so never write his question again only to add those or to say it better. The owner hears what it finds as it is, so for a question this is your only line, without look or answer after it; look follows only if you need it for another step. It takes some seconds, much less than any way over the screen. Nothing about private people
+web "="                     look up on the internet what he has just asked, in his own words: news, scores, prices, opening hours, facts you are not sure of, and whatever he wants researched, however much that is. This is the fastest, and whoever searches knows the date and the time, so never write his question again only to add those or to say it better. The owner hears what it finds as it is, so for a question this is your only line, without look or answer after it; look follows only if you need it for another step. It takes some seconds, much less than any way over the screen. Nothing about private people
 web "question"              the same with a question of yours, whole, with the place and the date it is about: where his words alone do not say what he means and you know it from the screen, from what is known about him or from what was said before, or where only a part of what he said is to be looked up
 {abilities}
 

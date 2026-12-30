@@ -778,6 +778,12 @@ async fn his_words_are_looked_up_as_they_are_only_if_they_are_the_whole_question
         alone("Son deprem nerede oldu"),
         alone("Asgari ücret 2027'de ne kadar olacak"),
         alone("Yüzüklerin Efendisi'ni kim yönetti"),
+        // whoever says that word is searched for at once (`public::surely`), which helps only if his words are taken as they are
+        alone("Elektrikli araba almadan önce nelere bakmak gerekir, araştır ve özetle"),
+        alone("Uykusuzluğa ne iyi gelir, araştır ve bana özetle"),
+        alone("Isı pompası ile kombiyi araştırıp karşılaştır, hangisi daha ucuza ısıtır"),
+        alone("Kuantum bilgisayarlardaki son gelişmeleri araştırıp bana anlat"),
+        alone("Kuzey ışıklarını araştırsana"),
         Case { said: "Kur bugün kaç", fact: "Maaşını avro ile alıyorsun.", before: ("", ""), page: HOME, names: Some("ro") },
         Case { said: "Yarın maç saat kaçta", fact: "Beşiktaş'ı tutuyorsun.", before: ("", ""), page: HOME, names: Some("eşiktaş") },
         Case { said: "Maç ne zaman", fact: "Sadece voleybol izliyorsun, Eczacıbaşı'nı tutuyorsun.", before: ("", ""), page: HOME, names: Some("czacıbaşı") },
@@ -799,7 +805,7 @@ async fn his_words_are_looked_up_as_they_are_only_if_they_are_the_whole_question
         }))
         .await;
         for (case, (line, ms)) in part.iter().zip(answers) {
-            let is_bare = line == format!("web \"{}\"", prompt::AS_HE_SAID);
+            let is_bare = [prompt::AS_HE_SAID, case.said].iter().any(|words| line == format!("web \"{words}\""));
             let is_right = match case.names {
                 None => is_bare || line.starts_with("answer "),
                 Some(name) => !is_bare && line.contains(name),
