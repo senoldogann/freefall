@@ -50,7 +50,7 @@ passed on the phone.
 
 ## Commands
 
-- First time on a Mac: `tools/local.env` with `FREEFALL_PHONE=<UDID>`, `FREEFALL_MODEL=<iPhone18,2>` and `FREEFALL_TEAM=<team id>`.
+- First time on a Mac: `tools/setup.sh`, with the phone on a cable; `tools/test-setup.sh` tries it without a Mac. It writes `tools/local.env` with `FREEFALL_PHONE=<UDID>`, `FREEFALL_MODEL=<iPhone18,2>` and `FREEFALL_TEAM=<team id>`.
   With another Apple account also `FREEFALL_APP=<org.example.freefall>`, an identifier of its own: Apple gives `dev.freefall.app` to one team only.
 - Mac: `tools/build-mac.sh` builds and signs; `cd mac && cargo test`, `cargo clippy --all-targets`.
 - App: `tools/build-app.sh` builds and installs a debug build; `cd ios/Reflex && swift test`.

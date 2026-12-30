@@ -18,7 +18,7 @@
 </p>
 
 <p align="center">
-  <sub>Developer preview. You build it yourself, with a Mac, Xcode and a paid Apple developer account.</sub>
+  <sub>Developer preview. You build it yourself, with a Mac, Xcode and an Apple Account.</sub>
 </p>
 
 <br>
@@ -115,41 +115,37 @@ Freefall from outside yet.
 
 **You need**
 
-- an iPhone with iOS 27.2 and Developer Mode turned on
-- a Mac with Apple silicon, Xcode 27.2 or later, and [Homebrew](https://brew.sh)
-- a paid membership in the [Apple Developer Program](https://developer.apple.com/programs/): the app brings its own network tunnel, and
-  [a free account cannot sign one](https://developer.apple.com/help/account/reference/supported-capabilities-ios/)
+- an iPhone with iOS 27.2 and Developer Mode turned on, and a cable
+- a Mac with Apple silicon, Xcode 27.2 or later, [Homebrew](https://brew.sh) and [Rust from rustup](https://rustup.rs)
+- an Apple Account, signed in under Xcode, Settings, Accounts
 - a model: [Claude Code](https://claude.com/claude-code) signed in on the Mac, or an API key
 
-**1. Get the code and the tools.** If you have no Rust yet, install it from [rustup.rs](https://rustup.rs) first and open a new terminal.
+**One command.** Connect the iPhone with the cable, unlock it, and run:
 
 ```sh
 git clone https://github.com/senoldogann/freefall.git && cd freefall
-brew install go xcodegen
-rustup target add aarch64-apple-ios
-xcodebuild -downloadComponent MetalToolchain
+tools/setup.sh
 ```
 
-**2. Tell it about your phone.** Create the file `tools/local.env` with these four lines. `xcrun devicectl list devices` prints the first two, the team id is under
-[Membership details](https://developer.apple.com/account), and the last one is any identifier of your own.
+It says what is missing on your Mac and installs what it can after one yes. It finds your phone and your team, builds the app and the Mac part,
+and installs both. Run it again whenever you want the newest version.
 
-```sh
-FREEFALL_PHONE=00008150-XXXXXXXXXXXXXXXX
-FREEFALL_MODEL=iPhone18,2
-FREEFALL_TEAM=XXXXXXXXXX
-FREEFALL_APP=com.example.freefall
-```
+**On the phone.** Open Freefall and allow this Mac with your face, to let it control the iPhone. Allow the microphone, tap the dial, and say what
+you want.
 
-**3. Connect the iPhone with a cable, unlock it, and build.**
+**With a free account** it is enough for use at home, with the Mac. You also have to trust your developer account once, under Settings, General,
+VPN & Device Management. Such an account does not give you:
 
-```sh
-tools/build-app.sh
-tools/build-mac.sh
-source tools/local.env
-~/Library/Caches/freefall/target/release/freefall install --phone "$FREEFALL_PHONE"
-```
+- the way outside without another VPN
+- the phone without a Mac
+- Apple's weather service; the weather is read in Apple's Weather app instead
+- an app that lasts: Apple lets it run for seven days, so run `tools/setup.sh` again every week
 
-Freefall opens on the phone and asks for your face, to let this Mac control the iPhone. Allow that and the microphone, tap the dial, and say what you want.
+A [paid membership](https://developer.apple.com/programs/) gives all four, because
+[a free account cannot sign a network tunnel or WeatherKit](https://developer.apple.com/help/account/reference/supported-capabilities-ios/).
+**Nobody has tried the setup with a free account yet.**
+
+The same steps by hand are in [docs/setup.md](docs/setup.md).
 
 **Good to know**
 
@@ -158,8 +154,8 @@ Freefall opens on the phone and asks for your face, to let this Mac control the 
 - What it costs the battery has not been measured yet.
 - `tools/voice.sh` adds the Turkish voices. In English the voice of iOS speaks.
 
-**Without the Mac.** Once the app is on the phone, the agent can run there by itself. This part is young: in the settings of Freefall, open *On the go* and then
-*Set up without a Mac*, and follow its four steps. You need an API key of your own.
+**Without the Mac.** With a paid account the agent can run on the phone by itself. This part is young: in the settings of Freefall, open *On the go* and
+then *Set up without a Mac*, and follow its four steps. You need an API key of your own.
 
 <br>
 
