@@ -21,6 +21,9 @@ use crate::store::StoreError;
 /// Taking longer than this, an order counts as failed. The weather comes from the internet.
 const HANDS_PATIENCE: Duration = Duration::from_secs(5);
 
+/// The phone may have to ask iOS and the owner before it watches a place, and waits for his answer.
+const WATCH_PATIENCE: Duration = Duration::from_secs(60);
+
 /// The phone may have to ask the owner whom he means, and gives him 40 s for it.
 const WHO_PATIENCE: Duration = Duration::from_secs(45);
 /// The phone gives itself 5 s to find out where the owner is and 6 s for the places.
@@ -105,6 +108,21 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
     }
 
+    /// Before a plan of a place is made, the app has to be able to watch it. Else nothing is planned, and he hears why.
+    pub(super) async fn watch(&mut self, place: String) -> Result<(), Stop> {
+        let cannot = |why: String| Err(Stop::Ended(Box::new(Outcome::Failed(why))));
+        let without_app = || say!("Bunu planlamak için telefonundaki Freefall gerekiyor. Aç ve bir daha söyle; eskiyse güncelle.", "Freefall on your phone has to watch the place for this. Open it and ask again, or update it.");
+        let Some(hands) = self.task.hands.clone() else { return cannot(without_app()) };
+        let id = format!("{:016x}", rand::random::<u64>());
+        match deliver(&hands, &mut self.task.book, &id, &Order::Watch { place }, None).await.map_err(|error| Stop::Broken(error.into()))? {
+            Some(Ok(_)) => Ok(()),
+            Some(Err(why)) if [order::NO_APP, order::OLD_APP].contains(&why.as_str()) => cannot(without_app()),
+            // the app says why in words for him
+            Some(Err(why)) => cannot(why),
+            None => cannot(say!("Telefonun yeri izleyip izleyemeyeceğini söylemedi, o yüzden planlamadım.", "Your phone didn't say whether it can watch the place, so I didn't plan it.")),
+        }
+    }
+
     /// Has our app do something without the screen.
     pub(super) async fn hand_over(&mut self, order: Order) -> Result<Next, Stop> {
         let is_question = order.is_question();
@@ -164,7 +182,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
 /// Only a newly issued number on its first delivery can treat an unreadable history as a definite refusal.
 async fn deliver(hands: &Hands, book: &mut Book<'_>, id: &str, order: &Order, prior: Option<State>) -> Result<Option<Result<String, String>>, StoreError> {
     // whatever takes long on the phone has its own limit there, and asking the same again would only wait for it twice
-    let tries = if order.names_somebody() || matches!(order, Order::Near { .. }) { 1 } else { 2 };
+    let tries = if order.names_somebody() || matches!(order, Order::Near { .. } | Order::Watch { .. }) { 1 } else { 2 };
     let mut result = None;
     for attempt in 0..tries {
         let (reply, answer) = oneshot::channel();
@@ -173,6 +191,7 @@ async fn deliver(hands: &Hands, book: &mut Book<'_>, id: &str, order: &Order, pr
         let patience = match order {
             order if order.names_somebody() => WHO_PATIENCE,
             Order::Near { .. } => NEAR_PATIENCE,
+            Order::Watch { .. } => WATCH_PATIENCE,
             _ => HANDS_PATIENCE,
         };
         if let Ok(Ok(receipt)) = tokio::time::timeout(patience, answer).await {

@@ -86,7 +86,7 @@ impl Service {
     }
 
     pub(super) fn show_plans(&self, app: Option<&Companion>) {
-        let line = |plan: &Plan| PlanLine { id: plan.id, when: schedule::for_owner(&plan.when), task: plan.task.clone() };
+        let line = |plan: &Plan| PlanLine { id: plan.id, when: schedule::for_owner(&plan.when), task: plan.task.clone(), watch: plan.when.watch() };
         if let Some(app) = app {
             app.send(ToApp::Plans { plans: self.plans.all().iter().map(line).collect() });
         }

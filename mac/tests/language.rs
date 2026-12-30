@@ -44,7 +44,7 @@ fn a_turkish_phone_tells_the_model_what_it_always_told() {
     let sum = |text: &str| Sha256::digest(text.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect::<String>();
     let told = told(&catalog());
     assert!(told.contains("Phone language: Turkish"));
-    assert_eq!(sum(&told), "8924d356ccf4c6d95680f9af771b3881683c54aba632e54330ed29cec7d16ecd");
+    assert_eq!(sum(&told), "aa9ca1760dd0a504ee557fde3f55b2fcb3181af326ab714aa669d9b33f3f5799");
     assert_eq!(sum(&Language::Turkish.within(|| self::told(&catalog()))), sum(&told));
 }
 
@@ -59,7 +59,7 @@ fn an_english_phone_tells_it_to_answer_in_english() {
 #[test]
 fn nothing_he_reads_on_an_english_phone_is_turkish() {
     let lines = [
-        "open \"Clock\"", "find \"App Store\" \"Duolingo\"", "tap \"General\"", "type \"Name\" \"Tom\"", "set \"Alarm\" \"1\"", "enter", "web \"=\"", "scroll down", "scroll up", "read down 5", "back", "home", "wait", "touch 1 2", "look", "schedule \"daily 08:00\" \"tell me the weather\"",
+        "open \"Clock\"", "find \"App Store\" \"Duolingo\"", "tap \"General\"", "type \"Name\" \"Tom\"", "set \"Alarm\" \"1\"", "enter", "web \"=\"", "scroll down", "scroll up", "read down 5", "back", "home", "wait", "touch 1 2", "look", "schedule \"daily 08:00\" \"tell me the weather\"", "schedule \"every arrive home\" \"feed the cat\"", "here \"home\"",
         "alarm \"2026-12-30 07:00\"", "timer \"600\"", "remind \"milk\"", "event \"dentist\" \"2026-12-30 07:00\"", "agenda \"2026-12-30\"", "alarms", "silence \"alarms\"", "phone \"battery\"", "weather", "done \"Done.\"", "need login \"Sign in\"", "switch \"Wi-Fi\" on", "switch \"Bluetooth\" off",
         "notifications \"WhatsApp\" off", "page \"Battery Health\"", "close all", "close \"Clock\"", "show home", "show controls", "show notifications", "show apps", "lock", "screenshot", "sound up", "sound down", "sound 0", "sound 40", "light up", "light down", "light 40", "media pause", "media play",
         "media next", "media previous", "dark on", "dark off", "text bigger", "text smaller", "text usual", "text biggest", "display gray on", "display gray off", "display calm on", "display solid on", "display contrast off", "copy \"text\"", "icons", "icons back", "icons \"Work\" (\"Clock\")",
