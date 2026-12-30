@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="#one-request-three-apps">What&nbsp;it&nbsp;does</a> &nbsp;·&nbsp;
+  <a href="#hard-things-it-has-done">What&nbsp;it&nbsp;does</a> &nbsp;·&nbsp;
   <a href="#how-it-works">How&nbsp;it&nbsp;works</a> &nbsp;·&nbsp;
   <a href="#what-keeps-it-safe">Safety</a> &nbsp;·&nbsp;
   <a href="#try-it">Try&nbsp;it</a> &nbsp;·&nbsp;
@@ -20,6 +20,27 @@
 <p align="center">
   <sub>Developer preview. You build it yourself, with a Mac, Xcode and an Apple Account.</sub>
 </p>
+
+<br>
+
+## Hard things it has done
+
+<p align="center">
+  <img src="docs/pictures/pass.webp" width="60%" alt="A green field on a web page: Pass. You answered 50 out of 50 questions correctly.">
+</p>
+<p align="center"><sub>What the page said at the end: the official practice theory test for car drivers in the United Kingdom, taken by Freefall in Safari on an iPhone.</sub></p>
+
+| What it was told | What came of it | Time |
+|---|---|---|
+| *“Do the whole practice theory test for me, all fifty questions.”* Some are about road signs, which are only pictures | **50 of 50**, on the iPhone | 2 min 23 s |
+| *“I lead a reading circle tonight and haven't opened the book.”* 82,000 words, and twelve questions from the others | All eleven chapters summed up, all twelve questions answered | 1 min 29 s |
+| *“The cheapest hammer, the cheapest pliers they have in stock …”* Five things, for less than 90 dollars, in a shop it had never seen | Ordered as a guest, after a yes to paying | 2 min 4 s |
+| *“Which visa do I need for each of these three trips?”* Twenty-five pages of a government's site | One table: what is needed, what it costs, how early to apply | 1 min 5 s |
+| *“Continue the workshop application. It will be a partnership now …”* Six pages to fill in from the papers beside it, with an account number that the model never gets to see | Every field right, kept as a draft, nothing handed in | 35 s |
+| *“Sit this exam for me.”* Three of them, forty questions each | 40 of 40, three times | 1 min 52 s to 2 min 37 s |
+
+<sub>30 December 2026, with Claude Sonnet, one run each. Only the first was done on an iPhone. The others were done by the same agent on a stand-in for one, made of a browser: that finds mistakes, but it is no phone. The shop is one for practising and sends nothing,
+the exams and the application are our own. Of 55 such tasks all were right in the end: what failed at first was mended and asked again. [All of them, and how they are judged](benchmark/README.md).</sub>
 
 <br>
 

@@ -32,7 +32,7 @@ pub enum Place {
     App(String),
 }
 
-const SAFARI: &str = "com.apple.mobilesafari";
+pub(super) const SAFARI: &str = "com.apple.mobilesafari";
 
 const NOT_THERE: &str = "the vault is not opened here: this is no field of a web page in Safari and none of the app itself. Leave the page open and end with need login";
 const NO_ADDRESS: &str = "the vault is not opened here: Safari does not show which site this is, or that the line to it is secure. Leave the page open and end with need login";
@@ -67,6 +67,18 @@ fn host(screen: &Screen) -> Option<String> {
     hosts.all(|other| other.as_ref() == Some(&first)).then_some(first)
 }
 
+/// The site in Safari's bar for whoever only compares, also one without a line that is secure: a word that tells the two apart, and the name of the site.
+pub(super) fn shown_site(screen: &Screen) -> Option<(String, String)> {
+    let mut sites = addresses(screen).map(|address| {
+        let (shown, is_open) = shown_host(address);
+        // Safari puts what it thinks of the line before the name: "Not Secure, ornek.fi"
+        let host = shown.rsplit(", ").next().unwrap_or_default().to_owned();
+        (!host.is_empty() && !host.contains(['/', ' '])).then(|| (format!("{}:{host}", if is_open { "http" } else { "https" }), host))
+    });
+    let first = sites.next()??;
+    sites.all(|other| other.as_ref() == Some(&first)).then_some(first)
+}
+
 fn addresses(screen: &Screen) -> impl Iterator<Item = &Item> {
     let is_address = |item: &&Item| {
         let name = fold(&item.label);
@@ -75,15 +87,44 @@ fn addresses(screen: &Screen) -> impl Iterator<Item = &Item> {
     screen.items.iter().filter(is_address)
 }
 
+/// What an address field shows, and whether the line to it is open to others.
+fn shown_host(address: &Item) -> (String, bool) {
+    let shown = unmarked(address.full_value()).to_lowercase();
+    (shown.strip_prefix("www.").unwrap_or(&shown).to_owned(), is_open(address))
+}
+
 fn read(address: &Item) -> Option<String> {
+    let (host, is_open) = shown_host(address);
+    (is_host(&host) && !is_open).then_some(host)
+}
+
+/// The site as a browser shows it to whoever looks, with its warning that the line to it is not secure. `None` where it shows none, or two.
+pub(super) fn site_as_shown(screen: &Screen) -> Option<String> {
+    let told = |address: &Item| {
+        let shown = unmarked(address.full_value());
+        // the warning stands in the value, before the name, or in the name of the field
+        let host = shown.rsplit(", ").next().unwrap_or_default();
+        let warning = if is_open(address) && host == shown { say!("güvenli değil, ", "Not Secure, ") } else { String::new() };
+        is_host(&host.to_lowercase()).then(|| format!("{warning}{shown}"))
+    };
+    let mut sites = addresses(screen).map(told);
+    let first = sites.next()??;
+    sites.all(|other| other.as_ref() == Some(&first)).then_some(first)
+}
+
+fn is_open(address: &Item) -> bool {
     let said = fold(&address.text());
-    let is_open = [" guvenli degil ", " not secure "].iter().any(|words| said.contains(words));
-    // names of sites stand between marks for the direction of writing, which nobody sees
-    let shown: String = address.full_value().chars().filter(|letter| !matches!(letter, '\u{2066}'..='\u{2069}' | '\u{200e}' | '\u{200f}')).collect();
-    let shown = shown.trim().to_lowercase();
-    let host = shown.strip_prefix("www.").unwrap_or(&shown);
-    let is_host = host.contains('.') && host.split('.').all(|part| !part.is_empty() && part.chars().all(|letter| letter.is_alphanumeric() || letter == '-'));
-    (is_host && !is_open).then(|| host.to_owned())
+    [" guvenli degil ", " not secure "].iter().any(|words| said.contains(words))
+}
+
+/// Names of sites stand between marks for the direction of writing, which nobody sees.
+fn unmarked(value: &str) -> String {
+    let shown: String = value.chars().filter(|letter| !matches!(letter, '\u{2066}'..='\u{2069}' | '\u{200e}' | '\u{200f}')).collect();
+    shown.trim().to_owned()
+}
+
+fn is_host(host: &str) -> bool {
+    host.contains('.') && host.split('.').all(|part| !part.is_empty() && part.chars().all(|letter| letter.is_alphanumeric() || letter == '-'))
 }
 
 impl Entry {

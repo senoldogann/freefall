@@ -20,6 +20,7 @@ public struct EnglishReflex: Sendable {
         if let fact = Self.fact(text) { return .fact(fact) }
         if let seconds = Self.timer(words.map(\.plain)) { return .timer(seconds: seconds) }
         if Self.undo.match(text) != nil { return .undo }
+        if let place = Self.forgottenPlaces.first(where: { $0.1.match(text) != nil })?.0 { return .forgetPlace(place) }
         if let loudness = Loudness(english: text) { return .loudness(loudness) }
         if let chance = Chance(english: words.map(\.plain)) { return .chance(chance) }
         if let answer = EnglishSum.answer(to: words.map(\.plain)) { return .answer(answer) }
@@ -65,6 +66,13 @@ public struct EnglishReflex: Sendable {
         "undo(?: that| it| this)?(?: last (?:bit|one|thing|action))?|undo (?:the )?last(?: bit| one| thing| action)?|take that back|take back (?:the )?last(?: bit| one| thing)?"
             + "|take back what (?:i|you) just did|reverse that"
     )
+
+    /// "forget where i live", "delete my saved work location"
+    private static let forgottenPlaces = [("home", "(?:home|house)", "i live|my home is|home is"), ("work", "(?:work|office)", "i work|my work is|work is|my office is")].map { place, nouns, wheres in
+        (place, EnglishPattern(
+            "(?:forget|delete|remove|erase|clear) (?:where (?:\(wheres))|(?:(?:my|the) )?(?:saved )?\(nouns) (?:location|address)|(?:the )?(?:saved )?(?:location|address) of my \(nouns))"
+        ))
+    }
 
     private static let timers = [
         "(?:(?:set|start|create|make|begin|run|put|put on|pop|pop on|stick|stick on|whack|whack on|chuck|chuck on|give me|get me|i need|i want|id like|i would like|can i get|can i have|gimme|set me|make me|do me|can you do me|start me) )?"

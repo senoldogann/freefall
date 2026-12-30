@@ -39,6 +39,8 @@ enum ToMac: Encodable {
     case place(String, port: UInt16?)
     /// A button brought the app to the front, where it has nothing to show. The Mac knows which app was there before.
     case stepAside
+    /// Name the moments of a request that is done. Only a Mac that has said `FromMac.Kind.recounts` is asked.
+    case recount(Trail.Recount)
     /// Something for whoever looks after Freefall, never what the owner said.
     case note(String)
     case ping
@@ -56,6 +58,8 @@ enum ToMac: Encodable {
         case isDone = "is_done"
         case hasChanged = "has_changed"
         case place, edge, ago
+        case said, told, steps
+        case showsSteps = "shows_steps"
         case priorUnknown = "prior_unknown"
     }
 
@@ -76,6 +80,8 @@ enum ToMac: Encodable {
             try fields.encode(true, forKey: .takesAlong)
             // one that does not say so is never asked to
             try fields.encode(true, forKey: .showsVisitors)
+            // a Mac tells only such an app that it names the moments of a request
+            try fields.encode(true, forKey: .showsSteps)
             // the Mac may be newer than this app
             try fields.encode(WireOrder.kinds, forKey: .orders)
         case let .proof(proof):
@@ -117,6 +123,12 @@ enum ToMac: Encodable {
             try fields.encode("place", forKey: .type)
             try fields.encode(address, forKey: .address)
             try fields.encodeIfPresent(port, forKey: .port)
+        case let .recount(recount):
+            try fields.encode("recount", forKey: .type)
+            try fields.encode(recount.id, forKey: .id)
+            try fields.encode(recount.said, forKey: .said)
+            try fields.encode(recount.told, forKey: .told)
+            try fields.encode(recount.steps, forKey: .steps)
         case .listening: try fields.encode("listening", forKey: .type)
         case .stepAside: try fields.encode("step_aside", forKey: .type)
         case .ping: try fields.encode("ping", forKey: .type)
@@ -190,7 +202,7 @@ struct FromMac: Decodable {
     }
 
     enum Kind: String, Decodable {
-        case hello, ready, pong, known, working, look, ask, expired, leaving, order, done, opening, answer, failed, rests, report, plans, memory, brains, notices, job, bell, introduction, visitor
+        case hello, ready, pong, known, working, look, ask, expired, leaving, order, done, opening, answer, failed, rests, report, plans, memory, brains, notices, job, bell, introduction, visitor, recounts, recounted
         #if DEBUG
         case rehearse
         #endif
@@ -219,8 +231,9 @@ struct FromMac: Decodable {
     let vault: String?
     /// The `Inquiry.id` of a question for whose answer nobody waits any more.
     let about: String?
-    /// The number of an order.
+    /// The number of an order, or of a request whose moments were named.
     let id: String?
+    let moments: [Trail.Named]?
     let order: WireOrder?
     /// Everything that is remembered.
     let rows: [Remembered]?
@@ -246,7 +259,7 @@ struct FromMac: Decodable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case type, text, doing, task, nonce, proof, request, plans, notices, question, place, content, yes, vault, about, id, order, rows, names, forgotten, used, providers, job, address, record, link
+        case type, text, doing, task, nonce, proof, request, plans, notices, question, place, content, yes, vault, about, id, moments, order, rows, names, forgotten, used, providers, job, address, record, link
         case hasWorked = "has_worked"
         case isLeftBehind = "is_left_behind"
         case secureVersion = "secure_version"
@@ -299,6 +312,8 @@ final class Link {
     var pairing: MacPairing { storedKey.pairing }
     /// Whether this Mac was told the apps on this connection, so a broken line is told again on the next one. It keeps them on its disk, and the list is some 25 KB.
     private(set) var hasToldApps = false
+    /// Whether the Mac on the line names the moments of a request. One from before never says so.
+    private(set) var recounts = false
     private var listener: NWListener?
     private var opened = ContinuousClock.now
     /// Whoever proved to know the key last.
@@ -370,7 +385,7 @@ final class Link {
         check = nil
         storedKey = (new, .paired)
         pairingID = UUID()
-        hasToldApps = false
+        (hasToldApps, recounts) = (false, false)
         unsaid.removeAll()
         UserDefaults.standard.removeObject(forKey: Self.addressKey)
         retired.forEach { $0.hangUp() }
@@ -524,7 +539,7 @@ final class Link {
         strangers.removeAll { $0 === caller }
         let last = mac
         mac = caller
-        hasToldApps = false
+        (hasToldApps, recounts) = (false, false)
         check?.cancel()
         check = nil
         last?.hangUp()
@@ -549,6 +564,7 @@ final class Link {
         switch message.type {
         case .hello, .ready: throw SecureRecords.Failure.authentication
         case .pong: break
+        case .recounts: recounts = true
         case .bell:
             if let address = message.address, let proof = message.proof { believe(address, proof) }
         case .introduction: if let locked = message.record, let record = caller.open(locked) { onIntroduction(record) }
@@ -573,7 +589,7 @@ final class Link {
         strangers.removeAll { $0 === caller }
         if caller === called { called = nil }
         guard caller === mac else { return }
-        mac = nil
+        (mac, recounts) = (nil, false)
         check?.cancel()
         check = nil
         onChange(false)

@@ -25,6 +25,7 @@ use freefall::consent::{self, Consent, Inquiry, Judge};
 use freefall::core::atlas::{Atlas, Told};
 use freefall::core::catalog::Catalog;
 use freefall::core::guard::{Limits, Mode};
+use freefall::core::numbers::Numbers;
 use freefall::core::job::{Gate, Job};
 use freefall::core::order::Order;
 use freefall::core::prompt;
@@ -89,6 +90,11 @@ impl Mind for Counted {
     async fn ask(&mut self, message: &str, picture: Option<&[u8]>) -> Result<(), BrainError> {
         self.sent += message.len();
         self.brain.ask(message, picture).await
+    }
+
+    async fn ask_with_pictures(&mut self, message: &str, pictures: &[&[u8]]) -> Result<(), BrainError> {
+        self.sent += message.len();
+        self.brain.ask_with_pictures(message, pictures).await
     }
 
     async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
@@ -185,6 +191,7 @@ impl Team<'_> {
         };
         let (atlas, mut told) = (Atlas::default(), Told::new());
         let task = Task {
+            numbers: &mut Numbers::default(),
             request: &request, words: &words, plans: &mut self.plans, layouts: &mut self.layouts, facts: Vec::new(), before: self.before.clone(), way: String::new(), atlas: &atlas, told: &mut told, his: Vec::new(), is_following: false, is_called: true, known: Vec::new(),
             limits: Limits { may_change: !matches!(aim, Aim::Proof(..)), apps: None }, consent: Consent { mode: Mode::Smart, judge: self.judge.as_mut(), owner: Some(self.owner.clone()) }, book, hands: None, web: None, vault: &[], stopped: self.stopped.clone(),
         };
@@ -484,14 +491,22 @@ async fn all_of(file: &str) {
     // one after another: each has a browser of its own, and the times are to be compared
     for task in tasks.iter().filter(|task| task.held == is_held && only.split('|').any(|only| task.id.starts_with(only))) {
         for run in 0..runs {
-            let (after, verdict) = language
+            let ran = language
                 .during(async {
                     let after = examine(&thinker, &benchmark().join("arena"), task).await?;
                     let verdict = judge(task, &after.parts).await;
                     Ok::<_, String>((after, verdict))
                 })
-                .await
-                .unwrap_or_else(|why| panic!("{}: {why}", task.id));
+                .await;
+            // a file of which a browser makes a download, or a site that does not answer, says nothing about the agent
+            let (after, verdict) = match ran {
+                Ok(ran) => ran,
+                Err(why) => {
+                    println!("{}.{run} not run | {why}", task.id);
+                    done.entry("not run".into()).or_default().push(0.0);
+                    continue;
+                }
+            };
             let (name, said) = match &verdict {
                 Ok((judged, said)) => (format!("{} | {} of {}", judged.verdict, judged.met.0, judged.met.1), said.clone()),
                 Err(why) => (format!("not judged | {why}"), String::new()),

@@ -1,6 +1,22 @@
 {
   "sourceLanguage" : "tr",
   "strings" : {
+    "%@ açıldı" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opened %@"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ açıldı"
+          }
+        }
+      }
+    },
     "%@ doldu" : {
       "localizations" : {
         "en" : {
@@ -49,6 +65,22 @@
         }
       }
     },
+    "%@ saniye" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ seconds"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ saniye"
+          }
+        }
+      }
+    },
     "%@. İçindekiler de silinir, geri getiremem." : {
       "localizations" : {
         "en" : {
@@ -61,6 +93,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@. İçindekiler de silinir, geri getiremem."
+          }
+        }
+      }
+    },
+    "%lld alan yazıldı" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filled in %lld fields"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld alan yazıldı"
           }
         }
       }
@@ -93,6 +141,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld sayacı durdurdum."
+          }
+        }
+      }
+    },
+    "%lld sayfa okundu" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read %lld pages"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld sayfa okundu"
+          }
+        }
+      }
+    },
+    "%lld seçim yapıldı" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Made %lld choices"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld seçim yapıldı"
           }
         }
       }
@@ -385,6 +465,22 @@
         }
       }
     },
+    "Bir alan yazıldı" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Filled in a field"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir alan yazıldı"
+          }
+        }
+      }
+    },
     "Bir iş sürüyor. Bitince açabilirsin." : {
       "localizations" : {
         "en" : {
@@ -429,6 +525,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bir planın hazır"
+          }
+        }
+      }
+    },
+    "Bir sayfa okundu" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read a page"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir sayfa okundu"
+          }
+        }
+      }
+    },
+    "Bir seçim yapıldı" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Made a choice"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir seçim yapıldı"
           }
         }
       }
@@ -625,6 +753,38 @@
         }
       }
     },
+    "Bu yeri unutayım mı?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Should I forget this place?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu yeri unutayım mı?"
+          }
+        }
+      }
+    },
+    "Evet dedin" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You said yes"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Evet dedin"
+          }
+        }
+      }
+    },
     "Freefall'a iş ver" : {
       "localizations" : {
         "en" : {
@@ -641,6 +801,38 @@
         }
       }
     },
+    "Hakkında bildiklerim, öğrendiğim işler, hangi uygulamayı ne zaman kullandığın, kayıtlı yerlerin ve geçmişteki isteklerin silinir. Geri alınamaz." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This deletes what I know about you, what I've learned to do, when you used which app, your saved places, and your past requests. It can't be undone."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hakkında bildiklerim, öğrendiğim işler, hangi uygulamayı ne zaman kullandığın, kayıtlı yerlerin ve geçmişteki isteklerin silinir. Geri alınamaz."
+          }
+        }
+      }
+    },
+    "Hayır dedin" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You said no"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hayır dedin"
+          }
+        }
+      }
+    },
     "Ne yapılacağını Siri'ye söylersin, Freefall açılmadan yapar." : {
       "localizations" : {
         "en" : {
@@ -653,6 +845,118 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ne yapılacağını Siri'ye söylersin, Freefall açılmadan yapar."
+          }
+        }
+      }
+    },
+    "Olmadı" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It didn't work"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Olmadı"
+          }
+        }
+      }
+    },
+    "Paylaş" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Share"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paylaş"
+          }
+        }
+      }
+    },
+    "Plan yapıldı" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Made a plan"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Plan yapıldı"
+          }
+        }
+      }
+    },
+    "Sana soruldu" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You were asked"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sana soruldu"
+          }
+        }
+      }
+    },
+    "Söyledin" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You said it"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Söyledin"
+          }
+        }
+      }
+    },
+    "Telefonda halledildi" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done on the phone"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Telefonda halledildi"
+          }
+        }
+      }
+    },
+    "İnternete bakıldı" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Looked on the internet"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "İnternete bakıldı"
           }
         }
       }
@@ -1533,22 +1837,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hafızada ara"
-          }
-        }
-      }
-    },
-    "Hakkında bildiklerim, öğrendiğim işler, hangi uygulamayı ne zaman kullandığın ve geçmişteki isteklerin silinir. Geri alınamaz." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This deletes what I know about you, what I've learned to do, when you used which app, and your past requests. It can't be undone."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hakkında bildiklerim, öğrendiğim işler, hangi uygulamayı ne zaman kullandığın ve geçmişteki isteklerin silinir. Geri alınamaz."
           }
         }
       }
@@ -2797,6 +3085,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Unut"
+          }
+        }
+      }
+    },
+    "Unutamadım" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I couldn't forget it"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unutamadım"
           }
         }
       }

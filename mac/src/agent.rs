@@ -7,6 +7,7 @@ mod fill;
 mod locate;
 mod lookup;
 mod map;
+mod number;
 mod page;
 mod parts;
 mod permit;
@@ -37,6 +38,7 @@ use crate::core::guard::{self, Limits, Record, Risk};
 use crate::core::job::{Gate, Part};
 use crate::core::ledger::State;
 use crate::core::links;
+use crate::core::numbers::{self, Noted, Numbers};
 use crate::core::passed::Passed;
 use crate::core::narrate::{Doing, doing, narrate};
 use crate::core::order::{self, Order};
@@ -142,6 +144,8 @@ pub struct Task<'a, M> {
     pub known: Vec<String>,
     pub limits: Limits,
     pub consent: Consent<'a, M>,
+    /// The account numbers read for this request, by mask only. It outlives a part of a job, and nothing of it is written down.
+    pub numbers: &'a mut Numbers,
     /// Where it writes down what cannot be undone, before it does it.
     pub book: Book<'a>,
     /// Our app on the phone, if it is there. It answers with what to tell the owner, or with why it cannot do it.
@@ -272,6 +276,8 @@ struct Walk {
     deeds: Vec<String>,
     end: Option<Outcome>,
     wants_picture: bool,
+    /// Pictures that were taken on the way, of screens that are not there any more.
+    pictures: Vec<Vec<u8>>,
     /// A line did not fit what is on the phone. That the owner says no or the phone is out of reach says nothing about the way.
     does_not_fit: bool,
 }
@@ -366,6 +372,8 @@ enum Next {
     Instead { line: String, text: String },
     /// The model has to see the screen, with a picture or without.
     Show { picture: bool },
+    /// The same with the pictures of the screens it went through, and what is said about them.
+    Pictured { pictures: Vec<Vec<u8>>, text: String },
     End(Outcome),
 }
 
@@ -459,12 +467,18 @@ pub async fn read(phone: &impl Device, owner: &str, last: &Screen) -> Result<Scr
 /// The same for a page that was read already.
 pub fn shown(phone: &impl Device, page: ax::Page, owner: &str) -> Screen {
     let ax::Page { elements, bundle_id } = page;
-    let conceal::Concealed { elements, has_secret, has_masked_number } = phone.conceal(elements, conceal::asks_for_code(owner));
+    let conceal::Concealed { elements, has_secret, has_masked_number, accounts } = phone.conceal(elements, conceal::asks_for_code(owner));
     let name = elements.first().map(|root| root.label.clone()).unwrap_or_default();
     if bundle_id == guard::VAULT {
         return Screen { app: name, bundle_id, has_secret: true, ..Screen::default() };
     }
-    Screen { bundle_id, has_secret, has_masked_number, ..screen::encode(&name, &elements) }
+    placed(Screen { bundle_id, has_secret, has_masked_number, ..screen::encode(&name, &elements) }, accounts)
+}
+
+/// The page with the numbers that were cut out of it, each with the place where it stood there.
+fn placed(screen: Screen, accounts: Vec<Noted>) -> Screen {
+    let numbers = accounts.into_iter().map(|noted| Noted { from: numbers::place(&screen, noted.is_web), ..noted }).collect();
+    Screen { numbers, ..screen }
 }
 
 /// How many places are asked about in Control Center, which has four columns, and in a list.
@@ -487,8 +501,8 @@ pub async fn scan_panel(phone: &impl Device, owner: &str, panel: Place) -> Resul
         return Ok(None);
     }
     let elements = std::iter::once(below).chain(elements.iter().filter(is_of_ios).cloned()).collect();
-    let conceal::Concealed { elements, has_secret, has_masked_number } = phone.conceal(elements, conceal::asks_for_code(owner));
-    Ok(Some(Screen { bundle_id: HOME_SCREEN.into(), has_secret, has_masked_number, ..screen::encode(name.now(), &elements) }))
+    let conceal::Concealed { elements, has_secret, has_masked_number, accounts } = phone.conceal(elements, conceal::asks_for_code(owner));
+    Ok(Some(placed(Screen { bundle_id: HOME_SCREEN.into(), has_secret, has_masked_number, ..screen::encode(name.now(), &elements) }, accounts)))
 }
 
 /// The map of the app a request names, or else of the one on the screen, if this conversation has not heard it yet, and which it has
@@ -531,6 +545,10 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         notify: &'a (dyn Fn(Event) + Sync),
     ) -> Result<Report, AgentError> {
         let is_asked = matches!(start, Start::Asked(_));
+        task.numbers.begin(task.book.id(), |id| task.book.is_open(id));
+        if let Start::Seen(page) | Start::Asked(page) = &start {
+            task.numbers.note(&page.numbers);
+        }
         // where the phone is now does not matter to a known way that begins by going somewhere else, or needs no page at all
         let goes_elsewhere = task.known.first().is_some_and(|line| matches!(action::parse(line), Ok(Action::Open { .. } | Action::Find { .. } | Action::Deed(_))));
         let now = match start {
@@ -545,6 +563,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 screen => screen?,
             },
         };
+        task.numbers.note(&now.numbers);
         // he looks at what he names, so nobody is asked where it is; unless he has added something, which he speaks of then
         if !is_asked && task.is_called && !task.before.contains(prompt::ATTACHMENT) && task.known.is_empty() && task.request == task.words {
             task.known = abilities::at_hand(task.words, &now).unwrap_or_default();
@@ -601,14 +620,18 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             let screen = self.phone.is_in_reach().then_some(&self.now);
             message = Some(first_message(self.task.request, self.task.is_following, &self.catalog, self.task.plans, &self.task.facts, &self.task.before, &maps, screen) + &before + &self.task.way);
         }
-        let mut picture = None;
+        let mut pictures: Vec<Vec<u8>> = Vec::new();
         let (mut done, mut in_vain) = (HashSet::new(), 0);
         let mut is_last = false;
         let mut thoughts = 0;
         loop {
             thoughts += 1;
             if let Some(message) = message.take() {
-                brain.ask(&message, picture.take().as_deref()).await?;
+                match std::mem::take(&mut pictures).as_slice() {
+                    [] => brain.ask(&message, None).await?,
+                    [one] => brain.ask(&message, Some(one)).await?,
+                    several => brain.ask_with_pictures(&message, &several.iter().map(Vec::as_slice).collect::<Vec<_>>()).await?,
+                }
             }
             let page = without_times(&screen::render(&self.now));
             let mut walk = self.walk(Lines::Model(brain)).await?;
@@ -621,27 +644,21 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             self.rest().await?;
             self.survey();
             // of the page that is there now, and not of the one the model saw
-            picture = match walk.wants_picture {
-                true if self.now.has_secret => {
-                    walk.results.push(NO_PICTURE.into());
-                    None
-                }
-                true if self.now.has_masked_number => {
-                    walk.results.push(NO_PICTURE_OF_NUMBER.into());
-                    None
-                }
+            pictures = std::mem::take(&mut walk.pictures);
+            match walk.wants_picture {
+                true if self.now.has_secret => walk.results.push(NO_PICTURE.into()),
+                true if self.now.has_masked_number => walk.results.push(NO_PICTURE_OF_NUMBER.into()),
                 true => match self.phone.picture().await {
-                    Ok(picture) => Some(picture),
+                    Ok(picture) => pictures.push(picture),
                     Err(PhoneError::OutOfReach) => return Err(PhoneError::OutOfReach.into()),
                     // most pages can be gone on with all the same, and a request must not end for this
                     Err(error) => {
                         tracing::warn!(%error, "no picture");
                         walk.results.push(PICTURE_FAILED.into());
-                        None
                     }
                 },
-                false => None,
-            };
+                false => {}
+            }
             if walk.results.is_empty() {
                 walk.results.push("Answer with action lines.".into());
             }
@@ -672,7 +689,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         if asked.is_some() {
             (self.notify)(Event::Starting { what: say!("Düşünüyorum", "Thinking"), doing: Doing::Thinking });
         }
-        let mut walk = Walk { results: Vec::new(), deeds: Vec::new(), end: None, wants_picture: false, does_not_fit: false };
+        let mut walk = Walk { results: Vec::new(), deeds: Vec::new(), end: None, wants_picture: false, pictures: Vec::new(), does_not_fit: false };
         // what our app said, as long as nothing else came after it
         let mut said: Vec<String> = Vec::new();
         let mut is_question = false;
@@ -753,7 +770,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             // names from pages and appointments of others stand in all of these
             let result = match &next {
                 Ok(Next::Said { text, .. }) if line.starts_with("web ") => format!("<web>{}</web>", prompt::disarm(text)),
-                Ok(Next::Read(text)) => text.clone(),
+                Ok(Next::Read(text) | Next::Pictured { text, .. }) => text.clone(),
                 Ok(Next::Said { text, .. } | Next::Instead { text, .. }) => prompt::disarm(text),
                 _ => prompt::disarm(problem.as_deref().unwrap_or("ok")),
             };
@@ -785,6 +802,10 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                     return Ok(walk);
                 }
                 Ok(Next::Read(_)) => return Ok(walk),
+                Ok(Next::Pictured { pictures, .. }) => {
+                    walk.pictures = pictures;
+                    return Ok(walk);
+                }
                 Ok(Next::Instead { .. }) => {
                     // the page is seen before the next line, so nobody goes back from it for a name
                     self.is_just_opened = false;
@@ -838,6 +859,10 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         if touches && guard::is_closed(&self.now) {
             return refuse("this is Freefall itself or the owner's passwords; only he presses here");
         }
+        // every way to the phone but typing
+        if number::sends_on(&action).into_iter().any(|text| !numbers::masks(text).is_empty()) {
+            return refuse(number::NOT_THIS_WAY);
+        }
         let was_just_opened = std::mem::take(&mut self.is_just_opened);
         match action {
             Action::Deed(Deed { work: Work::Tell(Command::Copy(text)), .. }) if !self.phone.is_in_reach() => return self.hand_over(Order::Copy { text }).await,
@@ -877,7 +902,13 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             Action::Fill(aim, entry, part) => self.fill(&aim, &entry, &part, seen, was_just_opened).await?,
             Action::Set(aim, value) => {
                 let item = self.locate(&aim, seen, was_just_opened).await?;
-                if item.role.takes_text() { self.write(&item, &value, coming).await? } else { self.set(&item, &value).await? }
+                if item.role.takes_text() {
+                    self.write(&item, &value, coming).await?
+                } else if numbers::masks(&value).is_empty() {
+                    self.set(&item, &value).await?
+                } else {
+                    return refuse(number::NOT_THIS_WAY);
+                }
             }
             Action::Enter => self.enter().await?,
             Action::Scroll(direction) => {
@@ -887,6 +918,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             }
             Action::Top => self.scroll_to_top().await?,
             Action::ReadOn(direction, pages) => return self.read_on(direction, pages).await.map(Next::Read),
+            Action::PictureOn(screens) => return self.picture_on(screens).await,
             Action::Back => {
                 if !self.back().await? {
                     return refuse("there is no page to go back to");
@@ -925,7 +957,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 if watch.is_none() && when.next(now()).is_none() {
                     return refuse(format!("that time is over, it is {} now", now().strftime("%Y-%m-%d %H:%M")));
                 }
-                self.ask_consent(Risk::Plan, 0, &format!("{}: {task}", when.describe()), None).await?;
+                self.ask_consent(Risk::Plan, 0, &format!("{}: {task}", when.describe()), None, None).await?;
                 if let Some(watch) = watch {
                     self.watch(watch.place).await?;
                 }
@@ -937,7 +969,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 let Some(plan) = self.task.plans.all().iter().find(|plan| plan.id == id).map(|plan| format!("{}: {}", plan.when.describe(), plan.task)) else {
                     return refuse(format!("there is no scheduled task {id}"));
                 };
-                self.ask_consent(Risk::Delete, self.task.book.times(Risk::Delete), &plan, None).await?;
+                self.ask_consent(Risk::Delete, self.task.book.times(Risk::Delete), &plan, None, None).await?;
                 self.task.plans.remove(id)?;
                 self.task.book.settle(State::Pressed)?;
             }

@@ -8,6 +8,7 @@ enum PastSamples {
         [
             page("past", search: "", opened: entries[1].id),
             page("past-long", search: "", opened: entries[4].id),
+            page("past-steps", search: "", opened: entries[2].id),
             page("past-found", search: "eczane", opened: nil),
             page("past-not-found", search: "bisiklet", opened: nil),
             PageSample("past-empty", bar: .done) { PastScreen(state: PastState(entries: [], search: "", opened: nil, now: now, isBusy: false), actions: .none) },
@@ -34,5 +35,5 @@ enum PastSamples {
         (moment(25, 12, 30), "Beş dakikalık sayaç kur", "5 dakika başladı.", true),
         (moment(24, 20, 47), "Annemin son mesajında ne yazıyor", "Cevapladım.", true),
         (moment(24, 16, 20), "Karanlık modu aç", "Açtım.", true),
-    ].map { PastRequest(id: UUID(), request: $0.1, result: $0.2, hasWorked: $0.3, date: $0.0, asker: nil) }
+    ].enumerated().map { number, entry in PastRequest(id: UUID(), request: entry.1, result: entry.2, hasWorked: entry.3, date: entry.0, asker: nil, steps: number == 2 ? 7 : 0) }
 }

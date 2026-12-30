@@ -45,6 +45,7 @@ func short(_ order: Order?) -> String {
     case let .person(name): "person \(name)"
     case let .here(place): "here \(place)"
     case let .watch(place): "watch \(place)"
+    case let .forgetPlace(place): "forget \(place)"
     case .undo: "undo"
     case .alarms: "alarms"
     case .silence(.everyAlarm): "silence all"

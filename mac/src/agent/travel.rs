@@ -5,7 +5,7 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use super::press::WRITES_ITS_SUM;
-use super::{Agent, Moving, Next, QUIET, QUIET_SCROLL, Stop, refuse};
+use super::{Agent, Moving, NO_PICTURE, NO_PICTURE_OF_NUMBER, Next, PICTURE_FAILED, QUIET, QUIET_SCROLL, Stop, refuse};
 use crate::ax::Act;
 use crate::core::action::Direction;
 use crate::core::atlas::Step;
@@ -14,6 +14,7 @@ use crate::core::passed::Passed;
 use crate::core::screen::{self, HOME_SCREEN, Role, Screen};
 use crate::core::words::fold;
 use crate::core::{guard, links, prompt};
+use crate::picture;
 use crate::phone::{PhoneError, Spot};
 use crate::ports::{Device, Mind};
 use crate::watch::{self, Pages};
@@ -103,6 +104,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         self.said = std::mem::take(&mut self.said).and(words);
         self.put(&item, words).await?;
+        // what comes of it may be another page, with a heading of its own
+        self.passed = std::mem::take(&mut self.passed).pressed(&self.now);
         // nothing is sent or ordered by searching, whatever the field calls itself
         self.phone.press_return().await?;
         self.await_results(words);
@@ -166,8 +169,12 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         };
         self.steps.push(Step::Scrolled);
         self.passed = std::mem::take(&mut self.passed).scrolled(&self.now, &found, is_hurried);
+        if has_gap {
+            self.passed = std::mem::take(&mut self.passed).skipped();
+        }
         self.is_unseen |= !screen::reads_the_same(&self.now, &now);
         self.now = now;
+        self.task.numbers.note(&self.now.numbers);
         self.read_last = [here.as_slice(), found.as_slice()].concat();
         let found = if direction == Direction::Down { [here, found].concat() } else { [found, here].concat() };
         if found.is_empty() {
@@ -183,6 +190,54 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             Direction::Down => "This is not all of it. If what you look for is not here, your only line now is read down 5.",
         };
         Ok(format!("this stands there, from top to bottom{what}:\n<read>\n{}\n</read>\n{rest}{gap}", prompt::disarm(&found.join("\n"))))
+    }
+
+    /// A picture of this screen and of each one below it, without anybody thinking in between: for what stands in no list, such as a
+    /// scanned document. The list cannot say there whether the page moved, so the pictures do.
+    pub(super) async fn picture_on(&mut self, screens: usize) -> Result<Next, Stop> {
+        let mut pictures: Vec<Vec<u8>> = Vec::new();
+        self.rest().await?;
+        let end = loop {
+            // each screen for itself: what must not be seen may stand further down
+            let hidden = if self.now.has_secret { Some(NO_PICTURE) } else { self.now.has_masked_number.then_some(NO_PICTURE_OF_NUMBER) };
+            if let Some(why) = hidden {
+                break why;
+            }
+            let picture = match self.phone.picture().await {
+                Ok(picture) => picture,
+                Err(PhoneError::OutOfReach) => return Err(PhoneError::OutOfReach.into()),
+                Err(error) => {
+                    tracing::warn!(%error, "no picture");
+                    break PICTURE_FAILED;
+                }
+            };
+            if let Some(last) = pictures.last() {
+                if picture::is_same(last, &picture).map_err(PhoneError::from)? {
+                    break "There is nothing more below the last one.";
+                }
+                self.steps.push(Step::Scrolled);
+            }
+            pictures.push(picture);
+            if pictures.len() > screens {
+                break "The page may go on: for more, your only line now is picture down 10.";
+            }
+            // his stop is heard before the next screen, and not only after the last
+            if *self.task.stopped.borrow() {
+                return Ok(Next::Line);
+            }
+            // the finger and not a scroll of the list: the list may stay the same while the page moves, and then both would move it
+            let is_hurried = self.read_what_came().await?;
+            self.passed = std::mem::take(&mut self.passed).scrolled(&self.now, &[], is_hurried);
+            let (start, end) = watch::finger(&self.now, Direction::Down);
+            self.phone.slide(start, end).await?;
+            self.stir(QUIET_SCROLL).await?;
+            self.rest().await?;
+        };
+        if pictures.is_empty() {
+            return refuse(end);
+        }
+        let text = format!("{} pictures come with this, of one screen after the other from the top one down. They overlap, so what stands on two of them is there once. {end}", pictures.len());
+        Ok(Next::Pictured { pictures, text })
     }
 
     pub(super) async fn back(&mut self) -> Result<bool, Stop> {

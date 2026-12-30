@@ -6,19 +6,20 @@ import SwiftUI
 enum MemorySamples {
     static func all(wearing taste: Taste) -> [PageSample] {
         [
-            page("memory", MemoryState(isMacThere: true, isAlone: false, entries: few, search: "")),
-            page("memory-empty", MemoryState(isMacThere: true, isAlone: false, entries: [], search: "")),
-            page("memory-away", MemoryState(isMacThere: false, isAlone: false, entries: Array(few.prefix(3)), search: "")),
-            page("memory-empty-away", MemoryState(isMacThere: false, isAlone: false, entries: [], search: "")),
-            page("memory-full", MemoryState(isMacThere: true, isAlone: false, entries: few.prefix(4) + many, search: "")),
-            page("memory-found", MemoryState(isMacThere: true, isAlone: false, entries: few.prefix(4) + many, search: "muzik")),
-            page("memory-not-found", MemoryState(isMacThere: true, isAlone: false, entries: few, search: "bisiklet")),
-            PageSample("memory-kind", bar: .back) { MemoryKindScreen(kind: .habit, state: MemoryState(isMacThere: true, isAlone: false, entries: many, search: ""), actions: .none) },
+            page("memory", MemoryState(isMacThere: true, isAlone: false, entries: few, places: places, search: "")),
+            page("memory-places-alone", MemoryState(isMacThere: false, isAlone: true, entries: [], places: places, search: "")),
+            page("memory-empty", MemoryState(isMacThere: true, isAlone: false, entries: [], places: [], search: "")),
+            page("memory-away", MemoryState(isMacThere: false, isAlone: false, entries: Array(few.prefix(3)), places: [], search: "")),
+            page("memory-empty-away", MemoryState(isMacThere: false, isAlone: false, entries: [], places: [], search: "")),
+            page("memory-full", MemoryState(isMacThere: true, isAlone: false, entries: few.prefix(4) + many, places: [], search: "")),
+            page("memory-found", MemoryState(isMacThere: true, isAlone: false, entries: few.prefix(4) + many, places: [], search: "muzik")),
+            page("memory-not-found", MemoryState(isMacThere: true, isAlone: false, entries: few, places: [], search: "bisiklet")),
+            PageSample("memory-kind", bar: .back) { MemoryKindScreen(kind: .habit, state: MemoryState(isMacThere: true, isAlone: false, entries: many, places: [], search: ""), actions: .none) },
             entry("memory-entry", few[0], .there, bar: .backAndSave),
             entry("memory-entry-gone", few[2], .gone, bar: .back),
             entry("memory-entry-habit", few[4], .there, bar: .back),
             entry("memory-entry-away", few[1], .macAway, bar: .back),
-            PageSample("memory-forgetting", bar: .back) { ForgettingScreen(state: MemoryState(isMacThere: true, isAlone: false, entries: few.prefix(2) + many, search: ""), forget: {}) },
+            PageSample("memory-forgetting", bar: .back) { ForgettingScreen(state: MemoryState(isMacThere: true, isAlone: false, entries: few.prefix(2) + many, places: places, search: ""), forget: {}) },
         ]
     }
 
@@ -27,6 +28,12 @@ enum MemorySamples {
     private static func entry(_ name: String, _ entry: MemoryEntry, _ standing: MemoryStanding, bar: PageSample.Bar) -> PageSample {
         PageSample(name, bar: bar) { MemoryEntryScreen(entry: entry, text: .constant(standing == .gone ? "Kahveyi sütsüz içiyorsun." : entry.text), standing: standing, actions: .none) }
     }
+
+    private static var places: [SavedPlace] { [
+        SavedPlace(id: "home", name: said("Ev", "Home")),
+        SavedPlace(id: "work", name: said("İş", "Work")),
+        SavedPlace(id: "yazlık", name: "Yazlık"),
+    ] }
 
     private static let few = [
         MemoryEntry(id: "fact:1", kind: .person, text: "Annem dediğin kişi Fatma Hanım; ona hep WhatsApp'tan yazıyorsun.", reason: "16 Aralık'ta dedin: “annem dediğim rehberde Fatma Hanım, ona bundan sonra hep WhatsApp'tan yaz, mesaj uygulamasından değil”", isLocked: true),

@@ -102,8 +102,11 @@ private struct PastRow: View {
             // an answer that begins with its list has no sentence above it
             if let first = answer.unfolded.map(\.headline) ?? answer.essence { Text(first).typeset(\.body).foregroundStyle(entry.hasWorked ? .ink : .warning) }
             if let under = answer.unfolded { AnswerBlocks(blocks: under.blocks) }
-            HStack(spacing: 24) {
+            // very large words stand one below the other
+            let keys = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 24))
+            keys {
                 key(localized("Kopyala"), .copy) { actions.copy(entry) }.foregroundStyle(.signalText)
+                if entry.hasSteps { key(localized("Adımlar"), .list) { actions.steps(entry) }.foregroundStyle(.signalText) }
                 key(localized("Sil"), .trash) { actions.remove(entry) }.foregroundStyle(.danger)
             }
         }

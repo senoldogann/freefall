@@ -5,7 +5,7 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use super::{ARRIVAL, Agent, AgentError, Moving, Next, Outcome, PATIENCE, QUIET, Stop, refuse};
-use crate::ax::AxError;
+use crate::ax::{AxError, ObjectRef};
 use crate::core::action::Direction;
 use crate::core::atlas::Step;
 use crate::core::guard;
@@ -85,7 +85,10 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 None => self.phone.look(self.task.words, &self.now, wait).await,
             };
             match screen {
-                Ok(looked) => return Ok(looked),
+                Ok(looked) => {
+                    self.task.numbers.note(&looked.screen.numbers);
+                    return Ok(looked);
+                }
                 // an app that is just starting has nothing to show yet
                 Err(AxError::Refused { .. }) if start.elapsed() < ARRIVAL => tokio::time::sleep(Duration::from_millis(30)).await,
                 // a reader that is stuck is ended only after a while, and one new reader is always worth a try
@@ -104,7 +107,10 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let (since, mut early) = self.early.take().map_or_else(|| (Instant::now(), None), |(since, looked)| (since, Some(looked)));
         loop {
             let (screen, is_over) = match early.take() {
-                Some(looked) => (looked.screen, true),
+                Some(looked) => {
+                    self.task.numbers.note(&looked.screen.numbers);
+                    (looked.screen, true)
+                }
                 None => (self.glance_on(quiet.saturating_sub(since.elapsed())).await?, false),
             };
             if !screen::reads_the_same(&screen, &self.now) {
@@ -182,12 +188,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
     }
 
-    /// The heading of the page, often the person or thing it is about.
-    /// Of two pages that can be read at once, because one slides over the other, the new one is meant.
-    pub(super) fn heading(&self) -> String {
-        let titles = || self.now.items.iter().filter(|item| item.role == Role::Title);
-        let is_new = |item: &&Item| self.moving.as_ref().is_none_or(|moving| !moving.from.items.iter().any(|old| old.object == item.object));
-        titles().find(is_new).or_else(|| titles().next()).map(|item| item.label.clone()).unwrap_or_default()
+    /// The heading of the page, often the person or thing it is about. `button`: what is about to be pressed.
+    pub(super) fn heading(&self, button: Option<ObjectRef>) -> String {
+        self.passed.heading(&self.now, self.moving.as_ref().map(|moving| &moving.from), button)
     }
 
     pub(super) async fn expect(&mut self, text: &str) -> Result<(), Stop> {

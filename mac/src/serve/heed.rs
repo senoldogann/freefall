@@ -9,11 +9,13 @@ use tracing::info;
 use super::known::Lesson;
 use super::talk::Guess;
 use super::{ServeError, Service, now};
+use crate::brain::Brain;
 use crate::brains::{self, Brains};
-use crate::companion::{Companion, FromApp};
+use crate::companion::{Companion, FromApp, ToApp};
 use crate::core::account::SignIn;
 use crate::core::lesson::Stretch;
 use crate::keeper::{Found, Keeper};
+use crate::recount;
 
 /// What comes from within this Mac.
 pub(super) enum Within {
@@ -66,7 +68,9 @@ impl Service {
 
     /// Does what the app tells, or hands it back if that is about the screen or a request.
     pub(super) fn heed(&mut self, message: FromApp, guess: &mut Option<Guess>, app: Option<&Companion>) -> Result<Option<FromApp>, ServeError> {
+        self.recounter.heed(&message);
         match message {
+            FromApp::Recount { id, request } => self.recount(id, request, app),
             FromApp::Consent { about, is_given } => {
                 if self.runner.belongs_to_open(&self.jobs, &about) {
                     self.opened = None;
@@ -114,6 +118,18 @@ impl Service {
             FromApp::Task { .. } | FromApp::Hearing { .. } | FromApp::Listening | FromApp::StepAside | FromApp::Place { .. } | FromApp::Local { .. } | FromApp::BridgeResult { .. } => return Ok(Some(message)),
         }
         Ok(None)
+    }
+
+    /// Has the moments of a request named beside whatever else goes on. Nothing is begun while he speaks or a job is under way, and the app names them itself then.
+    fn recount(&mut self, id: String, request: recount::Told, app: Option<&Companion>) {
+        let Some(app) = app.filter(|_| self.recounter.is_free() && !self.has_work(true)) else { return };
+        let mut brain = Brain::start(&self.talk.thinker, &recount::instructions());
+        brain.keep_allowance(self.talk.current.allowance());
+        let say = app.sayer();
+        self.recounter.begin(async move {
+            let moments = recount::recount(&mut brain, &request).await;
+            say(&id, ToApp::Recounted { id: id.clone(), moments });
+        });
     }
 
     /// Tells what came of the request with this number, and everything that it may have changed.
