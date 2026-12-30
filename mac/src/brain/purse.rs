@@ -201,7 +201,7 @@ impl Purse {
         let sum = question + answer * token;
         let day = self.till.take(sum, book.limits.day)?;
         book.held += sum;
-        Ok(Held { purse: self.clone(), day, sum, answer, counts: question, span })
+        Ok(Held { purse: self.clone(), day, sum, answer, counts: question, question, span })
     }
 
     fn book(&self) -> MutexGuard<'_, Book> {
@@ -226,8 +226,8 @@ impl PartialEq for Purse {
 impl Eq for Purse {}
 
 /// What is held for one question. When it goes, what was really used is counted and the rest is free again, also if nobody hears the end of
-/// the answer. Until an answer begins that is the question. Whether a provider takes something for a thought that was broken off before its first sign, none of them
-/// says; the question is counted by its bytes, three to four times its tokens, which leaves room for that.
+/// the answer. Until an answer begins that is the question. A thought that was broken off before its first sign may cost its question (`count_question`); the
+/// question is counted by its bytes, three to four times its tokens, which leaves room for that.
 pub(super) struct Held {
     purse: Purse,
     day: Date,
@@ -235,6 +235,8 @@ pub(super) struct Held {
     /// How many tokens the answer may have.
     pub answer: u64,
     pub counts: u64,
+    /// What the question may cost by itself.
+    question: u64,
     /// The limit that is reached first.
     pub span: Span,
 }
@@ -256,6 +258,12 @@ impl Held {
     /// The answer has begun, and what it costs is told at its end only.
     pub(super) fn count_all(&mut self) {
         self.counts = self.sum;
+    }
+
+    /// It began and broke off before its first word. Reading the question may be paid for all the same ("you may still be charged for the prompt
+    /// processing cost by the upstream provider, even if no content is generated", openrouter.ai/docs/api-reference/errors, read 2026-12-30), the answer is not.
+    pub(super) fn count_question(&mut self) {
+        self.counts = self.question;
     }
 }
 

@@ -149,6 +149,13 @@ struct Answer {
     all: String,
     is_over: bool,
     held: Option<Held>,
+    /// How it is asked, the same way again if it broke off before its first word.
+    vision: Vision,
+    /// It was asked for once more already.
+    is_again: bool,
+    /// Something of it came, if only its thinking, which may be paid for.
+    #[cfg(feature = "direct")]
+    has_begun: bool,
     /// What it has cost so far, as the provider told last. It counts only once the answer has come to its end.
     #[cfg(feature = "direct")]
     told: Option<u64>,
@@ -207,7 +214,7 @@ impl Chat {
     /// on speaking. What went wrong is told by `next_line`.
     pub fn ask(&mut self, message: &str, picture: Option<&[u8]>) {
         let body = self.question(message, picture);
-        self.begin(body, Vision::Optional);
+        self.begin(body, Vision::Optional, None);
     }
 
     #[cfg(feature = "direct")]
@@ -218,15 +225,21 @@ impl Chat {
         let mut parts = vec![json!({ "type": "text", "text": message })];
         parts.extend(pictures.into_iter().map(image));
         let body = self.body(Value::Array(parts));
-        self.begin(body, Vision::Required);
+        self.begin(body, Vision::Required, None);
         Ok(())
     }
 
-    fn begin(&mut self, mut body: Value, vision: Vision) {
+    /// `again`: the answer before broke off without a word, and this one is asked for after so long.
+    fn begin(&mut self, mut body: Value, vision: Vision, again: Option<Duration>) {
         let held = self.hold(&mut body);
         let (client, endpoint) = (self.client.clone(), self.endpoint.clone());
-        let asked = Asked(tokio::spawn(async move { send(client, endpoint, body, held?, vision).await }));
-        self.answer = Some(Answer { asked: Some(asked), response: None, raw: Vec::new(), pending: String::new(), written: self.written.clone(), all: String::new(), is_over: false, held: None, #[cfg(feature = "direct")] told: None, #[cfg(feature = "direct")] is_rest: false });
+        let asked = Asked(tokio::spawn(async move {
+            if let Some(pause) = again {
+                tokio::time::sleep(pause).await;
+            }
+            send(client, endpoint, body, held?, vision).await
+        }));
+        self.answer = Some(Answer { asked: Some(asked), response: None, raw: Vec::new(), pending: String::new(), written: self.written.clone(), all: String::new(), is_over: false, held: None, vision, is_again: again.is_some(), #[cfg(feature = "direct")] has_begun: false, #[cfg(feature = "direct")] told: None, #[cfg(feature = "direct")] is_rest: false });
     }
 
     fn question(&mut self, message: &str, picture: Option<&[u8]>) -> Value {
@@ -249,6 +262,11 @@ impl Chat {
 
     fn body(&mut self, content: Value) -> Value {
         self.messages.push(json!({ "role": "user", "content": content }));
+        self.request()
+    }
+
+    /// The talk as it stands, to be answered.
+    fn request(&self) -> Value {
         let mut body = json!({ "model": self.endpoint.model, "messages": self.messages, "stream": true });
         if let Some(effort) = self.endpoint.effort.filter(|_| !dislikers().contains(&(self.endpoint.base.clone(), self.endpoint.model.clone()))) {
             body[EFFORT] = json!(effort.name());
@@ -269,12 +287,32 @@ impl Chat {
     }
 
     pub async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
-        let Some(answer) = &mut self.answer else { return Ok(None) };
-        let line = answer.next_line().await?;
-        if line.is_none() {
-            self.keep_answer();
+        loop {
+            let Some(answer) = &mut self.answer else { return Ok(None) };
+            let line = match answer.next_line().await {
+                Err(error) if answer.may_be_asked_again(&error) => {
+                    warn!(%error, model = self.endpoint.model, "the answer broke off before its first word, and is asked for again");
+                    let vision = answer.vision;
+                    // the stream ends with the error; what is held for it is free before the next is held. What came of it before, if only its
+                    // thinking, may have cost more than its question, and nobody tells how much
+                    answer.is_over = true;
+                    #[cfg(feature = "direct")]
+                    if let Some(held) = &mut answer.held
+                        && !answer.has_begun
+                    {
+                        held.count_question();
+                    }
+                    self.answer = None;
+                    self.begin(self.request(), vision, Some(pause(&error, PAUSES[0])));
+                    continue;
+                }
+                line => line?,
+            };
+            if line.is_none() {
+                self.keep_answer();
+            }
+            return Ok(line);
         }
-        Ok(line)
     }
 
     /// The whole answer, for whoever has no use for half of it.
@@ -300,7 +338,7 @@ impl Drop for Answer {
     fn drop(&mut self) {
         // without a program to hear it in, it counts as much as it may have cost
         let (false, Ok(program)) = (self.is_over || self.is_rest || self.held.is_none(), tokio::runtime::Handle::try_current()) else { return };
-        let mut rest = Self { asked: None, response: self.response.take(), raw: std::mem::take(&mut self.raw), pending: String::new(), written: watch::Sender::new(String::new()), all: String::new(), is_over: false, held: self.held.take(), told: self.told, is_rest: true };
+        let mut rest = Self { asked: None, response: self.response.take(), raw: std::mem::take(&mut self.raw), pending: String::new(), written: watch::Sender::new(String::new()), all: String::new(), is_over: false, held: self.held.take(), vision: self.vision, is_again: true, has_begun: self.has_begun, told: self.told, is_rest: true };
         program.spawn(async move { tokio::time::timeout(REST_OF_ANSWER, async { while let Ok(Some(_)) = rest.next_line().await {} }).await });
     }
 }
@@ -328,6 +366,14 @@ impl Answer {
                 self.take(String::from_utf8_lossy(&line).trim())?;
             }
         }
+    }
+
+    /// Whether it broke off before its first word, for a reason that asking again may mend, and was not asked for again yet. OpenRouter says 200 before
+    /// the model has begun, and a model that fails after that says so in the stream: "treat a 200 carrying an error chunk with no content as a failure,
+    /// not a success" (openrouter.ai/docs/api-reference/streaming, "Errors after the response is committed", read 2026-12-30). Nothing of it was said
+    /// or carried out, so nothing happens twice. A refusal before the stream is asked again by `send` already.
+    fn may_be_asked_again(&self, error: &BrainError) -> bool {
+        !self.is_again && self.response.is_some() && self.all.is_empty() && matches!(error, BrainError::Status { .. }) && error.trouble().may_pass()
     }
 
     /// The provider says that it is over, so what it told of the cost is all of it.
@@ -370,8 +416,11 @@ impl Answer {
             return Err(BrainError::Status { status, body: String::new(), trouble });
         }
         #[cfg(feature = "direct")]
-        if let Some(cost) = chunk.usage.as_ref().and_then(price::told) {
-            self.told = Some(cost);
+        {
+            self.has_begun = true;
+            if let Some(cost) = chunk.usage.as_ref().and_then(price::told) {
+                self.told = Some(cost);
+            }
         }
         // half a line must not be carried out
         if chunk.choices.iter().any(|choice| choice.finish_reason.as_deref() == Some("length")) {
@@ -491,6 +540,7 @@ fn image(jpeg: String) -> Value {
     json!({ "type": "image_url", "image_url": { "url": format!("data:image/jpeg;base64,{jpeg}") } })
 }
 
+#[derive(Clone, Copy)]
 enum Vision {
     Optional,
     #[cfg(feature = "direct")]
@@ -538,15 +588,10 @@ async fn send(client: Client, endpoint: Endpoint, mut body: Value, held: Option<
         };
         held.lost(may_be_paid);
         match pauses.next().filter(|_| may_pass) {
-            Some(pause) => {
+            Some(least) => {
                 held.again()?;
                 warn!(%error, model = endpoint.model, "asking the model again");
-                // as long as it asked for, if that is short; nobody waits longer for his phone
-                let asked = match error.trouble() {
-                    Trouble::Wait { seconds: Some(seconds) } => Duration::from_secs(seconds),
-                    _ => *pause,
-                };
-                tokio::time::sleep(asked.max(*pause)).await;
+                tokio::time::sleep(pause(&error, *least)).await;
             }
             None => return Err(error),
         }
@@ -565,6 +610,14 @@ fn client() -> Result<Client, BrainError> {
 
 fn signed(request: RequestBuilder, key: Option<&Secret>) -> RequestBuilder {
     if let Some(key) = key { request.bearer_auth(key.reveal()) } else { request }
+}
+
+/// As long as the provider asked for, if that is short (`Trouble::may_pass`), and never less than `least`: nobody waits longer for his phone.
+fn pause(error: &BrainError, least: Duration) -> Duration {
+    match error.trouble() {
+        Trouble::Wait { seconds: Some(seconds) } => Duration::from_secs(seconds).max(least),
+        _ => least,
+    }
 }
 
 fn stopped(error: reqwest::Error) -> BrainError {
@@ -739,6 +792,63 @@ mod tests {
         assert_eq!(asked.await.expect("asked").len(), 1);
     }
 
+    /// A stream as OpenRouter sends it, which says 200 before the model has begun (its streaming guide, read 2026-12-30).
+    fn events(events: &[Value]) -> String {
+        let events: String = events.iter().map(|event| format!("data: {event}\n\n")).collect();
+        format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n: OPENROUTER PROCESSING\n\n{events}")
+    }
+
+    /// How a model that fails after the 200 says so, and the stream ends.
+    fn failed(code: u16, why: &str) -> Value {
+        json!({ "error": { "code": code, "message": why }, "choices": [{ "index": 0, "delta": { "content": "" }, "finish_reason": "error" }] })
+    }
+
+    fn body_of(request: &str) -> &str {
+        request.split_once("\r\n\r\n").map_or("", |(_, body)| body)
+    }
+
+    /// A plan of the owner's ended so after three steps that had worked (2026-12-30), and nobody was there to say it again.
+    #[tokio::test]
+    async fn an_answer_that_breaks_off_before_its_first_word_is_asked_for_again() {
+        let (base, asked) = server(vec![events(&[failed(502, "Provider disconnected unexpectedly")]), streamed(&["tap 3\n", "done"]), streamed(&["done"])]).await;
+        let mut chat = Chat::new(Endpoint { base, key: None, model: "some".into(), effort: None }, "rules", None).expect("a chat");
+        chat.ask("go on", None);
+        assert_eq!(lines(&mut chat).await, ["tap 3", "done"]);
+        chat.ask("and now", None);
+        assert_eq!(lines(&mut chat).await, ["done"]);
+        let asked = asked.await.expect("asked");
+        assert_eq!(body_of(&asked[0]), body_of(&asked[1]), "the same question once more");
+        let talk = body_of(&asked[2]);
+        assert_eq!(talk.matches("go on").count(), 1, "and not twice in the talk: {talk}");
+        assert!(talk.contains(r#""content":"tap 3\ndone""#), "what it answered is remembered: {talk}");
+    }
+
+    #[tokio::test]
+    async fn what_has_begun_or_cannot_be_mended_is_not_asked_for_again() {
+        let word = |text: &str| json!({ "choices": [{ "delta": { "content": text } }] });
+        for (case, answers) in [
+            // a step of it may be carried out already
+            ("after a word", vec![events(&[word("tap 3\n"), failed(502, "Provider disconnected unexpectedly")])]),
+            ("too long", vec![events(&[failed(400, "This endpoint's maximum context length is 131072 tokens")])]),
+            ("twice", vec![events(&[failed(502, "Provider disconnected unexpectedly")]), events(&[failed(503, "No instances available")])]),
+        ] {
+            let count = answers.len();
+            let (base, asked) = server(answers).await;
+            let mut chat = Chat::new(Endpoint { base, key: None, model: "some".into(), effort: None }, "rules", None).expect("a chat");
+            chat.ask("go on", None);
+            let error = loop {
+                match chat.next_line().await {
+                    Ok(Some(_)) => {}
+                    Ok(None) => panic!("{case}: no error"),
+                    Err(error) => break error,
+                }
+            };
+            assert!(matches!(error, BrainError::Status { .. }), "{case}: {error}");
+            let asked = tokio::time::timeout(Duration::from_secs(5), asked).await.unwrap_or_else(|_| panic!("{case}: asked fewer than {count} times"));
+            assert_eq!(asked.expect("asked").len(), count, "{case}");
+        }
+    }
+
     #[tokio::test]
     async fn a_limit_that_lasts_is_asked_once_and_names_nobody() {
         let body = r#"{"error":{"message":"org invented-account reached its monthly limit","code":"organization_spend_limit_exceeded"}}"#;
@@ -825,6 +935,28 @@ mod tests {
         let pictures: Vec<bool> = asked.iter().map(|body| body.contains("image_url")).collect();
         assert_eq!(pictures, [true, false, false], "it is found out once");
         assert!(asked[1].contains(UNSEEN) && asked[2].contains(UNSEEN) && asked[0].contains(r#""reasoning_effort":"high""#));
+    }
+
+    /// What broke off may have cost its question. Whatever came of it before, if only its thinking, may have cost more, and nobody tells how much.
+    #[cfg(feature = "direct")]
+    #[tokio::test]
+    async fn an_answer_that_broke_off_costs_its_question_only_if_nothing_of_it_came() {
+        use crate::brain::{DOLLAR, Limits};
+        let thought = json!({ "choices": [{ "delta": { "content": "", "reasoning": "The page shows" } }] });
+        for (case, before, is_cheap) in [("at once", vec![], true), ("after thinking", vec![thought], false)] {
+            let answered = events(&[json!({ "choices": [{ "delta": { "content": "done" } }] }), json!({ "choices": [], "usage": { "cost": 0.001 } })]) + "data: [DONE]\n\n";
+            let broken: Vec<Value> = before.into_iter().chain([failed(502, "Provider disconnected unexpectedly")]).collect();
+            let (base, asked) = server(vec![events(&broken), answered]).await;
+            let purse = Purse::new(Limits { request: DOLLAR / 2, day: 5 * DOLLAR }, 0);
+            let endpoint = Endpoint { base, key: None, model: "some".into(), effort: None };
+            let mut chat = Chat::new(endpoint, "rules", None).expect("a chat").out_of(&purse, Provider::OpenRouter);
+            chat.ask("go on", None);
+            assert_eq!(lines(&mut chat).await, ["done"], "{case}: asked for again all the same");
+            assert_eq!(asked.await.expect("asked").len(), 2, "{case}");
+            // all that was held for the first is some cents, a third of what one request may cost
+            let used = purse.used() as f64 / DOLLAR as f64;
+            assert_eq!(used < 0.002, is_cheap, "{case}: {used} of a dollar");
+        }
     }
 
     #[cfg(feature = "direct")]
