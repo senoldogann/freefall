@@ -153,6 +153,9 @@ struct Answer {
     vision: Vision,
     /// It was asked for once more already.
     is_again: bool,
+    /// Something of it came, if only its thinking, which may be paid for.
+    #[cfg(feature = "direct")]
+    has_begun: bool,
     /// What it has cost so far, as the provider told last. It counts only once the answer has come to its end.
     #[cfg(feature = "direct")]
     told: Option<u64>,
@@ -236,7 +239,7 @@ impl Chat {
             }
             send(client, endpoint, body, held?, vision).await
         }));
-        self.answer = Some(Answer { asked: Some(asked), response: None, raw: Vec::new(), pending: String::new(), written: self.written.clone(), all: String::new(), is_over: false, held: None, vision, is_again: again.is_some(), #[cfg(feature = "direct")] told: None, #[cfg(feature = "direct")] is_rest: false });
+        self.answer = Some(Answer { asked: Some(asked), response: None, raw: Vec::new(), pending: String::new(), written: self.written.clone(), all: String::new(), is_over: false, held: None, vision, is_again: again.is_some(), #[cfg(feature = "direct")] has_begun: false, #[cfg(feature = "direct")] told: None, #[cfg(feature = "direct")] is_rest: false });
     }
 
     fn question(&mut self, message: &str, picture: Option<&[u8]>) -> Value {
@@ -290,10 +293,13 @@ impl Chat {
                 Err(error) if answer.may_be_asked_again(&error) => {
                     warn!(%error, model = self.endpoint.model, "the answer broke off before its first word, and is asked for again");
                     let vision = answer.vision;
-                    // the stream ends with the error; what is held for it is free before the next is held
+                    // the stream ends with the error; what is held for it is free before the next is held. What came of it before, if only its
+                    // thinking, may have cost more than its question, and nobody tells how much
                     answer.is_over = true;
                     #[cfg(feature = "direct")]
-                    if let Some(held) = &mut answer.held {
+                    if let Some(held) = &mut answer.held
+                        && !answer.has_begun
+                    {
                         held.count_question();
                     }
                     self.answer = None;
@@ -332,7 +338,7 @@ impl Drop for Answer {
     fn drop(&mut self) {
         // without a program to hear it in, it counts as much as it may have cost
         let (false, Ok(program)) = (self.is_over || self.is_rest || self.held.is_none(), tokio::runtime::Handle::try_current()) else { return };
-        let mut rest = Self { asked: None, response: self.response.take(), raw: std::mem::take(&mut self.raw), pending: String::new(), written: watch::Sender::new(String::new()), all: String::new(), is_over: false, held: self.held.take(), vision: self.vision, is_again: true, told: self.told, is_rest: true };
+        let mut rest = Self { asked: None, response: self.response.take(), raw: std::mem::take(&mut self.raw), pending: String::new(), written: watch::Sender::new(String::new()), all: String::new(), is_over: false, held: self.held.take(), vision: self.vision, is_again: true, has_begun: self.has_begun, told: self.told, is_rest: true };
         program.spawn(async move { tokio::time::timeout(REST_OF_ANSWER, async { while let Ok(Some(_)) = rest.next_line().await {} }).await });
     }
 }
@@ -410,8 +416,11 @@ impl Answer {
             return Err(BrainError::Status { status, body: String::new(), trouble });
         }
         #[cfg(feature = "direct")]
-        if let Some(cost) = chunk.usage.as_ref().and_then(price::told) {
-            self.told = Some(cost);
+        {
+            self.has_begun = true;
+            if let Some(cost) = chunk.usage.as_ref().and_then(price::told) {
+                self.told = Some(cost);
+            }
         }
         // half a line must not be carried out
         if chunk.choices.iter().any(|choice| choice.finish_reason.as_deref() == Some("length")) {
@@ -928,20 +937,26 @@ mod tests {
         assert!(asked[1].contains(UNSEEN) && asked[2].contains(UNSEEN) && asked[0].contains(r#""reasoning_effort":"high""#));
     }
 
+    /// What broke off may have cost its question. Whatever came of it before, if only its thinking, may have cost more, and nobody tells how much.
     #[cfg(feature = "direct")]
     #[tokio::test]
-    async fn an_answer_that_broke_off_before_its_first_word_costs_its_question_only() {
+    async fn an_answer_that_broke_off_costs_its_question_only_if_nothing_of_it_came() {
         use crate::brain::{DOLLAR, Limits};
-        let answered = events(&[json!({ "choices": [{ "delta": { "content": "done" } }] }), json!({ "choices": [], "usage": { "cost": 0.001 } })]) + "data: [DONE]\n\n";
-        let (base, asked) = server(vec![events(&[failed(502, "Provider disconnected unexpectedly")]), answered]).await;
-        let purse = Purse::new(Limits { request: DOLLAR / 2, day: 5 * DOLLAR }, 0);
-        let endpoint = Endpoint { base, key: None, model: "some".into(), effort: None };
-        let mut chat = Chat::new(endpoint, "rules", None).expect("a chat").out_of(&purse, Provider::OpenRouter);
-        chat.ask("go on", None);
-        assert_eq!(lines(&mut chat).await, ["done"]);
-        assert_eq!(asked.await.expect("asked").len(), 2);
-        // the whole of what was held for the first would be some cents, a third of what one request may cost
-        assert!(purse.used() < DOLLAR / 500, "{} of a dollar", purse.used() as f64 / DOLLAR as f64);
+        let thought = json!({ "choices": [{ "delta": { "content": "", "reasoning": "The page shows" } }] });
+        for (case, before, is_cheap) in [("at once", vec![], true), ("after thinking", vec![thought], false)] {
+            let answered = events(&[json!({ "choices": [{ "delta": { "content": "done" } }] }), json!({ "choices": [], "usage": { "cost": 0.001 } })]) + "data: [DONE]\n\n";
+            let broken: Vec<Value> = before.into_iter().chain([failed(502, "Provider disconnected unexpectedly")]).collect();
+            let (base, asked) = server(vec![events(&broken), answered]).await;
+            let purse = Purse::new(Limits { request: DOLLAR / 2, day: 5 * DOLLAR }, 0);
+            let endpoint = Endpoint { base, key: None, model: "some".into(), effort: None };
+            let mut chat = Chat::new(endpoint, "rules", None).expect("a chat").out_of(&purse, Provider::OpenRouter);
+            chat.ask("go on", None);
+            assert_eq!(lines(&mut chat).await, ["done"], "{case}: asked for again all the same");
+            assert_eq!(asked.await.expect("asked").len(), 2, "{case}");
+            // all that was held for the first is some cents, a third of what one request may cost
+            let used = purse.used() as f64 / DOLLAR as f64;
+            assert_eq!(used < 0.002, is_cheap, "{case}: {used} of a dollar");
+        }
     }
 
     #[cfg(feature = "direct")]
