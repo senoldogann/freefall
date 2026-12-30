@@ -160,6 +160,9 @@ const OF_AN_ORDER: [&str; 14] = ["order", "delivery", "booking", "reservation", 
 const ASKS_FIRST: [&str; 7] = ["how", "who", "what", "when", "where", "why", "which"];
 /// In Turkish the verb stands at the end, so such a word may be anywhere: "Nasıl ödenir", "Siparişi ne zaman iptal edebilirim".
 const ASKS: [&str; 7] = ["nasil", "neden", "ne zaman", "ne kadar", "kimler", "nerede", "nedir"];
+/// "View your order", "Click here for order details", "Sipariş detayları", "Ödemeyi görüntüle".
+const SHOWS_FIRST: [&str; 5] = ["view", "see", "show", "track", "click here for"];
+const SHOWS_LAST: [&str; 3] = ["detay", "goruntule", "ayrinti"];
 /// On the line of what he has, not of what he pays.
 const HOLDINGS: [&str; 6] = ["bakiye", "varlik", "birikim", "balance", "saldo", "puan"];
 const HOLDINGS_IN_ENGLISH: [&str; 3] = ["savings", "points", "available"];
@@ -228,10 +231,13 @@ fn is_verb(word: &str) -> bool {
     any_of(&VERBS, &VERBS_IN_ENGLISH, |verb| verb == word)
 }
 
-/// Whether a name asks or explains something. It leads to the page that answers it, and whatever is done there has a button of its own.
+/// Whether a name asks or explains something, or says that it only shows it. It leads to the page that answers it, and whatever is done there has a button of its own.
 pub(super) fn only_asks(folded: &str) -> bool {
     let words: Vec<&str> = folded.split_whitespace().collect();
-    words.len() > 1 && ASKS.iter().any(|word| says(folded, word)) || words.len() > 2 && ASKS_FIRST.contains(&words[0])
+    let shows = || SHOWS_FIRST.iter().any(|first| folded.starts_with(&format!(" {first} "))) || SHOWS_LAST.iter().any(|last| words.last().is_some_and(|word| word.starts_with(last)));
+    // "View cart and pay" shows it and does something with it
+    let is_all = || !words.iter().any(|word| ["and", "ve", "pay", "ode", "buy"].contains(word));
+    words.len() > 1 && (ASKS.iter().any(|word| says(folded, word)) || shows() && is_all()) || words.len() > 2 && ASKS_FIRST.contains(&words[0])
 }
 
 /// Whether a control of this name confirms something.
