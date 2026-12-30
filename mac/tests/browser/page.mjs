@@ -49,6 +49,8 @@ const server = createServer((request, response) => {
 });
 await new Promise((done) => server.listen(0, "127.0.0.1", done));
 const origin = `http://localhost:${server.address().port}`;
+// the same pages under a second name, for a test that needs another site
+const second = `http://127.0.0.1:${server.address().port}`;
 
 // WebKit is what Safari is. A machine that has only Chromium still shows the same tree, since that is worked out here.
 let browser, engine;
@@ -77,7 +79,7 @@ const context = await browser.newContext({
 });
 // nothing is fetched from anywhere else, unless the task is about pages of others; Safari says so much of a page it cannot reach
 const OFFLINE = { contentType: "text/html", body: '<meta name="viewport" content="width=device-width"><h1>Safari cannot open the page</h1><p>The iPhone is not connected to the internet.</p>' };
-if (!isInTheWorld) await context.route("**/*", (route) => (new URL(route.request().url()).origin === origin ? route.continue() : route.fulfill(OFFLINE)));
+if (!isInTheWorld) await context.route("**/*", (route) => ([origin, second].includes(new URL(route.request().url()).origin) ? route.continue() : route.fulfill(OFFLINE)));
 const page = await context.newPage();
 let loads = 0;
 page.on("load", () => loads++);

@@ -28,7 +28,7 @@ pub fn doing(action: &Action) -> Doing {
         Action::Wait | Action::Need(..) => Doing::Waiting,
         Action::Part(_) | Action::Schedule { .. } | Action::Unschedule(_) => Doing::Planning,
         Action::Order(..) | Action::Deed(_) => Doing::Phone,
-        Action::Scroll(_) | Action::Top | Action::ReadOn(..) | Action::Keep(..) | Action::KeepValue(..) | Action::Expect(_) | Action::Look | Action::Picture | Action::AnswerValue(_) | Action::Answer(_) | Action::Done(_) | Action::Fail(_) => {
+        Action::Scroll(_) | Action::Top | Action::ReadOn(..) | Action::PictureOn(_) | Action::Keep(..) | Action::KeepValue(..) | Action::Expect(_) | Action::Look | Action::Picture | Action::AnswerValue(_) | Action::Answer(_) | Action::Done(_) | Action::Fail(_) => {
             Doing::Reading
         }
     }
@@ -54,7 +54,7 @@ pub fn narrate(action: &Action, seen: &Screen) -> String {
         Action::Web(_) => say!("İnternete bakılıyor", "Looking on the internet"),
         Action::Scroll(Direction::Down) => say!("Aşağıya bakılıyor", "Looking further down"),
         Action::Scroll(Direction::Up) | Action::Top => say!("Yukarıya bakılıyor", "Looking further up"),
-        Action::ReadOn(..) => say!("Sayfa okunuyor", "Reading the page"),
+        Action::ReadOn(..) | Action::PictureOn(_) => say!("Sayfa okunuyor", "Reading the page"),
         Action::Back => say!("Geri dönülüyor", "Going back"),
         Action::Home => say!("Ana ekrana dönülüyor", "Going to the Home Screen"),
         Action::Wait => say!("Bekleniyor", "Waiting"),

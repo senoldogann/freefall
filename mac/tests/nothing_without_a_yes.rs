@@ -17,6 +17,7 @@ use freefall::core::catalog::{App, Catalog};
 use freefall::core::command::Command;
 use freefall::core::conceal;
 use freefall::core::guard::{Limits, Mode};
+use freefall::core::numbers::Numbers;
 use freefall::core::layout::Installed;
 use freefall::core::ledger::State;
 use freefall::core::order::Order;
@@ -167,6 +168,7 @@ async fn run_heard(
     let mut atlas = Atlas::default();
     let (_stop, stopped) = watch::channel(false);
     let task = Task {
+        numbers: &mut Numbers::default(),
         request: said,
         words: said,
         plans,

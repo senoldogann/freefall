@@ -2,6 +2,14 @@
 
 /// What our own sentences to the model have in common, and the word for it. The first that fits counts.
 const REASONS: &[(&str, &str)] = &[
+    // account numbers that are written by their mask, before what these sentences share with others
+    ("account number that shows as", "number_unsure"),
+    ("account numbers that show as", "number_unsure"),
+    ("to this account number", "owner_said_no"),
+    ("the number did not arrive", "text_not_there"),
+    ("or the page went on", "page_changed"),
+    ("with a mask in it", "hidden_number"),
+    ("can be written by its mask", "hidden_number"),
     // the vault of the app, before what these sentences share with others
     ("in the vault. ", "vault_no_entry"),
     ("has no part", "vault_no_entry"),

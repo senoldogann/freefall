@@ -135,6 +135,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     /// The outcome is `Done` if the proof was read, `Failed` if not, and `Stopped` if the owner wanted something else. The task
     /// should allow no changes.
     pub async fn prove(phone: &'a mut D, brain: &mut M, catalog: &'a Catalog, task: Task<'a, M>, proof: &Proof, notify: &'a (dyn Fn(Event) + Sync)) -> Result<Report, AgentError> {
+        task.numbers.begin(task.book.id(), |id| task.book.is_open(id));
         let mut agent = Self::new(phone, catalog, task, Screen::default(), notify);
         match verdict(agent.look_for(proof).await)? {
             Outcome::Failed(_) => {}

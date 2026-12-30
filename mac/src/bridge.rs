@@ -109,6 +109,9 @@ pub enum BridgeOp {
     Fill { field: ObjectRef, entry: String, part: String },
     /// Like `TypeText`, and from then on nobody who reads the page sees what was written.
     TypeHidden { field: ObjectRef, text: Hidden },
+    /// Like `TypeText`, with the whole account number in the place of its mask. Only the phone has it, under the handle it has told with a
+    /// screen; an app from before tells none, so it is never asked this.
+    TypeNumbers { field: ObjectRef, text: String, ids: Vec<u64> },
     LetGo,
     PressReturn,
     Picture,
@@ -132,7 +135,7 @@ impl BridgeOp {
             Self::ReadOn { .. } => "reading on",
             Self::Open { .. } => "opening",
             Self::GoTo { .. } => "going to an app",
-            Self::TypeText { .. } | Self::Fill { .. } | Self::TypeHidden { .. } => "typing",
+            Self::TypeText { .. } | Self::Fill { .. } | Self::TypeHidden { .. } | Self::TypeNumbers { .. } => "typing",
             Self::Perform { .. } => "a command",
             Self::Picture => "a picture",
             Self::LookBehind => "looking behind",
@@ -358,7 +361,8 @@ impl Device for BridgeDevice {
         let secrets = self.secrets.lock().unwrap_or_else(PoisonError::into_inner);
         let has_secret = elements.iter().any(|element| secrets.contains(&element.object));
         let has_masked_number = elements.iter().any(|element| [&element.label, &element.value].iter().any(|text| conceal::shows_a_mask(text)));
-        Concealed { elements, has_secret, has_masked_number }
+        // the numbers come with the screens the phone has read, and it alone has them
+        Concealed { elements, has_secret, has_masked_number, accounts: Vec::new() }
     }
 
     fn is_secret(&self, field: ObjectRef) -> bool {
@@ -460,6 +464,10 @@ impl Device for BridgeDevice {
     async fn paste(&mut self, _typing: (), field: ObjectRef, text: &str) -> Result<(), PhoneError> {
         let op = BridgeOp::TypeText { field, text: text.to_owned() };
         typed(self.sender.call(op).await)
+    }
+
+    async fn write_numbers(&mut self, field: ObjectRef, text: &str, ids: &[u64]) -> Result<(), PhoneError> {
+        typed(self.sender.call(BridgeOp::TypeNumbers { field, text: text.to_owned(), ids: ids.to_vec() }).await)
     }
 
     async fn fill(&mut self, field: ObjectRef, entry: &str, part: &str) -> Result<(), PhoneError> {
@@ -573,6 +581,13 @@ mod tests {
         let reply = BridgeReply::Ax { response: Response { kind: 1, notification: 0, error: 0, result } };
         let line = serde_json::to_string(&serde_json::json!({ "type": "bridge_result", "id": 7, "reply": reply })).expect("written");
         assert_eq!(serde_json::from_str::<FromApp>(&line).expect("read"), FromApp::BridgeResult { id: 7, reply: Box::new(reply) });
+    }
+
+    #[test]
+    fn a_screen_of_an_app_from_before_tells_no_numbers() {
+        let mut screen = serde_json::to_value(Screen::default()).expect("written");
+        screen.as_object_mut().expect("an object").remove("numbers");
+        assert_eq!(serde_json::from_value::<Screen>(screen).expect("read"), Screen::default());
     }
 
     #[tokio::test(start_paused = true)]

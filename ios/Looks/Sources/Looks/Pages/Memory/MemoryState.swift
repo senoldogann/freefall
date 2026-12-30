@@ -80,6 +80,18 @@ public struct MemoryEntry: Identifiable, Hashable, Sendable {
     }
 }
 
+/// A place of his that the phone keeps, by name only. Where it is, is never shown.
+public struct SavedPlace: Identifiable, Hashable, Sendable {
+    public let id: String
+    /// "Ev", "İş", or his own word
+    public let name: String
+
+    public init(id: String, name: String) {
+        self.id = id
+        self.name = name
+    }
+}
+
 /// How it is with one entry whose page is open.
 public enum MemoryStanding: Hashable, Sendable {
     case there
@@ -97,15 +109,26 @@ public struct MemoryState: Equatable, Sendable {
     public var isAlone: Bool
     /// The newest of each kind first.
     public var entries: [MemoryEntry]
+    /// The phone's own, so they are there without a Mac.
+    public var places: [SavedPlace]
     /// What the owner looks for. Empty shows everything.
     public var search: String
 
-    public init(isMacThere: Bool, isAlone: Bool, entries: [MemoryEntry], search: String) {
+    public init(isMacThere: Bool, isAlone: Bool, entries: [MemoryEntry], places: [SavedPlace], search: String) {
         self.isMacThere = isMacThere
         self.isAlone = isAlone
         self.entries = entries
+        self.places = places
         self.search = search
     }
+
+    var foundPlaces: [SavedPlace] {
+        let words = Finding.words(of: search)
+        return places.filter { place in words.allSatisfy(Finding.plain(place.name).contains) }
+    }
+
+    /// Whether there is anything that could be forgotten.
+    var isEmpty: Bool { entries.isEmpty && places.isEmpty }
 
     var isSearching: Bool { !Finding.words(of: search).isEmpty }
 
@@ -135,12 +158,14 @@ public struct MemoryState: Equatable, Sendable {
 public struct MemoryActions {
     let setLocked: (MemoryEntry, Bool) -> Void
     let forget: (MemoryEntry) -> Void
+    let forgetPlace: (SavedPlace) -> Void
 
-    public init(setLocked: @escaping (MemoryEntry, Bool) -> Void, forget: @escaping (MemoryEntry) -> Void) {
+    public init(setLocked: @escaping (MemoryEntry, Bool) -> Void, forget: @escaping (MemoryEntry) -> Void, forgetPlace: @escaping (SavedPlace) -> Void) {
         self.setLocked = setLocked
         self.forget = forget
+        self.forgetPlace = forgetPlace
     }
 
     /// For a picture, which nobody can press.
-    public static let none = MemoryActions(setLocked: { _, _ in }, forget: { _ in })
+    public static let none = MemoryActions(setLocked: { _, _ in }, forget: { _ in }, forgetPlace: { _ in })
 }

@@ -27,6 +27,7 @@ use crate::core::atlas::{Atlas, Told as ToldMaps};
 use crate::core::catalog::Catalog;
 use crate::core::guard::{Limits, Mode};
 use crate::core::job::NOTICED;
+use crate::core::numbers::Numbers;
 use crate::core::order;
 use crate::core::prompt;
 use crate::jobs::{self, Book};
@@ -183,12 +184,13 @@ pub async fn carry_out<D: Device, M: Mind>(asked: &Asked, gone: impl Future<Outp
     let web = searcher.is_some().then_some(web);
     let mut plans = Plans::none();
     let mut told = ToldMaps::new();
+    let mut numbers = Numbers::default();
     // no judge: in this mode he is asked, and nobody's opinion about a program's words may stand in for him
     let consent: Consent<'_, M> = Consent { mode: Mode::Ask, judge: None, owner: Some(ask) };
     // the owner has said nothing, so nothing is allowed for his words: codes stay hidden, alarms stay, and links lead only where they always may
     let task = Task {
         request: &asked.text, words: "", plans: &mut plans, layouts, facts: Vec::new(), is_called: false, before: prompt::told(prompt::FROM_PROGRAM), way: String::new(),
-        atlas, told: &mut told, his: Vec::new(), is_following: false, known: Vec::new(), limits: Limits { may_change: true, apps: None }, consent,
+        atlas, numbers: &mut numbers, told: &mut told, his: Vec::new(), is_following: false, known: Vec::new(), limits: Limits { may_change: true, apps: None }, consent,
         book: Book::for_another(&mut *jobs, &id), hands: Some(hands), web, vault: &[], stopped,
     };
     let mut open_question: Option<OpenQuestion> = None;

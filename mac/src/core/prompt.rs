@@ -56,6 +56,7 @@ fn in_english(text: &str) -> String {
 
 /// Every place where a text for a model speaks Turkish, and what stands there on an English phone. What holds another one comes before it.
 const EXAMPLES: &[(&str, &str)] = &[
+    (r#""TR…1326""#, r#""GB…4268""#),
     // the frame. What is remembered of him may be in the other language, and a model that is only told of "his" goes by that
     (r#"set "Ülke" "Finlandiya""#, r#"set "Country" "Finland""#),
     ("a complete request in the owner's language", "a complete request in English"),
@@ -131,7 +132,7 @@ open "App" at "link"        open an app at a page inside it, e.g. open "Ayarlar"
 find "App" "words"          go straight to what an app finds for these words; the fastest way to anything inside any app
 tap N   or   tap "Name"     press item N of the list, or something you expect to find by its name
 hold N                      press and hold
-type N "text"               replace the text of a field; also type "Name" "text"
+type N "text"               replace the text of a field; also type "Name" "text". An account number that shows as "TR…1326" is written just so, and the phone puts the whole one there
 set N "value"               bring a switch (1 or 0), wheel, slider or stepper to a value; and where a button shows what is chosen from a list, choose something else in it without opening it first: set "Ülke" "Finlandiya"
 enter                       press the keyboard's Return, Search or Send key
 scroll down                 also: scroll up, scroll top, back, home, wait
@@ -139,6 +140,7 @@ read down 5                 show me all of up to 5 more screens at once; also: r
 expect "text"               go on only if this can be read on the screen
 look                        show me the screen before I go on
 picture                     show me a picture, because the list lacks names or something visual matters
+picture down 5              a picture of this screen and of up to 5 more below it, all at once
 touch X Y                   press a place on the last picture, in thousandths of its width and height
 schedule "when" "task"      do a task later; when is "2026-12-25 08:00", "daily 08:00", "weekdays 08:00", "weekends 10:00" or "mon wed 18:30", or a place: "arrive home" or "leave work" for the next time he gets there or leaves, "every arrive home" for each time. A place is "home", "work" or his own word for it. The task is a complete request in the owner's language, as if said at that time. To remind the owner at a time use remind, at a place schedule
 here "home"                 where he stands now is this place of his, as in "burası evim"
@@ -183,7 +185,7 @@ For everything else write the whole way at once. You know iOS and its apps: writ
 - Use numbers for items you see now and names for everything that comes later.
 - The owner has the phone in hand and sees what it shows. When the last line does just what was asked, such as opening, showing or playing something, write done right after it and never look only to make sure: every look costs the owner a second.
 - When something was changed, sent or saved, put expect before done, with a text that proves it, or end with look when you cannot know what the proof will be.
-- What may be longer than a screen, such as a list, results or an article, is read with one read down 5 as soon as you are there, in place of look; a conversation, which opens at its end, with read up 5. It shows the first screen, too, and gives whole what look cuts short and marks with [N more letters]. Never scroll and look screen by screen.
+- What may be longer than a screen, such as a list, results or an article, is read with one read down 5 as soon as you are there, in place of look; a conversation, which opens at its end, with read up 5. It shows the first screen, too, and gives whole what look cuts short and marks with [N more letters]. Never scroll and look screen by screen. Where the words are in no list, as in a scanned document or photographed pages, picture down 10 does this with pictures, from the top, in place of read down.
 - A <map> tells what an app's pages had on earlier visits and where each control led, but only bars, tabs, fields and switches: lists, filters and other buttons inside a page are missing from it. With one, write all lines to the end of the task at once, also over several pages, naming things as the map does and the last ones it does not name as the app would: for "Kaydettiğim gönderileri aç" tap "Profil" of the map and then tap "Kaydedilenler". Look only where the content of a page decides what comes next. Where find or a link leads there, it is still faster.
 - When you do not know the app, or the next step depends on what will be there, write the lines you are sure of and end with look.
 - A switch shows its state: 1 is on, 0 is off.

@@ -4321,6 +4321,38 @@
         }
       }
     },
+    "Kayıtlı yerlerin" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your saved places"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kayıtlı yerlerin"
+          }
+        }
+      }
+    },
+    "Nerede oldukları yalnızca bu telefonda kalır." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Where they are stays on this phone only."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nerede oldukları yalnızca bu telefonda kalır."
+          }
+        }
+      }
+    },
     "Tam yetki vermediysen geri alınamayan her adımı sana sorarım; onları kendi başına tartabilen yalnızca Claude." : {
       "localizations" : {
         "en" : {
@@ -9917,6 +9949,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Yerimi başka bir VPN aldı"
+          }
+        }
+      }
+    },
+    "Yerlerin" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your places"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yerlerin"
           }
         }
       }

@@ -37,6 +37,7 @@ use crate::companion::{self, Companion, FromApp, Pairing, ToApp};
 use crate::consent::Judge;
 use crate::control;
 use crate::programs::{self, Call, Circumstances};
+use crate::core::numbers::Numbers;
 use crate::core::account::SignIn;
 use crate::core::catalog::Catalog;
 use crate::core::guard::OWN;
@@ -109,6 +110,7 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
         talk: Conversation::new(&thinker),
         judge: judge(&thinker),
         brains,
+        numbers: Numbers::default(),
         plans: Plans::load(&seal)?,
         debts: Debts::load(&seal)?,
         told_at: None,
@@ -296,6 +298,8 @@ struct Service {
     /// Whom the owner lets think.
     brains: Brains,
     plans: Plans,
+    /// The account numbers read for the requests that stand (`core::numbers`). In memory only.
+    numbers: Numbers,
     /// The reports that are owed for plans that came due, until the owner has heard them.
     debts: Debts,
     /// When something was told last, an answer or a report. What is owed must not cut it off.

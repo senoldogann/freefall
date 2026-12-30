@@ -81,7 +81,7 @@ struct PlanAlertsTests {
             {"plans":[{"id":3,"task":"Hava durumunu söyle","when":"Her gün 08:00","slots":[]}],"due":[{"plan":3,"at":"2026-01-05T08:00:00","until":"2026-01-05T08:30:00"}],
              "troubles":[{"plan":2,"at":"2026-01-04T18:05:00","task":"Notu aç","is_uncertain":false}]}
             """#.utf8))
-        let state = PhonePlansState(kept, atTheMac: [], canTell: true)
+        let state = PhonePlansState(kept, known: nil, atTheMac: [], canTell: true)
         let plan = PhonePlan(id: "3", task: "Hava durumunu söyle", when: "Her gün 08.00")
         #expect(state.plans == [plan] && state.due == [DuePlan(plan: plan, until: "08.30")])
         #expect(state.troubles.map(\.at) == ["4 Ocak 2026 18.05"] && state.troubles.map(\.kind) == [.missed])

@@ -151,7 +151,7 @@ impl Trail {
                 if let Ok(Action::Tap(Aim::Name(name)) | Action::Hold(Aim::Name(name))) = &parsed {
                     self.pressed.push(name.clone());
                 }
-                if !matches!(parsed, Ok(Action::Look | Action::Picture | Action::Wait | Action::Done(_) | Action::Answer(_) | Action::AnswerValue(_) | Action::Fail(_))) {
+                if !matches!(parsed, Ok(Action::Look | Action::Picture | Action::PictureOn(_) | Action::Wait | Action::Done(_) | Action::Answer(_) | Action::AnswerValue(_) | Action::Fail(_))) {
                     self.lines.push(named.clone());
                     self.is_open = true;
                 }
@@ -244,6 +244,15 @@ impl<'a> Book<'a> {
     pub fn for_another(jobs: &'a mut dyn Keep, id: &'a str) -> Self {
         // none of its words are written down
         Self { is_for_another: true, ..Self::new(jobs, id, "", None) }
+    }
+
+    pub fn id(&self) -> &str {
+        self.id
+    }
+
+    /// Whether the job with this number still stands.
+    pub fn is_open(&self, id: &str) -> bool {
+        find(self.jobs, id).is_some_and(|job| job.end.is_none())
     }
 
     pub fn is_for_another(&self) -> bool {

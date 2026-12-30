@@ -994,7 +994,12 @@ mod tests {
             let screen = page(&[(9, 1, name, ""), (48, 0, "Total £558", "")]);
             assert_eq!(risk_of_item(&screen.items[0], &screen), None, "{name}");
         }
-        for name in ["Pay what you owe", "Order now, which is best", "How", "Öde", "What"] {
+        // the last page of a shop, after everything was paid
+        for name in ["Click here for order details.", "View your order", "Track my order", "Sipariş detayları", "Ödemeyi görüntüle", "Siparişin ayrıntıları"] {
+            let screen = page(&[(9, 1, name, ""), (48, 0, "Total €155.00", "")]);
+            assert_eq!(risk_of_item(&screen.items[0], &screen), None, "{name}");
+        }
+        for name in ["Pay what you owe", "Order now, which is best", "How", "Öde", "What", "View cart and pay", "See and buy", "Siparişi onayla", "Siparişi görüntüle ve öde", "Order"] {
             assert!(!stakes::only_asks(&words(name)), "{name}");
         }
         for name in ["Ödemeler", "Siparişlerim", "SİPARİŞLER", "Aboneliklerim", "Ödeme Geçmişi", "Orders", "My orders", "Payment history"] {

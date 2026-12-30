@@ -80,6 +80,8 @@ pub enum Action {
     Top,
     /// Goes on for so many pages and tells all that stands on them.
     ReadOn(Direction, usize),
+    /// The same downwards with a picture of each screen, for what stands in no list.
+    PictureOn(usize),
     Back,
     Home,
     Wait,
@@ -221,7 +223,12 @@ pub fn parse(line: &str) -> Result<Action, Unreadable> {
         "home" => Action::Home,
         "wait" => Action::Wait,
         "look" => Action::Look,
-        "picture" => Action::Picture,
+        "picture" if rest.is_empty() => Action::Picture,
+        "picture" => {
+            let (way, pages) = rest.split_once(char::is_whitespace).unwrap_or((rest, "5"));
+            let is_down = direction(way) == Some(Direction::Down);
+            Action::PictureOn(pages.trim().parse::<usize>().ok().filter(|_| is_down).ok_or_else(unreadable)?.clamp(1, MOST_PAGES))
+        }
         "touch" => {
             let mut numbers = rest.split([',', ' ']).filter(|part| !part.is_empty()).map(str::parse);
             match (numbers.next(), numbers.next()) {
@@ -391,6 +398,9 @@ mod tests {
             ("read down 3", Action::ReadOn(Direction::Down, 3)),
             ("read up", Action::ReadOn(Direction::Up, 5)),
             ("read down 400", Action::ReadOn(Direction::Down, 10)),
+            ("picture", Action::Picture),
+            ("picture down", Action::PictureOn(5)),
+            ("picture down 400", Action::PictureOn(10)),
             ("done tamam", Action::Done("tamam".into())),
         ] {
             assert_eq!(parse(line), Ok(expected), "{line}");

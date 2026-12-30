@@ -8,6 +8,8 @@ use image::codecs::jpeg::JpegEncoder;
 /// The model needs no more to read what stands there.
 pub const WIDTH: u32 = 620;
 const QUALITY: u8 = 72;
+/// A colour that changed by less is the noise of packing.
+const NOTICED: u8 = 40;
 
 #[derive(Debug, thiserror::Error)]
 pub enum PictureError {
@@ -55,6 +57,20 @@ pub fn small(png: &[u8]) -> Result<Vec<u8>, PictureError> {
     Ok(jpeg)
 }
 
+/// Whether two small pictures show the same page. The status bar is left out, whose clock moves on, and so is what little
+/// comes and goes over a page at rest, such as the bar that shows where it is scrolled to.
+pub fn is_same(before: &[u8], after: &[u8]) -> Result<bool, PictureError> {
+    let (before, after) = (image::load_from_memory(before)?.into_rgb8(), image::load_from_memory(after)?.into_rgb8());
+    if before.dimensions() != after.dimensions() {
+        return Ok(false);
+    }
+    let status_bar = before.height() / 16;
+    let differs = |(one, other): (&image::Rgb<u8>, &image::Rgb<u8>)| one.0.iter().zip(other.0).any(|(one, other)| one.abs_diff(other) > NOTICED);
+    let skipped = (status_bar * before.width()) as usize;
+    let changed = before.pixels().zip(after.pixels()).skip(skipped).filter(|pair| differs(*pair)).count();
+    Ok(changed * 200 < (before.width() * before.height()) as usize - skipped)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -70,5 +86,20 @@ mod tests {
         let (above, below) = (small.get_pixel(270, 100), small.get_pixel(270, 1250));
         assert!(above[0] > 190 && above[2] < 60 && below[2] > 190 && below[0] < 60, "{above:?} {below:?}");
         assert!(super::small(b"no picture").is_err());
+    }
+
+    #[test]
+    fn a_page_that_stayed_is_the_same_though_the_clock_moved_on() {
+        let page = |clock: u32, line: u32| {
+            let screen = image::RgbImage::from_fn(620, 1347, |x, y| {
+                let is_ink = (y < 60 && x < clock) || (y > line && y < line + 60 && x % 3 == 0);
+                if is_ink { image::Rgb([0, 0, 0]) } else { image::Rgb([255, 255, 255]) }
+            });
+            let mut jpeg = Vec::new();
+            JpegEncoder::new_with_quality(&mut jpeg, QUALITY).encode_image(&screen).expect("packed");
+            jpeg
+        };
+        assert!(is_same(&page(80, 500), &page(140, 500)).expect("compared"));
+        assert!(!is_same(&page(80, 500), &page(80, 700)).expect("compared"));
     }
 }

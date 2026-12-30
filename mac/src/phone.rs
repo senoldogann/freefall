@@ -233,6 +233,11 @@ impl Phone {
         conceal::conceal(elements, &mut secrets, may_show_codes)
     }
 
+    /// The text with whole account numbers in the place of their masks, if this phone still knows them.
+    pub(crate) fn whole(&self, text: &str, ids: &[u64]) -> Option<String> {
+        self.secrets.lock().unwrap_or_else(std::sync::PoisonError::into_inner).whole(text, ids)
+    }
+
     pub fn is_secret(&self, field: ObjectRef) -> bool {
         self.secrets.lock().unwrap_or_else(PoisonError::into_inner).contains(&field)
     }
