@@ -37,6 +37,7 @@ use crate::consent::Judge;
 use crate::control;
 use crate::core::account::SignIn;
 use crate::core::catalog::Catalog;
+use crate::core::guard::OWN;
 use crate::core::schedule::{self};
 use crate::core::screen::Screen;
 use crate::core::settings::Settings;
@@ -74,7 +75,6 @@ const TIME_TO_CALL: Duration = Duration::from_secs(5);
 /// A sentence that nobody finishes for this long is not waited for any more.
 const SENTENCE: Duration = Duration::from_secs(10);
 const BROKE_OFF: &str = "Telefonla bağlantım koptu, iş yarım kalmış olabilir.";
-const APP: &str = "dev.freefall.app";
 
 #[derive(Debug, thiserror::Error)]
 pub enum ServeError {
@@ -401,7 +401,7 @@ impl Service {
         // later only changes are written, and whoever wants to try something has to know whether the phone is in use
         info!(is_locked = locked.is_some(), "lock at the start");
         if let Some(words) = self.rehearsed.take() {
-            phone.open(APP, Some(&self.rehearsal(&words))).await?;
+            phone.open(OWN, Some(&self.rehearsal(&words))).await?;
         }
         // the phone is on mobile data and can read and press by itself
         let mut is_outside = false;
@@ -542,7 +542,7 @@ impl Service {
                     continue;
                 }
                 Some(words) = self.rehearsals.recv() => {
-                    phone.open(APP, Some(&self.rehearsal(&words))).await?;
+                    phone.open(OWN, Some(&self.rehearsal(&words))).await?;
                     continue;
                 }
                 _ = ticks.tick() => {

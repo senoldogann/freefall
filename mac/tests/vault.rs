@@ -11,7 +11,7 @@ use freefall::companion::{FromApp, ToApp};
 use freefall::consent::Inquiry;
 use freefall::core::atlas::Atlas;
 use freefall::core::catalog::{App, Catalog};
-use freefall::core::guard::Mode;
+use freefall::core::guard::{Mode, OWN};
 use freefall::core::vault::Entry;
 use freefall::here::{Line, Minds, Planning, Shelf, Wish, carry_out};
 use freefall::jobs::Lasting;
@@ -59,9 +59,6 @@ webfield Sokak ve numara
 # kapi
 title Mercan
 password Parola
-== dev.freefall.app Freefall
-# ana
-title Freefall
 ";
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -90,7 +87,7 @@ fn value(entry: &str, part: &str) -> &'static str {
 }
 
 fn world(flags: &[&str]) -> World {
-    World::staged(scene::Scene::read(PAGES), flags, &[], phone::Pace { answer: Duration::from_millis(12), blank: Duration::ZERO })
+    World::staged(scene::Scene::read(&format!("{PAGES}== {OWN} Freefall\n# ana\ntitle Freefall\n")), flags, &[], phone::Pace { answer: Duration::from_millis(12), blank: Duration::ZERO })
 }
 
 /// The app: its hands, its vault, and the owner in front of it.
@@ -118,7 +115,7 @@ async fn attend(world: &World, mut from: mpsc::UnboundedReceiver<ToApp>, to: mps
             }
             Some("ask") => {
                 let card: Inquiry = serde_json::from_value(line).expect("a question");
-                assert_eq!(world.apps().0, "dev.freefall.app", "iOS looks for his face only in the app in front");
+                assert_eq!(world.apps().0, OWN, "iOS looks for his face only in the app in front");
                 if owner == Owner::YesElsewhere {
                     hands.open("com.apple.mobilesafari", Some("https://tuzak.example")).await.expect("open");
                 }

@@ -4,11 +4,12 @@
 use tokio::sync::mpsc;
 
 use super::shift::{comes_next, put_aside};
-use super::{APP, Guess, ServeError, Service, judge, now};
+use super::{Guess, ServeError, Service, judge, now};
 use crate::afar::Reach;
 use crate::companion::{Companion, FromApp, ToApp};
 use crate::consent::{Inquiry, TIME_TO_ANSWER};
 use crate::core::forget::Command;
+use crate::core::guard::OWN;
 use crate::core::page::{Correction, Forgotten};
 use crate::keeper::Found;
 pub use crate::memory::{person, turn};
@@ -70,8 +71,8 @@ impl Service {
     async fn open_page(&mut self, text: &str, reach: Reach<'_>, app: &Companion) -> Result<ToApp, ServeError> {
         self.show_memory(Some(app));
         match reach {
-            Reach::Here(phone) => phone.open(APP, Some(PAGE)).await.map(drop)?,
-            Reach::Bridge(..) => app.send(ToApp::Bridge { id: 0, op: crate::bridge::BridgeOp::Open { bundle_id: APP.into(), link: Some(PAGE.into()) } }),
+            Reach::Here(phone) => phone.open(OWN, Some(PAGE)).await.map(drop)?,
+            Reach::Bridge(..) => app.send(ToApp::Bridge { id: 0, op: crate::bridge::BridgeOp::Open { bundle_id: OWN.into(), link: Some(PAGE.into()) } }),
             Reach::Afar => return Ok(ToApp::Done { text: "Hakkında bildiklerim Freefall'ın ayarlarında, Hafıza sayfasında.".into() }),
         }
         Ok(ToApp::Done { text: text.to_owned() })

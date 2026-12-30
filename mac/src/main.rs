@@ -6,7 +6,7 @@ use freefall::brain::{Brain, Thinker};
 use freefall::core::catalog::Catalog;
 use freefall::consent::{self, Consent, Judge};
 use freefall::core::atlas::{Atlas, Told};
-use freefall::core::guard::{Limits, Mode};
+use freefall::core::guard::{Limits, Mode, OWN};
 use freefall::core::prompt;
 use freefall::jobs::Book;
 use freefall::phone::Phone;
@@ -122,7 +122,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         Command::Run { phone, only, trace, tasks } => {
             // the home screen and Freefall itself are always fine
-            let apps = only.map(|apps| apps.into_iter().chain(["com.apple.springboard".into(), "dev.freefall.app".into()]).collect());
+            let apps = only.map(|apps| apps.into_iter().chain(["com.apple.springboard".into(), OWN.into()]).collect());
             (phone, Limits { may_change: true, apps }, trace, tasks)
         }
     };

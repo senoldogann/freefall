@@ -16,7 +16,7 @@ build_engine aarch64-apple-ios && build_route aarch64-apple-ios && build_tailnet
 version=$(date +%y).$((10#$(date +%m%d))).$((10#$(date +%H%M)))
 cd $ROOT/ios && xcodegen generate --quiet --spec ${2:-project.yml} || exit 1
 xcodebuild build -project Freefall.xcodeproj -scheme Freefall -configuration $kind -destination $place \
-  -derivedDataPath $CACHE/ios -allowProvisioningUpdates DEVELOPMENT_TEAM=$FREEFALL_TEAM CURRENT_PROJECT_VERSION=$version "${only[@]}" -quiet > $log 2>&1
+  -derivedDataPath $CACHE/ios -allowProvisioningUpdates DEVELOPMENT_TEAM=$FREEFALL_TEAM FREEFALL_APP=$FREEFALL_APP CURRENT_PROJECT_VERSION=$version "${only[@]}" -quiet > $log 2>&1
 result=$?
 grep -E 'error|warning: ' $log | sort -u | cut -c1-240 | head -24
 [ $result = 0 ] || exit $result

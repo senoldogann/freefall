@@ -1,6 +1,8 @@
 # Sourced by the other tools: where things are on this Mac.
 ROOT=${0:A:h:h}
 source "$ROOT/tools/local.env"
+# the identifier of the app: Apple gives it to one team only, so whoever signs with another names his own there. Cargo and Xcode get it from here
+export FREEFALL_APP=${FREEFALL_APP:-dev.freefall.app}
 CACHE=~/Library/Caches/freefall
 # what mac/.cargo/config.toml says is right for this folder only and not for a worktree inside it
 export CARGO_TARGET_DIR=$CACHE/target
