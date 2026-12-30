@@ -5,16 +5,9 @@ import SwiftUI
 struct VaultPage: View {
     let assistant: Assistant
 
-    /// Why the vault is of no use while a Mac does the requests.
-    private var notice: String? {
-        if assistant.isByItself { return nil }
-        // a build without the tunnel has no switch to name
-        return Build.hasTunnel ? localized("İsteklerini Mac'in yaparken kasayı kullanmam. “Mac olmadan çalış” açıkken kullanırım.") : localized("İsteklerini Mac'in yaparken kasayı kullanmam.")
-    }
-
     var body: some View {
         Behind(vault: assistant.vault) {
-            VaultScreen(entries: assistant.vault.entries.map(\.shown), notice: notice)
+            VaultScreen(entries: assistant.vault.entries.map(\.shown), notice: assistant.isByItself ? nil : localized("İsteklerini Mac'in yaparken kasayı kullanmam. “Mac olmadan çalış” açıkken kullanırım."))
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) { NavigationLink(value: VaultPlace.add) { Label { Text(localized("Kasaya ekle")) } icon: { Sign(.plus) } } }
                 }

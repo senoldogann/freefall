@@ -481,22 +481,6 @@
         }
       }
     },
-    "Bu kurulumda ek kullanamıyorum." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "I can't use anything you add with this installation."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bu kurulumda ek kullanamıyorum."
-          }
-        }
-      }
-    },
     "Bu Mac'in iPhone'unu yönetmesine izin vermek için" : {
       "localizations" : {
         "en" : {
@@ -3101,22 +3085,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "İsteklerini Mac'in yaparken kasayı kullanmam. “Mac olmadan çalış” açıkken kullanırım."
-          }
-        }
-      }
-    },
-    "İsteklerini Mac'in yaparken kasayı kullanmam." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "I don't use the vault while your Mac does your requests."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "İsteklerini Mac'in yaparken kasayı kullanmam."
           }
         }
       }
