@@ -111,6 +111,9 @@ pub struct Part {
     pub was_left: bool,
     /// How often the owner was called for it.
     pub calls: usize,
+    /// How often nobody could see what came of it.
+    #[serde(default)]
+    pub doubts: usize,
     /// What he was asked for it last and what he said, so that nobody asks him the same once more.
     pub answer: Option<(Inquiry, bool)>,
     /// What he has done for it with his own hand.
@@ -132,7 +135,7 @@ pub enum State {
     /// Only the owner can go on.
     Parked { gate: Gate },
     Failed { why: String },
-    /// Nobody could see whether it worked, and the owner does not want it done again.
+    /// Nobody could see whether it worked, and it was done again already or the owner does not want that.
     Unsure,
     /// Something it needs did not work out.
     Skipped,
@@ -271,7 +274,7 @@ impl Part {
     fn new(number: usize, goal: &str, app: &str) -> Self {
         Self {
             number, goal: goal.to_owned(), app: app.to_owned(), after: Vec::new(), gives: Vec::new(), each: Vec::new(), item: None, about: String::new(), there: Vec::new(), gone: Vec::new(),
-            is_final: false, state: State::Waiting, tries: 0, breaks: 0, was_left: false, calls: 0, answer: None, by_hand: Vec::new(), notes: Vec::new(), said: String::new(),
+            is_final: false, state: State::Waiting, tries: 0, breaks: 0, was_left: false, calls: 0, doubts: 0, answer: None, by_hand: Vec::new(), notes: Vec::new(), said: String::new(),
         }
     }
 
@@ -880,7 +883,11 @@ impl Job {
         let step = self.open(number).first().copied().or(self.traces(number).into_iter().rfind(|entry| entry.is_open()));
         let title = self.part(number).map(|part| self.title(part)).unwrap_or_default();
         let Some(gate) = step.map(|entry| Gate::doubt(&title, entry, now)) else { return self.clone() };
-        Self { ledger: ledger::closed(&self.ledger, Some(number), ledger::State::Unknown), ..self.clone() }.parked(number, gate)
+        let job = Self { ledger: ledger::closed(&self.ledger, Some(number), ledger::State::Unknown), ..self.clone() };
+        let is_first = self.part(number).is_some_and(|part| part.doubts == 0);
+        let job = job.change(number, |part| Part { doubts: part.doubts + 1, ..part });
+        // a proof that no page ever shows would have him asked the same for ever: six times in a row in the exam of 2026-12-30
+        if is_first { job.parked(number, gate) } else { job.change(number, |part| Part { state: State::Unsure, ..part }) }
     }
 
     /// Our own app says that it did not do what it was told.
@@ -1137,7 +1144,11 @@ impl Job {
         });
         for part in &self.parts {
             match &part.state {
-                State::Unsure => texts.push(say!("Emin değilim: {}", "I'm not sure about this: {}", sentence(&self.title(part)))),
+                State::Unsure => {
+                    texts.push(say!("Emin değilim: {}", "I'm not sure about this: {}", sentence(&self.title(part))));
+                    // whoever did it has said what he saw there
+                    texts.extend((!part.said.trim().is_empty()).then(|| sentence(&part.said)));
+                }
                 State::Failed { why } => texts.push(say!("Olmadı: {}", "This didn't work: {}", sentence(&format!("{} ({})", self.title(part), why.trim_end_matches('.'))))),
                 State::Skipped => texts.push(say!("Bu yüzden yapmadım: {}", "So I didn't do this: {}", sentence(&self.title(part)))),
                 _ => {}

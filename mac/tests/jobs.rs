@@ -949,6 +949,35 @@ async fn a_button_that_was_pressed_when_the_line_broke_is_not_pressed_again() {
     assert!(whole > moments, "{whole}");
 }
 
+/// A part names what the app will show before anybody has seen the page, and that may never stand there. Then he was asked six times in a row whether to do it again
+/// (the exam of 2026-12-30). Once is enough: after that he hears that nobody is sure, and what whoever did it has seen.
+#[tokio::test(start_paused = true)]
+async fn whether_to_do_it_again_is_asked_once() {
+    let (scenario, world, fate, catalog) = (&SCENARIOS[14], World::new(), Fate::new(&[]), catalog());
+    let mut team = Team::new(scenario, &world, &Arc::default(), &fate, &catalog, Claude::new(scenario, true, false, 0));
+    let now = team.now();
+    let mut begun = job(scenario, "a1", now);
+    begun.parts[0].there = vec!["Hiçbir sayfada yazmaz".into()];
+    jobs::save(&mut team.disk, begun).expect("the disk works");
+    let (mut runner, mut asked) = (Runner::default(), 0);
+    for _ in 0..200 {
+        let now = team.now();
+        if team.end.is_some() {
+            break;
+        } else if runner.has_work(&team.disk, "", true, now) {
+            runner.go_on(&mut team).await.expect("the disk works");
+        } else if runner.open_call(&team.disk).is_some_and(|(_, card)| card.question.starts_with("Bir daha")) {
+            asked += 1;
+            runner.answer(&mut team.disk, true, now).expect("the disk works");
+        } else {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    }
+    let (text, has_worked) = team.end.expect("it comes to an end");
+    assert_eq!((asked, has_worked), (1, false), "{text}");
+    assert!(text.contains("Emin değilim: Berberden yarın 10:00'a yer ayırt. Yerini ayırttım."), "{text}");
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_no_is_not_asked_about_again() {
     let (scenario, world, fate, catalog) = (&SCENARIOS[6], World::new(), Fate::new(&[]), catalog());

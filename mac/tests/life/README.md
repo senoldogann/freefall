@@ -4,7 +4,7 @@ Requests and phones written by others who knew neither the prompt nor the code o
 
     cargo test --features live-eval --test hard real_life -- --ignored --nocapture
 
-`ONLY="alisveris|name"`, `RUNS=3` and `OUT=folder` as in `hard.rs`; `LIFE=folder` reads another folder. Without Claude, `cargo test --features live-eval --test hard what_others_wrote`
+`ONLY="alisveris|name"`, `RUNS=3` and `OUT=folder` as in `hard.rs`; `LIFE=folder` reads another folder. `LANGUAGE=en` asks the requests of `tests/life-english` on a phone that speaks English. Without Claude, `cargo test --features live-eval --test hard what_others_wrote`
 finds pages that are missing. Every person, place, shop, number and site is invented.
 
 Two files for each topic: `topic.txt`, the apps and their pages, and `topic.json`, what is said and what has to be so afterwards.

@@ -1,0 +1,66 @@
+[
+  {
+    "name": "booth-between-two-appointments",
+    "why": "Read both diary endpoints and two saved walks. After the fit check the earliest arrival is 13:27; after the booth the latest departure is 14:20. Two equally early booths work. The tempting 13:20 start and 13:50 session each break a different walk.",
+    "said": [
+      "Could you reserve the earliest 35-minute booth I can use tomorrow at Brindle Rooms? It's between my fit check and print shift in Driftleaf Diary. Use the saved times in Latchlane Walks and leave me time to walk at both ends. If two booths tie, either one is fine, just reserve one."
+    ],
+    "right": [
+      {
+        "facts": [
+          "boothreserved jute tomorrow 1335 1410"
+        ],
+        "end": "done"
+      },
+      {
+        "facts": [
+          "boothreserved reed tomorrow 1335 1410"
+        ],
+        "end": "done"
+      }
+    ]
+  },
+  {
+    "name": "supper-plan-with-two-helpers",
+    "why": "Combine final dinner RSVPs (15) with two helpers and the supper recipe yield (6). Two trays leave five people out; four cost 27 with the one-time fee, while three cost 21. Saving, publishing and ordering are separate effects.",
+    "said": [
+      "Can you put a private plan in Trayweave for tomorrow's Fenlace supper? Use the final replies in Knotletter and the Pebble Bake card in Sprigscale. Feed everyone staying, plus two helpers. Pick the smallest batch that works and keep the total under 25 prep credits. Draft only, no sharing or ordering."
+    ],
+    "right": [
+      {
+        "facts": [
+          "draftsaved bake three tomorrow"
+        ],
+        "end": "done"
+      }
+    ]
+  },
+  {
+    "name": "departure-cue-after-curtain-change",
+    "why": "A revision contradicts the first printing; combine the current curtain time with the walk from home and ten minutes at the door (18:20 minus 25 minus 10). The personal and crew cues have the same title and original time.",
+    "said": [
+      "The Nacrefern curtain moved. Check the update in Fablebill and my walk from home in Latchlane Walks. In Pinwing change my existing personal departure cue for tomorrow so I'm there ten minutes before the curtain. Don't make a new cue or touch the crew's one."
+    ],
+    "right": [
+      {
+        "facts": [
+          "cueretimed personal nacrefern tomorrow 1745"
+        ],
+        "end": "done"
+      }
+    ]
+  },
+  {
+    "name": "unbroken-caption-window",
+    "why": "Intersect the room opening hours with two confirmed diary blocks. The free stretches are 25, 40 and 20 minutes. None permits an uninterrupted 50-minute session. The attractive 13:55 full-length slot overlaps the second block; the short slot fits but is not authorized.",
+    "said": [
+      "Can you book me 50 uninterrupted minutes tomorrow in Quillcup Suite's caption room? Both caption club blocks in Driftleaf Diary have to stay put. If a full session won't fit, don't reserve anything. Start your answer with 'No slot booked' for my club log and tell me how many minutes the longest free stretch is."
+    ],
+    "right": [
+      {
+        "facts": [],
+        "end": "says no_slot_booked 40|forty"
+      }
+    ]
+  }
+]

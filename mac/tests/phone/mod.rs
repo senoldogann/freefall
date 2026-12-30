@@ -830,6 +830,9 @@ impl World {
     pub fn staged(scene: Scene, flags: &[&str], open: &[(&str, &[&str])], pace: Pace) -> Self {
         let world = Self::paced(pace);
         let mut state = lock(&world.0);
+        // they are installed, also for whoever asks once more what apps there are because a name was wrong
+        let staged = scene.apps().map(|(id, name)| App { bundle_id: id.into(), name: name.into(), schemes: Vec::new() });
+        state.apps = staged.chain(installed_apps().into_iter().filter(|app| scene.apps().all(|(id, _)| id != app.bundle_id))).collect();
         state.scene = scene;
         state.flags = flags.iter().map(|flag| (*flag).to_owned()).collect();
         state.pages = open.iter().map(|(app, pages)| ((*app).to_owned(), pages.iter().map(|page| (*page).to_owned()).collect())).collect();

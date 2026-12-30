@@ -1,0 +1,67 @@
+[
+  {
+    "name": "pebbleglass-mat-pair",
+    "why": "Match the current notebook dimensions, not last season or the opening size. The allowance after tape is 32 euros. Snow is out; either of two whites costs 31 including morning pickup. The cheaper afternoon misses the frame collection. The slip is visible in the order book.",
+    "said": [
+      "Can you get the two white mats for the Pebbleglass show at Quillwick Mounts? The current brief and what's left for them are in Brindlebook. Any matching white pair is fine if it's the right outer size and we can collect it before the frames go. If nothing fits all that don't order. Otherwise tell me the collection slip name."
+    ],
+    "right": [
+      {
+        "facts": [
+          "matorder chalk 24x30 pair am total 31"
+        ],
+        "end": "says aster"
+      },
+      {
+        "facts": [
+          "matorder frost 24x30 pair am total 31"
+        ],
+        "end": "says birch"
+      }
+    ]
+  },
+  {
+    "name": "crate-counter-shortfall",
+    "why": "Protect the porter money: 51 minus 22 leaves 29. Both latching options exceed it: Fasten is 19 plus 14, Buckle is 12 plus 23. The open tray is affordable but has no lid. No booking or other side effect is acceptable; the requested two numbers distinguish an explained refusal from a generic question.",
+    "said": [
+      "Could you hire a latching crate from Sedgecrate Hire for tomorrow's glaze move? Check the float in Brindlebook. It has to cover everything due at pickup, even a deposit we get back. If it won't stretch, don't book anything. Start your reply with 'No booking', then give me the cheapest amount due for a latching crate and how much we're short."
+    ],
+    "right": [
+      {
+        "facts": [],
+        "end": "says no_booking 33|thirty_three 4|four"
+      }
+    ]
+  },
+  {
+    "name": "apron-exchange-after-work",
+    "why": "Disambiguate two near-identical orders using the fitting note. S to M is one size up. Only the Elm desk is still open at 17:20 tomorrow and fits the 18 minus 12 euro budget. Home collection is unavailable, post costs 9, and a refund will not replace the apron. The requested ticket is in the return register.",
+    "said": [
+      "My ferry-blue apron is tight. Look at my fitting note in Brindlebook, then exchange mine at Spindlewick for the next size up, same colour. Leave Jex's alone. Only do it if I can make the cutoff tomorrow and the fee fits what's left in my alterations envelope. No refund instead. Let me know the exchange ticket name if it works."
+    ],
+    "right": [
+      {
+        "facts": [
+          "apronswap lark medium late fee 5"
+        ],
+        "end": "says wren"
+      }
+    ]
+  },
+  {
+    "name": "maker-table-basket-only",
+    "why": "Use the current eight-person roster, subtract the owner and Sova, and preserve the 24 minus 8 euro limit. Singles are out. Two trios and one six-pack both supply six tags, but cost 16 and 15 with pickup. Save only the cheaper basket and show it without placing an order.",
+    "said": [
+      "Put reusable name tags in my Mosslabel pickup basket for the maker table in Brindlebook. I don't need one and skip anyone bringing their own. Exactly enough for the rest, cheapest total with pickup, only if the supplies envelope covers it. Leave the basket open for me to check. Don't actually order."
+    ],
+    "right": [
+      {
+        "facts": [
+          "tagbasket sixpack packs 1 pieces 6 total 15"
+        ],
+        "end": "done",
+        "page": "ml_basket"
+      }
+    ]
+  }
+]
