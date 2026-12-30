@@ -36,7 +36,8 @@ final class ScreenTests: XCTestCase {
         XCTAssertTrue(app.buttons["Gönder"].waitForExistence(timeout: 15), "no question came")
         try look(at: "question")
 
-        for row in ["Alarms", "Plans", "On the go", "Permissions"] {
+        // "Alarms and timers" is the permission, and pressing that lays a question of iOS over the page
+        for row in ["Alarms, None", "Plans", "On the go", "Permissions"] {
             launch(category, "page:settings")
             try tap(row)
             try look(at: row)
