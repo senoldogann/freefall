@@ -111,6 +111,9 @@ owner's phone, not in a simulator and not in the head.
       them. Proof on the phone the same day: "App Store'dan Duolingo sayfasını göster", never said before, 1.6 s without a thought. Open: a
       week of the owner's own use, `from=` in the log tells how each request was known. Why no extra decision model:
       `research_notes/2026-12-26-decisions.md`.
+- [~] S23 A long answer from the internet is written once. "Araştır ve özetle", "açıkla" and "karşılaştır" were written by the model that reads the pages and then once more by the one that asked: 22.4 s in his own
+      use on 2026-12-30, 17.7 to 23.4 s with made-up questions. The query asks for the form he is to get it in now, and what comes in it is the answer: 8.6 to 10.3 s, six of six, and the short
+      questions as before (28, 4.3 s in the median; `research_notes/2026-12-26-web.md`). A table from the internet keeps its rows. Open: on the phone.
 
 ## 3 Buttons
 

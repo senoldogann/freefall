@@ -52,7 +52,7 @@ pub(crate) fn is_not_for_the_internet(answer: &str) -> bool {
 }
 
 /// For Claude Code, in whose tool a second model reads the pages and writes the sentence.
-const BY_CLAUDE_CODE: &str = r#"You find things out on the internet for somebody who asked his phone and waits; every second counts. Search at once, with the mode "extended", and with this as the query: the few words that find it, in the language its pages are in, with the place and the date if they matter and everything it may be, such as league, cups, super cup and Europe for the next match, and after them, word for word: ". Türkçe, sesli okunacak tek kısa cümle yaz, en yeni bilgiyle; kaynak, parantez ve bağlantı yok." Where he wants it summarized, explained, compared or researched, put this after them instead, word for word: ". Türkçe, ayrıntılı bir özet yaz, en yeni bilgiyle; kaynak ve bağlantı yok." Then answer from what came. Search a second time only if nothing in it answers the question."#;
+const BY_CLAUDE_CODE: &str = r#"You find things out on the internet for somebody who asked his phone and waits; every second counts. Search at once, with the mode "extended", and with this as the query: the few words that find it, in the language its pages are in, with the place and the date if they matter and everything it may be, such as league, cups, super cup and Europe for the next match, and after them, word for word: ". Türkçe, sesli okunacak tek kısa cümle yaz, en yeni bilgiyle; kaynak, parantez ve bağlantı yok." Where he wants it summarized, explained, compared or researched, put this after them instead, word for word: ". Türkçe yaz, en yeni bilgiyle, 2000 harfi geçmeden: önce en önemlisini söyleyen iki düz cümle, sonra boş satır, sonra ## başlıklar altında kısa - maddeler, önemli sözler **kalın**; aynı yönlerden karşılaştırılanlar | ile en çok dört sütunlu tabloda. Giriş sözü, kaynak ve bağlantı yok." Then answer from what came. Search a second time only if nothing in it answers the question."#;
 
 /// For the tool of the server, which hands over the pages themselves.
 #[cfg(feature = "direct")]
@@ -148,19 +148,19 @@ async fn ask(searcher: Brain, question: &str) -> Result<Found, BrainError> {
         searcher => searcher,
     };
     searcher.ask(question, None).await?;
-    let text = match searcher.found().await?.as_deref().and_then(sentence) {
-        Some(sentence) => sentence,
+    let text = match searcher.found().await?.as_deref().and_then(as_it_is) {
+        Some(text) => text,
         None => searcher.whole().await?,
     };
     Ok(Found { text, sources: Vec::new() })
 }
 
 /// Spaces as they are said, and the blocks of a summary as they were written, as Markdown reads them: a line goes on the one before it unless
-/// that one is empty or a heading, or it begins a heading or a point itself. At most one empty line stands between two blocks. The app shows it
+/// that one is empty, a heading or a row of a table, or it is a row or begins a heading or a point itself. At most one empty line stands between two blocks. The app shows it
 /// in Markdown and reads its opening aloud.
 pub(crate) fn tidy(text: &str) -> String {
     let begins_a_block = |line: &str| {
-        line.starts_with('#') || line.starts_with("- ") || line.starts_with("* ") || line.split_once(". ").is_some_and(|(number, _)| !number.is_empty() && number.chars().all(|digit| digit.is_ascii_digit()))
+        line.starts_with(['#', '|']) || line.starts_with("- ") || line.starts_with("* ") || line.split_once(". ").is_some_and(|(number, _)| !number.is_empty() && number.chars().all(|digit| digit.is_ascii_digit()))
     };
     let mut lines: Vec<String> = Vec::new();
     for line in text.lines().map(|line| line.split_whitespace().collect::<Vec<_>>().join(" ")) {
@@ -169,7 +169,7 @@ pub(crate) fn tidy(text: &str) -> String {
             if last.is_some_and(|last| !last.is_empty()) {
                 lines.push(line);
             }
-        } else if let Some(last) = last.filter(|last| !last.is_empty() && !last.starts_with('#') && !begins_a_block(&line)) {
+        } else if let Some(last) = last.filter(|last| !last.is_empty() && !last.starts_with(['#', '|']) && !begins_a_block(&line)) {
             last.push(' ');
             last.push_str(&line);
         } else {
@@ -179,15 +179,28 @@ pub(crate) fn tidy(text: &str) -> String {
     lines.join("\n").trim_end().to_owned()
 }
 
-/// A sentence longer than this is a summary, and one with several lines a list. Both are for the first model to say.
+/// A sentence longer than this is for the first model to say.
 const MOST_LETTERS: usize = 320;
 
-/// What the search tool wrote after its links: "Web search results for query: ... Links: [...]", the sentence, and a reminder for the model.
-fn sentence(found: &str) -> Option<String> {
+/// And so is a summary longer than this.
+const MOST_OF_A_SUMMARY: usize = 4000;
+
+/// What the search tool wrote after its links: "Web search results for query: ... Links: [...]", the text, and a reminder for the model. Only if it can go to
+/// the owner as it is, one sentence or a summary in the form that the query asked for: written once more in other words it would come twice as late.
+fn as_it_is(found: &str) -> Option<String> {
     let (_, rest) = found.split_once("Links: [")?.1.split_once("}]\n")?;
     let said = rest.split_once("REMINDER:").map_or(rest, |(said, _)| said).trim();
-    let is_sentence = !said.is_empty() && !said.contains('\n') && !said.contains("](") && said.chars().count() <= MOST_LETTERS;
-    is_sentence.then(|| said.to_owned())
+    let is_sentence = !said.is_empty() && !said.contains('\n') && said.chars().count() <= MOST_LETTERS;
+    (!said.contains("](") && (is_sentence || is_summary(said))).then(|| said.to_owned())
+}
+
+/// First plain sentences, which are read aloud, and after an empty line the rest under headings. Now and then it ends with a word to the model that has asked.
+fn is_summary(said: &str) -> bool {
+    let speaks_to_a_model = ["çağıran model", "calling model"].iter().any(|word| said.contains(word));
+    let is_in_form = said.split_once("\n\n").is_some_and(|(opening, rest)| {
+        !opening.starts_with('#') && !opening.contains('\n') && opening.trim_end_matches('*').ends_with(['.', '!', '?']) && rest.lines().any(|line| line.starts_with("## "))
+    });
+    is_in_form && !speaks_to_a_model && said.chars().count() <= MOST_OF_A_SUMMARY
 }
 
 fn start(thinker: &Thinker) -> Brain {
@@ -214,16 +227,36 @@ mod tests {
         assert_eq!(tidy("Maç yarın\nöğlen."), "Maç yarın öğlen.");
         let summary = "\nİki cümle.\nDevamı.\n\n\n## Fiyat\nBugün yükseldi.\n-  **95 bin**  dolar\n- dün\n94 bin\n1. bir\n2. iki\n\n";
         assert_eq!(tidy(summary), "İki cümle. Devamı.\n\n## Fiyat\nBugün yükseldi.\n- **95 bin** dolar\n- dün 94 bin\n1. bir\n2. iki");
+        assert_eq!(tidy("Yeni faizler:\n| Faiz | Yeni |\n|---|---|\n|  Mevduat  | **%2,75** |\n\nBu kadar."), "Yeni faizler:\n| Faiz | Yeni |\n|---|---|\n| Mevduat | **%2,75** |\n\nBu kadar.");
         assert_eq!(tidy("-"), "-");
     }
 
     #[test]
     fn only_a_sentence_is_said_as_it_was_found() {
         let found = |said: &str| format!("Web search results for query: \"x\"\n\nLinks: [{{\"title\":\"a [b]\",\"url\":\"https://ornek.fi\"}}]\n\n{said}\n\n\nREMINDER: You MUST include the sources above.");
-        assert_eq!(sentence(&found("Uçuş üç saat sürüyor.")).as_deref(), Some("Uçuş üç saat sürüyor."));
+        assert_eq!(as_it_is(&found("Uçuş üç saat sürüyor.")).as_deref(), Some("Uçuş üç saat sürüyor."));
         for other in ["", "- bir\n- iki", "Bkz. [kaynak](https://ornek.fi).", &"uzun ".repeat(80)] {
-            assert_eq!(sentence(&found(other)), None, "{other}");
+            assert_eq!(as_it_is(&found(other)), None, "{other}");
         }
-        assert_eq!(sentence("something else than today"), None);
+        assert_eq!(as_it_is("something else than today"), None);
+    }
+
+    #[test]
+    fn a_summary_in_the_form_that_was_asked_for_is_not_written_again() {
+        let found = |said: &str| format!("Web search results for query: \"x\"\n\nLinks: [{{\"title\":\"a\",\"url\":\"https://ornek.fi\"}}]\n\n{said}\n\n\nREMINDER: You MUST include the sources above.");
+        let summary = "**Faiz** %2,75 oldu. Taksitler artabilir.\n\n## Karar\n| Faiz | Yeni |\n|---|---|\n| Mevduat | **%2,75** |\n\n## Etkisi\n- Sabit faizde yok.";
+        assert_eq!(as_it_is(&found(summary)).as_deref(), Some(summary));
+        // what is not in that form, or speaks to whoever asked in place of the owner, is written for him as before
+        for other in [
+            "**Faiz kararı (2026)**\n\n## Karar\n- Faiz %2,75 oldu.",
+            "## Karar\n- Faiz %2,75 oldu.\n\n## Etkisi\n- Yok.",
+            "Faiz %2,75 oldu.\n\nTaksitler artabilir.",
+            "Faiz %2,75 oldu.\n\n## Karar\n- Bkz. [banka](https://ornek.fi)",
+            "Faiz %2,75 oldu.\n\n## Karar\n- Arttı.\n\n*Not (çağıran model için): güncel değer çıkmadı.*",
+            "Rates went up.\n\n## Why\n- Energy.\n\nNote for the calling model: nothing newer was found.",
+            &format!("Faiz %2,75 oldu.\n\n## Karar\n{}", "- Arttı.\n".repeat(600)),
+        ] {
+            assert_eq!(as_it_is(&found(other)), None, "{other}");
+        }
     }
 }

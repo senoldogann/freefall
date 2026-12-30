@@ -134,7 +134,10 @@ when "open the * page in the App Store""#,
     (r#"Of "müşteri" or "komşu" there are many"#, r#"Of "customer" or "neighbor" there are many"#),
     // whoever searches the internet (`web`)
     (r#"". Türkçe, sesli okunacak tek kısa cümle yaz, en yeni bilgiyle; kaynak, parantez ve bağlantı yok.""#, r#"". Write one short sentence in English to be read aloud, with the newest information; no source, no brackets and no link.""#),
-    (r#"". Türkçe, ayrıntılı bir özet yaz, en yeni bilgiyle; kaynak ve bağlantı yok.""#, r#"". Write a detailed summary in English, with the newest information; no sources and no links.""#),
+    (
+        r#"". Türkçe yaz, en yeni bilgiyle, 2000 harfi geçmeden: önce en önemlisini söyleyen iki düz cümle, sonra boş satır, sonra ## başlıklar altında kısa - maddeler, önemli sözler **kalın**; aynı yönlerden karşılaştırılanlar | ile en çok dört sütunlu tabloda. Giriş sözü, kaynak ve bağlantı yok.""#,
+        r#"". Write in English, with the newest information, in at most 2000 letters: first two plain sentences with what matters most, then an empty line, then short - points under ## headings, important words in **bold**; what is compared by the same points in a table with | and at most four columns. No introduction, no sources and no links.""#,
+    ),
     ("Answer in Turkish, whatever language", "Answer in English, whatever language"),
 ];
 
