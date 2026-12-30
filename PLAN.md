@@ -16,8 +16,9 @@ What was proved, part by part, is in [docs/proofs.md](docs/proofs.md); a letter 
   with an API key of the owner's.
 - **English** since 2026-12-29, on the phone since 2026-12-30. That it understands plain English without a model is built (#282) and not on the phone yet; what was done once is not known again without one.
 - **Hard tasks,** 2026-12-30, on a phone made of a browser and not on an iPhone, with Claude Sonnet, one run each (`benchmark/README.md`): purchases under five conditions, journeys, plans in two parts, three exams of
-  forty questions each, a course, a novel of 25,000 words told with twenty-five things from it. Of the 40 tasks that are not kept back for the end 38 were right by the evening; two applications ended at an account
-  number that no model may see. On public pages that nobody made for it (`benchmark/others.json`, #299) 6 of 6 were right once what they showed was mended: two orders in shops for practising, a book of 82,000 words, two forms of a government.
+  forty questions each, a course, a novel of 25,000 words told with twenty-five things from it. All 40 tasks that are not kept back for the end were right by the evening, the last two once an account
+  number that no model may see could be put where it belongs (#302). On public pages that nobody made for it (`benchmark/others.json`, #299) 15 of 15 were right once what they showed was mended: two orders in shops for practising, a book of 82,000 words, two
+  practice tests for drivers, forms of a government, a regulation, open data. The sixteenth is a PDF and waits for the phone.
   **On the iPhone itself the official practice theory test for drivers of the United Kingdom: 50 of 50 in 143 s.**
 - **Built, and not or hardly tried on the phone:** the vault, photos and files in a request, jobs of several parts without the Mac, a plan whose time comes while the phone is locked, Siri (#280), a plan for a
   place (#285), the app without the tunnel for a free account (#279).
@@ -53,12 +54,13 @@ owner's stand over all of it: the computer goes (2026-12-28), and no overenginee
    done once is done again without a model, and "what time is it" on the phone as fast as "saat kaç".
 10. **Hard tasks, measured so that others believe it.** What counts for the owner is what others cannot do: purchases, long planned work, a whole test exam from the first page to the last, a long book
     read and summed up. 40 such tasks and 10 everyday ones (`benchmark/tasks.json`, #289, #290), on pages of our own (`benchmark/arena`, #283), where a purchase costs nothing and the page says afterwards what was
-    done. What Freefall fails at there is what is built next: an account number that no model may see is put where it belongs; a document without text is read in one go
-    (sixteen thoughts and 43 s for one, in the owner's own use on 2026-12-30; with #297 ten sheets in three thoughts and 41 s, on the browser phone); one purchase asks one question, and the card names the shop. Next on the phone: the book, the forms and a list of 250 countries in
+    done. What Freefall failed at there was built the same day: an account number that no model may see is put where it belongs (#302); a document without text is read in one go
+    (#297, ten sheets in three thoughts and 41 s); one purchase asks one question, and the card names the shop (#303). Next on the phone: the book, the forms, the PDF and a list of 250 countries in
     Safari, and one order with the owner's own yes. The ten tasks that are kept back come last. Then the same tasks for Siri and for one other agent: how many were
-    right, how long, at what cost. `SECURITY.md` invites whoever wants to examine it. Then the steps of a request as a timeline that can be shown to others: three designs were drawn on 2026-12-30 and wait for the owner's choice.
+    right, how long, at what cost. `SECURITY.md` invites whoever wants to examine it. The steps of a request as a picture that can be shown to others: of three designs the owner chose
+    the fall on 2026-12-30 (#301); the way to it and its words are being built (#304).
 11. **Together with Siri.** Built (#280): "Siri, tell Freefall …". No public way was found for an app to run the actions of another one (`research_notes/2026-12-30-siri.md`). Open: said to a phone.
-12. **For whoever cannot see or move well,** being built. "When I come home …" is built (#285). Open there: on the phone. That a saved place can be seen and forgotten is in work (#298).
+12. **For whoever cannot see or move well,** being built. "When I come home …" is built (#285). A saved place can be seen and forgotten (#298). Open: both on the phone.
 13. **Open to other agents.** Built (#296): `freefall mcp`, so that Claude Code, Cursor or Dot can hand something to the phone. Off until `freefall agents on`, every step that cannot be undone is asked, and an answer goes back only with a yes. Open: once with a phone; a format in which others write
     what they know about an app.
 
