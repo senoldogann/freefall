@@ -119,6 +119,9 @@ async fn main() -> Outcome<()> {
     if steps == ["power"] {
         return read_power(udid).await;
     }
+    if std::env::var("LOG").is_ok() {
+        freefall::log::start();
+    }
     let start = Instant::now();
     // `home`: only through the network at home, where the phone has to prove itself (src/neighbour.rs)
     if steps == ["home"] {
@@ -433,6 +436,13 @@ async fn run(phone: &mut Phone, what: &str, rest: &str) -> Outcome<String> {
                 Err(error) => lines += &format!("\n     refused after {:.0} ms: {error}", ms(start)),
             }
             lines
+        }
+        // read-down:<screens>: what one such line of the agent takes, and with LOG=1 where its time goes. Numbers only
+        "read-down" => {
+            let now = freefall::agent::shown(phone, ax::read_front(phone.eyes(), &Default::default()).await?, "");
+            let start = Instant::now();
+            let read = phone.read_on("", now, Direction::Down, rest.parse()?, 24_000).await?;
+            format!("{} lines, {} letters in {:.0} ms, {}, {} to press out of sight", read.found.len(), read.found.iter().map(String::len).sum::<usize>(), ms(start), if read.is_all { "all of it" } else { "not all of it" }, read.left.len())
         }
         // reach:<screens>: goes down so many screens and then asks for one thing of each of them by itself, without scrolling back: how long until it stands on the screen, and
         // whether it is still the same thing under the same number
