@@ -233,8 +233,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if let Some(item) = found {
             return Ok(Sought::Here(item));
         }
-        // a talk opens at its end, and whoever reads it there must not find himself among old messages
-        let is_talk = pages == 0 && self.now.items.iter().any(|item| item.role.takes_text() && item.role != Role::Search);
+        // a talk opens at its end, and whoever reads it there must not find himself among old messages. A browser always shows a field, the one with the address
+        let is_talk = pages == 0 && !guard::is_browser(&self.now.bundle_id) && self.now.items.iter().any(|item| item.role.takes_text() && item.role != Role::Search);
         // a finger on the bar above closes many a menu, so none goes there before something has moved
         if is_talk || !(pages > 0 || self.scroll(Direction::Up, false).await?) {
             return Ok(without(has_ended));

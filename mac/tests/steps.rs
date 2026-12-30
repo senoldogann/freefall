@@ -217,6 +217,26 @@ async fn a_name_further_up_is_found_as_well() {
     assert_eq!((report.thoughts, world.page().as_str()), (1, "baran"));
 }
 
+/// The field with the address, which Safari always shows, made every page of the web a talk that nobody goes up in (browser phone, 2026-12-30: a thought and 1.7 s in nearly
+/// every task with a list of trains).
+#[tokio::test(start_paused = true)]
+async fn a_name_further_up_is_found_on_a_page_of_the_web_as_well() {
+    let lines: String = (0..40).map(|number| format!("text Tren {number}\n")).collect();
+    let world = |app: &str| World::staged(Scene::read(&format!("== {app}\n# sayfa\nbutton 07:16 trenini seç -> !seçildi; =son\n{lines}field Adres = ornek.fi\n# son\ntitle Seçildi\n")), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let went = async |world: &World, name: &str| {
+        let open: &'static str = Box::leak(format!("open \"{name}\"").into_boxed_str());
+        let lines: &'static [&'static str] = Box::leak(Box::new([open, "read down 20"]));
+        let mut team = Team::new(lines, &["harmless"]);
+        team.claude.then(&["tap \"07:16 trenini seç\"", "done \"Oldu.\""]);
+        team.claude.then(&["done \"Olmadı.\""]);
+        carry_out(world, "07:16 trenini seç", Vec::new(), &mut team).await.outcome
+    };
+    let (web, talk) = (world("com.apple.mobilesafari Safari"), world("net.whatsapp.WhatsApp WhatsApp"));
+    assert_eq!((went(&web, "Safari").await, web.facts()), (Outcome::Done("Oldu.".into()), vec!["seçildi".to_owned()]));
+    // in a talk he stays where the last message is
+    assert_eq!((went(&talk, "WhatsApp").await, talk.facts()), (Outcome::Done("Olmadı.".into()), Vec::new()));
+}
+
 #[tokio::test(start_paused = true)]
 async fn what_is_still_there_is_not_pressed_again_by_itself() {
     let world = world();
