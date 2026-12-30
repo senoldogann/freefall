@@ -131,7 +131,7 @@ async fn whom_he_knows_himself_is_not_looked_up() {
         tokio::time::sleep(Duration::from_secs(2)).await;
         let answers = futures_util::future::join_all(part.iter().zip(&mut searchers).map(|((asks, _), searcher)| searcher.look_up((*asks).to_owned()))).await;
         for ((asks, is_his), answer) in part.iter().zip(answers) {
-            let is_right = matches!(answer, Err(BrainError::Refused(_))) == *is_his;
+            let is_right = matches!(answer, Err(BrainError::PrivateQuestion)) == *is_his;
             println!("{} {asks} -> {answer:?}", if is_right { "ok   " } else { "WRONG" });
             wrong.extend((!is_right).then_some(*asks));
         }
@@ -141,11 +141,13 @@ async fn whom_he_knows_himself_is_not_looked_up() {
 
 /// What he wants summarized, explained or compared from the internet is written to be read: one or two sentences that are said, then headings
 /// and points that stand in Freefall. Until 2026-12-29 it was two sentences, as for any question.
-const TO_BE_READ: [&str; 4] = [
+const TO_BE_READ: [&str; 6] = [
     "Yapay zekâdaki son gelişmeleri araştır ve özetle, bugün {} itibarıyla",
     "Elektrikli arabaların artılarını ve eksilerini karşılaştırıp anlat",
     "James Webb Uzay Teleskobu'nun en önemli keşiflerini özetle",
     "Türkiye'de 2027 asgari ücret kararını açıkla",
+    "Finlandiya'da kışın gidilecek üç milli parkı karşılaştır",
+    "Uykusuzluğa ne iyi gelir, araştır ve özetle",
 ];
 
 #[tokio::test]
