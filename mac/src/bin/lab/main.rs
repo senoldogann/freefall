@@ -166,7 +166,7 @@ async fn leaves(phone: &mut Phone, bundle: &str) -> Outcome<String> {
         while ms(start) < 3000.0 {
             let asked = ms(start);
             let running = freefall::front::running(tunnel.clone(), &services).await;
-            told.push((asked, ms(start), running.map(|all| all.into_iter().filter(|process| process.is_in_front).map(|process| process.pid).collect::<Vec<i64>>())));
+            told.push((asked, ms(start), running.map(|all| all.into_iter().filter(|process| process.is_in_front).collect::<Vec<_>>())));
         }
         told
     });
@@ -175,7 +175,12 @@ async fn leaves(phone: &mut Phone, bundle: &str) -> Outcome<String> {
     let mut lines = format!("opened after {took:.0} ms");
     for (asked, answered, front) in asking.await? {
         lines += &match front {
-            Some(front) => format!("\n   asked at {asked:.0}, told at {answered:.0} ms: the one before {}, the new one {}, {} others", front.contains(&before), front.contains(&opened), front.iter().filter(|pid| **pid != before && **pid != opened).count()),
+            Some(front) => {
+                let is_there = |pid| front.iter().any(|process| process.pid == pid);
+                // Apple's own by name; of the others only that there is one
+                let others: Vec<&str> = front.iter().filter(|process| ![before, opened].contains(&process.pid)).map(|process| process.app.as_deref().map_or("<nameless>", |app| if app.starts_with("com.apple.") { app } else { "<app>" })).collect();
+                format!("\n   asked at {asked:.0}, told at {answered:.0} ms: the one before {}, the new one {}, others {}", is_there(before), is_there(opened), others.join(" "))
+            }
             None => format!("\n   asked at {asked:.0}, no answer by {answered:.0} ms"),
         };
     }

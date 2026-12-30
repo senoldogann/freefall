@@ -22,6 +22,8 @@ use tracing::warn;
 
 use crate::ax::session::Session;
 use crate::ax::{self, Translator};
+use crate::core::guard::OWN;
+use crate::core::screen::HOME_SCREEN;
 
 /// The service of Instruments, which opens channels to many others.
 pub const HUB: &str = "com.apple.instruments.dtservicehub";
@@ -33,6 +35,8 @@ const PATIENCE: Duration = Duration::from_secs(5);
 const TIME_TO_SAY_WHO: Duration = Duration::from_secs(1);
 /// iOS refuses the list now and then. If it always does, it is left alone until the phone comes back.
 const MOST_FAILURES: u32 = 3;
+/// What iOS counts as being in front whatever else is (iOS 27.2 beta 4, 2026-12-30): the home screen, the screen reader's own, the keyboard and a tool of the developer mode.
+const ALWAYS: [&str; 4] = [HOME_SCREEN, "com.apple.AccessibilityUIServer", "com.apple.InputUI", "com.apple.HangHUD"];
 
 #[derive(Debug, thiserror::Error)]
 enum FrontError {
@@ -58,12 +62,23 @@ pub struct Shown {
 pub struct Running {
     pub pid: i64,
     pub is_in_front: bool,
+    pub app: Option<String>,
 }
 
 /// What runs on the phone right now, over a connection of its own. `None` if iOS does not say.
 pub async fn running(tunnel: AdapterHandle, services: &RsdHandshake) -> Option<Vec<Running>> {
     let found = listed(tunnel, services.clone()).await.inspect_err(|error| warn!(%error, "cannot tell what runs on the phone")).ok()?;
     Some(found.iter().filter_map(process).collect())
+}
+
+/// The app that ours has just covered. iOS goes on counting it for 0.6 to 1.2 s (`lab leaves:`), so ask at once. If there is none, or more than one, it is the home screen,
+/// which is never wrong.
+pub fn covered(running: &[Running]) -> &str {
+    let mut others = running.iter().filter(|process| process.is_in_front).filter_map(|process| process.app.as_deref()).filter(|app| *app != OWN && !ALWAYS.contains(app));
+    match (others.next(), others.next()) {
+        (Some(app), None) => app,
+        _ => HOME_SCREEN,
+    }
 }
 
 /// Something else is in front since `at`.
@@ -181,6 +196,7 @@ fn process(value: &Value) -> Option<Running> {
     Some(Running {
         pid: fields.get("pid")?.as_signed_integer()?,
         is_in_front: fields.get("foregroundRunning").and_then(Value::as_boolean).unwrap_or(false),
+        app: bundle_id(value),
     })
 }
 
@@ -201,6 +217,19 @@ mod tests {
         let mut fields = Dictionary::from_iter([("pid".to_owned(), Value::from(pid)), ("foregroundRunning".to_owned(), Value::from(is_in_front))]);
         fields.extend(bundle_id.map(|id| ("bundleIdentifier".to_owned(), Value::from(id))));
         Value::Dictionary(fields)
+    }
+
+    #[test]
+    fn the_app_that_ours_has_covered_is_told_from_what_is_always_there() {
+        let running = |apps: &[(Option<&str>, bool)]| (1..).zip(apps).filter_map(|(pid, (app, is_in_front))| super::process(&process(*app, pid, *is_in_front))).collect::<Vec<_>>();
+        let always = [(Some(HOME), true), (Some("com.apple.AccessibilityUIServer"), true), (Some("com.apple.InputUI"), true), (Some("com.apple.HangHUD"), true), (None, true), (Some(MUSIC), false)];
+        let with = |more: &[(Option<&str>, bool)]| covered(&running(&[&always[..], more].concat())).to_owned();
+        assert_eq!(with(&[(Some(MAPS), true), (Some(OWN), true)]), MAPS);
+        // ours is not there yet
+        assert_eq!(with(&[(Some(MAPS), true)]), MAPS);
+        assert_eq!(with(&[(Some(MAPS), false), (Some(OWN), true)]), HOME);
+        // he was just changing from one to another
+        assert_eq!(with(&[(Some(MAPS), true), (Some("com.apple.mobilenotes"), true), (Some(OWN), true)]), HOME);
     }
 
     /// Says which process is in front. 0: it is stuck.

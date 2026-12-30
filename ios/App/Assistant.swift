@@ -417,6 +417,13 @@ final class Assistant {
         }
     }
 
+    /// A button has just brought this app forward. The tunnel knows only the app that it has read last, and he may have gone on by himself since. Whoever is asked to
+    /// bring one back waits for this. The Mac sees by itself who is in front, unless it comes in by the tunnel.
+    func lookWhoIsCovered() {
+        guard canWork, isByItself || link.isCall else { return }
+        Task { _ = await ownWay.work(#"{"op":"look_behind"}"#) }
+    }
+
     /// Before this app comes forward. A reader that hangs must not keep him waiting.
     func hasLookedBehind() async {
         for _ in 0..<40 where isLookingBehind { try? await Task.sleep(for: .milliseconds(20)) }

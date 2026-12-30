@@ -100,6 +100,8 @@ pub enum BridgeOp {
     GoTo { bundle_id: String, link: Option<String> },
     /// The app the owner was in before he spoke, or the home screen if nobody knows it.
     BringBack,
+    /// Our app is coming to the front and asks which one it covers, for `BringBack`. The app alone asks this, at once.
+    LookBehind,
     Touch { spot: Spot, hold_ms: u64 },
     Drag { start: Spot, end: Spot, ms: u64, #[serde(default)] rests: bool },
     TypeText { field: ObjectRef, text: String },
@@ -133,6 +135,7 @@ impl BridgeOp {
             Self::TypeText { .. } | Self::Fill { .. } | Self::TypeHidden { .. } => "typing",
             Self::Perform { .. } => "a command",
             Self::Picture => "a picture",
+            Self::LookBehind => "looking behind",
             Self::AxAsk { turning: Some(_), .. } => "turning a wheel",
             _ => "something else",
         }
