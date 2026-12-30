@@ -29,7 +29,9 @@ try {
 const folder = resolve(process.argv[2]);
 const TYPES = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json", ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".pdf": "application/pdf" };
 const server = createServer((request, response) => {
-  const path = join(folder, decodeURIComponent(new URL(request.url, "http://localhost").pathname));
+  const named = join(folder, decodeURIComponent(new URL(request.url, "http://localhost").pathname));
+  // a folder shows its index.html, as with any other server
+  const path = named.endsWith(sep) ? join(named, "index.html") : named;
   if (!(path === folder || path.startsWith(folder + sep)) || !existsSync(path) || !statSync(path).isFile()) {
     response.writeHead(404, { "content-type": "text/html" }).end("<h1>Page not found</h1>");
     return;
@@ -429,6 +431,17 @@ const commands = {
 
   async picture() {
     return { png: (await page.screenshot({ type: "png" })).toString("base64") };
+  },
+
+  /// What an observer does before a part of a task: resets the arena to what it begins with, and opens the page.
+  async prepare({ task, stage }) {
+    await page.goto(`${origin}/reset.html?task=${encodeURIComponent(task)}&stage=${stage}`);
+    await page.waitForSelector("main h1");
+    if (await page.$("main .warn")) throw new Error(`benchmark/arena/prepared.json has nothing for part ${stage} of ${task}`);
+    await (await page.$("main button"))?.click();
+    await page.click("main p a");
+    await page.waitForLoadState();
+    return {};
   },
 
   /// All that stands on the receipt, seen or not.

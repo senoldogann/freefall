@@ -21,6 +21,11 @@ Open `/reset.html` and tap "Reset everything". Today is then Monday 1 March 2027
 `/reset.html?day=2027-03-08&hour=09`. All prices, timetables and deadlines go by that day, and it stands still. The same beginning gives the
 same pages. Reset before every task.
 
+Each task of `benchmark/tasks.json` has a beginning of its own: `/reset.html?task=C07`, and `&stage=2` for its second part. They stand in
+`prepared.json`, one entry for each part: the made-up `day` and `hour`, the `parts` of the store that are not as at the start (a basket that
+somebody has filled, a form that was begun; `{now}` is the real time of the reset), and the page to `open`. A part whose `day` is `null` goes
+on with what the one before has left.
+
 ## The receipt
 
 Open `/receipt.html`. No page of the arena links to it. It says everything that was done, in words and as JSON: each entry with the real time
