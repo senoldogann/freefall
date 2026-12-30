@@ -147,6 +147,17 @@ fn off_until_the_owner_switches_it_on() {
 }
 
 #[test]
+fn the_switch_can_be_looked_at() {
+    let home = Home::new();
+    let says = || String::from_utf8(home.freefall(&["agents"]).output().expect("it runs").stdout).expect("text");
+    assert_eq!(says(), "off\n");
+    home.switch("on");
+    assert_eq!(says(), "on\n");
+    home.switch("off");
+    assert_eq!(says(), "off\n");
+}
+
+#[test]
 fn without_a_service_it_says_so() {
     let home = Home::new();
     home.switch("on");
