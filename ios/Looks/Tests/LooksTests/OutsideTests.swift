@@ -42,6 +42,14 @@ struct OutsideTests {
         #expect(outside(state(.off, .open, .joined, isMacThere: true)) == .onlyAtHome)
     }
 
+    @Test("a build without the tunnel does not lead to the page about it, nor tell him to go there")
+    func withoutTunnel() {
+        let without = Connection(OutsideState(power: .off, offBecause: .notInThisApp, door: .opening, isPairedWithItself: false, network: .loginNeeded, isMacThere: true, hasOtherNetwork: false, alone: .off, mind: nil, problem: nil))
+        #expect(without.row == nil && without.advice == nil && without.outside == .onlyAtHome)
+        let with = Connection(state(.off, .opening, .loginNeeded, isMacThere: true))
+        #expect(with.row != nil)
+    }
+
     @Test("whoever wants no Mac misses none, and no private network that leads to it")
     func alone() {
         var alone = state(.on, .open, .loginNeeded, isMacThere: false)

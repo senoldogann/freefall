@@ -1,0 +1,13 @@
+# The app for a free Apple account, which signs no packet tunnel and no WeatherKit: tools/build-app.sh Debug free.yml, or
+# FREEFALL_PROJECT=free.yml in tools/local.env. The target of the tunnel stays in the project, since an include cannot take a
+# target away, but nothing depends on it, so it is neither built nor signed.
+include: [project.yml]
+targets:
+  Freefall:
+    dependencies:REPLACE:
+      - target: FreefallWidgets
+      - target: FreefallCapture
+      - package: Reflex
+      - package: Looks
+    entitlements:
+      properties:REPLACE: {}

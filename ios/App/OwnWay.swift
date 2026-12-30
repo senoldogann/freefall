@@ -77,7 +77,8 @@ final class OwnWay {
     func look() { Task { await refresh() } }
 
     private func refresh() async {
-        if manager == nil { manager = try? await NETunnelProviderManager.loadAllFromPreferences().first }
+        // without the tunnel in the app there is nothing to ask iOS for
+        if manager == nil, Build.hasTunnel { manager = try? await NETunnelProviderManager.loadAllFromPreferences().first }
         let news = (try? await ask(.state)).flatMap { try? JSONDecoder().decode(RouteWire.State.self, from: $0) }
         // it may have ended while it was asked, and somebody else may have noticed that by now
         let isOn = manager?.connection.status == .connected
@@ -105,7 +106,7 @@ final class OwnWay {
             guard ![.connecting, .reasserting, .disconnecting].contains(manager.connection.status) else { return }
             new = Standing(isOn: manager.connection.status == .connected, isEnabled: manager.isEnabled, isOnDemand: manager.isOnDemandEnabled)
         } else {
-            guard let all = try? await NETunnelProviderManager.loadAllFromPreferences(), all.isEmpty else { return }
+            guard Build.hasTunnel, let all = try? await NETunnelProviderManager.loadAllFromPreferences(), all.isEmpty else { return }
             new = .neverSetUp
         }
         guard new != standing else { return }

@@ -15,7 +15,7 @@ public struct SettingsScreen: View {
         PageScreen(localized("Ayarlar")) {
             PageGroup(nil, note: state.connection.advice) {
                 HeroRow(state.connection.isWell ? state.connection.isAlone ? .phone : .mac : .warning, title: state.connection.title, detail: state.connection.detail, tone: state.connection.isWell ? .calm : .urgent)
-                LinkRow(state.connection.row, to: SettingsPlace.outside)
+                if let row = state.connection.row { LinkRow(row, to: SettingsPlace.outside) }
             }
             if !missing.isEmpty { MissingPermissions(all: state.permissions, missing: missing, allow: actions.allow) }
             PageGroup(localized("Görünüm ve ses")) {
