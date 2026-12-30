@@ -322,5 +322,5 @@ What others cannot do: whole exams, purchases under conditions, long books, long
       2026-12-30: 12 of 12, forty pairs of faults for every job as before. Open: on the phone.
 - [~] H10 What was read further up or down on a long page is not looked for by scrolling. In an exam of forty questions 80 presses took 60 of 112 s. The phone brings back what it knows by
       itself: on the owner's iPhone, 2026-12-30, it stood on the screen after 0.06 to 0.16 s in Safari and after 0.06 to 0.43 s in Settings, where one screen of scrolling takes 0.7 to 1.5 s. And the
-      long wait after a choice is kept for what cannot be undone; a clock on the page no longer counts as a page that slides away. The steps of that exam, played again without a model on the phone made
-      of a browser: 72 s before, 23 s after. Open: the same exam on the iPhone. There reading a long page took 8 s for each `read down`, which comes next.
+      long wait after a choice is kept for what cannot be undone; a clock on the page no longer counts as a page that slides away. The 102 lines of that exam, played again without a model on the phone made
+      of a browser: 58 s before, 21 s after. Open: the same exam on the iPhone. There reading a long page took 8 s for each `read down`, which comes next.

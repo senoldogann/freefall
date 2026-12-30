@@ -263,6 +263,18 @@ async fn what_was_read_on_a_long_page_is_brought_back_by_the_phone() {
     assert!(start.elapsed() < Duration::from_secs(6), "{:?}", start.elapsed());
 }
 
+/// A paragraph is called "A1" and so is the list where a heading for it is chosen. After a jump up the paragraph was on the screen, and "a text has no value to set".
+#[tokio::test(start_paused = true)]
+async fn a_text_with_the_name_of_a_list_is_not_taken_for_it() {
+    let lines: String = (1..=30).map(|number| format!("text Satır {number}\n")).collect();
+    let exam = format!("== com.apple.mobiletimer Saat\n# bir\ntitle Sınav\n[!ilk] button Evet -> +ilk\n[ilk] *button Evet\ntext A1\n{lines}button A1 = Seç -> +liste\n[liste] button Akşam -> set A1 = Akşam; !akşam; -liste\n");
+    let world = World::staged(Scene::read(&exam), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let mut team = Team::new(&["open \"Saat\"", "read down 20"], &["harmless"]);
+    team.claude.then(&["tap \"Evet\"", "set \"A1\" \"Akşam\"", "done \"Oldu.\""]);
+    let report = carry_out(&world, "A1 için akşamı seç", Vec::new(), &mut team).await;
+    assert_eq!((report.outcome, report.thoughts, world.facts()), (Outcome::Done("Oldu.".into()), 2, vec!["akşam".to_owned()]), "{:?}", team.claude.asked);
+}
+
 /// The field with the address, which Safari always shows, made every page of the web a talk that nobody goes up in (browser phone, 2026-12-30: a thought and 1.7 s in nearly
 /// every task with a list of trains).
 #[tokio::test(start_paused = true)]

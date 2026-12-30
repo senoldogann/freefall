@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use browser::{BrowserPhone, Net};
-use freefall::agent::{Agent, Outcome, Start, Task};
+use freefall::agent::{Agent, Event, Outcome, Start, Task};
 use freefall::brain::BrainError;
 use freefall::consent::{Consent, Judge};
 use freefall::core::atlas::{Atlas, Told};
@@ -102,7 +102,12 @@ async fn run_in(folder: &Path, start: &str, words: &str, script: Script) -> Opti
         }
         cards
     });
-    let work = Agent::run(&mut phone, &mut mind, &catalog, task, Start::Blank, &|_| ());
+    let tell = |event: Event| {
+        if let (Event::Step { named, ms, problem, .. }, true) = (event, std::env::var("REPLAY").is_ok()) {
+            println!("{ms:>6.0} ms {named} | {}", problem.unwrap_or_default());
+        }
+    };
+    let work = Agent::run(&mut phone, &mut mind, &catalog, task, Start::Blank, &tell);
     let report = tokio::time::timeout(Duration::from_secs(240), work).await.expect("it ends").expect("a report");
     // the sender went with the task, so he has been asked everything
     let cards = yes.await.expect("every card");
@@ -111,6 +116,27 @@ async fn run_in(folder: &Path, start: &str, words: &str, script: Script) -> Opti
     println!("--- in {}, ended on {} ({}) after {} pages\n", phone.engine, at.title, at.url, at.loads);
     let receipt = phone.receipt().await.expect("a receipt");
     Some(Went { outcome: report.outcome, asked: mind.asked, pictures: mind.pictures, cards, receipt, pushes: at.pushes })
+}
+
+/// The lines of an earlier run in the arena once more, without a model, to see how long each of them takes: REPLAY=file with one line in each row. What a reading
+/// brings is waited for, as the model did.
+#[tokio::test]
+#[ignore = "wants the lines of a run"]
+async fn the_lines_of_a_run_again() {
+    static LINES: std::sync::LazyLock<Vec<&'static str>> = std::sync::LazyLock::new(|| {
+        let file = std::env::var("REPLAY").expect("REPLAY=file");
+        let lines = std::fs::read_to_string(&file).expect("the lines").lines().map(|line| &*line.to_owned().leak()).collect::<Vec<_>>();
+        [lines, vec!["done \"Oldu.\""]].concat()
+    });
+    static AT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let script: Script = |_| {
+        let at = AT.load(std::sync::atomic::Ordering::SeqCst).min(LINES.len() - 1);
+        let end = LINES[at..].iter().position(|line| line.starts_with("read")).map_or(LINES.len(), |found| at + found + 1);
+        AT.store(end, std::sync::atomic::Ordering::SeqCst);
+        &LINES[at..end]
+    };
+    let arena = Path::new(env!("CARGO_MANIFEST_DIR")).join("../benchmark/arena");
+    run_in(&arena, "index.html", "Do the same once more.", script).await;
 }
 
 #[tokio::test]

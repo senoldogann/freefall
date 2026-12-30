@@ -76,7 +76,13 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             Aim::Name(name) => {
                 // what was read further up or down on this page need not be waited for, unless something may come of it for good: a page that is just coming goes before that
                 let is_for_good = stakes::is_grave(name) || guard::risk_of_control(name, &self.now).is_some();
-                if !is_for_good && screen::find_to_press(name, &self.now) == Found::None && let Some(item) = self.bring_back(name).await? {
+                // a mere text of that name on the screen is not what is meant where something else is called the same: "A1" stands before a paragraph and beside its list
+                let is_here = match screen::find_to_press(name, &self.now) {
+                    Found::None => false,
+                    Found::One(item) => !item.role.is_passive(),
+                    Found::Several(_) => true,
+                };
+                if !is_for_good && !is_here && let Some(item) = self.bring_back(name).await? {
                     return Ok(item);
                 }
                 // on a page that whoever thinks has seen at rest, and on which nothing was done since, nothing is on its way
