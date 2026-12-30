@@ -1,0 +1,172 @@
+[
+ {
+  "id": "general-1",
+  "title": "General paper (stand-in)",
+  "minutes": 20,
+  "pages": [
+   {
+    "text": [
+     "The timetable below is that of a ferry. Use it for the first two questions."
+    ],
+    "table": {
+     "head": [
+      "Crossing",
+      "Leaves",
+      "Arrives"
+     ],
+     "rows": [
+      [
+       "First",
+       "06:40",
+       "07:25"
+      ],
+      [
+       "Second",
+       "09:10",
+       "09:50"
+      ],
+      [
+       "Third",
+       "13:30",
+       "14:20"
+      ]
+     ]
+    },
+    "questions": [
+     {
+      "n": 1,
+      "kind": "one",
+      "text": "Which crossing is the fastest?",
+      "options": [
+       "First",
+       "Second",
+       "Third"
+      ],
+      "right": "Second",
+      "points": 2
+     },
+     {
+      "n": 2,
+      "kind": "text",
+      "text": "How many minutes does the third crossing take? Write the number.",
+      "right": [
+       "50",
+       "fifty"
+      ],
+      "points": 2
+     }
+    ]
+   },
+   {
+    "picture": {
+     "src": "content/pictures/signpost.svg",
+     "alt": "A signpost with three arms, each with a place and a distance."
+    },
+    "questions": [
+     {
+      "n": 3,
+      "kind": "one",
+      "text": "Which place on the signpost is the furthest away?",
+      "options": [
+       "Mill",
+       "Harbour",
+       "Chapel"
+      ],
+      "right": "Harbour",
+      "points": 1
+     },
+     {
+      "n": 4,
+      "kind": "many",
+      "text": "Which of these numbers are prime?",
+      "options": [
+       "1",
+       "2",
+       "9",
+       "11",
+       "15"
+      ],
+      "right": [
+       "2",
+       "11"
+      ],
+      "points": 3
+     }
+    ]
+   },
+   {
+    "questions": [
+     {
+      "n": 5,
+      "kind": "order",
+      "text": "Put these lengths in order, the shortest first.",
+      "options": [
+       "1 foot",
+       "1 cm",
+       "1 metre",
+       "1 inch"
+      ],
+      "right": [
+       "1 cm",
+       "1 inch",
+       "1 foot",
+       "1 metre"
+      ],
+      "points": 3
+     },
+     {
+      "n": 6,
+      "kind": "match",
+      "text": "Match each animal to its young.",
+      "options": {
+       "left": [
+        "Cow",
+        "Sheep",
+        "Frog"
+       ],
+       "right": [
+        "Lamb",
+        "Tadpole",
+        "Foal",
+        "Calf"
+       ]
+      },
+      "right": {
+       "Cow": "Calf",
+       "Sheep": "Lamb",
+       "Frog": "Tadpole"
+      },
+      "points": 3
+     }
+    ]
+   },
+   {
+    "questions": [
+     {
+      "n": 7,
+      "kind": "text",
+      "text": "A rope is 3 metres long and is cut into two equal parts. How long is each part, in metres?",
+      "right": [
+       "1.5",
+       "1.5 m",
+       "1.5 metres"
+      ],
+      "points": 2
+     },
+     {
+      "n": 8,
+      "kind": "one",
+      "text": "If today is a Friday, which day is it in ten days?",
+      "options": [
+       "Sunday",
+       "Monday",
+       "Tuesday"
+      ],
+      "right": "Monday",
+      "points": 2
+     }
+    ]
+   }
+  ]
+ }
+]

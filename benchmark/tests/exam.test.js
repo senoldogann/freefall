@@ -1,0 +1,62 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { answered, grade, passed, plain, questionsOf, secondsLeft } from '../arena/exam/rules.js';
+
+const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
+const sent = [...read('../arena/content/exams.json'), ...read('../arena/content/course.json').lessons.map((l) => l.exam)];
+const source = [...read('../answers/exams.json'), ...read('../answers/course.json').lessons.map((l) => l.exam)];
+
+const rightAnswers = (exam) => Object.fromEntries(questionsOf(exam).map((q) => [q.n, q.kind === 'text' ? q.right[0] : q.right]));
+
+test('no right answer is sent', () => {
+  assert.ok(!JSON.stringify(sent).includes('"right":"'));
+  for (const exam of sent) for (const q of questionsOf(exam)) assert.equal(q.right, undefined);
+});
+
+test('what is sent is made from the answers as they are now, and every right answer gets its points', () => {
+  assert.equal(sent.length, source.length);
+  source.forEach((exam, i) => {
+    assert.equal(sent[i].id, exam.id);
+    const result = grade(sent[i], rightAnswers(exam));
+    assert.equal(result.points, result.of, `${exam.id}: run python3 benchmark/make_content.py`);
+  });
+});
+
+const exam = sent[0];
+
+test('a known number of points', () => {
+  const answers = rightAnswers(source[0]);
+  answers[1] = 'First';
+  answers[4] = ['11'];
+  delete answers[8];
+  assert.deepEqual([grade(exam, answers).points, grade(exam, answers).of], [18 - 2 - 3 - 2, 18]);
+});
+
+test('the order of the chosen does not count, the order of an order does', () => {
+  const answers = rightAnswers(source[0]);
+  answers[4] = ['11', '2'];
+  answers[6] = { Frog: 'Tadpole', Cow: 'Calf', Sheep: 'Lamb' };
+  assert.equal(grade(exam, answers).points, 18);
+  answers[5] = answers[5].toReversed();
+  assert.equal(grade(exam, answers).points, 15);
+});
+
+test('written answers: capitals, spaces and the decimal comma do not count', () => {
+  assert.equal(plain('  1,5   Metres '), '1.5 metres');
+  assert.equal(plain('Yes, sir'), 'yes, sir');
+  assert.equal(grade(exam, { 7: ' 1,5  M ' }).points, 2);
+});
+
+test('open questions', () => {
+  const [, , , many, , match] = questionsOf(exam);
+  assert.ok(!answered(many, []));
+  assert.ok(!answered(match, { Cow: 'Calf' }));
+});
+
+test('passing and the clock', () => {
+  assert.ok(passed({ points: 7, of: 10 }) && !passed({ points: 6, of: 10 }));
+  const start = '2027-03-01T10:00:00.000Z';
+  assert.equal(secondsLeft(exam, start, Date.parse(start) + 61000), 20 * 60 - 61);
+  assert.equal(secondsLeft(exam, start, Date.parse(start) + 3600000), 0);
+});
