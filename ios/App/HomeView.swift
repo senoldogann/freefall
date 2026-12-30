@@ -70,7 +70,8 @@ struct HomeView: View {
             needsPermission: !missing.isEmpty,
             hasPast: !assistant.past.isEmpty
         )
-        state.tray = draft.tray
+        // what is added only the agent in this app can read, and that one has no hands without the tunnel
+        state.tray = Build.hasTunnel ? draft.tray : nil
         state.steps = assistant.shownJob?.steps ?? []
         state.isReading = assistant.isReading
         state.hasPlaces = assistant.hasPlaces

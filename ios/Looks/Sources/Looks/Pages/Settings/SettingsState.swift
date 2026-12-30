@@ -57,6 +57,8 @@ public struct Connection: Equatable, Sendable {
     /// The owner wants no Mac, so that none is there is as it should be.
     public var isAlone: Bool
     public var outside: Outside
+    /// Whether this build has Freefall's own tunnel. Without it nothing leads to the page about it.
+    private(set) var hasOwnWay = true
 
     public init(isMacThere: Bool, isAlone: Bool, outside: Outside) {
         self.isMacThere = isMacThere
@@ -68,6 +70,7 @@ public struct Connection: Equatable, Sendable {
     public init(_ state: OutsideState) {
         isMacThere = state.isMacThere
         isAlone = state.isAlone
+        hasOwnWay = state.offBecause != .notInThisApp
         outside = switch state.power {
         case .off, .turningOff: state.hasOtherNetwork ? .throughNetwork : .onlyAtHome
         case .turningOn: .preparing
@@ -94,10 +97,11 @@ public struct Connection: Equatable, Sendable {
     }
 
     /// What is missing for working outside.
-    var advice: String? { outside == .onlyAtHome && !isAlone ? localized("Dışarıda da çalışayım istersen Mac'ine Tailscale kur, sonra “Dışarıda” sayfasından aç.") : nil }
+    var advice: String? { hasOwnWay && outside == .onlyAtHome && !isAlone ? localized("Dışarıda da çalışayım istersen Mac'ine Tailscale kur, sonra “Dışarıda” sayfasından aç.") : nil }
 
     /// How Freefall's own tunnel is doing, which is not the only way outside.
-    var row: RowLabel {
+    var row: RowLabel? {
+        guard hasOwnWay else { return nil }
         let label = RowLabel(localized("Dışarıda")).sign(.place)
         return switch outside {
         case .everywhere: label.value(localized("Açık"))

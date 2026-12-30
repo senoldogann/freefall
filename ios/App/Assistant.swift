@@ -95,8 +95,8 @@ final class Assistant {
             link.send(.settings(WireSettings(trust, worksAlone: alone.isOn)))
         }
     }
-    /// Whether he wants no Mac.
-    private(set) var alone = Alone.load() { didSet { if alone != oldValue { alone.save(); lookAtPlans() } } }
+    /// Whether he wants no Mac. Without the tunnel he cannot, also if a build from before had it switched on.
+    private(set) var alone = Build.hasTunnel ? Alone.load() : .no { didSet { if alone != oldValue { alone.save(); lookAtPlans() } } }
     /// Nobody but this phone does anything: there was never a Mac, or he wants none.
     var isByItself: Bool { link.pairing == .missing || alone.isOn }
 

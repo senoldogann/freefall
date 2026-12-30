@@ -29,8 +29,8 @@ struct HomeTests {
             for size in [DynamicTypeSize.large, .accessibility5] {
                 for items: [AttachmentTray.Item] in [[], Array(repeating: .photo(Data()), count: 4), [.file(String(repeating: "deneme", count: 30) + ".pdf")]] {
                     var state = Samples.used
-                    state.tray.items = items
-                    if items.isEmpty { state.tray.mode = .choosing }
+                    state.tray?.items = items
+                    if items.isEmpty { state.tray?.mode = .choosing }
                     let found = Survey.parts(of: state, wearing: taste, at: size, on: model)
                     let bar = try #require(found[.controls]?.first), field = try #require(found[.field]?.first)
                     let keys = found[items.isEmpty ? .choice : .preview] ?? []
@@ -45,6 +45,17 @@ struct HomeTests {
                 }
             }
         }
+    }
+
+    @Test("a home without a tray has no +, and still its field", arguments: Look.all)
+    func noTray(look: Look) throws {
+        try Fonts.register()
+        let taste = Taste(look: look.id, family: nil, size: .system)
+        var state = Samples.used
+        #expect(Survey.parts(of: state, wearing: taste, at: .large, on: .large)[.add]?.count == 1)
+        state.tray = nil
+        let found = Survey.parts(of: state, wearing: taste, at: .large, on: .large)
+        #expect(found[.add] == nil && found[.field]?.count == 1)
     }
 
     @Test("the steps of a job are there in every look, below the words or the question", arguments: Look.all, [Phase.working, .asking])

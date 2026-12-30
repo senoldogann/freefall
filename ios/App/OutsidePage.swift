@@ -73,7 +73,8 @@ extension OwnWay {
     }
 
     private var offBecause: OutsideState.OffReason {
-        switch standing {
+        guard Build.hasTunnel else { return .notInThisApp }
+        return switch standing {
         case .replaced: .otherVPN
         case .notStarted: .stopped
         case nil, .on, .switchedOff, .neverSetUp: .hisChoice

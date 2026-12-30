@@ -42,6 +42,8 @@ public struct OutsideState: Equatable, Sendable {
         case otherVPN
         /// It is wanted, and iOS does not run it.
         case stopped
+        /// This build of the app has no tunnel, so nothing leads to this page.
+        case notInThisApp
     }
 
     public var power: Power
@@ -147,7 +149,7 @@ public struct OutsideState: Equatable, Sendable {
     private var off: Hero {
         let now = isAlone ? localized("Açılana kadar ekrana ulaşamıyorum.") : hasOtherNetwork ? localized("Şimdi Tailscale uygulamasıyla ulaşıyorum. Dışarıda koparsa Wi-Fi beklerim.") : localized("Şimdi yalnızca Mac'inle aynı Wi-Fi'de çalışırım.")
         return switch offBecause {
-        case .hisChoice: Hero(glyph: .place, title: localized("Dışarıda çalışma kapalı"), detail: now, tone: .calm)
+        case .hisChoice, .notInThisApp: Hero(glyph: .place, title: localized("Dışarıda çalışma kapalı"), detail: now, tone: .calm)
         case .otherVPN: Hero(glyph: .exclamation, title: localized("Yerimi başka bir VPN aldı"), detail: localized("iOS aynı anda tek VPN çalıştırıyor. \(now)"), tone: .urgent)
         case .stopped: Hero(glyph: .exclamation, title: localized("Dışarıda çalışma durdu"), detail: localized("iOS tünelimi çalıştırmıyor, yeniden aç. \(now)"), tone: .urgent)
         }

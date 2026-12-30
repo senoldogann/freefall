@@ -15,7 +15,7 @@ public struct SettingsScreen: View {
         PageScreen(localized("Ayarlar")) {
             PageGroup(nil, note: state.connection.advice) {
                 HeroRow(state.connection.isWell ? state.connection.isAlone ? .phone : .mac : .warning, title: state.connection.title, detail: state.connection.detail, tone: state.connection.isWell ? .calm : .urgent)
-                LinkRow(state.connection.row, to: SettingsPlace.outside)
+                if let row = state.connection.row { LinkRow(row, to: SettingsPlace.outside) }
             }
             if !missing.isEmpty { MissingPermissions(all: state.permissions, missing: missing, allow: actions.allow) }
             PageGroup(localized("Görünüm ve ses")) {
@@ -26,7 +26,8 @@ public struct SettingsScreen: View {
                 LinkRow(RowLabel(localized("Beyin")).sign(.brain).value(state.brain), to: state.connection.isAlone ? SettingsPlace.ownKey : .brain)
                 LinkRow(RowLabel(localized("Hafıza")).sign(.memory).value(state.remembered == 0 ? nil : localized("\(state.remembered) kayıt")), to: SettingsPlace.memory)
                 LinkRow(asking, to: SettingsPlace.trust)
-                LinkRow(RowLabel(localized("Kasa")).sign(.vault), to: SettingsPlace.vault)
+                // only the agent in this app fills in from it, and that one has no hands without a way of its own
+                if state.connection.hasOwnWay { LinkRow(RowLabel(localized("Kasa")).sign(.vault), to: SettingsPlace.vault) }
             }
             PageGroup(missing.isEmpty ? localized("Başlatma ve izinler") : localized("Başlatma")) {
                 LinkRow(RowLabel(localized("Düğmelerle başlat")).sign(.button), to: SettingsPlace.buttons)

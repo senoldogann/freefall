@@ -256,8 +256,8 @@ final class Hands {
     private static let refusedKey = "weatherRefused"
 
     /// Apple gives its weather only to apps that are signed up for it, and takes up to ten seconds to say no. Once it has, the
-    /// weather is looked up in Apple's own app for the rest of the day.
-    private var isWeatherRefused: Bool { (UserDefaults.standard.object(forKey: Self.refusedKey) as? Date).map(calendar.isDateInToday) ?? false }
+    /// weather is looked up in Apple's own app for the rest of the day. A build without it knows the answer without asking.
+    private var isWeatherRefused: Bool { !Build.hasWeather || (UserDefaults.standard.object(forKey: Self.refusedKey) as? Date).map(calendar.isDateInToday) ?? false }
 
     private func weather(_ day: Date, _ name: String?) async throws -> String {
         guard !isWeatherRefused else { throw Failure.noWeather }

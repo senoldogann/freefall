@@ -1,8 +1,9 @@
 # Freefall: how it works
 
 Freefall operates your iPhone: you say what you want, the phone does it and answers. You build and sign it yourself. It is not an App Store app,
-and it needs a phone that was prepared for it. Signing it takes a paid Apple developer account. Beyond that it costs nothing on a Claude plan
-that you already have; with an API key you pay the provider for what you use.
+and it needs a phone that was prepared for it. A free Apple account signs it for use at home with a Mac; the tunnel, and with it the way outside
+and the phone without a Mac, takes a paid developer account. Beyond that it costs nothing on a Claude plan that you already have; with an API key you
+pay the provider for what you use. How to set it up is in [`setup.md`](setup.md).
 
 What comes next stands in [`PLAN.md`](../PLAN.md), what was proved in [`docs/proofs.md`](proofs.md); the sources behind the decisions are in
 [`research_notes/`](../research_notes/README.md); whose work is used is in [`NOTICE.md`](../NOTICE.md). "The owner" in the code and in those files is whoever
