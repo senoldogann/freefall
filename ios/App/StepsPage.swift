@@ -16,14 +16,14 @@ struct StepsPage: View {
         let descent = assistant.trails.of(turn: turn)?.descent
         VStack(spacing: 16) {
             HStack {
-                Button(localized("Kapat"), action: close)
+                Button(action: close) { key(localized("Kapat")) }
                 Spacer()
                 if let shared {
-                    ShareLink(localized("Paylaş"), item: shared, preview: SharePreview("Freefall", image: Image(uiImage: shared.image)))
+                    ShareLink(item: shared, preview: SharePreview("Freefall", image: Image(uiImage: shared.image))) { key(localized("Paylaş")) }
                 }
             }
+            .buttonStyle(.plain)
             .padding(.horizontal, 20)
-            .frame(minHeight: 44)
             if let descent { picture(of: descent) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -37,11 +37,14 @@ struct StepsPage: View {
         .onChange(of: descent == nil) { _, isGone in if isGone { close() } }
     }
 
+    private func key(_ name: String) -> some View { Text(name).typeset(\.heading).frame(minHeight: 44).contentShape(.rect) }
+
     private func picture(of descent: Descent) -> some View {
         GeometryReader { room in
             let size = SharedPicture.size
             let scale = min(room.size.width / size.width, room.size.height / size.height)
             DescentPicture(descent)
+                .clipShape(.rect(cornerRadius: 36))
                 .scaleEffect(scale)
                 .frame(width: room.size.width, height: room.size.height)
         }
