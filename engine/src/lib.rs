@@ -1018,6 +1018,15 @@ pub unsafe extern "C" fn freefall_here_plans(local_time: *const c_char, language
     .unwrap_or(false)
 }
 
+/// # Safety
+/// `arrival` ends with a zero.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn freefall_here_reached(arrival: *const c_char) -> bool {
+    // SAFETY: see above.
+    let arrival = unsafe { CStr::from_ptr(arrival) };
+    catch_unwind(|| serde_json::from_slice(arrival.to_bytes()).is_ok_and(|arrival| planned::reached(&arrival))).unwrap_or(false)
+}
+
 #[unsafe(no_mangle)]
 pub extern "C" fn freefall_here_unplan(plan: u32) -> bool {
     catch_unwind(|| planned::remove(plan)).unwrap_or(false)
@@ -1442,6 +1451,13 @@ mod tests {
 
     const PLANNED: &str = "her sabah yedide alarmımı kur";
 
+    /// Call as a test of the plans of this phone does, with its book open.
+    fn arrives(at: DateTime) -> bool {
+        let arrival = CString::new(serde_json::json!({ "place": "home", "edge": "arrive", "at": at }).to_string()).expect("a line");
+        // SAFETY: it ends with a zero.
+        unsafe { freefall_here_reached(arrival.as_ptr()) }
+    }
+
     fn plans(now: DateTime) -> Value {
         let (told, lines) = std::sync::mpsc::channel::<String>();
         let now = CString::new(now.to_string()).expect("no zero");
@@ -1573,6 +1589,56 @@ mod tests {
         assert_eq!((page["plans"][0]["task"].as_str(), page["plans"][0]["when"].as_str()), (Some("Hava durumunu söyle"), Some("Her gün 08:00")));
         assert_eq!(page["plans"][0]["slots"], serde_json::json!([{ "kind": "daily", "hour": 8, "minute": 0 }]));
         assert!(freefall_here_unplan(1));
+        assert_eq!(plans(now)["plans"], serde_json::json!([]));
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    const ARRIVING: &str = "schedule \"arrive home\" \"Kediyi besle\"\ndone \"Planladım.\"";
+
+    /// What the app says of the place: it watches it, or why it does not.
+    fn watches(line: &Value, answer: Result<(), &str>, watched: &mut Vec<String>) {
+        if line["type"] == "order" {
+            watched.push(format!("{} {}", line["order"]["kind"].as_str().unwrap_or_default(), line["order"]["place"].as_str().unwrap_or_default()));
+            let reply = serde_json::json!({ "type": "did", "id": line["id"], "is_done": answer.is_ok(), "text": answer.err().unwrap_or("") });
+            assert!(hear(&reply.to_string()), "{reply}");
+        } else if line["type"] == "ask" {
+            let inquiry: Inquiry = serde_json::from_value(line.clone()).expect("a question");
+            assert!(hear(&serde_json::json!({ "type": "consent", "about": inquiry.id(), "is_given": true }).to_string()));
+        } else {
+            answer_phone(line, &mut 0);
+        }
+    }
+
+    #[test]
+    fn a_plan_of_a_place_is_made_once_the_app_watches_it_and_is_due_on_arrival() {
+        let _serial = one_at_a_time();
+        let (folder, now) = (temp_folder(), freefall::clock::now());
+        assert!(open_book(&folder, &[7u8; 32]));
+        let mut watched = Vec::new();
+        let (last, _) = run(task("w1", "Eve varınca kediyi beslememi hatırlat", Some(&model_answers(ARRIVING))), |line| watches(line, Ok(()), &mut watched));
+        assert_eq!((last["type"].as_str(), watched.as_slice()), (Some("done"), ["watch home".to_owned()].as_slice()), "{last}");
+        let page = plans(now);
+        assert_eq!((&page["plans"][0]["watch"], &page["plans"][0]["slots"], &page["due"]), (&serde_json::json!({ "place": "home", "edge": "arrive" }), &serde_json::json!([]), &serde_json::json!([])));
+        assert_eq!(page["plans"][0]["when"], "Eve varınca");
+        // an arrival right after it was planned is the one at which he stood there
+        assert!(arrives(now) && plans(now)["due"] == serde_json::json!([]));
+        let later = now + jiff::Span::new().minutes(5);
+        assert!(arrives(later));
+        // the page takes only what the clock shows now, so this looks into the book
+        let diary = freefall::here::plans::Diary::load_from(&folder, &Seal::new(&[7u8; 32])).expect("opened");
+        assert_eq!(diary.page(later).due.iter().map(|due| due.occurrence.plan).collect::<Vec<_>>(), [1001]);
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    #[test]
+    fn a_plan_of_a_place_that_cannot_be_watched_is_not_made_and_he_hears_why() {
+        let _serial = one_at_a_time();
+        let (folder, now) = (temp_folder(), freefall::clock::now());
+        assert!(open_book(&folder, &[7u8; 32]));
+        let mut watched = Vec::new();
+        let why = "Konumuna her zaman izin vermeden bunu yapamam.";
+        let (last, _) = run(task("w2", "Eve varınca kediyi beslememi hatırlat", Some(&model_answers(ARRIVING))), |line| watches(line, Err(why), &mut watched));
+        assert_eq!((last["type"].as_str(), last["text"].as_str(), watched.len()), (Some("failed"), Some(why), 1), "{last}");
         assert_eq!(plans(now)["plans"], serde_json::json!([]));
         let _ = std::fs::remove_dir_all(&folder);
     }

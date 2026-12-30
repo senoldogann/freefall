@@ -3,9 +3,11 @@
 
 use std::sync::PoisonError;
 
+use freefall::core::schedule::Edge;
 use freefall::here::plans::{Diary, Occurrence, Page, Started};
 use freefall::store::StoreError;
 use jiff::civil::DateTime;
+use serde::Deserialize;
 use tracing::warn;
 
 use crate::{PLACE, Slot, book, reason};
@@ -35,6 +37,20 @@ pub fn page(now: DateTime) -> Option<Page> {
 pub fn remove(plan: u32) -> bool {
     let slot = book();
     !matches!(&*slot, Slot::Held) && diary().and_then(|mut diary| told(diary.remove(plan))).is_some()
+}
+
+/// He has arrived at a place or left it, as the app has seen it.
+#[derive(Deserialize)]
+pub struct Arrival {
+    place: String,
+    edge: Edge,
+    at: DateTime,
+}
+
+/// False while a request is done, which holds the plans, or if the disk refuses. Then it is said again.
+pub fn reached(arrival: &Arrival) -> bool {
+    let slot = book();
+    !matches!(&*slot, Slot::Held) && diary().and_then(|mut diary| told(diary.reached(&arrival.place, arrival.edge, arrival.at))).is_some()
 }
 
 /// A plan that he starts, and all plans, for as long as a request is done.

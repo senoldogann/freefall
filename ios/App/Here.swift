@@ -283,6 +283,20 @@ final class Here {
         return page.flatMap { try? JSONDecoder().decode(KeptPlans.self, from: Data($0.utf8)) }
     }
 
+    private struct Crossing: Encodable {
+        let place: String
+        let edge: PlaceEdge
+        let at: String
+    }
+
+    /// Has the engine know that he has arrived or left. False: not now, because a request is being done or the book is shut.
+    func reached(_ arrival: Arrival) -> Bool {
+        openBook()
+        let crossing = Crossing(place: arrival.place, edge: arrival.edge, at: WireSettings.local(arrival.at))
+        guard let line = try? JSONEncoder().encode(crossing) else { return false }
+        return freefall_here_reached(String(decoding: line, as: UTF8.self))
+    }
+
     /// Takes a plan away. False: it is still there, because a request is being done or the disk refuses.
     func unplan(_ plan: Int) -> Bool {
         openBook()

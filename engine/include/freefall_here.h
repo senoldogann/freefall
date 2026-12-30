@@ -79,6 +79,11 @@ bool freefall_here_correct(const char *correction, const char *language, freefal
 /// done, so it is never done twice; if it is not due any more, the last line says so.
 bool freefall_here_plans(const char *local_time, const char *language, freefall_here_tell tell, void *context);
 
+/// He has arrived at a place for which something is planned, or left it: {"place":"home","edge":"arrive","at":"2026-12-29T17:30:00"}, `edge` "arrive" or "leave", `at` what the clock showed then. From
+/// then on such a plan is in `due` of `freefall_here_plans` like one of a time. Such plans have no `slots` there but {"watch":{"place":"home","edge":"arrive"}}. False: a request is being done, the
+/// book is not open or the disk refuses: say it again later. Saying it twice does nothing twice.
+bool freefall_here_reached(const char *arrival);
+
 /// Takes a plan away. False: a request is being done, or the disk refuses, and it is still there.
 bool freefall_here_unplan(uint32_t plan);
 
