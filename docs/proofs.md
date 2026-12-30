@@ -1,0 +1,301 @@
+# What was proved
+
+Every part of Freefall has a letter and a number, what has to be shown before it counts, and what was shown, with the date. A proof is made on the
+owner's phone, not in a simulator and not in the head.
+
+`[x]` is proved, `[~]` is being worked on or proved in part, `[ ]` is open, and `[-]` was dropped, with the reason. What is done now, and in which order, is in
+[PLAN.md](../PLAN.md).
+
+## 1 Foundation
+
+- [x] F1 Read and press on the phone with nothing to see on its screen. Proof 2026-12-24: owner saw nothing.
+- [x] F2 Work without a cable. Proof 2026-12-24: request over Wi-Fi finished in 1.9 s with the cable out.
+- [~] F3 Come back by itself after sleep, leaving home and a Mac restart. Proof: phone asleep for 30 min, then Back Tap; the
+      app is connected within 2 s of the first word. Found 2026-12-25 on the phone, after 28 and after 3.5 min of a locked screen:
+      the app rang and nobody could come in, because iOS had taken its listening socket away and it did not notice (#19). Open:
+      that fix on the phone, then the proof.
+- [x] F4 Nothing irreversible without consent: rule plus second isolated Claude. Proof 2026-12-24: 33 of 33 cases right.
+- [x] F5 Schedules, also on a locked phone. Proof 2026-12-24: woke, unlocked, did it, spoke, locked again. Failed once on 2026-12-27: the passcode
+      page did not come, because the Mac pressed exactly two keys and iOS lost some of them. It takes two to five; since #89 it presses until the page is
+      there. Proof the same day: a planned job after 47 min of a locked phone, open after 7.8 s and done 8.9 s later.
+- [x] F6 Double Back Tap starts listening behind any app. Proof 2026-12-24: confirmed by the owner.
+- [x] F7 Work away from home. Lockdown refuses whoever comes through a VPN, RemotePairing does not: the Mac was introduced to
+      the phone once (`freefall install`, nothing to see on the phone) and comes through the owner's Tailscale network, at home,
+      too, so that the tunnel is open when he leaves. Proof 2026-12-25: connected in 0.7 s, the regression set 4 of 4 right in
+      0.16 to 1.34 s, not slower than in the home network. Proof 2026-12-25, in the owner's own use: the tunnel opened at home
+      went along to mobile data and was still open 84 min later; seven requests over it, 0.3 to 9.5 s, one of 26 s because
+      of a hang that #2 ends. iOS opens this door only while the phone is on some Wi-Fi, so a tunnel that is lost outside stays
+      lost until then.
+
+- [ ] F8 iOS 27.3.1. The phone runs a beta that expires in January.
+      The owner updates it before 12 January, with beta updates off and a backup made; every proof above is from the beta. Then
+      the regression set, F2, F5, F6, F7, V2 and B5 again, and the build written next to them. If Xcode's developer image is
+      gone afterwards, the service has Xcode bring it back by itself. Proof: all of it on the new build.
+
+- [x] F9 A new version reaches phone and Mac while the phone is away: `tools/deliver.sh`, over Tailscale, as soon as the phone is on some
+      Wi-Fi (#31). Proof 2026-12-25: seven times into another Wi-Fi, the app answered afterwards; both parts in 53 s
+      since the app is 47 instead of 62 MB (#48). If the phone leaves the Wi-Fi meanwhile, the Mac gets in again only at the next one.
+      The Mac goes first since 2026-12-27 (#88), so a phone that leaves does not end up newer than the Mac: 35 s for both.
+
+## 2 Speed
+
+- [x] S1 Reflex: plain Turkish requests are understood on the phone without a model. Proof 2026-12-24: 900 unseen sentences,
+      1 misunderstanding, fixed; under 1 ms.
+- [x] S2 Hands: alarm, timer, reminder, appointment, agenda and facts without the screen. Proof 2026-12-24: 10 to 70 ms each
+      instead of 10 to 15 s; every test entry taken back.
+- [~] S3 Weather without the screen (WeatherKit). Open: Apple still refuses the token (WDSJWTAuthenticator error 2). Until it
+      does not, the refusal is remembered for the day and the weather comes from Apple's app, 2.4 s after the last word.
+- [x] S4 Claude hands such work to the phone as orders. Proof 2026-12-25: two sentences the reflex left alone, right after
+      one thought, 0.5 and 1.1 s.
+- [x] S5 No waiting for silence, search inside any app in one line, links. Proof 2026-12-25: App Store page 25.7 to 1.3 s,
+      nearest pharmacy 18.4 to 3.8 s, a city in Weather 13.6 to 3.4 s.
+- [x] S6 Habits: what was done once runs without a model the next time, also with other names in it. Proof 2026-12-25: twelve
+      known requests with other names in them, no thought, 0.25 to 3.4 s, all in the right place; a habit broken on purpose
+      handed over to Claude, was learned anew and took 0.25 s the next time; the teacher 9 of 10 right (tests/teacher.rs).
+- [x] S8 A guess that turned out wrong costs nothing. Proof 2026-12-25: interrupted, Claude is ready again after 0.04 s instead
+      of 1.4 s; what the app says while a screen is read for a guess is heard at once, before it waited up to 2.6 s.
+      The speech model needs no warming up: the first word came 0.75 to 0.85 s after opening, cold and warm.
+- [x] S10 The end of a sentence is heard in the voice, not in the words, which come a fifth of a second later; a known way does
+      not look at the page it leaves. Proof 2026-12-25, with a voice instead of typed words: from the last word of "saat kaç"
+      to the effect 0.34 s instead of 0.68 s, first step in the App Store 0.05 to 0.12 s instead of 1.0 s.
+- [-] S11 App Store pages open directly by the number Apple's public search gives. Measured 2026-12-25: 0.56 instead of 1.9 s,
+      but in one app only, for a question to a server outside (0.24 to 0.65 s) and one more kind of line. Not worth it.
+- [~] S12 Names are heard right: the recognizer is told the names of the apps and people it may meet
+      (`AnalysisContext.contextualStrings`), first those from memory, 100 at most. Proof: 30 sentences with names, before and
+      after. Measured on the Mac 2026-12-25 with seven voices: 165 instead of 117 of 294 names right, ordinary sentences the
+      same, nothing slower. Open: the same on the phone with the owner's voice.
+- [x] S7 The pause after the last word is short whenever the request is already understood, for habits too. Proof 2026-12-25:
+      0.44 to 0.52 s instead of 1.1 to 1.2 s, three requests on the phone.
+- [x] S9 Nothing is asked of the phone while the owner waits that could be known before, such as whether it is locked. Proof
+      2026-12-25: the phone tells of its locking after 1.4 s by itself; a known Settings page opens in 0.05 to 0.17 s, and in
+      1.7 s when Settings was not running.
+- [x] S13 No reading hangs on an app that is just leaving. Going home took 10.5 s once, because iOS put the app to sleep in the
+      middle of an answer. Proof 2026-12-25: six times home from half-loaded pages, 0.8 to 2.0 s.
+
+- [x] S14 Alarms and timers that Freefall set can be asked for, taken away by time or by name, and brought back; the app Saat
+      does not show them. Proof 2026-12-25: thirteen sentences on the phone without a model, 0.5 to 19 ms each.
+- [x] S15 Freefall is not faster than iOS allows. A page somebody wrote on is given 750 ms to leave, or the next note takes no
+      text; a screen reader that waits for an app iOS has put to sleep is replaced. Proof 2026-12-25: eight notes in a row, 2.1 s
+      each, before every second one failed after 8 s; the forced hang took 1.7 instead of 17 s
+      (research_notes/2026-12-25-too-fast.md).
+- [x] S16 Whether something was written or deleted is looked for with the app's own search. Proof 2026-12-25: 2 to 5 s without a
+      thought, before 9 to 12 s with one. Several things of one list are chosen and deleted together: four notes in 11 instead
+      of 68 s.
+- [~] S17 The 10x hunt of 2026-12-25: what was slow, what was no win and which traps there are is in
+      `research_notes/2026-12-25-10x-hunt.md`, the rank of the wins is issue #7. Every win is a pull request of its own that waits for
+      the owner. Proof on the phone, all of them together against the version before, 12 requests each: no request hung instead of
+      two (17.5 and 10.1 s), median 0.28 instead of 0.75 s; the first real sound after a press 0.61 instead of 1.16 s; processor time
+      of the waiting app 34 instead of 1,264 ms in 8 s. All of them are merged. Open: #2, #3, #16, #19, #22, #23 and #26 on the phone,
+      then the regression set.
+- [~] S18 The phone comes to rest while nobody needs Freefall. iOS's services test our open connections every 1.1 s, day and
+      night. Proof: the phone's mean power with a dark screen and off the charger, with and without the service, five minutes each in
+      turns; if there is a difference, the same again after the change, and a request after an hour of rest as fast as before.
+      Measured 2026-12-25: 245 and 225 mW without the service, 389 and 450 mW with it, 1.8 times as much. Over
+      mobile data 4 MB an hour with nobody touching the phone, and up to 2.5 MB a minute while apps change, because every change
+      asks for the list of all that runs (80 KB). Built 2026-12-25: a phone that was locked for a minute is let go and rings when it is
+      opened, and the way to it is kept until it has gone by itself (#34); iOS closes none for being idle
+      (research_notes/2026-12-25-tunnel-life.md). On the phone 2026-12-25: let go after 60 s of a locked screen, 9 KB a minute while it
+      rests instead of about 70, back 0.8 s after the ring. Open: the mean power, and a request after an hour of rest.
+- [~] S19 Away from home it is as fast as the network allows. In the owner's own use on 2026-12-25 one request over mobile data took 88 s:
+      36 s for 25 thoughts, 52 s for reading pages, each in five to nine round trips. A page is read again in three now, and a change of
+      the app costs less than 1 KB instead of 80 (#30); the log tells the time of every step (#35). The phone sends large pieces and gets
+      half as many packets (#44): large answers 15 % faster over a Wi-Fi in another house. Since #49 the page is read while he speaks.
+      Proof: the same requests outside, before and after. Open: over mobile data, and #49.
+- [~] S20 What is longer than a screen is read with one line instead of a thought for every screen. On the Mac 2026-12-25, the real Claude
+      on a simulated phone: a chat of 60 messages 4 instead of 7 thoughts, a long web page 2 instead of 4 to 7 (#38). Open: on the phone.
+- [x] S21 An app is read and pressed while it is still coming to the front: it answers 0.2 to 0.6 s after it was asked for, and iOS says only
+      0.4 to 0.7 s later that it is in front (twelve apps, none hung). A finger, the keyboard and pictures still wait. Proof 2026-12-26, on
+      the phone at home: a tab in Saat 0.82 instead of 1.7 s, and 0.52 s through the phone's own tunnel.
+- [~] S22 A learned request is known in other words, too: Sonnet thinks of them while nobody waits, `core/rephrase.rs` keeps what means the same
+      for certain. With the real Claude 2026-12-26: 24 to 28 of 30 everyday variations instead of 1, none of 22 other requests taken for one of
+      them. Proof on the phone the same day: "App Store'dan Duolingo sayfasını göster", never said before, 1.6 s without a thought. Open: a
+      week of the owner's own use, `from=` in the log tells how each request was known. Why no extra decision model:
+      `research_notes/2026-12-26-decisions.md`.
+
+## 3 Buttons
+
+- [~] T1 Camera Control makes Freefall listen. iOS brings the app to the front for it and ends it after 10 s without a camera
+      picture, so it starts listening and the Mac brings the app from before back at once. Proof: press on the owner's phone
+      in another app, unlocked and locked; the other app is back within a second and the sentence was heard to the end.
+      Pressed by the owner on 2026-12-25, over mobile data: the app from before was back 0.98 s after Freefall, 1.86 s after the
+      press, and the sentence was carried out. Open: the same on a locked phone. And on mobile data the phone brings back the app
+      it read last, which is the wrong one if the owner has gone to another since (Codex on #56).
+- [~] T2 Action button, Control Center and lock screen control make it listen, also locked. Proof: each pressed once.
+      Set up on the phone 2026-12-26 in all three places. Control Center listens with no app opened, and so does the Action button when the
+      engine holds it for 0.85 s. Open: a real finger, the lock screen, and a locked phone; what that does for whoever presses is B6.
+- [~] T3 Side button instead of Siri. Apple allows it in Japan only and closed the request for the EU in November 2026
+      (research_notes/2026-12-25-triggers.md). Proof: one development build with the capability, to see whether the switch
+      appears here; if not, dropped. Open: that build, `tools/build-app.sh Debug side-button.yml`.
+
+## 4 Look
+
+- [~] L1 Theme engine: colour, type, shape, motion and layout of the app come from one theme value, shared with the widgets.
+      Proof: switching live, dark and light, largest text size, Reduce Motion, no clipped text on screenshots. Built 2026-12-25
+      as `ios/Looks`, today's design is its first look; tests and pictures of every state on the Mac. The first picture after
+      a start comes as fast as before (146 instead of 160 ms on the Mac). Open: the proof on the phone.
+- [x] L7 The first page fits a smaller iPhone, too: on one 402 points wide the button for the permissions lay under the bar in three
+      looks, by 22 to 26 points. Proof 2026-12-25: tests lay every look out on both sizes, and pictures of all of them were looked at.
+- [~] L2 At least six themes that differ in layout and motion, not only in colour, each with its own app icon. Needs L1.
+      Proof: screenshots of every state of every theme; icon changes on the home screen. Built 2026-12-25: Altimetre, Gece Uçuşu,
+      Nokta, Afiş, Mürekkep and Damla, all of them drawn in every state, light, dark and with the largest text on the Mac; five
+      seen on the phone. Open: Damla on the phone, and the icon on the home screen.
+- [~] L3 One bold icon set of our own (SVG) used everywhere. Needs L1. Proof: no icon left from another set. Built 2026-12-25:
+      52 signs, solid or in lines, whichever the look names. Open: whether the island on the phone draws them.
+- [~] L4 Font family and size can be chosen. Needs L1. Proof: Turkish letters complete in every family, all sizes readable.
+      Built 2026-12-25: four families of iOS and seven bundled ones, letters complete by test. Open: all of it on the phone.
+- [~] L8 Twenty-five more looks after concepts that the owner has approved, each with its own arrangement, island and icon. The first round
+      was turned down, because all of them came from one template; it lies on `cursor/looks-2027-collection-2fb0`, and nothing of it goes to
+      `main` without the owner's word (#40 did by mistake, #48 took it out again). Proof: pictures next to the concepts, shown in the
+      conversation, and his yes.
+- [ ] L5 A Dynamic Island that looks expensive, following the theme. Needs L1. Proof: pictures of every state on the phone.
+      That iOS lets it change while the app works behind others was read in the phone's own log on 2026-12-25: 19 of 19 changes
+      allowed, for spoken and typed requests. Tried 2026-12-26 (`feat/island`, research_notes/2026-12-26-island.md there): opened with an option
+      that ActivityKit does not declare, it stays open over other apps, through touches and changes of the app, and its words change twice
+      a second. Three proposals are drawn; the owner chooses. Open: the button on the right without a visit of the app.
+- [~] L10 The first page without the list of recent things, which gets a page of its own, and long answers that can be read. Built
+      2026-12-26 after the pictures the owner chose (B with C): of a long answer the first page shows its first sentence, unfolded it
+      stands there row by row, times on the left and distances on the right, in the same words that are spoken, a
+      row in full or not at all; "Geçmiş" has every request by day. On the Mac 37 kinds of answers without a word lost, all 31 looks on both sizes of iPhone. Open: on the phone,
+      above all the pull, scrolling through a long list, "Sesli oku" while a report or a job comes in, and VoiceOver.
+- [~] L9 The pages of the settings and the choice of a look, simpler and drawn on the Mac like the first page. Being built on
+      `feat/app-pages`. Proof: seen on the phone, nothing of the old pages lost.
+- [ ] L6 Fresh eyes on all of it, two rounds at most. Needs L2 to L5.
+
+## 5 Voice
+
+- [~] V1 Compare free Turkish voices with the same sentences and let the owner choose. Five of Pocket TTS Turkish are on the
+      phone; dictation understood every one of 24 typical answers (3.5 to 4.9 % other words, nearly all of them "14:00'e" for
+      "on dörde"). Open: heard and chosen by the owner in the settings, until then it is "Ela".
+- [x] V2 The chosen voice speaks on the phone, first sound within 150 ms, also behind other apps. Proof 2026-12-25: 42 to 75 ms
+      in 20 answers, 68 ms after 26 s of work behind other apps, 11 s of speech made in 0.95 s; what the phone said, written
+      down by dictation, is what it was to say. Speaking again during an answer keeps the microphone (5 of 5).
+- [ ] V3 Foreign names sound right. 28 names were found by letting dictation judge several spellings each; "Claude", "Gemini",
+      "Reddit" and "Teams" were not recognised in any. Proof: heard by the owner.
+
+## 6 Brain and permission
+
+- [x] B0 Nothing irreversible happens twice, and the agent cannot answer its own questions. The risk is recorded before the
+      press; an order to the app has a number and is done once however often it is sent; nothing is pressed inside Freefall
+      or on its page in Settings; a control without a name means what its page is about. Proof 2026-12-25: unit tests; on the
+      phone an answer was lost on purpose, the Mac asked again, the appointment was there once.
+- [x] B1 Settings live in the app and reach the Mac at once. Proof 2026-12-25: the mode changed on the phone was in the service's
+      log within a second, and back.
+- [~] B2 Provider: Claude subscription (default), others behind the same interface: Claude, OpenAI, Gemini, OpenRouter and xAI
+      with a key, Ollama on the Mac. Needs B1. Proof 2026-12-25, from the page "Beyin" on the phone: Sonnet examined, 7 of 7 right,
+      first line after 1.06 s; a small model of Ollama's examined (1 of 7), let think and sent back again; a wrong key refused with
+      the reason. Open: a paid provider with a key of the owner's, the same ten tasks with it. The first try on 2026-12-25 stayed
+      silent for 25 s; since then a key for Claude is tried before it is kept, and the reason comes after seconds (#24).
+- [x] B4 Says in time that the sign-in on the Mac is about to end (this one ends on 2027-01-03) or that a limit is reached,
+      and until when; if Claude were to be paid for beyond the plan, nothing is asked any more. Proof 2026-12-25: shown on the
+      phone for an invented sign-in with five days left; limits by unit tests with what Claude Code 2.1.358 sends.
+- [~] B3 Permission: always ask, smart, full. Needs B1. Proof 2026-12-25: 55 of 55 cases judged as expected, no step without a
+      question where a person would ask, in no mode; the owner is asked in 20, 10 and 2 of them. The page "Ne kadar sorayım?"
+      and the reminder on the first page are there. Open: the owner's face for full trust, and one real message in each mode.
+- [~] B6 A locked phone obeys only its owner. Whoever holds it can press a button and speak, and the Mac knows the passcode: so a
+      spoken request does not open it, unless the owner allows that with his face; locked, there are only alarms, timers,
+      reminders, the time and the weather. What he planned himself still opens it. Open, with the locked phone in hand: "WhatsApp'ı
+      aç" is refused, "beş dakikalık sayaç kur" works.
+- [x] B5 Passwords, card numbers, IBANs and one-time codes are hidden before a screen goes to the model; codes stay readable
+      only if the owner asks for one. Proof 2026-12-25: an invented page in Safari on the phone with a password field, a
+      password shown in clear, a card, an IBAN in three pieces and a code; the reading that Claude gets had none of them. The
+      app Parolalar is closed to the agent altogether, and the button "Sürdür" of the sign-in sheets asks first (unit tests).
+
+## 7 Memory
+
+- [~] M1 Remembers facts and wishes of the owner and uses them. Proof: told once, used in another conversation days later in
+      a test with 40 facts, with contradictions and outdated ones. 2026-12-25, without the phone: the real Claude remembered
+      the right things from 69 of 69 invented conversations, 17 of them with something private or planted in them, and used
+      them in 14 to 15 of 15 requests (tests/memory.rs). What he tells wins over older habits, and a habit made because of one
+      person is hers alone (tests/teacher.rs). Open: on the phone.
+- [~] M2 Learns how the phone is used, on the owner's devices only. Proof: a week's summary the owner recognises. Open: whether
+      iOS 27.2 tells every change of the app in front (SubstantialTransition), then a week of use.
+- [~] M3 The owner sees, corrects and deletes everything that is remembered. Needs M1. Proof: deleted means gone from disk.
+      2026-12-25: proved for the Mac's files in unit tests, also for names and quotes behind other facts. Open: on the phone,
+      with a search through every file.
+
+## 8 Long and dependent jobs
+
+- [x] J1 A job is split into parts with needs and a proof each; a part starts only when what it needs is proved. On the Mac
+      2026-12-25: the real Claude cut 83 of 83 requests rightly and did all 13 jobs on a phone that a test plays
+      (`mac/tests/jobs.rs`); plain requests wait no longer than before (1.07 and 1.08 s to the first line, 24 each). Proof on the
+      phone 2026-12-25: ten jobs across two or three apps each, such as calendar, alarm and note or a note that becomes four
+      reminders, all parts right, 6 to 26 s; one of them took 90 s, for a reason that is gone (S15).
+- [~] J2 A job survives a broken connection, a restart and an hour of work, and does nothing twice. Needs J1. On the Mac
+      2026-12-25: 1273 runs, each with something breaking at another moment: nothing twice, 1255 whole, and the others say
+      what is not certain. Open, on the phone: the service killed and the network cut in the middle of a job, and an hour of
+      work, counting how often the screen reader had to be ended.
+- [~] J3 Hands over to the owner where only he can go on, and continues afterwards. Needs J1. Open, on the phone: a real
+      sign-in, a question answered an hour later, the island during minutes of work, and whether music stays quiet all that
+      time.
+
+## 9 Passwords and accounts
+
+- [ ] P1 Logs in with the iPhone's own Passwords; no password reaches Claude, a log or the Mac. Proof: a login on a test site
+      with the complete traffic searched for the password.
+- [ ] P2 Opens an account at the owner's request with a strong password that iOS makes and keeps. CAPTCHAs, terms and
+      identity checks stay with the owner. Needs P1, J3.
+- [~] P3 A vault inside Freefall: logins, cards and the owner's own data, opened by his face, on the phone only. Claude and the Mac hear
+      the name of an entry and never what is in it; the engine writes it into the field, and paying always asks. What is in Passwords comes
+      in by Apple's credential exchange, once, by his hand (research_notes/2026-12-25-passwords.md). First the pages as pictures and a
+      review of the design by two others. His yes to the pages: 2026-12-27.
+      Built 2026-12-29, much smaller, because the agent runs in the app: logins and his own data, filled by the line `fill`, his face for each request and place, nothing for a Mac.
+      Proof, on the phone, with invented entries: a login in Safari and one in an app, both refused in another place and on a locked phone, and the values searched for in the log.
+      How Safari tells its address was measured in a simulator only (research_notes/2026-12-29-safari-address.md); where it does otherwise nothing is filled. No cards, import, plans or backup yet.
+
+## 10 Without the Mac
+
+- [~] N1 The phone reads and presses by itself, through the tunnel of the app, wherever it is, and the Mac only thinks
+      (research_notes/2026-12-26-own-way.md). Tried on the phone 2026-12-26 with a trial app, on mobile data: in after 290 ms with airplane mode
+      on, still open 7.5 min later after mobile data, other apps, a locked phone and 84 s of airplane mode; a page in 62 ms. Built into
+      Freefall the same day, with the owner's private network in the same tunnel. Proof: ten requests on mobile data in the median as fast
+      as on Wi-Fi (on 2026-12-25 7.9 against 1.1 s), a tap in every app of the test list, and a whole day without going in again. Proof
+      2026-12-26 of the first: twice ten of ten done, 0.1 to 6.6 s, 0.7 and 0.8 s in the median. In between the owner's own try failed, because
+      iOS ended the tunnel for its memory; since the fix it held while 190 MB came in, and two spoken requests were done, 5.4 and 2.9 s. At home by the same way
+      2026-12-26: a request with a picture 6.0 s, a reminder and a rating from the App Store in one sentence 5.5 s, both right.
+      Open: the other apps, the day, what it draws, a request after hours of a locked phone, a phone that was locked a second ago (refused), and jobs of several parts outside: they go on only
+      while the Mac's own way from home is still open.
+- [~] N2 A brain that needs no Mac. Needs N1, B2. Built 2026-12-25 on the same branch: Claude asked directly with a key, through
+      Anthropic's own library; tried against a made-up server, and with a key that does not exist (refused after 0.4 s).
+
+- [ ] N3 Hands without a screen: an automation of iOS 27.2 runs a shortcut when our app sends itself a silent notification, and the
+      shortcut can turn every switch, tell what is on the screen and ask Apple's larger model for free
+      (research_notes/2026-12-25-shortcuts.md). Proof: the five steps written there. Waits for the owner's word on the app Kestirmeler.
+
+## 11 Finish
+
+- [ ] R1 `docs/architecture.md` describes what is there now, a notice names whose work is used.
+- [x] R2 Every finding of the reviews of 2026-12-24 and 2026-12-25 answered with evidence, one by one:
+      `research_notes/2026-12-25-reviews.md`. Still open of them: a second place for the history (R4) and a rule for what is
+      written after a login (P1).
+- [x] R6 Every point of the audit of 2026-12-25 checked and answered (`research_notes/2026-12-25-audit.md`): the app no longer ends
+      where there is no sound, the service no longer ends without Claude, and GitHub can check everything that needs no phone.
+- [ ] R3 Clean up: test models, simulator, old runner app on the phone, prototype.
+- [ ] R4 A private backup of the repository, if the owner wants it.
+- [ ] R5 Release build of the app without the rehearsal door.
+
+## 12 Everything the phone can do
+
+Every ability is one file in `mac/src/abilities`, so one is added or taken out without touching anything else.
+
+- [~] A1 Closing apps, all, some or all but some, in the app switcher as the owner would; locking, screenshots, sound,
+      brightness, music, dark appearance, Control Center, notifications, copying, removing an app, starting the phone anew. 65
+      sentences need no thought, and Claude chose the right one for 14 of 14 others in 0.65 to 1.1 s (tests/planner.rs). iOS 27.2's
+      own code closes a card for whoever scrolls it down (SpringBoard.axbundle), and others opened the app switcher with one key
+      (github.com/ipbtools/ipb). Proof, on the phone: each of them once; all apps closed within 4 s. On the phone 2026-12-25: a named app
+      closed in 2.5 s, locked in 0.96, the torch 1.8 to 2.1, brightness and volume to the exact value (0.7 s and 23 ms), home 0.06 to 0.15,
+      Control Center and the notifications opened and read (#41, #42, #45). Open: all apps at once, screenshot, music, starting anew.
+- [~] A2 The home screen is sorted into folders by category, and can be as it was. On the Mac 2026-12-25: Claude put 57 apps into 8
+      folders in one line, none forgotten, 2.9 s. Proof, on the phone, with the owner's word: sorted, looked at, undone. Open: gaps
+      between icons and hidden pages are not told by iOS, so they do not come back.
+- [~] A3 Every page of the settings by its name, the usual switches and the notifications of any app, without a thought from the first
+      time (#36). On the Mac 2026-12-25: 103 sentences known, 62 that only sound like it left to Claude, and Claude itself chose them in
+      free sentences. The links are iOS 27.2's own. Proof, on the phone: every page opened and its title compared, every switch turned and
+      turned back, within 1.5 s. On the phone 2026-12-25: 95 pages opened and compared, those that led elsewhere mended or taken out, 0.18
+      to 0.26 s each; low power 1.4 s, automatic brightness 2.0 s. Open: the other switches, "Hücresel Veri", notifications of an app.
+- [x] A4 The size of the letters, no colours, less motion, less transparency, more contrast, at once in every app (#37). Proof
+      2026-12-25, on the phone: each once, and back; larger letters 0.58 s, smaller ones 0.29, dark appearance 0.23.
+- [~] A5 Sums, units, money and how many days are left are answered by the phone itself, in half a millisecond and without a Mac. On the
+      Mac 2026-12-25: 75 sentences right, 21 that only sound like one left alone (#49). Proof: ten of them on the phone, spoken.
+- [~] A6 Hands by voice: "geri dön", "aşağı kaydır", "en başa dön", and whatever stands on the page and is called by its name, pressed
+      without a thought and under the same rules as any other step (#49). Proof, on the phone: ten times in three apps, within 0.5 s of the
+      last word.

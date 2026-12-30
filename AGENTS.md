@@ -31,7 +31,7 @@ Read this before every answer and every step, and say so if it cannot be kept.
 
 ## Before anything else
 
-`PLAN.md` is loaded with this file. Take the next task from it, follow its rules, and mark a task done only after its proof
+`PLAN.md` is loaded with this file. Take the next task from it, follow its rules, and mark a part done in `docs/proofs.md` only after its proof
 passed on the phone.
 
 - Never say or write that something is certain because you know it. Look it up in documentation, source code and what
