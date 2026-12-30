@@ -360,6 +360,35 @@ fn an_app_is_opened_in_english() {
     });
 }
 
+/// Half of them by somebody who had not seen the code. What only sounds like one of these is left to whoever thinks, and at least so many need nobody.
+#[test]
+fn english_sentences_of_others_are_taken_for_nothing_else() {
+    #[derive(serde::Deserialize)]
+    struct Sentence {
+        said: String,
+    }
+    #[derive(serde::Deserialize)]
+    struct Exam {
+        at_once: Vec<Sentence>,
+        only_sounds_like_it: Vec<Sentence>,
+    }
+    let exam: Exam = serde_json::from_str(include_str!("planner/english-habits.json")).expect("the sentences can be read");
+    let app = |(bundle_id, name): (&str, &str)| App { bundle_id: bundle_id.into(), name: name.into(), schemes: Vec::new() };
+    let phone = Catalog::new([
+        (CHATS, "WhatsApp"), ("com.spotify.client", "Spotify"), (NOTES, "Notes"), ("com.apple.mobiletimer", "Clock"), ("com.apple.mobilephone", "Phone"), ("com.apple.Music", "Music"), ("com.apple.Maps", "Maps"),
+        ("com.apple.mobileslideshow", "Photos"), ("com.apple.camera", "Camera"), ("com.apple.AppStore", "App Store"), ("com.apple.Health", "Health"), ("com.apple.Fitness", "Fitness"), ("com.burbn.instagram", "Instagram"),
+        ("com.apple.mobilesafari", "Safari"), ("com.apple.Preferences", "Settings"), ("com.apple.mobilemail", "Mail"), ("com.apple.MobileSMS", "Messages"), ("com.apple.mobilecal", "Calendar"), ("com.apple.reminders", "Reminders"),
+        ("com.google.ios.youtube", "YouTube"), ("com.netflix.Netflix", "Netflix"), ("com.zhiliaoapp.musically", "TikTok"), ("com.apple.calculator", "Calculator"), ("com.apple.weather", "Weather"),
+    ].map(app).to_vec());
+    Language::English.within(|| {
+        let is_known = |one: &&Sentence| abilities::known(&one.said, &[], &phone).or_else(|| abilities::opening(&one.said, &[], &phone)).is_some();
+        let taken: Vec<&str> = exam.only_sounds_like_it.iter().filter(is_known).map(|one| one.said.as_str()).collect();
+        assert!(taken.is_empty(), "{taken:?}");
+        let known = exam.at_once.iter().filter(is_known).count();
+        assert!(known >= 73, "{known} of {}", exam.at_once.len());
+    });
+}
+
 #[test]
 fn an_app_is_opened_by_its_name_or_as_an_app() {
     Language::English.within(|| {
