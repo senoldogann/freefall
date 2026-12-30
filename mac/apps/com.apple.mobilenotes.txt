@@ -1,0 +1,5 @@
+Notes
+Bundled with iOS 27; Apple's iPhone User Guide, read on 2026-12-30, not tried on a phone.
+The search also finds text inside scans, not only titles and typed text.
+"Find in Note" looks into PDFs and other attachments only with "Include Attachments".
+A typed tag such as #work counts as one only after a space behind it.

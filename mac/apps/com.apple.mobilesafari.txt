@@ -1,0 +1,4 @@
+Safari
+Safari 27 on iOS 27; Apple's iPhone User Guide, read on 2026-12-30, not tried on a phone.
+"Show Reader" is there only on pages that support it; "Hide Reader" brings the usual page back.
+"Add to Reading List" also works on a link whose page is not open: hold the link.
