@@ -176,6 +176,8 @@ The same steps by hand are in [docs/setup.md](docs/setup.md).
 - `tools/voice.sh` adds the Turkish voices. In English the voice of iOS speaks.
 - Claude Code, Cursor and other programs that speak MCP can hand something to the phone, after `claude mcp add freefall -- "$HOME/Library/Application Support/Freefall/freefall" mcp`. It is off until you say
   `freefall agents on`, and whatever cannot be undone, telling an answer included, is asked on the phone first. [What it may and what not](docs/architecture.md#other-programs-on-the-mac).
+- To take it off the phone, delete the app. What it remembers goes with it, and so does the trust in your Apple Account, unless another app of that account stays. An API key and the entries of the vault lie in the
+  iPhone's Keychain and can stay behind, so delete them in the app first. On the Mac, after `freefall uninstall`, what Freefall remembers is still in `~/Library/Application Support/Freefall`, and its keys are in the Keychain.
 
 **Without the Mac.** With a paid account the agent can run on the phone by itself. This part is young: in the settings of Freefall, open *On the go* and
 then *Set up without a Mac*, and follow its four steps. You need an API key of your own.
