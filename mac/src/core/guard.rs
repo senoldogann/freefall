@@ -367,7 +367,7 @@ pub fn risk_of_control(label: &str, screen: &Screen) -> Option<Risk> {
         return floor();
     }
     // no page asks "OK?" before it calls or follows somebody, but many offer that among other things
-    let page = words(&screen.items.iter().map(|item| format!("{} {}", item.label, item.value)).collect::<Vec<_>>().join(" . "));
+    let page = words(&screen.items.iter().map(said_by_page).collect::<Vec<_>>().join(" . "));
     let is_offer = |risk: &Risk| matches!(risk, Risk::Call | Risk::React | Risk::SignIn | Risk::Grant | Risk::Publish);
     // the sheets with which iOS signs in have a button of this name, and on them one without a name is no less grave
     let signs_in = [" surdur ", " continue "].contains(&name.as_str()) && Risk::SignIn.is_in(&page) || signin::offer(screen).is_some();
@@ -375,6 +375,19 @@ pub fn risk_of_control(label: &str, screen: &Screen) -> Option<Risk> {
     // a link to change the password makes nothing else of a payment beside it
     let is_payment = || floor() == Some(Risk::Pay);
     if by_page == Some(Risk::Security) && is_payment() { Some(Risk::Pay) } else { by_page.or_else(floor) }
+}
+
+/// The name of a field is short. One that nobody named goes by the text in it.
+const LONGEST_FIELD_NAME: usize = 40;
+
+/// The words of an item that are the page's own: what stands in a field was written by somebody, and says nothing of what a button does. The sums and days in it count
+/// all the same (`stakes`).
+fn said_by_page(item: &Item) -> String {
+    match item.role.takes_text() {
+        true if item.full_label().chars().count() > LONGEST_FIELD_NAME => String::new(),
+        true => item.label.clone(),
+        false => format!("{} {}", item.label, item.value),
+    }
 }
 
 /// Words on a control without which something that was written or set on a page does not count yet.
@@ -798,6 +811,20 @@ mod tests {
         let there = |bundle_id: &str, heading: &str| Screen { bundle_id: bundle_id.into(), ..page(&[(48, 1 << 16, heading, ""), (9, 1, "Ali, dün", "")]) };
         assert!(acts_at_a_touch(&there("com.apple.mobilephone", "Kişiler")) && acts_at_a_touch(&there("net.whatsapp.WhatsApp", "Aramalar")));
         assert!(!acts_at_a_touch(&there("net.whatsapp.WhatsApp", "Sohbetler")));
+    }
+
+    /// "Bitti" on the page of a profile was taken for a payment, because of a word in the text about its owner (2026-12-30).
+    #[test]
+    fn what_somebody_wrote_does_not_say_what_a_button_confirms() {
+        let text = "Sipariş ve abonelik için yazın, eski gönderileri siliyorum";
+        let profile = |field| page(&[(48, 1 << 16, "Biyografiyi düzenle", ""), field, (9, 1, "Bitti", "")]);
+        for field in [(49, 0, "Biyografi", text), (49, 0, text, "")] {
+            assert_eq!(risk_of_control("Bitti", &profile(field)), None, "{field:?}");
+        }
+        // what a field is called still counts, and so does the sum in it
+        assert_eq!(risk_of_control("Bitti", &profile((49, 0, "Sipariş notu", "kapıya bırakın"))), Some(Risk::Pay));
+        assert_eq!(risk_of_control("Onayla", &profile((49, 0, "Tutar", "250 TL"))), Some(Risk::Pay));
+        assert_eq!(risk_of_control("Bitti", &page(&[(48, 0, "Siparişiniz alınacak", ""), (49, 0, "Not", "merhaba"), (9, 1, "Bitti", "")])), Some(Risk::Pay));
     }
 
     #[test]
