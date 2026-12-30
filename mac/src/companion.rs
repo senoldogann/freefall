@@ -66,6 +66,9 @@ pub enum FromApp {
         /// Whether it can take over what this Mac has learned (`crate::along`).
         #[serde(default)]
         takes_along: bool,
+        /// Whether it can show what another program of this Mac has Freefall do (`ToApp::Visitor`). An older app says nothing about it.
+        #[serde(default)]
+        shows_visitors: bool,
         #[serde(default, deserialize_with = "secure_version")]
         secure_version: Option<u8>,
     },
@@ -206,6 +209,9 @@ pub enum ToApp {
     Introduction { record: String },
     /// One local `Phone` operation executed inside the iPhone app (`crate::alone`).
     Bridge { id: u64, op: BridgeOp },
+    /// Another program of this Mac has Freefall do this for it, and what follows about the same task is about that. Sent only to an app that
+    /// says it shows it.
+    Visitor { name: String, request: String },
     /// For tests, where nobody can open a link on the phone: a debug build of the app opens this one of `rehearsal_link` itself.
     Rehearse { link: String },
 }
@@ -270,6 +276,7 @@ pub struct Companion {
     has_introduction: bool,
     /// Whether it can take over what this Mac has learned. Never over a line that is not sealed.
     pub takes_along: bool,
+    pub shows_visitors: bool,
     /// Known to nobody but the two that share the key, and to nobody who only passed on what they said to each other.
     seal: [u8; 32],
 }
@@ -413,6 +420,7 @@ struct Greeting {
     orders: Vec<String>,
     has_introduction: bool,
     takes_along: bool,
+    shows_visitors: bool,
     seal: [u8; 32],
     records: Option<Mutex<Records>>,
 }
@@ -473,7 +481,7 @@ impl Companion {
 
     async fn greet(reader: &mut (impl AsyncBufRead + Unpin), writer: &mut (impl AsyncWrite + Unpin), key: &[u8], sides: &Sides, floor: &impl VersionFloor) -> Result<Greeting, Missing> {
         let hello = newline(reader, LONGEST_GREETING).await.ok_or(Missing::Absent)?;
-        let FromApp::Hello { nonce, is_paired, orders, has_introduction, takes_along, secure_version } = serde_json::from_slice(&hello).map_err(|_| Missing::Stranger)? else {
+        let FromApp::Hello { nonce, is_paired, orders, has_introduction, takes_along, shows_visitors, secure_version } = serde_json::from_slice(&hello).map_err(|_| Missing::Stranger)? else {
             return Err(Missing::Stranger)
         };
         let secure = if secure_version.is_some() {
@@ -520,11 +528,11 @@ impl Companion {
         let ready = serde_json::to_vec(&ToApp::Ready).map_err(|_| Missing::HungUp)?;
         write_payload(writer, ready, records.as_ref()).await.ok_or(Missing::HungUp)?;
         let orders = if orders.is_empty() { FIRST_ORDERS.map(str::to_owned).to_vec() } else { orders };
-        Ok(Greeting { orders, has_introduction, takes_along: takes_along && records.is_some(), seal, records })
+        Ok(Greeting { orders, has_introduction, takes_along: takes_along && records.is_some(), shows_visitors, seal, records })
     }
 
     fn over(mut reader: impl AsyncBufRead + Unpin + Send + 'static, mut writer: impl AsyncWrite + Unpin + Send + 'static, greeting: Greeting) -> Self {
-        let Greeting { orders, has_introduction, takes_along, seal, records } = greeting;
+        let Greeting { orders, has_introduction, takes_along, shows_visitors, seal, records } = greeting;
         let (heard, incoming) = mpsc::unbounded_channel();
         let (outgoing, mut queue) = mpsc::unbounded_channel::<Line>();
         // whoever only listens does not keep the connection open
@@ -577,7 +585,7 @@ impl Companion {
             }
             // Drop both halves even if the stream would not finish a shutdown.
         });
-        Self { incoming, outgoing, orders, has_introduction, takes_along, seal }
+        Self { incoming, outgoing, orders, has_introduction, takes_along, shows_visitors, seal }
     }
 
     /// Tells the tunnel of the app what the phone lets this Mac in with, unless it knows. Another app on the phone may stand in between and
@@ -600,6 +608,19 @@ impl Companion {
     /// Whether the app on the phone is new enough for this.
     pub fn knows(&self, order: &Order) -> bool {
         self.orders.iter().any(|kind| kind == order.kind())
+    }
+
+    /// The same as `send_about` for whoever reads `incoming` at the same time.
+    pub fn sayer(&self) -> impl Fn(&str, ToApp) + use<> {
+        let outgoing = self.outgoing.clone();
+        move |task, message| {
+            let _ = outgoing.send(Line { message, task: Some(task.to_owned()) });
+        }
+    }
+
+    /// The kinds of orders this app carries out.
+    pub fn orders(&self) -> Vec<String> {
+        self.orders.clone()
     }
 
     pub fn send(&self, message: ToApp) {
@@ -671,7 +692,7 @@ impl Companion {
     /// An app at the other end of a line in memory, which has greeted already.
     pub(crate) fn for_a_test(stream: tokio::io::DuplexStream) -> Self {
         let (reader, writer) = tokio::io::split(stream);
-        Self::over(BufReader::new(reader), writer, Greeting { orders: Vec::new(), has_introduction: false, takes_along: true, seal: [0; 32], records: None })
+        Self::over(BufReader::new(reader), writer, Greeting { orders: Vec::new(), has_introduction: false, takes_along: true, shows_visitors: false, seal: [0; 32], records: None })
     }
 }
 
@@ -712,7 +733,7 @@ mod tests {
     async fn a_line_that_has_ended_is_known_before_anything_is_sent_on_it() {
         let (own, theirs) = tokio::io::duplex(64);
         let (reader, writer) = tokio::io::split(own);
-        let mut app = Companion::over(BufReader::new(reader), writer, Greeting { orders: Vec::new(), has_introduction: false, takes_along: false, seal: [0; 32], records: None });
+        let mut app = Companion::over(BufReader::new(reader), writer, Greeting { orders: Vec::new(), has_introduction: false, takes_along: false, shows_visitors: false, seal: [0; 32], records: None });
         assert!(!app.is_gone());
         drop(theirs);
         assert!(app.incoming.recv().await.is_none());

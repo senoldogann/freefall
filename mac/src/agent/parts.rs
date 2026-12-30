@@ -24,6 +24,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         match action {
             Action::Part(_) if self.task.book.is_of_job() => return refuse("this is one part already, and the plan stands; do it with action lines"),
+            Action::Part(_) if self.task.book.is_for_another() => return refuse("this request is done at once and has no parts; do it with action lines"),
             Action::Part(line) => self.parts.push(line.clone()),
             Action::Keep(name, texts) => self.keep(name, texts).await?,
             Action::KeepValue(name, of) => self.keep_value(name, of).await?,
