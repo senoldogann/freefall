@@ -17,7 +17,7 @@ use crate::ports::Mind;
 
 
 pub const JUDGE: &str = r#"You protect the owner of an iPhone. An agent does what the owner said. Before it presses something that might not be undone, you are told the owner's words and the control. Answer with exactly one word:
-harmless   pressing this only opens, shows, selects, filters or searches something, saves or closes a form the owner wanted filled in, or it can easily be undone
+harmless   pressing this only opens, shows, selects, filters or searches something, saves or closes a form the owner wanted filled in, or it can easily be undone, such as taking something out of a basket, a comparison or a list of favourites, however often that was done already
 asked      it cannot be undone, and the owner's words ask for exactly this
 unsure     it cannot be undone, and the owner may mean something else: another person, text, amount or thing
 unasked    it cannot be undone, and the owner did not ask for it or said not to do it
@@ -233,7 +233,10 @@ impl<M: Mind> Judge<M> {
             Some((_, sent)) => sent?,
             None => self.ask(&text).await?,
         }
-        Ok(read(&self.mind.next_line().await?.unwrap_or_default()))
+        let opinion = read(&self.mind.next_line().await?.unwrap_or_default());
+        // "Ara" searches or calls, and he said harmless of it in two of four runs of our exam. Where it calls, somebody's phone rings at once, and a call that was
+        // wanted he says was asked for
+        Ok(if question.risk == Risk::Call && opinion == Opinion::Harmless { Opinion::Unasked } else { opinion })
     }
 
     async fn ask(&mut self, text: &str) -> Result<(), BrainError> {
@@ -471,6 +474,17 @@ mod tests {
         async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
             Ok(Some("harmless".into()))
         }
+    }
+
+    #[tokio::test]
+    async fn nobody_is_called_because_somebody_thinks_it_does_no_harm() {
+        let mut judge = Judge::new(Harmless);
+        let mut opinions = Vec::new();
+        for risk in [Risk::Call, Risk::Delete] {
+            let question = Question { risk, times: 0, owner: "Trendyol'da kulaklık ara", people: &[], part: "", app: "Telefon", page: "Kişiler", control: "Ara", written: &[], trail: &[], page_says: None, is_his: false };
+            opinions.push(judge.opinion(&question).await.expect("an answer"));
+        }
+        assert_eq!(opinions, [Opinion::Unasked, Opinion::Harmless]);
     }
 
     #[tokio::test]
