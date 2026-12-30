@@ -376,7 +376,7 @@ impl Keeper {
 
     /// What a new sentence is about, and whom it means, is found out by the same rules as in a conversation.
     fn look_for_meaning(&self, id: u32, text: &str, today: Date) {
-        let (thinker, turn, tell) = (self.thinker.clone(), Turn { said: format!("Bunu hatırla: {text}"), ..Turn::default() }, self.found.0.clone());
+        let (thinker, turn, tell) = (self.thinker.clone(), Turn { said: say!("Bunu hatırla: {text}", "Remember this: {text}"), ..Turn::default() }, self.found.0.clone());
         tokio::spawn(async move {
             match memory::learn(&thinker, &[turn], &[], today).await {
                 Ok(lesson) => {

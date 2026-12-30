@@ -87,7 +87,14 @@ impl Service {
             }
             FromApp::Settings { settings } => {
                 info!(mode = ?settings.mode, "settings");
+                let is_another_language = settings.language != self.choices.now().language;
                 self.change(settings)?;
+                // it was greeted in the other one
+                if is_another_language {
+                    self.show_plans(app);
+                    self.show_notices(app);
+                    self.show_memory(app);
+                }
             }
             FromApp::Unplan { id } => {
                 self.plans.remove(id)?;

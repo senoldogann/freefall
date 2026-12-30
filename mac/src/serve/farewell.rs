@@ -9,6 +9,7 @@ use tracing::{info, warn};
 use super::{ServeError, Service, now};
 use crate::along::{Answer, Load, Reply, Took};
 use crate::companion::{Companion, FromApp, ToApp};
+use crate::language::{Both, both};
 use crate::store::StoreError;
 
 /// He waits for this Mac to be gone, and until then the phone does nothing by itself.
@@ -18,7 +19,7 @@ const MOST_BREAKS: u32 = 2;
 /// Whoever forgets one thing often forgets another. They are joined together once he is done.
 const QUIET: Duration = Duration::from_secs(4);
 /// What the app is told of a request that this Mac had and never began.
-const NOT_BEGUN: &str = "Mac'in telefondan çıktı, bunu yapmadı. Yeniden söyle.";
+const NOT_BEGUN: Both = both("Mac'in telefondan çıktı, bunu yapmadı. Yeniden söyle.", "Your Mac has left the phone and didn't do this. Tell me again.");
 
 /// How it ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

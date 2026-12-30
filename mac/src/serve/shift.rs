@@ -45,7 +45,7 @@ pub fn fresh_id() -> String {
 pub fn left_over(jobs: &Jobs) -> Option<Begun> {
     let job = jobs.all().iter().find(|job| job.parts.is_empty() && job.end.is_none())?;
     let entry = job.ledger.iter().rfind(|entry| entry.is_open());
-    let text = entry.map_or_else(|| BROKE_OFF.to_owned(), |entry| format!("Mac'in yarıda durdu. Bunu yapmış olabilirim, bir daha yapmadım: {}.", entry.title()));
+    let text = entry.map_or_else(|| BROKE_OFF.into(), |entry| say!("Mac'in yarıda durdu. Bunu yapmış olabilirim, bir daha yapmadım: {}.", "Your Mac stopped halfway. I may have done this, so I didn't do it again: {}.", entry.title()));
     Some(Begun { id: job.id.clone(), result: ToApp::Failed { text } })
 }
 
@@ -99,7 +99,7 @@ impl Service {
         // the owner planned what is planned; whoever speaks to a locked phone may be somebody else
         let is_refused = wish.is_watched && !self.choices.now().opens_when_asked && reach.is_locked().await?;
         let answer = match is_refused {
-            true => Some(ToApp::Failed { text: "Telefon kilitli. Kilidini açıp yeniden söyle.".into() }),
+            true => Some(ToApp::Failed { text: say!("Telefon kilitli. Kilidini açıp yeniden söyle.", "The phone is locked. Unlock it and tell me again.") }),
             false if wish.is_watched => match self.take_up(&wish, matches!(reach, Reach::Afar))?.map_or_else(|| self.runner.hear(&mut self.jobs, wish.words, now()).map(|said| said.map(str::to_owned)), |said| Ok(Some(said)))? {
                 Some(text) => Some(ToApp::Done { text }),
                 None => self.hear_while_called(wish.words, catalog).await?,
@@ -118,7 +118,7 @@ impl Service {
             self.forget(guess);
             return match self.open_up(&mut reach).await? {
                 Ok(()) => self.obey(command, wish.id, reach, app).await.map(Some),
-                Err(why) => Ok(Some(ToApp::Failed { text: why.to_owned() })),
+                Err(why) => Ok(Some(ToApp::Failed { text: why.into() })),
             };
         }
         // most of what is done without a thought is done on the screen, but another app is opened by ours
@@ -179,7 +179,7 @@ impl Service {
         let Some(words) = self.runner.take_up(&mut self.jobs, wish.words, now())? else { return Ok(None) };
         info!("what broke off is taken up again");
         let words: String = words.chars().take(MOST_LETTERS).collect();
-        Ok(Some(if is_afar { afar::GOES_ON_LATER.to_owned() } else { format!("Kaldığım yerden devam ediyorum: {words}") }))
+        Ok(Some(if is_afar { afar::GOES_ON_LATER.into() } else { say!("Kaldığım yerden devam ediyorum: {words}", "Going on where I left off: {words}") }))
     }
 
     /// He says something while he is called to do something himself. Whether that is about it no list of words can tell.
@@ -193,10 +193,10 @@ impl Service {
             Some(Reply::Other) => None,
             Some(reply @ (Reply::Done | Reply::Stop)) => {
                 self.runner.answer(&mut self.jobs, reply == Reply::Done, now())?;
-                Some(ToApp::Done { text: "Tamam.".into() })
+                Some(ToApp::Done { text: say!("Tamam.", "OK.") })
             }
-            Some(Reply::Later) => Some(ToApp::Done { text: "Bekliyorum.".into() }),
-            None => Some(ToApp::Failed { text: "Seni anlayamadım. Bitince “devam” de.".into() }),
+            Some(Reply::Later) => Some(ToApp::Done { text: say!("Bekliyorum.", "I'll wait.") }),
+            None => Some(ToApp::Failed { text: say!("Seni anlayamadım. Bitince “devam” de.", "I didn't understand you. Say “continue” when you're done.") }),
         })
     }
 
@@ -303,7 +303,7 @@ impl Service {
         if let Some(app) = app.filter(|_| self.is_afar)
             && let Some(job) = self.jobs.all().iter().rfind(|job| !job.parts.is_empty() && !job.is_quiet())
         {
-            app.send_about(&job.id, ToApp::Working { text: "Telefona ulaşınca kaldığım yerden devam ederim".into(), doing: Doing::Waiting });
+            app.send_about(&job.id, ToApp::Working { text: say!("Telefona ulaşınca kaldığım yerden devam ederim", "I'll go on where I left off once I reach the phone"), doing: Doing::Waiting });
         }
     }
 
@@ -345,9 +345,9 @@ async fn through<T>(pump: &mut Pump, app: Option<&mut Companion>, service: &mut 
 
 impl Shift<'_> {
     /// Why it does not go on, for an owner who is looking at the steps.
-    fn explain(&self, job: &str, why: &str) {
+    fn explain(&self, job: &str, why: String) {
         if let Some(app) = &self.app {
-            app.send_about(job, ToApp::Working { text: why.to_owned(), doing: Doing::Waiting });
+            app.send_about(job, ToApp::Working { text: why, doing: Doing::Waiting });
         }
     }
 
@@ -355,7 +355,7 @@ impl Shift<'_> {
         // he asked for this on an open phone or planned it, so it may be opened for the rest of it, too
         let was_locked = self.reach.is_locked().await.map_err(|_| Broken::Off)?;
         if self.service.open_up(&mut self.reach).await.map_err(|_| Broken::Off)?.is_err() {
-            self.explain(wish.id, "Telefonun kilidini açınca devam ederim");
+            self.explain(wish.id, say!("Telefonun kilidini açınca devam ederim", "I'll go on once you unlock the phone"));
             return Err(Broken::NotNow);
         }
         if was_locked {
@@ -386,7 +386,7 @@ impl Shift<'_> {
             }
             Err(AgentError::Store(error)) => Err(error.into()),
             Err(AgentError::Brain(error)) => {
-                self.explain(wish.id, &format!("{} Sonra devam ederim.", self.service.why_silent(&error)));
+                self.explain(wish.id, say!("{} Sonra devam ederim.", "{} I'll go on after that.", self.service.why_silent(&error)));
                 self.service.ask_anew();
                 Err(not_now(error))
             }

@@ -11,14 +11,18 @@ use crate::core::action::{self, Action};
 use crate::core::command::Command;
 use crate::core::conceal::Concealed;
 use crate::core::layout::Installed;
+use crate::language::{Both, both};
 use crate::phone::{Phone, PhoneError, Spot};
 use crate::ports::Device;
 
 /// What the owner is told about anything that needs the screen.
-pub const FOR_OWNER: &str = "Bunun için ekrana dokunmam gerekiyor. iOS beni içeri ancak telefon bir Wi-Fi'a bağlıyken alıyor; bağlanınca yeniden söyle.";
+pub const FOR_OWNER: Both = both(
+    "Bunun için ekrana dokunmam gerekiyor. iOS beni içeri ancak telefon bir Wi-Fi'a bağlıyken alıyor; bağlanınca yeniden söyle.",
+    "I have to touch the screen for that. iOS only lets me in while the phone is on some Wi-Fi. Tell me again once it is.",
+);
 
 /// The same about a job that was begun while the phone was in reach. The app says it in these words, too.
-pub const GOES_ON_LATER: &str = "Ekrana şu an ulaşamıyorum. Ulaşınca kaldığım yerden devam ederim.";
+pub const GOES_ON_LATER: Both = both("Ekrana şu an ulaşamıyorum. Ulaşınca kaldığım yerden devam ederim.", "I can't reach the screen right now. I'll go on where I left off once I can.");
 
 /// The phone, a phone reached via its own local loopback tunnel (`Bridge`), or nobody in its place.
 pub enum Reach<'a> {

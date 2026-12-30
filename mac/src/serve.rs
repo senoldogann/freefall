@@ -45,6 +45,7 @@ use crate::core::words::fold;
 use crate::handover::Verdict;
 use crate::here::speaking;
 use crate::jobs::{Runner, Trail};
+use crate::language::{Both, both};
 use crate::keeper::Keeper;
 use crate::phone::{self, Phone, PhoneError};
 use crate::setup;
@@ -74,7 +75,7 @@ const SAME_MOMENT: Duration = Duration::from_secs(2);
 const TIME_TO_CALL: Duration = Duration::from_secs(5);
 /// A sentence that nobody finishes for this long is not waited for any more.
 const SENTENCE: Duration = Duration::from_secs(10);
-const BROKE_OFF: &str = "Telefonla bağlantım koptu, iş yarım kalmış olabilir.";
+const BROKE_OFF: Both = both("Telefonla bağlantım koptu, iş yarım kalmış olabilir.", "I lost the connection to the phone, so this may be half done.");
 
 #[derive(Debug, thiserror::Error)]
 pub enum ServeError {
