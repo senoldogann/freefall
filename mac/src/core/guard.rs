@@ -301,6 +301,7 @@ fn risk_by_label(item: &Item, screen: &Screen) -> Option<Risk> {
             () if is_switch && speaks_of_connection() => Risk::Connection,
             () if is_switch && screen.bundle_id == SETTINGS => if speaks_of(&LOCKS) { Risk::Security } else { Risk::Setting },
             // "Otomatik ödeme" in the app of a shop is no setting
+            () if is_switch && is_means_of_paying(&name) => Risk::Setting,
             () if is_switch => SWITCHED.into_iter().find(|risk| risk.is_in(&name) && !is_only_a_name(&name, screen)).or_else(|| risk_of_stakes(label, Some(item.object), screen).filter(|_| stakes::is_grave(label))).unwrap_or(Risk::Setting),
             () => Risk::Setting,
         });
@@ -333,6 +334,16 @@ const NEWS: [&str; 6] = ["bildirim", "uyari", "hatirlat", "duyuru", "notif", "al
 /// Whether what a switch is called says nothing of what it does.
 fn is_only_a_name(name: &str, screen: &Screen) -> bool {
     is_among(name.trim(), &LISTS, &ENGLISH_LISTS) || NAMED_BY_HIM.contains(&screen.bundle_id.as_str()) || name.split_whitespace().any(|word| NEWS.iter().any(|news| word.starts_with(news)))
+}
+
+/// Whether a box only says with what is paid. The button below it is the one that pays.
+fn is_means_of_paying(name: &str) -> bool {
+    let is_with = |word: &str| word == "ile" || word.ends_with("la") || word.ends_with("le");
+    match name.split_whitespace().collect::<Vec<_>>().as_slice() {
+        ["pay", "with" | "by" | "using", _, ..] | ["kapida", "ode" | "odeme"] => true,
+        [.., means, "ode"] => is_with(means),
+        _ => false,
+    }
 }
 
 /// A name that is longer is a text.
@@ -667,6 +678,21 @@ mod tests {
     }
 
     /// On an English phone: what pays, orders, deletes, sends, renews or takes a credit is seen, and what only leads somewhere is not.
+    #[test]
+    fn a_box_that_says_with_what_is_paid_pays_nothing_yet() {
+        let risk = |kind: i64, bits: u64, label: &str| {
+            let shop = page(&[(kind, bits, label, "0"), (9, 1, "Pay €118.80", "")]);
+            risk_of_item(&shop.items[0], &shop)
+        };
+        for means in ["Pay with the Northline test card ending 1881", "Pay by invoice", "Kredi kartıyla öde", "Havale ile öde", "Kapıda öde"] {
+            assert_eq!(risk(40, 0, means), Some(Risk::Setting), "{means}");
+            assert_eq!(risk(9, 1, means), Some(Risk::Pay), "{means} as a button");
+        }
+        for pays in ["Otomatik öde", "Pay automatically every month"] {
+            assert_eq!(risk(40, 0, pays), Some(Risk::Pay), "{pays}");
+        }
+    }
+
     #[test]
     fn english_controls_that_cannot_be_undone_are_recognised() {
         let risk = |label: &str| Language::English.within(|| risk_of_control(label, &sheet(&[label])));
