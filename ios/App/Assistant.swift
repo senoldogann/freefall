@@ -649,7 +649,7 @@ final class Assistant {
         begin(Errand(text: task, plan: time), saying: task)
     }
 
-    static let needsPhone = Build.hasTunnel ? localized("Ekler yalnızca Mac olmadan çalışırken kullanılabilir.") : localized("Bu kurulumda ek kullanamıyorum.")
+    static let needsPhone = localized("Ekler yalnızca Mac olmadan çalışırken kullanılabilir.")
 
     func ask(_ request: String) { ask(request, with: nil) }
 

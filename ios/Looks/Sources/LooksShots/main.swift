@@ -37,9 +37,9 @@ if arguments.first == "attachments" {
         var album = Album()
         for name in ["empty", "photo", "file", "menu"] {
             var state = Samples.used
-            if name == "photo" { state.tray.items = [.photo(jpeg)] }
-            if name == "file" { state.tray.items = [.file(isEnglish ? "Hiking route.pdf" : "Yürüyüş rotası.pdf")] }
-            if name == "menu" { state.tray.mode = .choosing }
+            if name == "photo" { state.tray?.items = [.photo(jpeg)] }
+            if name == "file" { state.tray?.items = [.file(isEnglish ? "Hiking route.pdf" : "Yürüyüş rotası.pdf")] }
+            if name == "menu" { state.tray?.mode = .choosing }
             for scheme in [ColorScheme.light, .dark] {
                 album.add(try screen(state, taste, .large, scheme, .usual, camera), folder.appending(path: "\(name)-\(scheme).png"))
             }

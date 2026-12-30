@@ -2,7 +2,8 @@ import SwiftUI
 
 /// Everything one can do right now, on glass that flows from one shape into the next.
 struct ControlBar: View {
-    let tray: AttachmentTray
+    /// Nil if nothing can be added.
+    let tray: AttachmentTray?
     let flight: Flight
     let actions: HomeActions
     /// Nil if there is none, or nothing that can be done with it.
@@ -22,7 +23,7 @@ struct ControlBar: View {
         let row = textSize.isAccessibilitySize && flight.phase == .asking ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
         VStack(spacing: 2) {
             if let answer { AnswerKeys(answer: answer, actions: actions).placed(.answerKeys).transition(.opacity) }
-            if !flight.phase.isBusy {
+            if let tray, !flight.phase.isBusy {
                 Attachments(tray: tray, act: actions.attach)
             }
             GlassEffectContainer(spacing: 10) { row {
@@ -36,7 +37,7 @@ struct ControlBar: View {
                 case .listening, .working:
                     wide(localized("Durdur"), .stop, action: actions.stop).surface(.control, in: shape).glassEffectID("first", in: glass)
                 case .idle, .landed, .failed:
-                    if tray.canAdd {
+                    if let tray, tray.canAdd {
                         Button {
                             isWriting = false
                             actions.beginWriting()
@@ -61,7 +62,7 @@ struct ControlBar: View {
                         .placed(.field)
                         .surface(.field, in: shape)
                         .glassEffectID("first", in: glass)
-                    if !text.isEmpty || !tray.items.isEmpty {
+                    if !text.isEmpty || tray?.items.isEmpty == false {
                         key(localized("Gönder"), .send, action: send).disabled(!canSend).surface(.main, in: shape).glassEffectID("second", in: glass)
                     } else if flight.phase != .idle {
                         key(localized("Konuş"), .microphone, action: actions.talk).surface(.main, in: shape).glassEffectID("second", in: glass)
@@ -106,7 +107,7 @@ struct ControlBar: View {
         .accessibilityLabel(name)
     }
 
-    private var canSend: Bool { tray.mode != .loading && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    private var canSend: Bool { tray?.mode != .loading && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     private func send() {
         guard canSend else { return }
