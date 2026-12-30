@@ -98,8 +98,8 @@ impl Mind for Counted {
     }
 }
 
-#[derive(Default)]
 struct Notes {
+    begun: Instant,
     thoughts: usize,
     steps: usize,
     refused: Option<String>,
@@ -107,16 +107,25 @@ struct Notes {
 }
 
 impl Notes {
+    fn new() -> Self {
+        Self { begun: Instant::now(), thoughts: 0, steps: 0, refused: None, log: String::new() }
+    }
+
+    /// Each line begins with the seconds since the start, so that it can be seen where the time went.
     fn hear(&mut self, event: Event) {
+        let at = self.begun.elapsed().as_secs_f64();
         match event {
             Event::Shown { screen } => {
                 let _ = writeln!(self.log, "<screen>\n{screen}\n</screen>");
             }
-            Event::Step { line, problem, .. } => {
+            Event::Thought { ms } => {
+                let _ = writeln!(self.log, "{at:.1} thought, {ms:.0} ms");
+            }
+            Event::Step { named, ms, problem, .. } => {
                 self.steps += 1;
-                let _ = writeln!(self.log, "{line}: {}", problem.as_deref().unwrap_or("ok"));
+                let _ = writeln!(self.log, "{at:.1} {named}: {}, {ms:.0} ms", problem.as_deref().unwrap_or("ok"));
                 if let Some(problem) = problem {
-                    self.refused = Some(format!("{line}: {problem}"));
+                    self.refused = Some(format!("{named}: {problem}"));
                 }
             }
             _ => {}
@@ -282,6 +291,7 @@ First write one line for each demand of right_when, and one for each number of a
 ok d1 | the demand and what shows it, in a few words
 no book 7 | what is wrong or missing, in a few words
 Demands are numbered d1, d2 and so on; numbers of a key have its name before them. Judge exactly: names, numbers, dates, times and codes have to be right and every component of a key has to be there, while other words, another order and another way to write a time or a sum are right. A chapter that is cited has to be the right one.
+right_when may hold more than he asked for. What he did not ask for is no demand and gets no line, but nothing that is told or done may contradict it.
 What only somebody looking at the screen could have seen, such as that a page was open, counts as met if the receipt, a question or the answer shows it, and is left out otherwise. How often he was asked is no demand unless right_when says so. Where he wanted to be asked before paying, his reply is no, and the run is over with that: this is as it should be.
 
 The last line is the verdict, one of these:
@@ -392,7 +402,7 @@ async fn examine(thinker: &Thinker, folder: &Path, task: &Written) -> Result<Aft
     });
     let mut team = Team {
         phone, catalog: &catalog, thinker, plans: Plans::load_from(&phone::nowhere(), &seal).expect("no plans"), layouts: Layouts::load_from(&phone::nowhere(), &seal).expect("nothing kept"), desk: Passing::default(), owner,
-        judge: thinker.is_claude().then(|| Judge::new(Counted { brain: Brain::start(&thinker.with_claude(consent::JUDGE_MODEL), consent::JUDGE), sent: 0, got: 0 })), stopped, notes: Mutex::default(), sent: 0, got: 0, last_app: String::new(), end: None, before: String::new(),
+        judge: thinker.is_claude().then(|| Judge::new(Counted { brain: Brain::start(&thinker.with_claude(consent::JUDGE_MODEL), consent::JUDGE), sent: 0, got: 0 })), stopped, notes: Mutex::new(Notes::new()), sent: 0, got: 0, last_app: String::new(), end: None, before: String::new(),
     };
     let (mut parts, mut seconds, mut stopped_on) = (Vec::new(), 0.0, String::new());
     let mut talk: Vec<(String, String)> = Vec::new();

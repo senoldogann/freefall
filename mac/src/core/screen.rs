@@ -472,7 +472,8 @@ fn fit(name: &str, item: &Item) -> i32 {
     let (wanted, label) = (fold(name), fold(&item.label));
     if wanted.trim().is_empty() || label.trim().is_empty() {
         0
-    } else if label == wanted {
+    } else if label == wanted || item.whole.as_ref().is_some_and(|(whole, _)| fold(whole) == wanted) {
+        // a long one is written as it was read, and the list keeps only its beginning
         EXACT + 1
     } else if fold(&format!("{} {}", item.label, item.value)) == wanted {
         EXACT
@@ -624,6 +625,16 @@ pub(crate) mod tests {
         let many = page(&[(48, 0, longer.as_str(), ""); 14]);
         let lines = render(&many);
         assert!(lines.lines().skip(1).all(|line| line.ends_with("…\"") && line.chars().count() < 110) && lines.lines().count() == 15, "{lines}");
+    }
+
+    #[test]
+    fn a_long_name_is_found_by_all_of_it() {
+        // a statement to be matched in an exam: 101 letters, of which the list keeps 90
+        let statement = "The study isolated the revised display as the cause of the apparent ten-percentage-point improvement.";
+        let other = "The study isolated the revised display as the cause of the apparent ten-percentage-point decline in the end.";
+        let exam = page(&[(9, 1, other, "Choose"), (9, 1, statement, "Choose"), (48, 0, "The study", "")]);
+        assert!(matches!(find_to_press(statement, &exam), Found::One(item) if item.full_label() == statement));
+        assert!(matches!(find_to_press(other, &exam), Found::One(item) if item.full_label() == other));
     }
 
     #[test]

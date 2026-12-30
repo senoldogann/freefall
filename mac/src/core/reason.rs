@@ -40,6 +40,7 @@ const REASONS: &[(&str, &str)] = &[
     ("there is no field to write into", "no_field"),
     ("takes no text", "takes_no_text"),
     ("has no value to set", "has_no_value"),
+    ("is open now and has no", "not_in_the_list"),
     ("shows no search", "no_search"),
     ("takes no search", "no_search"),
     ("there is nothing more in that direction", "end_of_page"),
