@@ -10,7 +10,7 @@ struct PastPage: View {
     @State private var opened: PastRequest.ID?
 
     var body: some View {
-        let entries = assistant.past.map { PastRequest(id: $0.id, request: $0.request, result: $0.answer ?? $0.result, hasWorked: $0.hasWorked, date: $0.date) }
+        let entries = assistant.past.map { PastRequest(id: $0.id, request: $0.request, result: $0.answer ?? $0.result, hasWorked: $0.hasWorked, date: $0.date, asker: $0.asker) }
         TimelineView(.everyMinute) { timeline in
             Searchable(isEmpty: entries.isEmpty, search: $search, prompt: localized("Geçmişte ara")) {
                 PastScreen(state: PastState(entries: entries, search: search, opened: opened, now: timeline.date, isBusy: assistant.phase.isBusy), actions: actions)

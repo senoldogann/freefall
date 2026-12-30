@@ -50,12 +50,14 @@ private struct PastRow: View {
                 }
                 .buttonStyle(RowStyle())
                 .accessibilityValue(isOpen ? localized("Açık") : localized("Kapalı"))
-                Button { actions.again(entry) } label: {
-                    Sign(.again).typeset(\.heading).dynamicTypeSize(...DynamicTypeSize.xxxLarge).foregroundStyle(.signalText).frame(width: 56, height: PageMetrics.rowHeight)
+                if entry.asker == nil {
+                    Button { actions.again(entry) } label: {
+                        Sign(.again).typeset(\.heading).dynamicTypeSize(...DynamicTypeSize.xxxLarge).foregroundStyle(.signalText).frame(width: 56, height: PageMetrics.rowHeight)
+                    }
+                    .buttonStyle(RowStyle())
+                    .disabled(isBusy)
+                    .accessibilityLabel(localized("Yeniden yap: \(entry.request)"))
                 }
-                .buttonStyle(RowStyle())
-                .disabled(isBusy)
-                .accessibilityLabel(localized("Yeniden yap: \(entry.request)"))
             }
             if isOpen { opened.transition(.opacity) }
         }
@@ -71,6 +73,7 @@ private struct PastRow: View {
         return layout {
             PageText(time, \.detail).monospacedDigit().foregroundStyle(.soft)
             VStack(alignment: .leading, spacing: 3) {
+                if let asker = entry.asker { PageText(asker, \.detail).foregroundStyle(.soft) }
                 PageText(entry.request, isOpen ? \.heading : \.body)
                 if !isOpen { outcome }
             }

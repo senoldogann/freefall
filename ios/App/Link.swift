@@ -43,6 +43,7 @@ enum ToMac: Encodable {
 
     private enum Key: String, CodingKey {
         case type, text, nonce, proof, id, settings, correction, wish, address, port, orders
+        case showsVisitors = "shows_visitors"
         case secureVersion = "secure_version"
         case isPaired = "is_paired"
         case hasIntroduction = "has_introduction"
@@ -70,6 +71,8 @@ enum ToMac: Encodable {
             try fields.encode(hasIntroduction, forKey: .hasIntroduction)
             // one from before it would be waited for in vain
             try fields.encode(true, forKey: .takesAlong)
+            // one that does not say so is never asked to
+            try fields.encode(true, forKey: .showsVisitors)
             // the Mac may be newer than this app
             try fields.encode(WireOrder.kinds, forKey: .orders)
         case let .proof(proof):
@@ -177,7 +180,7 @@ struct FromMac: Decodable {
     }
 
     enum Kind: String, Decodable {
-        case hello, ready, pong, known, working, look, ask, expired, leaving, order, done, opening, answer, failed, rests, report, plans, memory, brains, notices, job, bell, introduction
+        case hello, ready, pong, known, working, look, ask, expired, leaving, order, done, opening, answer, failed, rests, report, plans, memory, brains, notices, job, bell, introduction, visitor
         #if DEBUG
         case rehearse
         #endif

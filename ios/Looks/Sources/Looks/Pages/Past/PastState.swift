@@ -7,13 +7,16 @@ public struct PastRequest: Identifiable, Equatable, Sendable {
     public let result: String
     public let hasWorked: Bool
     public let date: Date
+    /// The program that asked for it, if the owner did not. Such a one is not asked for again from here: that would make its words his.
+    public let asker: String?
 
-    public init(id: UUID, request: String, result: String, hasWorked: Bool, date: Date) {
+    public init(id: UUID, request: String, result: String, hasWorked: Bool, date: Date, asker: String?) {
         self.id = id
         self.request = request
         self.result = result
         self.hasWorked = hasWorked
         self.date = date
+        self.asker = asker
     }
 }
 
@@ -58,7 +61,7 @@ public struct PastState: Equatable, Sendable {
         let words = Finding.words(of: search)
         guard !words.isEmpty else { return entries }
         return entries.filter { entry in
-            let text = Finding.plain("\(entry.request) \(entry.result)")
+            let text = Finding.plain("\(entry.asker ?? "") \(entry.request) \(entry.result)")
             return words.allSatisfy(text.contains)
         }
     }
