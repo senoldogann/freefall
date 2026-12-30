@@ -25,6 +25,19 @@ struct WithoutMacTests {
         try await Task.sleep(for: .seconds(12))
     }
 
+    @Test("what Siri is told is answered to Siri, and nothing is started while something else runs")
+    func toldBySiri() async throws {
+        defer { assistant.stop() }
+        assistant.stop()
+        let reply = await assistant.askForSiri("saat kaç")
+        #expect(reply.words.hasPrefix("Saat"), "\(reply)")
+        #expect(assistant.phase == .landed && assistant.past.first?.request == "saat kaç")
+        assistant.turnToOwner()
+        let second = await assistant.askForSiri("saat kaç")
+        #expect(second == .busy)
+        #expect(assistant.phase == .listening)
+    }
+
     @Test("half a sentence is not carried out when the recognizer fails in the middle of it")
     func brokenOff() async throws {
         struct Broken: Error {}
