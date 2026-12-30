@@ -363,9 +363,9 @@ pub fn find_to_press<'a>(name: &str, screen: &'a Screen) -> Found<'a> {
     let is_search = PURPOSES[0].contains(&fold(name).trim());
     let found = best(screen, |item| {
         let fit = fit(name, item);
-        // of a heading and a row with the same words, the row is meant
+        // of a heading and a row with the same words, the row is meant, but not a box that is called like one word of the heading
         match fit {
-            _ if item.role.is_passive() => i32::from(fit >= EXACT),
+            _ if item.role.is_passive() => if fit >= EXACT { 3 } else { 0 },
             _ if is_search && is_call(&item.label) => 0,
             ALIKE if says_more(name, &item.label) => 0,
             fit => fit * 2,
@@ -670,6 +670,16 @@ pub(crate) mod tests {
         assert_eq!(label("klavyeler"), "button Klavyeler");
         assert_eq!(label("Klavye"), "button Klavye Kısayolları");
         assert_eq!(label("Bluetooth"), "None");
+    }
+
+    #[test]
+    fn a_heading_of_the_whole_name_is_meant_and_not_a_box_that_has_a_part_of_it() {
+        // a shop on the browser phone, 2026-12-30: the lamp's name leads to the lamp, and above it one can choose the brand
+        let shop = page(&[(40, 0, "Hartquill", "0"), (48, traits::HEADER, "Hartquill Daylight work lamp", "3"), (9, 1, "", "")]);
+        assert!(matches!(find_to_press("Hartquill Daylight work lamp", &shop), Found::One(item) if item.role == Role::Title));
+        assert!(matches!(find_to_press("Hartquill", &shop), Found::One(item) if item.role == Role::Switch));
+        // whoever says more than stands there still finds it
+        assert!(matches!(find_to_press("Hartquill marka kutusu", &shop), Found::One(item) if item.role == Role::Switch));
     }
 
     #[test]

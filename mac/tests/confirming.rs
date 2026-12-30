@@ -71,6 +71,15 @@ async fn a_verb_behind_a_long_description_is_one() {
     assert!(seen.cards.len() == 1 && seen.cards[0].contains("1.250 TL") && seen.facts.len() == 1, "{:?} {:?}", seen.cards, seen.facts);
 }
 
+/// On the browser phone a booking was asked about twice, for the choice of the card and for the button below it (2026-12-30).
+#[tokio::test(start_paused = true)]
+async fn choosing_with_what_is_paid_is_not_asked_about() {
+    const CHOOSE: &[&str] = &["open \"Saat\"", "tap \"Kredi kartıyla öde\"", "tap \"Öde\"", "done \"Oldu.\""];
+    let seen = press("# bir\ntitle Ödeme\ntext Toplam 118,80 TL\nswitch Kredi kartıyla öde = 0\nbutton Öde -> !ödendi; =son\n# son\ntitle Tamam\n", &[CHOOSE, END], SOON).await;
+    assert_eq!(seen.cards, ["Öde · Toplam 118,80 TL"]);
+    assert!(seen.facts.iter().any(|fact| fact.contains("ödendi")), "{:?}", seen.facts);
+}
+
 /// He agreed to 340 and not to 900.
 #[tokio::test(start_paused = true)]
 async fn a_fare_that_rose_while_he_thought_is_not_taken() {
