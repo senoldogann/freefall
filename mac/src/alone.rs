@@ -368,6 +368,7 @@ pub async fn perform<D: Device>(phone: &mut D, op: BridgeOp, last_app: &str) -> 
             }
         }
         BridgeOp::TypeText { field, text } => write(phone, field, &text).await,
+        BridgeOp::TypeNumbers { field, text, ids } => written(phone.write_numbers(field, &text, &ids).await),
         BridgeOp::TypeHidden { field, text: Hidden(text) } => {
             phone.hide(field, &text);
             write(phone, field, &text).await
@@ -411,7 +412,11 @@ async fn write<D: Device>(phone: &mut D, field: ObjectRef, text: &str) -> Bridge
         Ok(typing) => typing,
         Err(error) => return BridgeReply::Error { text: error.to_string() },
     };
-    match phone.paste(typing, field, text).await {
+    written(phone.paste(typing, field, text).await)
+}
+
+fn written(done: Result<(), PhoneError>) -> BridgeReply {
+    match done {
         Ok(()) => BridgeReply::Ok,
         Err(PhoneError::NotTyped) => BridgeReply::NotTyped,
         Err(error) => BridgeReply::Error { text: error.to_string() },

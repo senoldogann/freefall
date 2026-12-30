@@ -20,6 +20,7 @@ pub mod ledger;
 pub mod lesson;
 pub mod links;
 pub mod narrate;
+pub mod numbers;
 pub mod order;
 pub mod passed;
 pub mod page;

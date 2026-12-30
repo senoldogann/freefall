@@ -5,6 +5,7 @@ use freefall::brain::BrainError;
 use freefall::consent::{AskOwner, Consent, Judge};
 use freefall::core::atlas::{Atlas, Told};
 use freefall::core::guard::{Limits, Mode};
+use freefall::core::numbers::Numbers;
 use freefall::jobs::Book;
 use freefall::ports::{Device, Mind};
 use freefall::seal::Seal;
@@ -79,6 +80,7 @@ pub async fn carry_out_on(phone: &mut impl Device, said: &str, known: Vec<String
     let (_stop, stopped) = watch::channel(false);
     let Team { claude, judge, owner, layouts, web, atlas } = team;
     let task = Task {
+        numbers: &mut Numbers::default(),
         request: said, words: said, plans: &mut plans, layouts, facts: Vec::new(), before: String::new(), way: String::new(), atlas, told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known, limits: Limits { may_change: true, apps: None },
         consent: Consent { mode: Mode::Smart, judge: Some(judge), owner: owner.clone() }, book: Book::new(&mut no_jobs, "a1", said, None), hands, web: web.clone(), vault: &[], stopped,
     };

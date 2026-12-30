@@ -15,6 +15,7 @@ use freefall::brain::BrainError;
 use freefall::consent::{Consent, Judge};
 use freefall::core::atlas::{Atlas, Told};
 use freefall::core::guard::{Limits, Mode};
+use freefall::core::numbers::Numbers;
 use freefall::jobs::Book;
 use freefall::ports::{Device, Mind};
 use freefall::seal::Seal;
@@ -76,6 +77,7 @@ async fn run_in(folder: &Path, start: &str, words: &str, script: Script) -> Opti
     let (_stop, stopped) = watch::channel(false);
     let (owner, mut questions) = mpsc::unbounded_channel();
     let task = Task {
+        numbers: &mut Numbers::default(),
         request: words, words, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), before: String::new(), way: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known: Vec::new(),
         limits: Limits { may_change: true, apps: None }, consent: Consent { mode: Mode::Smart, judge: None::<&mut Judge<Scripted>>, owner: Some(owner) }, book: Book::new(&mut jobs, "a1", words, None), hands: None, web: None, vault: &[], stopped,
     };

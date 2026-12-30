@@ -168,6 +168,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.passed = std::mem::take(&mut self.passed).scrolled(&self.now, &found, is_hurried);
         self.is_unseen |= !screen::reads_the_same(&self.now, &now);
         self.now = now;
+        self.task.numbers.note(&self.now.numbers);
         self.read_last = [here.as_slice(), found.as_slice()].concat();
         let found = if direction == Direction::Down { [here, found].concat() } else { [found, here].concat() };
         if found.is_empty() {

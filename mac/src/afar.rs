@@ -98,7 +98,7 @@ impl Device for Afar {
     }
 
     fn conceal(&self, elements: Vec<Element>, _may_show_codes: bool) -> Concealed {
-        Concealed { elements, has_secret: false, has_masked_number: false }
+        Concealed { elements, has_secret: false, has_masked_number: false, accounts: Vec::new() }
     }
 
     fn is_secret(&self, _field: ObjectRef) -> bool {

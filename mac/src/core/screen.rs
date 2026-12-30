@@ -2,6 +2,7 @@
 
 use crate::ax::{Element, ObjectRef, Rect, Skeleton, traits};
 
+use super::numbers::Noted;
 use super::words::fold;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
@@ -112,6 +113,9 @@ pub struct Screen {
     /// A phone with an app from before 2026-12-27 does not say.
     #[serde(default)]
     pub has_masked_number: bool,
+    /// The account numbers that were cut out of it, by mask and handle. A phone with an app from before does not tell.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub numbers: Vec<Noted>,
     pub back: Option<ObjectRef>,
     pub items: Vec<Item>,
     /// How the page is built, for whoever reads it again.
@@ -212,6 +216,7 @@ pub fn encode(app: &str, elements: &[Element]) -> Screen {
         return_object: return_key.map(|key| key.object),
         has_secret: false,
         has_masked_number: false,
+        numbers: Vec::new(),
         is_loading: elements.iter().any(|element| is_visible(element) && (element.kind == kind::SPINNER || LOADING.contains(&fold(&element.label).as_str()))),
         back: elements.iter().find(|element| element.has(traits::BACK_BUTTON) && is_visible(element)).map(|element| element.object),
         items,

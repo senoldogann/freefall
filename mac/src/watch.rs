@@ -203,7 +203,9 @@ pub async fn read_on<D: Device>(phone: &mut D, owner: &str, now: Screen, directi
             Err(_) if !read.found.is_empty() => return Ok(read),
             Err(error) => return Err(error),
         };
-        let Pushed { screen: next, by_finger } = next;
+        let Pushed { screen: mut next, by_finger } = next;
+        // what stood on the pages before is read as much as what stands on this one
+        next.numbers.splice(0..0, std::mem::take(&mut read.now.numbers).into_iter().filter(|noted| !next.numbers.contains(noted)).collect::<Vec<_>>());
         let (came, overlaps) = screen::came(&read.now, &next);
         // a list that is asked goes on by a page and leaves nothing out, also where no line is on both
         read.has_gap |= by_finger && !overlaps && !came.is_empty();

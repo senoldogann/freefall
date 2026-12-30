@@ -246,6 +246,15 @@ impl<'a> Book<'a> {
         Self { is_for_another: true, ..Self::new(jobs, id, "", None) }
     }
 
+    pub fn id(&self) -> &str {
+        self.id
+    }
+
+    /// Whether the job with this number still stands.
+    pub fn is_open(&self, id: &str) -> bool {
+        find(self.jobs, id).is_some_and(|job| job.end.is_none())
+    }
+
     pub fn is_for_another(&self) -> bool {
         self.is_for_another
     }
