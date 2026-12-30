@@ -132,19 +132,21 @@ jobs:
           test "$failed" -eq 0
 
   app:
+    name: app (${{ matrix.name }})
     needs: changes
     if: >-
       !cancelled() && (needs.changes.result == 'failure' || needs.changes.outputs.app == 'true' ||
       inputs.part == 'all' || inputs.part == 'app')
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { scheme: Freefall, tests: FreefallTests }
-          # Apple's accessibility audit of every page; it takes too long to be added to the other one
-          - { scheme: Screens, tests: FreefallScreens }
+          - { name: tests, scheme: Freefall, tests: FreefallTests }
+          # Apple's accessibility audit of every page; it takes too long to be added to the tests, and each text size a job of its own
+          - { name: screens-usual, scheme: Screens, tests: FreefallScreens/ScreenTests/testUsualText }
+          - { name: screens-largest, scheme: Screens, tests: FreefallScreens/ScreenTests/testLargestText }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/cache@v4
@@ -223,18 +225,18 @@ jobs:
             2>&1 | grep -E "error:|✔|✘|crash|\*\*|^AUDIT|^Test Case"
           test "${PIPESTATUS[0]}" = 0
       - name: Show why the test runner ended
-        if: failure() && matrix.tests == 'FreefallScreens'
+        if: failure() && matrix.scheme == 'Screens'
         run: |
           find ~/Library/Logs/DiagnosticReports -name 'Freefall*' -print -exec head -c 20000 {} \; || true
       - uses: actions/upload-artifact@v4
-        if: always() && matrix.tests == 'FreefallScreens'
+        if: always() && matrix.scheme == 'Screens'
         with:
-          name: screens
+          name: ${{ matrix.name }}
           path: ${{ runner.temp }}/screens
           retention-days: 3
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: result-${{ matrix.tests }}
+          name: result-${{ matrix.name }}
           path: ${{ runner.temp }}/result.xcresult
           retention-days: 3

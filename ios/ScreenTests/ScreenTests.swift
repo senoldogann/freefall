@@ -87,9 +87,17 @@ final class ScreenTests: XCTestCase {
         var shown = app.screenshot().pngRepresentation
         for screen in 1...6 {
             keep(shown, "\(size) \(page) \(screen)")
-            try app.performAccessibilityAudit { issue in
-                self.note(issue, on: page)
-                return true
+            do {
+                try app.performAccessibilityAudit { issue in
+                    self.note(issue, on: page, screen: screen)
+                    return true
+                }
+            } catch {
+                // a finding of its own, and the other pages are still looked at
+                let finding = "\(size) | \(page) | screen \(screen) | Apple's audit gave up: \(error.localizedDescription)"
+                print("AUDIT | fails | \(finding)")
+                found.append(finding)
+                return
             }
             app.swipeUp()
             Thread.sleep(forTimeInterval: 0.5)
@@ -101,12 +109,12 @@ final class ScreenTests: XCTestCase {
 
     /// Every finding is printed once. Two kinds are printed and do not fail the run, because mending them would change the design: contrast, which the
     /// colours of each look decide, and text that grows, but not to the largest size (`Capped` in `ios/Looks`).
-    private func note(_ issue: XCUIAccessibilityAuditIssue, on page: String) {
+    private func note(_ issue: XCUIAccessibilityAuditIssue, on page: String, screen: Int) {
         let element = issue.element.map { "\($0.elementType.rawValue) \"\($0.label)\" \(Int($0.frame.width))x\(Int($0.frame.height))" } ?? "no element"
         let finding = "\(size) | \(page) | \(issue.compactDescription) | \(element)"
         guard seen.insert(finding).inserted else { return }
         let isDesign = issue.auditType == .contrast || issue.auditType == .dynamicType
-        print("AUDIT | \(isDesign ? "design" : "fails") | \(finding) | \(issue.detailedDescription.replacing("\n", with: " "))")
+        print("AUDIT | \(isDesign ? "design" : "fails") | \(finding) | screen \(screen) | \(issue.detailedDescription.replacing("\n", with: " "))")
         if !isDesign { found.append(finding) }
     }
 
