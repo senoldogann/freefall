@@ -1,29 +1,29 @@
 // Has another agent do a task of the benchmark, so that both can be compared: Claude Code with Microsoft's browser tools (Playwright MCP), in the same kind of
 // browser, on the same pages, from the same beginning. What the pages kept and what it told its owner goes to <folder>/<task>.json, for the examiner of
 // `mac/tests/arena.rs`. It gets no tool but the browser, no connector and no folder with the answers in it.
-//   node another.mjs <repository> <task> <folder> <model>
+//   NODE_PATH=$(npm root -g) node benchmark/another.mjs <task> <folder> <model>
 import { spawn } from "node:child_process";
 import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, extname, join, resolve, sep } from "node:path";
+import { dirname, extname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const [repository, id, out, model] = process.argv.slice(2);
+const [id, out, model] = process.argv.slice(2);
 const here = dirname(fileURLToPath(import.meta.url));
-const require = createRequire(join(here, "node", "package.json"));
+const require = createRequire(import.meta.url);
 const { webkit, devices } = require("playwright-core");
-const TOOLS = join(here, "node", "node_modules", "@playwright", "mcp", "cli.js");
+const TOOLS = join(dirname(require.resolve("@playwright/mcp/package.json")), "cli.js");
 const DEVICE = "iPhone 15 Pro Max";
 const TYPES = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json", ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml" };
 
-const written = JSON.parse(readFileSync(join(repository, "benchmark", "tasks.json"), "utf8"));
+const written = JSON.parse(readFileSync(join(here, "tasks.json"), "utf8"));
 const task = (written.tasks ?? written).find((one) => one.id === id);
 if (!task || task.held) throw new Error(`${id} is not there or kept back until the end`);
-const prepared = JSON.parse(readFileSync(join(repository, "benchmark", "arena", "prepared.json"), "utf8"))[id];
+const prepared = JSON.parse(readFileSync(join(here, "arena", "prepared.json"), "utf8"))[id];
 
-const folder = resolve(repository, "benchmark", "arena");
+const folder = join(here, "arena");
 const server = createServer((request, response) => {
   const named = join(folder, decodeURIComponent(new URL(request.url, "http://localhost").pathname));
   const path = named.endsWith(sep) ? join(named, "index.html") : named;

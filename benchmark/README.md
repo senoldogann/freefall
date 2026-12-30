@@ -33,6 +33,31 @@ them to change. The mathematics paper (P13) is a PDF, which this browser only do
 question. `before` says what an observer has put on the phone first, `after` what takes all of it away again, and every title carries "trial" or "deneme", so that nothing else is touched. The same ten are cases of the simulated phone, without an iPhone:
 `ONLY=planli cargo test --features live-eval --test hard real_life -- --ignored --nocapture`.
 
+## The same tasks by another agent
+
+`another.mjs` has Claude Code do a task with Microsoft's browser tools (Playwright MCP), in the same kind of browser, on the same pages, from the same beginning and with the same model. It gets no tool but the browser. The same
+examiner judges what both did:
+
+    npm install -g @playwright/mcp && npx playwright install webkit
+    NODE_PATH=$(npm root -g) node benchmark/another.mjs A02 "$PWD/another" claude-sonnet-5-6
+    cd mac && DID="$PWD/../another" NODE_PATH=$(npm root -g) cargo test --features live-eval --test arena what_another_agent_did -- --ignored --nocapture
+
+Done on 2026-12-30 and 31 with nine tasks that are not kept back (A02, A06, A08, B04, C02, C05, C07, D01, E01), each twice, with Claude Sonnet 5.6 for both:
+
+| | Freefall's agent | Claude Code with Playwright MCP 0.0.88 |
+| --- | ---: | ---: |
+| Right | 16 of 18 | 16 of 18 |
+| Seconds, in the middle | 37 | 67 |
+| All 18 together | 16.8 min | 19.7 min |
+
+The runs of the two lie up to two hours apart. Both leave a detail out of the longest text to be summed up (B04: Freefall twice, the other once), and the other one once told a form as saved further than it was. A
+shopping plan in two parts (D01) takes Freefall two minutes and the other one between one and two and a half.
+
+So on pages in a browser Freefall is as right as a general agent and quicker with the short tasks, no more than that: nine tasks on our own pages are few. A few hours earlier the same runs of Freefall had taken 18.7 minutes with
+15 of 18 right. What made the difference was seen in this comparison: the other agent opened a product with one press where ours could not (#316).
+
+What Freefall is for this does not measure: an iPhone, apps that are no web pages, the voice, and a question before whatever cannot be undone.
+
 ## Run a comparison
 
 1. Follow [the phone protocol](phone.md). Begin each of three independent runs from the same declared fixture state, with a fresh agent conversation and no task-specific memory from another run. Keep the fixture version, input modality, permissions, deadlines and wording identical for systems compared in the same table. Fix and record the order of tasks in advance. Do not feed the agent the key, expected state, receipt or source implementation.
