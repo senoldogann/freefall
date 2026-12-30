@@ -22,27 +22,69 @@ struct EnglishWord {
             text = text.replacing(/[+×÷*=]/) { " \($0.0) " }
             text = text.replacing(/(\d)\s?x\s?(?=\d)/) { "\($0.1) x " }
         }
-        return text.split(whereSeparator: \.isWhitespace).compactMap { piece in
+        text = text.replacing(/\bper cent\b/.ignoresCase(), with: "percent")
+        return onceEach(text.split(whereSeparator: \.isWhitespace).compactMap { piece in
             let said = piece.trimmingCharacters(in: CharacterSet(charactersIn: ".,!?;:…\"“”()"))
             let plain = said.lowercased().replacing("'", with: "")
             return plain.isEmpty ? nil : EnglishWord(said: said, plain: plain == "oclock" || plain == "o'clock" ? "oclock" : plain)
+        })
+    }
+
+    /// Words that come twice only when somebody begins again, as in "set a set a timer".
+    private static let stammered: Set<String> = ["a", "an", "the", "my", "set", "timer", "alarm", "for", "to", "at", "me", "please", "can", "you", "what", "is", "turn", "on", "off", "up", "down", "remind", "add"]
+
+    private static func onceEach(_ words: [EnglishWord]) -> [EnglishWord] {
+        var kept: [EnglishWord] = []
+        for word in words {
+            kept.append(word)
+            for length in [1, 2] where kept.count >= 2 * length {
+                // "set a set an alarm"
+                let said = { (words: [EnglishWord].SubSequence) in words.suffix(length).map { $0.plain == "an" ? "a" : $0.plain } }
+                let last = said(kept[...])
+                if last == said(kept.dropLast(length)), last.allSatisfy(stammered.contains) { kept.removeSubrange((kept.count - 2 * length)..<(kept.count - length)) }
+            }
         }
+        return kept
     }
 
     /// Say nothing about what is wanted, before the request and after it.
-    private static let before = ["hey", "hi", "hello", "ok", "okay", "so", "um", "uh", "oh", "right", "freefall", "please", "kindly", "can you", "could you", "would you", "will you", "id like you to", "i would like you to", "i want you to", "i need you to"]
-    private static let after = ["please", "thanks", "thank you", "cheers", "for me", "freefall"]
+    private static let before = phrases([
+        "hey", "hi", "hello", "yo", "ok", "okay", "so", "and", "um", "uh", "er", "erm", "hmm", "oh", "right", "alright", "yeah", "actually", "freefall", "please", "kindly",
+        "can you", "could you", "would you", "will you", "id like you to", "i would like you to", "i want you to", "i need you to", "ive lost track", "i have lost track",
+    ])
+    private static let after = phrases(["please", "thanks", "thank you", "cheers", "mate", "for me", "freefall", "would you", "will you", "ive lost track", "i have lost track"])
+    /// Say nothing either where nothing is free: "call mum right now" is another reminder than "call mum".
+    private static let tails = phrases(["again", "at now", "now", "right now", "at the moment", "here", "on here", "on this iphone", "on my iphone", "on this phone", "on my phone", "on the phone"])
+
+    private static func phrases(_ all: [String]) -> [[String]] { all.map { $0.split(separator: " ").map(String.init) }.sorted { $0.count > $1.count } }
 
     static func withoutCourtesies(_ all: [EnglishWord]) -> [EnglishWord] {
         var left = all[...]
-        let plain = { (slice: ArraySlice<EnglishWord>) in slice.map(\.plain).joined(separator: " ") }
-        while let found = before.lazy.map({ $0.split(separator: " ") }).first(where: { left.count > $0.count && plain(left.prefix($0.count)) == $0.joined(separator: " ") }) {
-            left = left.dropFirst(found.count)
+        while true {
+            if let found = before.first(where: { left.count > $0.count && left.prefix($0.count).map(\.plain) == $0 }) {
+                left = left.dropFirst(found.count)
+            } else if let found = after.first(where: { left.count > $0.count && left.suffix($0.count).map(\.plain) == $0 }) {
+                left = left.dropLast(found.count)
+            } else if left.count > 1, left.first?.plain == "can", left.dropFirst().first?.plain != "i" {
+                // "can check the time": the "you" was not heard
+                left = left.dropFirst()
+            } else {
+                return Array(left)
+            }
         }
-        while let found = after.lazy.map({ $0.split(separator: " ") }).first(where: { left.count > $0.count && plain(left.suffix($0.count)) == $0.joined(separator: " ") }) {
-            left = left.dropLast(found.count)
+    }
+
+    /// For what has no title in it.
+    static func withoutTails(_ all: [EnglishWord]) -> [EnglishWord] {
+        var left = all
+        while let found = tails.first(where: { tail in
+            // "around here" says where, and "from now" when
+            left.count > tail.count && left.suffix(tail.count).map(\.plain) == tail
+                && !(tail == ["here"] && ["near", "around"].contains(left[left.count - 2].plain) || tail == ["now"] && left[left.count - 2].plain == "from")
+        }) {
+            left = withoutCourtesies(Array(left.dropLast(found.count)))
         }
-        return Array(left)
+        return left
     }
 }
 

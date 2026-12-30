@@ -51,10 +51,12 @@ struct EnglishTime {
     /// Nil if the sentence says two times of one kind, as somebody does who corrects himself, or one that nobody can mean.
     func read(_ all: [EnglishWord]) -> EnglishSentence? {
         let plain = all.map(\.plain)
+        // only there is a bare number before "tonight" or "morning" surely a time: "buy 2 tomorrow" is not
+        let isForAlarm = plain.contains("alarm") || plain.contains("wake")
         var moment = Moment(), left: [EnglishWord] = [], forTimes: Set<Int> = []
         var at = 0, isMidnight = false
         while at < all.count {
-            guard let piece = piece(at, plain) else {
+            guard let piece = piece(at, plain) ?? (isForAlarm ? bare(at, plain) : nil) else {
                 left.append(all[at])
                 at += 1
                 continue
@@ -119,6 +121,15 @@ struct EnglishTime {
 
     private func word(_ at: Int, _ words: [String]) -> String { words.indices.contains(at) ? words[at] : "" }
 
+    /// "tomorrow nine morning", "8 tonight"
+    private func bare(_ at: Int, _ words: [String]) -> Piece? {
+        guard let hour = EnglishNumber.small(at, words), (1...12).contains(hour.value) else { return nil }
+        let next = word(at + hour.length, words)
+        let clock = Moment.Clock(hour: hour.value, minute: 0)
+        if let part = Self.parts[next] { return Piece(part: part, clock: clock, length: hour.length + 1) }
+        return ["today", "tonight", "tomorrow"].contains(next) ? Piece(clock: clock, length: hour.length) : nil
+    }
+
     // MARK: lengths
 
     private static let units = ["second": 1, "seconds": 1, "sec": 1, "secs": 1, "minute": 60, "minutes": 60, "min": 60, "mins": 60, "hour": 3600, "hours": 3600, "hr": 3600, "hrs": 3600]
@@ -132,6 +143,11 @@ struct EnglishTime {
             smallest = next.size
             at += next.length
             if words.indices.contains(at + 1), words[at] == "and", single(at + 1, words, units).map({ $0.size < smallest }) == true { at += 1 }
+        }
+        // "two minutes thirty", at the very end: the smaller unit goes without its name
+        if total > 0, smallest > 1, let rest = EnglishNumber.small(at, words), (10...59).contains(rest.value), at + rest.length == words.count {
+            total += rest.value * smallest / 60
+            at += rest.length
         }
         return total > 0 ? (total, at - start) : nil
     }
@@ -260,10 +276,27 @@ struct EnglishTime {
             if Self.weekdays[next] != nil { at += 1 }
         default: break
         }
+        if let found = holiday(at, words), at > start || found.end == words.count { return with(found.date, found.end) }
         if let wanted = Self.weekdays[word(at, words)], !["next", "last"].contains(word(at - 1, words)) {
-            return with(after((wanted - calendar.component(.weekday, from: now) + 7) % 7), at + 1)
+            let date = after((wanted - calendar.component(.weekday, from: now) + 7) % 7)
+            // "tuesday the twenty ninth" is one day, said twice
+            if word(at + 1, words) == "the", let number = dayNumber(at + 2, words), number.isOrdinal, date.map({ calendar.component(.day, from: $0) }) == number.value {
+                return with(date, at + 2 + number.length)
+            }
+            return with(date, at + 1)
         }
         return date(at, words).flatMap { with($0.date, $0.end) }
+    }
+
+    private static let holidays: [(said: [String], month: Int, day: Int)] = [
+        (["christmas", "eve"], 12, 24), (["christmas", "day"], 12, 25), (["christmas"], 12, 25), (["boxing", "day"], 12, 26), (["new", "years", "eve"], 12, 31), (["new", "years", "day"], 1, 1),
+        (["halloween"], 10, 31), (["valentines", "day"], 2, 14),
+    ]
+
+    /// A day of the year that has a name. Only after "on" or "for", or at the end: "a halloween party" says what kind.
+    private func holiday(_ at: Int, _ words: [String]) -> (date: Date, end: Int)? {
+        guard let found = Self.holidays.first(where: { words[min(at, words.count)...].starts(with: $0.said) }), let date = next(day: found.day, month: found.month) else { return nil }
+        return (date, at + found.said.count)
     }
 
     /// A number of a day of a month: "3rd", "third", "twenty first", "3".

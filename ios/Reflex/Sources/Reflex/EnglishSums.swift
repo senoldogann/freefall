@@ -216,13 +216,14 @@ extension Chance {
 
 extension Loudness {
     private static let thing = "(?:the )?(?:volume|sound)"
-    private static let raise = EnglishPattern("turn up \(thing)|turn \(thing) up|(?:volume|sound) up|make \(thing) (?:(?:a bit|a little) )?louder|(?:raise|increase) \(thing)")
-    private static let lower = EnglishPattern("turn down \(thing)|turn \(thing) down|(?:volume|sound) down|make \(thing) (?:(?:a bit|a little) )?quieter|(?:lower|decrease|reduce) \(thing)")
-    private static let mute = EnglishPattern("mute \(thing)|turn off \(thing)|turn \(thing) off")
-    private static let full = EnglishPattern("(?:full|max|maximum) volume|(?:(?:set|turn|put) )?\(thing)(?: all the way up| to (?:max|maximum|full))")
+    private static let little = "(?: (?:a bit|a little|a touch|a notch|slightly))?"
+    private static let raise = EnglishPattern("(?:(?:turn|crank|bring|put|pump) up \(thing)|(?:turn|crank|bring|put) \(thing) up|(?:volume|sound) up|make (?:it|\(thing))(?: a bit| a little)? louder|(?:raise|increase) \(thing))\(little)")
+    private static let lower = EnglishPattern("(?:(?:turn|bring|put|knock) down \(thing)|(?:turn|bring|put|knock) \(thing) down|(?:volume|sound) down|make (?:it|\(thing))(?: a bit| a little)? quieter|(?:lower|decrease|reduce) \(thing))\(little)")
+    private static let mute = EnglishPattern("mute \(thing)|kill \(thing)|turn off \(thing)|turn \(thing) off")
+    private static let full = EnglishPattern("(?:full|max|maximum) volume|(?:(?:set|turn|put|crank) )?\(thing)(?: all the way up| to (?:max|maximum|full))")
     private static let half = EnglishPattern("(?:(?:set|turn|put) )?\(thing) (?:to|at) half")
     private static let levels = [
-        "(?:(?:set|turn|put) )?\(thing)(?: up| down)? (?:to|at) (?<level>[a-z0-9 ]+?)(?: percent)?",
+        "(?:(?:set|turn|put) )?\(thing)(?: up| down)? (?:to|at|on) (?<level>[a-z0-9 ]+?)(?: percent)?",
         "(?:(?:set|put) )?\(thing) (?<level>[a-z0-9 ]+?) percent",
     ].map(EnglishPattern.init)
 
