@@ -1,4 +1,5 @@
 import Foundation
+import Looks
 import Reflex
 
 /// What the European Central Bank says a euro is worth, once each working day: free, for everybody, and nothing about the owner goes
@@ -25,7 +26,12 @@ actor Rates {
     func answer(_ exchange: Exchange) async throws -> String {
         let table = try await current()
         let rates = Dictionary(uniqueKeysWithValues: Exchange.Currency.allCases.compactMap { currency in table.rates[currency.rawValue].flatMap { Decimal(string: $0) }.map { (currency, $0) } })
-        guard let day = try? Date(table.day, strategy: .iso8601.year().month().day()), let answer = exchange.answer(rates: rates, of: day.formatted(Self.date)) else { throw Failure.unreadable }
+        guard let day = try? Date(table.day, strategy: .iso8601.year().month().day()) else { throw Failure.unreadable }
+        let answer = switch Language.now {
+        case .turkish: exchange.answer(rates: rates, of: day.formatted(Self.date))
+        case .english: exchange.englishAnswer(rates: rates, of: day.formatted(Self.date.locale(Language.now.locale)))
+        }
+        guard let answer else { throw Failure.unreadable }
         return answer
     }
 

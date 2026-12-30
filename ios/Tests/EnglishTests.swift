@@ -63,6 +63,23 @@ struct EnglishTests {
         #expect(days.date(date) == "6 Eylül 2026, pazar")
     }
 
+    @Test("the phone understands an order by itself with the parser of the language")
+    func orders() {
+        let assistant = Assistant.shared
+        #expect(assistant.order(for: "saat kaç") == .fact(.time) && assistant.order(for: "what time is it") == nil)
+        inEnglish {
+            #expect(assistant.order(for: "what time is it") == .fact(.time) && assistant.order(for: "saat kaç") == nil)
+            #expect(assistant.order(for: "set a timer for ten minutes") == .timer(seconds: 600))
+        }
+    }
+
+    @Test("in English only what hardly goes on ends a sentence early")
+    func endsEarly() {
+        let alarm = Order.alarm(.init(at: .now, days: [], label: ""))
+        #expect(Assistant.endsEarly(alarm) && Assistant.endsEarly(.fact(.time)))
+        inEnglish { #expect(!Assistant.endsEarly(alarm) && !Assistant.endsEarly(.timer(seconds: 3600)) && Assistant.endsEarly(.fact(.time))) }
+    }
+
     @Test("stopping, going on and thanks are understood without anybody who thinks, and nothing else is", arguments: [
         ("Never mind.", LeftBehind.drop), ("stop", .drop), ("Don't", .drop), ("No, thanks", .drop), ("continue", .goOn), ("OK, go on please", .goOn), ("continue where you left off", .goOn),
         ("stop the music", .other), ("don't continue", .other), ("cancel my appointment", .other), ("yeah no", .other), ("continue the song", .other), ("go on Instagram", .other),
