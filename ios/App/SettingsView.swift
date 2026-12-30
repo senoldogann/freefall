@@ -67,7 +67,9 @@ struct SettingsView: View {
             asking: Asking(mode: trust.mode.name, isFullTrust: trust.mode == .full),
             permissions: phone.permissions,
             alarms: phone.alarms.map { $0.forLater(told: phone.hands) },
-            plans: assistant.isByItself ? .current((assistant.phonePlans?.plans ?? []).map(\.forLater)) : assistant.planBook.listing
+            plans: assistant.isByItself
+                ? .current((assistant.phonePlans?.plans ?? []).map { $0.forLater(known: assistant.hands.arrivals.known) })
+                : assistant.planBook.listing(known: assistant.hands.arrivals.known)
         )
     }
 }
@@ -170,11 +172,12 @@ private struct PlansPage: View {
 
     var body: some View {
         let book = assistant.planBook
-        PlansScreen(plans: book.listing, removal: book.note, isMacThere: assistant.isMacThere, isAlone: assistant.alone.isOn, isEditing: isEditing) { one in
-            doomed = book.rows.first { $0.forLater == one }
+        let known = assistant.hands.arrivals.known
+        PlansScreen(plans: book.listing(known: known), removal: book.note, isMacThere: assistant.isMacThere, isAlone: assistant.alone.isOn, isEditing: isEditing) { one in
+            doomed = book.rows.first { $0.forLater(known: known) == one }
         }
         .toolbar { EditingItem(isEmpty: book.rows.isEmpty || !book.canRemove, isEditing: $isEditing) }
-        .modifier(Removal(title: localized("Plan silinsin mi?"), word: localized("Sil"), doomed: $doomed, name: { $0.forLater.confirmation }) { hasChanged = !assistant.cancel($0) })
+        .modifier(Removal(title: localized("Plan silinsin mi?"), word: localized("Sil"), doomed: $doomed, name: { $0.forLater(known: assistant.hands.arrivals.known).confirmation }) { hasChanged = !assistant.cancel($0) })
         .alert(localized("Plan silinmedi"), isPresented: $hasChanged) { Button(localized("Tamam")) {} } message: { Text(localized("Bu sırada liste değişti ya da Mac'inle bağlantı koptu. Bir daha bak.")) }
     }
 }
@@ -192,7 +195,7 @@ private struct PhonePlansPage: View {
     var body: some View {
         let plans = assistant.phonePlans
         PhonePlansScreen(
-            state: PhonePlansState(plans, atTheMac: assistant.planBook.listing.rows, canTell: assistant.canTellPlans), isEditing: isEditing,
+            state: PhonePlansState(plans, known: assistant.hands.arrivals.known, atTheMac: assistant.planBook.listing(known: assistant.hands.arrivals.known).rows, canTell: assistant.canTellPlans), isEditing: isEditing,
             actions: PhonePlansActions(start: start, remove: { doomed = $0 }, allow: allow)
         )
         .toolbar { EditingItem(isEmpty: plans?.plans.isEmpty != false, isEditing: $isEditing) }
@@ -221,8 +224,8 @@ private struct PhonePlansPage: View {
 }
 
 extension PhonePlansState {
-    init(_ kept: KeptPlans?, atTheMac: [ForLater], canTell: Bool) {
-        let plans = (kept?.plans ?? []).map { PhonePlan(id: String($0.id), task: $0.task, when: Days.written($0.when)) }
+    init(_ kept: KeptPlans?, known: Set<String>?, atTheMac: [ForLater], canTell: Bool) {
+        let plans = (kept?.plans ?? []).map { PhonePlan(id: String($0.id), task: $0.task, when: Watched.when(Days.written($0.when), of: $0.watch, known: known)) }
         self.init(
             due: (kept?.due ?? []).compactMap { due in plans.first { $0.id == String(due.plan) }.map { DuePlan(plan: $0, until: Self.clock(due.until)) } },
             troubles: (kept?.troubles ?? []).map { PlanTrouble(id: "\($0.plan) \($0.at)", task: $0.task, at: Self.day($0.at), kind: $0.isUncertain ? .uncertain : .missed) },
@@ -244,12 +247,12 @@ extension PhonePlansState {
 }
 
 private extension KeptPlans.Row {
-    var forLater: ForLater { ForLater(id: String(id), title: task, detail: Days.written(when)) }
+    func forLater(known: Set<String>?) -> ForLater { ForLater(id: String(id), title: task, detail: Watched.when(Days.written(when), of: watch, known: known)) }
 }
 
 private extension PlanBook {
-    var listing: PlanListing {
-        let plans = rows.map(\.forLater)
+    func listing(known: Set<String>?) -> PlanListing {
+        let plans = rows.map { $0.forLater(known: known) }
         return isCurrent ? .current(plans) : hasSeenList ? .saved(plans) : .unseen
     }
 
@@ -286,7 +289,7 @@ private extension SetAlarm {
 }
 
 private extension Plan {
-    var forLater: ForLater { ForLater(id: String(id), title: task, detail: Days.written(when)) }
+    func forLater(known: Set<String>?) -> ForLater { ForLater(id: String(id), title: task, detail: Watched.when(Days.written(when), of: watch, known: known)) }
 }
 
 private extension Permission {

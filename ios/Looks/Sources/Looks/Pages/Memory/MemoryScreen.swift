@@ -16,6 +16,7 @@ public struct MemoryScreen: View {
                 FoundEntries(state: state, actions: actions)
             } else {
                 PageGroup { hero }
+                if !state.places.isEmpty { Places(places: state.places, forget: actions.forgetPlace) }
                 if state.entries.isEmpty {
                     if state.isMacThere { Teaching() }
                 } else {
@@ -24,7 +25,7 @@ public struct MemoryScreen: View {
                 PageGroup(localized("Hiç saklamadıklarım")) {
                     StatusLine(.shield, localized("Parolalar, kodlar, kart ve kimlik numaraları, para ve sağlık konuları, ekranda gördüklerim."), tone: .calm)
                 }
-                if !state.entries.isEmpty {
+                if !state.isEmpty {
                     PageGroup { DangerLink(localized("Hepsini unut"), to: MemoryPlace.forgetting) }
                 }
             }
@@ -32,10 +33,11 @@ public struct MemoryScreen: View {
     }
 
     private var hero: HeroRow {
-        switch (state.isMacThere, state.entries.isEmpty) {
+        // without the Mac only what it knows is spoken of, with it everything that is kept
+        switch (state.isMacThere, state.isMacThere ? state.isEmpty : state.entries.isEmpty) {
         case (false, _) where state.isAlone: HeroRow(.mac, title: localized("Hafızam Mac'te bekliyor"), detail: localized("Mac olmadan çalışırken bunları kullanamam, yenisini de aklımda tutamam."), tone: .calm)
         case (true, true): HeroRow(.memory, title: localized("Henüz bir şey bilmiyorum"), detail: localized("Bana söylemen yeter, aklımda tutarım."), tone: .calm)
-        case (true, false): HeroRow(.memory, title: localized("\(state.entries.count) kayıt"), detail: localized("Yenisini öğretmek için söylemen yeter."), tone: .calm)
+        case (true, false): HeroRow(.memory, title: localized("\(state.entries.count + state.places.count) kayıt"), detail: localized("Yenisini öğretmek için söylemen yeter."), tone: .calm)
         case (false, true): HeroRow(.warning, title: localized("Mac'ine bağlı değil"), detail: localized("Hafıza Mac'inde durur. Bağlanınca burada görürsün."), tone: .urgent)
         case (false, false): HeroRow(.warning, title: localized("Mac'ine bağlı değil"), detail: localized("Bunlar son bildiklerim. Bağlanınca değiştirebilirsin."), tone: .urgent)
         }
@@ -73,12 +75,26 @@ private struct FoundEntries: View {
 
     var body: some View {
         let chapters = MemoryState.chapters(of: state.found)
-        if chapters.isEmpty {
+        if !state.foundPlaces.isEmpty { Places(places: state.foundPlaces, forget: actions.forgetPlace) }
+        if chapters.isEmpty, state.foundPlaces.isEmpty {
             PageNote(localized("Böyle bir kayıt yok."))
         } else {
             ForEach(chapters, id: \.kind) { chapter in
                 LongGroup("\(chapter.kind.title) (\(chapter.entries.count))", chapter.entries) { EntryRow(entry: $0, isMacThere: state.isMacThere, actions: actions) }
             }
+        }
+    }
+}
+
+/// The places of his. There is no page behind one: its name is all that is shown.
+private struct Places: View {
+    let places: [SavedPlace]
+    let forget: (SavedPlace) -> Void
+
+    var body: some View {
+        PageGroup(localized("Yerlerin"), note: localized("Nerede oldukları yalnızca bu telefonda kalır.")) {
+            // the button to delete is always there: nothing else can be done with one
+            ForEach(places) { place in RemovableRow(RowLabel(place.name).sign(.place), isEditing: true) { forget(place) } }
         }
     }
 }

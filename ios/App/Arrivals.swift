@@ -68,6 +68,40 @@ extension Arrival {
 extension Watched {
     /// The places that somebody still needs watched.
     static func places(_ watched: [Watched]) -> Set<String> { Set(watched.map(\.place)) }
+
+    /// How many plans need this place.
+    static func count(of place: String, in watched: [Watched]) -> Int { watched.count { $0.place == place } }
+
+    /// What the page of the plans says about when: a plan of a place that is not known does not happen. Nil for `known` means that the places cannot be read.
+    static func when(_ when: String, of watch: Watched?, known: Set<String>?) -> String {
+        guard let watch, let known, !known.contains(watch.place) else { return when }
+        return "\(when) · \(said("Yeri bilinmiyor", "Place unknown"))"
+    }
+}
+
+/// All that is kept about places, as it stands in the file.
+struct KeptPlaces: Codable, Equatable, Sendable {
+    var spots: [String: Spot] = [:]
+    var sides: [String: Side] = [:]
+    var waiting: [Arrival] = []
+
+    mutating func forget(_ name: String) {
+        spots[name] = nil
+        sides[name] = nil
+        waiting.removeAll { $0.place == name }
+    }
+
+    /// What iOS watches and should not: nobody needs it, or where it is was forgotten.
+    func unwanted(_ monitored: [String], needed: Set<String>) -> [String] { monitored.filter { !needed.contains($0) || spots[$0] == nil } }
+
+    /// iOS may still tell of a place that was forgotten. Nothing is written down about that one again.
+    mutating func crossed(_ name: String, isInside: Bool, at date: Date, now: Date) -> PlaceEdge? {
+        guard spots[name] != nil else { return nil }
+        let (side, edge) = Side.after(sides[name], isInside: isInside, at: date)
+        sides[name] = side
+        if let edge { waiting = Arrival.waiting(waiting, adding: Arrival(place: name, edge: edge, at: date), at: now) }
+        return edge
+    }
 }
 
 /// Watches the places that plans need, and only as long as there is such a plan (research_notes/2026-12-30-places.md).
@@ -78,26 +112,25 @@ final class Arrivals {
         let description: String
     }
 
-    private struct Kept: Codable, Sendable {
-        var spots: [String: Spot] = [:]
-        var sides: [String: Side] = [:]
-        var waiting: [Arrival] = []
-    }
-
     /// Asks him yes or no. Nil: he did not answer.
     var ask: (Inquiry, ContinuousClock.Instant) async -> Bool? = { _, _ in nil }
     /// Somebody has arrived or left, and whoever keeps the plans is to hear it.
     var onArrival: () -> Void = {}
     var onNote: (String) -> Void = { _ in }
+    /// How many plans need this place.
+    var plansNeeding: (String) -> Int = { _ in 0 }
 
     private let places: Places
     private let manager = CLLocationManager()
-    private let file = KeptFile<Kept>("places.json")
-    private var kept = Kept()
+    private let file = KeptFile<KeptPlaces>("places.json")
+    private var kept = KeptPlaces()
     /// What was not read must not be written over.
     private var isUnread = true
     private var session: CLServiceSession?
     private var monitoring: Task<CLMonitor, Never>?
+    private var listening: Task<Void, Never>?
+    /// The places that plans need, as `watch` heard last.
+    private var needed: Set<String> = []
     /// One change of what iOS watches after the other.
     private var changing: Task<Void, Never>?
 
@@ -115,6 +148,12 @@ final class Arrivals {
         read()
         guard !kept.spots.isEmpty, manager.authorizationStatus == .authorizedAlways else { return }
         _ = monitorTask()
+    }
+
+    /// The names of the places that are kept. Nil: they cannot be read now.
+    var known: Set<String>? {
+        read()
+        return isUnread ? nil : Set(kept.spots.keys)
     }
 
     /// Whoever keeps the plans has it now.
@@ -137,14 +176,62 @@ final class Arrivals {
         let previous = changing
         changing = Task {
             await previous?.value
-            guard let monitoring else { return }
-            let monitor = await monitoring.value
-            guard await monitor.identifiers.contains(name) else { return }
+            // a plan may have waited for this place since it was forgotten
+            guard manager.authorizationStatus == .authorizedAlways, monitoring != nil || needed.contains(name) else { return }
+            let monitor = await monitorTask().value
+            let isWatched = await monitor.identifiers.contains(name)
+            guard isWatched || needed.contains(name) else { return }
             await monitor.remove(name)
             await add(name, to: monitor)
+            if session == nil { session = CLServiceSession(authorization: .always) }
         }
         await changing?.value
         return said("Burayı \(Self.called(name)) olarak kaydettim. Konum telefonda kalır.", "I saved this place as \(Self.called(name)). Where it is stays on your phone.")
+    }
+
+    /// "ev konumumu unut": asks once, and then forgets where this place is.
+    func forgetAsked(_ name: String) async throws -> String {
+        read()
+        let called = Self.called(name)
+        guard !isUnread else { throw Refusal(description: said("Yerlerini şu an okuyamıyorum.", "I can't read your places right now.")) }
+        guard kept.spots[name] != nil else { return said("\(called.capitalizedFirst) neresi zaten kayıtlı değil.", "I haven't saved where \(called) is.") }
+        let inquiry = Inquiry(
+            question: said("\(called.capitalizedFirst) konumunu unutayım mı?", "Shall I forget where \(called) is?"), place: "Freefall",
+            content: Self.consequence(plans: plansNeeding(name)), yes: said("Unut", "Forget it"), no: Inquiry.goBack
+        )
+        guard await ask(inquiry, .now + Self.timeToAnswer) == true else { return said("Tamam, unutmadım.", "Okay, I kept it.") }
+        try forget([name])
+        return said("\(called.capitalizedFirst) konumunu unuttum.", "I forgot where \(called) is.")
+    }
+
+    /// What he is told before a place is deleted.
+    static func consequence(plans: Int) -> String {
+        guard plans > 0 else { return said("Nerede olduğu bu telefondan silinir.", "Where it is gets deleted from this phone.") }
+        return said(
+            "\(plans) plan bu yeri bekliyor. Listede kalır, yer yeniden kaydedilene kadar yapılmaz.",
+            plans == 1
+                ? "1 plan waits for this place. It stays in the list and doesn't happen until the place is saved again."
+                : "\(plans) plans wait for this place. They stay in the list and don't happen until the place is saved again."
+        )
+    }
+
+    /// Gone from the disk first, then out of what iOS watches.
+    func forget(_ names: Set<String>) throws {
+        read()
+        guard !isUnread else { throw Refusal(description: said("Yerlerini şu an okuyamıyorum.", "I can't read your places right now.")) }
+        var left = kept
+        for name in names { left.forget(name) }
+        try file.put(left)
+        kept = left
+        let previous = changing
+        changing = Task {
+            await previous?.value
+            // iOS keeps what was watched before, also if the app has not listened since it started
+            let monitor = await opened().value
+            let monitored = await monitor.identifiers
+            for name in kept.unwanted(monitored, needed: Set(monitored)) { await monitor.remove(name) }
+            if await monitor.identifiers.isEmpty { endSession() }
+        }
     }
 
     /// A plan of this place is about to be made. Asks for all that is needed to watch it, and throws what he has to hear if that is not there.
@@ -175,8 +262,9 @@ final class Arrivals {
     /// Watches just the places that these plans need.
     func watch(_ watched: [Watched]) {
         read()
-        guard !isUnread else { return }
         let names = Watched.places(watched)
+        needed = names
+        guard !isUnread else { return }
         // nothing was ever watched, and nothing is asked for before that
         guard monitoring != nil || !names.isDisjoint(with: kept.spots.keys) else { return }
         guard manager.authorizationStatus == .authorizedAlways else { return }
@@ -184,26 +272,38 @@ final class Arrivals {
         changing = Task {
             await previous?.value
             let monitor = await monitorTask().value
-            for name in await monitor.identifiers where !names.contains(name) { await monitor.remove(name) }
+            let monitored = await monitor.identifiers
+            for name in kept.unwanted(monitored, needed: names) { await monitor.remove(name) }
             let there = await monitor.identifiers
             for name in names where !there.contains(name) { await add(name, to: monitor) }
             if names.isEmpty {
-                session?.invalidate()
-                session = nil
+                endSession()
             } else if session == nil {
                 session = CLServiceSession(authorization: .always)
             }
         }
     }
 
-    /// iOS keeps what a monitor of this name watches, also while the app is not running.
-    private func monitorTask() -> Task<CLMonitor, Never> {
+    private func endSession() {
+        session?.invalidate()
+        session = nil
+    }
+
+    /// Only one monitor of a name may be open. iOS keeps what it watches, also while the app is not running.
+    private func opened() -> Task<CLMonitor, Never> {
         if let monitoring { return monitoring }
-        // without it iOS does not wake the app for what was watched before
-        if session == nil { session = CLServiceSession(authorization: .always) }
         let made = Task { await CLMonitor("freefall") }
         monitoring = made
-        Task {
+        return made
+    }
+
+    /// The monitor, with somebody who hears what it tells.
+    private func monitorTask() -> Task<CLMonitor, Never> {
+        let made = opened()
+        guard listening == nil else { return made }
+        // without it iOS does not wake the app for what was watched before
+        if session == nil { session = CLServiceSession(authorization: .always) }
+        listening = Task {
             let monitor = await made.value
             do {
                 for try await event in await monitor.events {
@@ -231,9 +331,7 @@ final class Arrivals {
     private func happened(_ name: String, isInside: Bool, at date: Date) {
         read()
         guard !isUnread else { return onNote("a place was crossed, and the places cannot be read") }
-        let (side, edge) = Side.after(kept.sides[name], isInside: isInside, at: date)
-        kept.sides[name] = side
-        if let edge { kept.waiting = Arrival.waiting(kept.waiting, adding: Arrival(place: name, edge: edge, at: date), at: .now) }
+        let edge = kept.crossed(name, isInside: isInside, at: date, now: .now)
         keep()
         if edge != nil { onArrival() }
     }
