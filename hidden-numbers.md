@@ -12,7 +12,7 @@ Wanted: whoever thinks writes the number as he sees it, `type "IBAN" "ZZ…2617"
 ## The rules, and they are the task
 
 1. The whole number stays on the device that has read the page. When the app reads for the Mac (`mac/src/bridge.rs`), that is the phone: the Mac gets and sends the mask. It goes into no message to a model, no log, no book of a job (`mac/src/jobs.rs`, `core/ledger.rs`), no habit and no way that is learned, no fact, no answer.
-2. Account numbers only. Cards, codes, passwords and keys are refused as today.
+2. Account numbers only. A text that holds the mask of anything else (a card, a code, a key) is refused with one sentence. Today it is written as it stands: in one run the agent put `ZZ…2617` itself into the form, and it could as well have sent it to somebody. That ends with this task, on every way to the phone, also where rule 3 finds no number.
 3. It has to be certain which one is meant: exactly one number with this mask was read since the request began. If two different ones have the same mask, or none is known any more, the line is refused with one sentence that says so and what to do (go back and read it once more).
 4. On the same site (the same host in a browser) and in the same app it is written without a question: whoever shows it there knows it. Anywhere else the owner is asked first, in every mode, full trust included: the number as he sees it with its last four digits, where it was read and where it goes. No answer is no. A text with a mask in it that is sent
    (a chat, a mail) counts as anywhere else.
