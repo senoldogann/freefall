@@ -59,7 +59,7 @@ async fn visit(world: &World, text: &str, claude: &mut Voice, owner: Owner) -> V
     let mut jobs = Passing::default();
     let mut layouts = Layouts::load_from(&nowhere(), &Seal::new(&[7; 32])).expect("nothing kept");
     let desk = Desk { catalog: &catalog(), layouts: &mut layouts, jobs: &mut jobs, atlas: &Atlas::default(), searcher: None };
-    let line = Line { incoming: &mut incoming, say: &say, orders: vec!["alarm".into(), "silence".into()], put_off: &mut put_off };
+    let line = Line { incoming: &mut incoming, say: &say, orders: vec!["alarm".into(), "silence".into(), "here".into()], put_off: &mut put_off };
     let fate = Fate::new(&[]);
     let mut phone = world.phone(&fate);
     let mut served = Box::pin(programs::carry_out(&asked, std::future::pending(), &mut phone, claude, desk, line));
@@ -212,6 +212,17 @@ async fn nothing_is_planned_and_no_job_is_left() {
     assert!(splitter.asked[1].contains("has no parts"), "{}", splitter.asked[1]);
     assert!(visit.jobs.all().is_empty(), "{:?}", visit.jobs.all());
     assert!(splitter.asked[0].contains("<from_program>") && !splitter.asked[0].contains("<before>"), "{}", splitter.asked[0]);
+}
+
+/// Rule 7: where his places are is something about him, too.
+#[tokio::test(start_paused = true)]
+async fn a_program_does_not_say_where_his_home_is() {
+    let mut claude = Voice::new(&["here \"home\""]);
+    claude.then(&["fail \"Bunu yalnızca sen söyleyebilirsin.\""]);
+    let (world, asked) = (World::new(), "Burası evim");
+    let visit = visit(&world, asked, &mut claude, Owner::Agrees).await;
+    assert!(!visit.heard.iter().any(|(_, message)| matches!(message, ToApp::Order { .. })), "{:?}", visit.heard);
+    assert!(claude.asked[1].contains("where his places are"), "{}", claude.asked[1]);
 }
 
 #[derive(Clone, Default)]

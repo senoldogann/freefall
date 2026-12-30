@@ -137,6 +137,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if matches!(order, Order::Silence { .. }) && !order::speaks_of_alarms(self.task.words) {
             return refuse("only the owner himself has an alarm taken away, and he did not speak of one");
         }
+        if matches!(order, Order::Here { .. }) && self.task.book.is_for_another() {
+            return refuse("only the owner himself says where his places are");
+        }
         let other_way = if self.phone.is_in_reach() { "do it on the screen" } else { "end with fail" };
         let Some(hands) = self.task.hands.clone() else { return refuse(format!("the phone cannot do this by itself now; {other_way}")) };
         // he may have set it himself while the line was gone. It is written down only after his yes: what stands open in the book is told to our app

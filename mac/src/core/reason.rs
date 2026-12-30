@@ -58,6 +58,8 @@ const REASONS: &[(&str, &str)] = &[
     ("the owner does not want", "owner_said_no"),
     ("refused by the phone", "not_allowed"),
     ("only the owner himself has an alarm taken away", "not_allowed"),
+    ("where his places are", "not_allowed"),
+    ("has no parts", "part"),
     ("is only for the owner's own hand", "not_allowed"),
     ("something else is in front", "not_in_front"),
     ("the app says that it did not work", "app_says_no"),

@@ -7,7 +7,7 @@
 //! 4. It waits for nothing and nobody waits for it: while the owner is at something it hears "busy", and if he calls, it ends.
 //! 5. The app shows what is done and for whom, and keeps it in the list of past requests with the name of the program.
 //! 6. Only the sentence he would hear goes back.
-//! 7. Nothing is learned from it, and it neither plans nor touches the memory.
+//! 7. Nothing is learned from it, not where one of his places is either, and it neither plans nor touches the memory.
 //! 8. Its words go into no log and into no file of this Mac.
 
 use std::collections::VecDeque;
