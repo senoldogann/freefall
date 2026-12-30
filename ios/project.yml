@@ -197,7 +197,25 @@ targets:
         SWIFT_INCLUDE_PATHS: $(SRCROOT)/../voice/include $(SRCROOT)/../engine/include $(SRCROOT)/../route/include $(SRCROOT)/../tailnet/include
         LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]: $(HOME)/Library/Caches/freefall/target-route/aarch64-apple-ios-sim/release $(HOME)/Library/Caches/freefall/target-tailnet/iphonesimulator
         OTHER_LDFLAGS: $(inherited) -lfreefall_route -lfreefall_tailnet -lresolv -framework CoreFoundation -framework Security -framework SystemConfiguration
+  # Apple's accessibility audit of every page, in a simulator too; a scheme of its own, because it takes minutes
+  FreefallScreens:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [ScreenTests]
+    dependencies:
+      - target: Freefall
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(FREEFALL_APP).screens
+        GENERATE_INFOPLIST_FILE: YES
 schemes:
+  Screens:
+    build:
+      targets:
+        Freefall: all
+        FreefallScreens: [test]
+    test:
+      targets: [FreefallScreens]
   Freefall:
     build:
       targets:

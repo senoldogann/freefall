@@ -138,6 +138,13 @@ jobs:
       inputs.part == 'all' || inputs.part == 'app')
     runs-on: xcode-27
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { scheme: Freefall, tests: FreefallTests }
+          # Apple's accessibility audit of every page; it takes too long to be added to the other one
+          - { scheme: Screens, tests: FreefallScreens }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/cache@v4
@@ -199,10 +206,10 @@ jobs:
         run: |
           xcodegen generate --quiet
           phone=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(p['udid'] for r in sorted(d, reverse=True) if 'iOS-27' in r for p in d[r] if p['name'].startswith('iPhone')))")
-          xcodebuild test \
+          TEST_RUNNER_SCREENS="$RUNNER_TEMP/screens" xcodebuild test \
             -project Freefall.xcodeproj \
-            -scheme Freefall \
-            -only-testing:FreefallTests \
+            -scheme ${{ matrix.scheme }} \
+            -only-testing:${{ matrix.tests }} \
             -destination "platform=iOS Simulator,id=$phone" \
             -derivedDataPath "$HOME/Library/Caches/freefall/sim-dd" \
             -resultBundlePath "$RUNNER_TEMP/result.xcresult" \
@@ -211,11 +218,17 @@ jobs:
             COMPILER_INDEX_STORE_ENABLE=NO \
             ASSETCATALOG_COMPILER_OPTIMIZATION=time \
             EXCLUDED_SOURCE_FILE_NAMES='Icon-*.icon' \
-            2>&1 | grep -E "error:|✔|✘|crash|\*\*"
+            2>&1 | grep -E "error:|✔|✘|crash|\*\*|^AUDIT|^Test Case"
           test "${PIPESTATUS[0]}" = 0
+      - uses: actions/upload-artifact@v4
+        if: always() && matrix.tests == 'FreefallScreens'
+        with:
+          name: screens
+          path: ${{ runner.temp }}/screens
+          retention-days: 3
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: result
+          name: result-${{ matrix.tests }}
           path: ${{ runner.temp }}/result.xcresult
           retention-days: 3
