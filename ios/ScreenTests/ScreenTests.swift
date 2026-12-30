@@ -64,7 +64,23 @@ final class ScreenTests: XCTestCase {
             for other in app.buttons.allElementsBoundByIndex { print("AUDIT | \(size) | there is a button \"\(other.label)\"") }
             XCTFail("no button \(label) at \(size) text")
         }
+        bring(button)
         button.tap()
+    }
+
+    /// Into the middle of the screen. A row under the bar at the top would give its tap to the bar, and a swipe would be too much: from the top
+    /// of a page it drags the sheet away.
+    private func bring(_ element: XCUIElement) {
+        let screen = app.windows.firstMatch.frame.height
+        let middle = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        for _ in 0..<12 {
+            let before = element.frame.midY
+            guard before < screen * 0.2 || before > screen * 0.85 else { return }
+            let way = max(-250, min(250, screen / 2 - before))
+            middle.press(forDuration: 0.1, thenDragTo: middle.withOffset(CGVector(dx: 0, dy: way)), withVelocity: .slow, thenHoldForDuration: 0.1)
+            // the page is at its end
+            if element.frame.midY == before { return }
+        }
     }
 
     /// Opens a page from the one that is shown, looks at it and at what lies behind it, and goes back.
@@ -72,7 +88,9 @@ final class ScreenTests: XCTestCase {
         try tap(row)
         try look(at: page)
         try deeper()
-        app.navigationBars.buttons.element(boundBy: 0).tap()
+        let back = app.buttons["BackButton"].firstMatch
+        XCTAssertTrue(back.waitForExistence(timeout: 10), "no way back from \(page) at \(size) text")
+        back.tap()
     }
 
     /// One screen after the other, down to the end of the page.
