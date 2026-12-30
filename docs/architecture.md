@@ -134,6 +134,22 @@ once, however often they are sent.
 
 None of this is a guarantee, and nobody has examined it from outside.
 
+## Other programs on the Mac
+
+`freefall mcp` is an MCP server over standard input and output with one tool, `ask_iphone`, which Claude Code, Cursor and others can start (`mac/src/mcp.rs`). It passes the request
+to the running service over its socket, and the service does it like a request of yours (`mac/src/programs.rs`). A program is not you, and it may be passing on what a web page told it:
+
+- It is off until you say `freefall agents on` on this Mac, and off again after `freefall agents off`.
+- Whatever cannot be undone is asked on the phone, also under full trust, and the question names the program. No second Claude decides in your place. Without your yes it is not done.
+- Because you said nothing, codes stay hidden from the model, no alarm is taken away, and a web address is opened only if it is one of those that always may be.
+- A locked phone stays locked. While you speak, a request or job of yours is under way or something planned is due, it answers "busy". If you call Freefall, yours goes first and the other one ends.
+- The island and the list of past requests show it with the name the program gave itself. That name is a claim; nothing is decided by it.
+- One sentence goes back, the one you would hear. Nothing is learned from it, it cannot plan or touch the memory, it does not become a job of several parts, and its words go into no log.
+
+What it may: everything else you may ask for that needs no yes, such as alarms, reminders, appointments, opening apps and reading what is on a page into that one sentence. So switch it on
+only for programs you would hand your open phone to for that. It is no wall against a program that can already run commands on your Mac: that one could switch it on itself. An app on the
+phone that is too old to show it is asked to be updated, and nothing is done.
+
 ## What it looks like
 
 Everything the app, the Dynamic Island and the lock screen show comes from one value, the look (`ios/Looks`): colours, letters, corners, motion, signs and four drawings, which
