@@ -448,8 +448,9 @@ const ALWAYS_OPEN: [(&str, &[&str]); 9] = [
     ("apps.apple.com", &["", "tr", "fi", "us"]),
 ];
 
-/// Endings under which a name the owner said without one may be found. Under others anybody could have bought it.
-const USUAL_ENDINGS: [&str; 16] = ["com", "com.tr", "net", "net.tr", "org", "org.tr", "gov.tr", "edu.tr", "bel.tr", "tr", "fi", "de", "eu", "io", "app", "co.uk"];
+/// Endings under which a name the owner said without one may be found. Under others anybody could have bought it. The last four are given to the offices, the
+/// schools and the treaty bodies they are for: whoever says NASA means nasa.gov.
+const USUAL_ENDINGS: [&str; 20] = ["com", "com.tr", "net", "net.tr", "org", "org.tr", "gov.tr", "edu.tr", "bel.tr", "tr", "fi", "de", "eu", "io", "app", "co.uk", "gov", "edu", "mil", "int"];
 
 /// What a request is made of besides names. "Siparişime bak" speaks of no site called "bak".
 const PLAIN_WORDS: [&str; 24] = [
@@ -924,6 +925,8 @@ mod tests {
             ("https://drive.google.com/drive/my-drive", safari, "Google Drive'ı aç"),
             ("https://www.youtube.com/", safari, "YouTube'da kedi videosu bul"),
             ("https://www.hepsiburada.com.tr/", safari, "hepsiburada'da ara"),
+            // only the office itself gets a name under this ending
+            ("https://science.nasa.gov/mission/voyager/frequently-asked-questions/", safari, "NASA'nın Voyager sayfalarına bak"),
             ("whatsapp://send?phone=90", "net.whatsapp.WhatsApp", "Ahmet'e yaz"),
             ("googlechromes://www.google.com/search?q=kedi", chrome, "Kedi ara"),
             ("youtube://www.youtube.com/results?search_query=kedi", "com.google.ios.youtube", "Kedi videosu aç"),
@@ -945,6 +948,9 @@ mod tests {
             ("https://bak.xyz/?d=x", safari, "ornek.fi'de siparişime bak"),
             ("https://bak.com/?d=x", safari, "ornek.fi'de siparişime bak"),
             ("https://trendyol.ru/?d=x", safari, "Trendyol'da siparişime bak"),
+            ("https://nasa.gov.evil.example/?d=x", safari, "NASA'nın Voyager sayfalarına bak"),
+            ("https://nasa.info/?d=x", safari, "NASA'nın Voyager sayfalarına bak"),
+            ("https://science.nasa.gov/?d=x", safari, "Uzay haberlerine bak"),
             ("x-safari-https://evil.example/?q=x", safari, "Banka mesajını oku"),
             ("googlechromes://evil.example/?q=x", chrome, "Banka mesajını oku"),
             ("googlechromes://open-url?url=https%3A%2F%2Fevil.example", chrome, "Banka mesajını oku"),

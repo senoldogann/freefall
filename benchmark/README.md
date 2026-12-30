@@ -21,10 +21,11 @@ E is practice, not part of the hard score; its two held-out prompts are likewise
 
 ## Pages of others
 
-Whoever makes the pages himself also makes them easy without knowing it. So `others.json` has six tasks on public pages that nobody made for Freefall: an order in each of two shops for people who practise testing, where nothing is
-paid or sent, a whole official practice test for drivers with fifty questions, a book of 82,000 words from Project Gutenberg with twelve questions about it, and two forms of the British government. They need no phone either:
+Whoever makes the pages himself also makes them easy without knowing it. So `others.json` has sixteen tasks on public pages that nobody made for Freefall, nine of them written by somebody who had not seen how it works. Two are orders in shops for
+people who practise testing, where nothing is paid or sent. Two are whole practice tests for drivers with fifty questions each, a British and a Turkish one. One is a book of 82,000 words from Project Gutenberg with twelve questions about it. The others
+are forms of the British government, a regulation in Turkish, a calculator, the open data of a city, a tutorial, a shop to compare, three sets of pages of W3C and NASA, and a mathematics paper for schools. They need no phone either:
 `cargo test --features live-eval --test arena the_tasks_on_pages_of_others -- --ignored --nocapture`. There is no receipt; the examiner reads what the last pages said. These pages belong to others: ask them rarely, one run at a time, and expect
-them to change.
+them to change. The mathematics paper (P13) is a PDF, which this browser only downloads: it is said to be not run, and can be tried on a phone alone.
 
 ## Run a comparison
 

@@ -14,10 +14,11 @@ const SIGHT = 796;
 const OVER_KEYBOARD = 514;
 /// So long a press is given to lead somewhere.
 const NAVIGATES = 80;
-/// A page of the world is read before the last of its pictures has come, as on the phone.
+/// A page of the world is read before the last of its pictures has come, as on the phone. One of them may never come.
 const LOADS = 6000;
-/// So many pages are kept that something was pressed on, and so much of each.
-const KEPT = 8;
+const PICTURES = 1500;
+/// So many pages are kept that something was done on, and so much of each.
+const KEPT = 24;
 const KEPT_LETTERS = 5000;
 
 const answer = (value) => process.stdout.write(JSON.stringify(value) + "\n");
@@ -33,6 +34,7 @@ try {
 
 const folder = resolve(process.argv[2]);
 const isInTheWorld = process.argv[3] === "world";
+const ARRIVED = { waitUntil: isInTheWorld ? "domcontentloaded" : "load" };
 const TYPES = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json", ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".pdf": "application/pdf" };
 const server = createServer((request, response) => {
   const named = join(folder, decodeURIComponent(new URL(request.url, "http://localhost").pathname));
@@ -252,7 +254,7 @@ const makeRoom = () =>
     { room: SIGHT - OVER_KEYBOARD, sight: OVER_KEYBOARD },
   );
 
-/// What the pages said on which something was pressed, the last at the end. Pages of others keep no receipt.
+/// What the pages said before something was done on them, the last at the end. Pages of others keep no receipt.
 const trail = [];
 const said = () => page.evaluate((most) => document.body?.innerText.replace(/\s+/g, " ").slice(0, most) ?? "", KEPT_LETTERS).then((text) => `${page.url()}\n${text}`, () => page.url());
 async function remember() {
@@ -278,7 +280,8 @@ async function doing(what) {
   }
   if (await Promise.race([started, asked])) {
     await Promise.race([arrived, asked]);
-    if (!dialog) await page.waitForLoadState("load", { timeout: LOADS }).catch(() => {});
+    if (!dialog) await page.waitForLoadState("domcontentloaded", { timeout: LOADS }).catch(() => {});
+    if (!dialog) await page.waitForLoadState("load", { timeout: isInTheWorld ? PICTURES : LOADS }).catch(() => {});
   }
   return { result: await done };
 }
@@ -294,7 +297,7 @@ async function node(id) {
 
 const commands = {
   async go({ url }) {
-    await doing(() => page.goto(new URL(url, `${origin}/`).href));
+    await doing(() => page.goto(new URL(url, `${origin}/`).href, ARRIVED));
     return {};
   },
 
@@ -331,6 +334,7 @@ const commands = {
   async choose({ id, index }) {
     const element = await node(id);
     if (!element) return { gone: true };
+    await remember();
     await doing(() =>
       element.evaluate((select, index) => {
         select.selectedIndex = index;
@@ -367,6 +371,7 @@ const commands = {
   async type({ id, text }) {
     const element = await node(id);
     if (!element) return { typed: false };
+    await remember();
     try {
       await element.fill(text, { timeout: 2000 });
     } catch (error) {
@@ -437,18 +442,18 @@ const commands = {
 
   async back() {
     const before = page.url();
-    await page.goBack();
+    await page.goBack(ARRIVED);
     return { moved: page.url() !== before };
   },
 
   async forward() {
     const before = page.url();
-    await page.goForward();
+    await page.goForward(ARRIVED);
     return { moved: page.url() !== before };
   },
 
   async reload() {
-    await page.reload();
+    await page.reload(ARRIVED);
     return {};
   },
 

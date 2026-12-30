@@ -484,14 +484,22 @@ async fn all_of(file: &str) {
     // one after another: each has a browser of its own, and the times are to be compared
     for task in tasks.iter().filter(|task| task.held == is_held && only.split('|').any(|only| task.id.starts_with(only))) {
         for run in 0..runs {
-            let (after, verdict) = language
+            let ran = language
                 .during(async {
                     let after = examine(&thinker, &benchmark().join("arena"), task).await?;
                     let verdict = judge(task, &after.parts).await;
                     Ok::<_, String>((after, verdict))
                 })
-                .await
-                .unwrap_or_else(|why| panic!("{}: {why}", task.id));
+                .await;
+            // a file of which a browser makes a download, or a site that does not answer, says nothing about the agent
+            let (after, verdict) = match ran {
+                Ok(ran) => ran,
+                Err(why) => {
+                    println!("{}.{run} not run | {why}", task.id);
+                    done.entry("not run".into()).or_default().push(0.0);
+                    continue;
+                }
+            };
             let (name, said) = match &verdict {
                 Ok((judged, said)) => (format!("{} | {} of {}", judged.verdict, judged.met.0, judged.met.1), said.clone()),
                 Err(why) => (format!("not judged | {why}"), String::new()),
