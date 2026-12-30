@@ -173,9 +173,9 @@ fn role(element: &Element) -> Option<Role> {
 
 const LONGEST_LABEL: usize = 90;
 const LONGEST_VALUE: usize = 80;
-/// A note or a message is kept to here, to be answered with or to be found again word by word.
-const LONGEST_TEXT: usize = 4000;
-/// So much of a long text the model sees. What is cut off ends with "…".
+/// A text is kept to here, to be read, to be answered with or to be found again word by word. A note or a mail can be one element, whole.
+const LONGEST_TEXT: usize = 20_000;
+/// So much of a long text the model sees when it looks.
 const SHOWN: usize = 600;
 /// On a page with more than this of long texts it sees only their beginnings, or it would read for seconds.
 const MOST_SHOWN: usize = 6000;
@@ -255,7 +255,14 @@ fn is_return_key(element: &Element) -> bool {
 }
 
 fn whole(label: &str, value: &str) -> Option<(String, String)> {
-    let (label, value) = (one_line(label, LONGEST_TEXT), one_line(value, LONGEST_TEXT));
+    let kept = |text: &str| {
+        let text = one_line(text, usize::MAX);
+        match shown(&text, LONGEST_TEXT) {
+            (kept, 0) => kept,
+            (kept, missing) => kept + &more(missing),
+        }
+    };
+    let (label, value) = (kept(label), kept(value));
     (label.chars().count() > LONGEST_LABEL || value.chars().count() > LONGEST_VALUE).then_some((label, value))
 }
 
@@ -287,29 +294,58 @@ pub fn render(screen: &Screen) -> String {
     if screen.items.is_empty() {
         text += ", nothing readable";
     }
-    let long: usize = screen.items.iter().filter_map(|item| item.whole.as_ref()).map(|(label, value)| label.len().min(SHOWN) + value.len().min(SHOWN)).sum();
+    let most = most_seen(screen);
     for (index, item) in screen.items.iter().enumerate() {
-        text += &format!("\n{} {}", index + 1, line(item, screen, long <= MOST_SHOWN));
+        text += &format!("\n{} {}", index + 1, line(item, screen, most));
     }
     text
 }
 
-/// One item as the model reads it. Of a long text it sees more if there is room.
-fn line(item: &Item, screen: &Screen, has_room: bool) -> String {
-    let (label, value) = match &item.whole {
-        Some((label, value)) if has_room => (shown(label, SHOWN), shown(value, SHOWN)),
-        Some((label, value)) => (shown(label, LONGEST_LABEL), shown(value, LONGEST_VALUE)),
-        None => (item.label.clone(), item.value.clone()),
-    };
-    let name = if label.is_empty() { format!("without a name ({})", place(item, screen)) } else { format!("\"{label}\"") };
-    let value = if value.is_empty() { value } else { format!(" = {value}") };
+/// So many letters of a label and of a value are written.
+#[derive(Clone, Copy)]
+struct Most {
+    label: usize,
+    value: usize,
+}
+
+const WHOLE: Most = Most { label: usize::MAX, value: usize::MAX };
+const BEGINNING: Most = Most { label: SHOWN, value: SHOWN };
+
+/// How much of the long texts of this page whoever looks at it sees.
+fn most_seen(screen: &Screen) -> Most {
+    let long: usize = screen.items.iter().filter_map(|item| item.whole.as_ref()).map(|(label, value)| label.len().min(SHOWN) + value.len().min(SHOWN)).sum();
+    if long <= MOST_SHOWN { BEGINNING } else { Most { label: LONGEST_LABEL, value: LONGEST_VALUE } }
+}
+
+/// One item as the model reads it. A text that is cut says how much of it is missing.
+fn line(item: &Item, screen: &Screen, most: Most) -> String {
+    let (label, value) = item.whole.as_ref().map_or((&item.label, &item.value), |(label, value)| (label, value));
+    let ((label, of_label), (value, of_value)) = (shown(label, most.label), shown(value, most.value));
+    let cut = |missing: usize| if missing == 0 { String::new() } else { more(missing) };
+    let name = if label.is_empty() { format!("without a name ({})", place(item, screen)) } else { format!("\"{label}\"{}", cut(of_label)) };
+    let value = if value.is_empty() { value } else { format!(" = {value}{}", cut(of_value)) };
     let state = [(item.is_selected, ", selected"), (!item.is_enabled, ", disabled")].into_iter().filter(|(is_so, _)| *is_so).map(|(_, word)| word).collect::<String>();
     format!("{} {name}{value}{state}", item.role.name())
 }
 
-/// All that stands on a page, line by line, for whoever puts several together.
+fn said(screen: &Screen) -> impl Iterator<Item = &Item> {
+    screen.items.iter().filter(|item| !(item.label.is_empty() && item.value.is_empty()))
+}
+
+/// All that stands on a page, line by line and every text whole, for whoever reads it.
 pub fn lines(screen: &Screen) -> Vec<String> {
-    screen.items.iter().filter(|item| !(item.label.is_empty() && item.value.is_empty())).map(|item| line(item, screen, true)).collect()
+    said(screen).map(|item| line(item, screen, WHOLE)).collect()
+}
+
+/// The same with long texts cut, for whoever only has to know the page again.
+pub fn glimpsed(screen: &Screen) -> Vec<String> {
+    said(screen).map(|item| line(item, screen, BEGINNING)).collect()
+}
+
+/// The lines of which [`render`] showed only a part, whole.
+pub fn cut_lines(screen: &Screen) -> Vec<String> {
+    let most = most_seen(screen);
+    said(screen).filter(|item| line(item, screen, most) != line(item, screen, WHOLE)).map(|item| line(item, screen, WHOLE)).collect()
 }
 
 /// What stands on a page now that it was moved and did not stand on it before, line by line, and whether the two
@@ -327,11 +363,20 @@ pub fn came(before: &Screen, now: &Screen) -> (Vec<String>, bool) {
     let is_new = |moves: &[f64]| moved.is_none_or(|by| !moves.iter().any(|other| (other - by).abs() < NEAR));
     // nothing moved, or a line that moved is shared: either way nothing was skipped unseen
     let overlaps = moving.is_empty() || moved.is_some();
-    (moving.iter().filter(|(item, moves)| is_new(moves) && !(item.label.is_empty() && item.value.is_empty())).map(|(item, _)| line(item, now, true)).collect(), overlaps)
+    (moving.iter().filter(|(item, moves)| is_new(moves) && !(item.label.is_empty() && item.value.is_empty())).map(|(item, _)| line(item, now, WHOLE)).collect(), overlaps)
 }
 
-fn shown(text: &str, limit: usize) -> String {
-    if text.chars().count() <= limit { text.to_owned() } else { format!("{}…", text.chars().take(limit).collect::<String>().trim_end()) }
+/// The first `limit` letters, and how many follow them.
+fn shown(text: &str, limit: usize) -> (String, usize) {
+    match text.char_indices().nth(limit) {
+        None => (text.to_owned(), 0),
+        Some((end, _)) => (text[..end].trim_end().to_owned(), text[end..].chars().count()),
+    }
+}
+
+/// Stands behind a text that was cut.
+fn more(missing: usize) -> String {
+    format!(" [{missing} more letters]")
 }
 
 fn place(item: &Item, screen: &Screen) -> String {
@@ -619,11 +664,19 @@ pub(crate) mod tests {
         assert_eq!(one.items[0].value.chars().count(), 80);
         assert!(render(&one).ends_with(&note), "{}", render(&one));
         assert!(one.items[0].text().ends_with("en yüksek 1") && one.items[0].full_value() == note);
-        // of many long ones only the beginnings, and one can see that they go on
+        // of many long ones only the beginnings, and each says how much is missing
         let longer = note.repeat(2);
         let many = page(&[(48, 0, longer.as_str(), ""); 14]);
         let lines = render(&many);
-        assert!(lines.lines().skip(1).all(|line| line.ends_with("…\"") && line.chars().count() < 110) && lines.lines().count() == 15, "{lines}");
+        let missing = format!("\" [{} more letters]", longer.chars().count() - LONGEST_LABEL);
+        assert!(lines.lines().skip(1).all(|line| line.ends_with(&missing) && line.chars().count() < 130) && lines.lines().count() == 15, "{lines}");
+        // whoever reads gets every one whole, and knows which of them a look had cut
+        assert!(super::lines(&many).iter().all(|line| line.contains(longer.trim_end())));
+        assert_eq!((cut_lines(&many), cut_lines(&one)), (super::lines(&many), Vec::new()));
+        // what is too long even to keep says so
+        let endless = "a".repeat(LONGEST_TEXT + 100);
+        let kept = page(&[(48, 0, endless.as_str(), "")]);
+        assert!(super::lines(&kept)[0].ends_with(" [100 more letters]\""), "{}", &super::lines(&kept)[0][LONGEST_TEXT..]);
     }
 
     #[test]

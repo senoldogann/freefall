@@ -461,7 +461,7 @@ impl Need {
 
 /// What a page says, to tell it from another one, with what stands in its fields and which of its buttons can be pressed.
 fn lines(screen: &Screen) -> Vec<String> {
-    screen::lines(screen).into_iter().take(40).collect()
+    screen::glimpsed(screen).into_iter().take(40).collect()
 }
 
 /// The card as he reads it where nobody looks whether he is done.
