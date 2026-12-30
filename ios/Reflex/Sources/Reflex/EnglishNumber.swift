@@ -46,6 +46,10 @@ enum EnglishNumber {
                 at += 1
             } else if next == "and", hasAny, group.isMultiple(of: 100), small(at + 1, words) != nil {
                 at += 1
+            } else if next == "and", hasAny, word(at + 1) == "a", let part = ["half": "0.5", "quarter": "0.25"][word(at + 2)].flatMap({ Decimal(string: $0) }) {
+                group += part
+                at += 3
+                break
             } else if next == "point", hasAny {
                 var figures = ""
                 var after = at + 1

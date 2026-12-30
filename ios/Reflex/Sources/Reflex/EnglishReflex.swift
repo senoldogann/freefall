@@ -38,15 +38,15 @@ public struct EnglishReflex: Sendable {
     // MARK: the phone itself
 
     private static let facts: [(Fact, EnglishPattern)] = ([
-        (.time, "(?:(?:tell me|check|do you have|got|do you know) )?(?:the )?time|what time is it|whats the time|what is the time|(?:tell me |do you know |check )?what time it is"),
+        (.time, "(?:(?:tell me|check|do you have|got|do you know) )?(?:the )?time|what time is it|(?:tell me )?what hour (?:is it|it is)|whats the time|what is the time|(?:tell me |do you know |check )?what time it is"),
         (.date, "(?:(?:whats|what is|tell me) )?(?:todays date|the date|date)(?: today)?|what (?:day|date) is (?:it|today)(?: today)?|which day is (?:it|today)(?: today)?|what is the day today"),
         (.battery, "(?:(?:whats|what is|hows|how is|check|show me|tell me|give me) )?(?:(?:the|my) )?battery(?: (?:level|percentage|status|life))?(?: (?:at|on|like|looking))?"
             + "|(?:whats|what is|check|show me) (?:the|my) charge(?: level)?(?: at)?"
-            + "|how much (?:battery|charge|power)(?: life)?(?: (?:do i have|have i got|have i|i have|is there|is))?(?: still)?(?: (?:left|remaining|available))?(?: on (?:my|the|this) phone)?"
-            + "|what percent(?:age)? (?:am i on|is my (?:phone|battery) (?:at|on))"),
-        (.version, "(?:what|which) (?:ios|ios version|version of ios) (?:am i (?:on|running|using)|is (?:this|it|this phone|my phone|this iphone)(?: (?:on|running|using))?|do i have|have i got)"
+            + "|how much (?:battery|charge|power)(?: life)?(?: (?:do i have|have i got|have i|i have|i got|is there|is))?(?: still)?(?: (?:left|remaining|available))?(?: on (?:my|the|this) phone)?"
+            + "|(?:what|how many) percent(?:age)? (?:am i on|is my (?:phone|battery)(?: (?:at|on))?)"),
+        (.version, "(?:what|which) (?:ios|ios version|version of ios) (?:am i (?:on|running|using)|is (?:this|it|this phone|my phone|this iphone)(?: (?:on|running|using))?|do i have|have i got|i have)"
             + "|(?:whats|what is) (?:my|the) ios version|ios version"),
-        (.storage, "(?:tell me )?how much (?:(?:free )?storage|free space)(?: (?:do i have|have i got|have i|i have|is there|is))?(?: still)?(?: (?:left|free|available))?(?: on (?:my|the|this) phone)?"
+        (.storage, "(?:tell me )?how much (?:(?:free )?storage|free space)(?: (?:do i have|have i got|have i|i have|i got|is there|is))?(?: still)?(?: (?:left|free|available))?(?: on (?:my|the|this) phone)?"
             + "|how much (?:space|room) (?:do i have|have i got|have i|i have|is there|is)(?: still)? (?:left|free|available)(?: on (?:my|the|this) phone)?|how much (?:free )?space do i have"
             + "|what (?:free )?storage do i have(?: (?:left|free))?|(?:(?:whats|what is) my )?free (?:storage|space)|storage left"),
         (.loudness, "how loud is (?:the|my|this) (?:volume|phone|sound)|(?:whats|what is) (?:the|my) volume(?: (?:set to|set at|on|at|level))?"
@@ -58,8 +58,9 @@ public struct EnglishReflex: Sendable {
     private static let undo = EnglishPattern("undo(?: that| it| this)?|undo (?:the )?last(?: one| thing| action)?|take that back|take back (?:the )?last(?: one| thing)?|reverse that")
 
     private static let timers = [
-        "(?:(?:set|start|create|make|begin|run|put|put on|pop|pop on|stick|stick on|whack|whack on|chuck|chuck on|give me|get me|i need|id like|i would like|can i get|can i have) )?"
-            + "(?:(?:a|an|the|another|a new|new|me a) )?(?:# )?(?:timer|countdown)(?: on)?(?: (?:for|of))?(?: #)?(?: on)?",
+        "(?:(?:set|start|create|make|begin|run|put|put on|pop|pop on|stick|stick on|whack|whack on|chuck|chuck on|give me|get me|i need|i want|id like|i would like|can i get|can i have|gimme|set me|make me|do me|can you do me|start me) )?"
+            + "(?:(?:a|an|and|the|another|a new|new|me a) )?(?:# )?(?:timer|countdown)(?: on)?(?: (?:for|of))?(?: #)?(?: on)?",
+        "start (?:a )?timer (?:for |of )?#",
         "(?:count ?down|countdown from)(?: from| for)? #",
     ].map(EnglishPattern.init)
 
@@ -83,7 +84,7 @@ public struct EnglishReflex: Sendable {
 
     // MARK: alarms
 
-    private static let verbs = "(?:cancel|delete|remove|clear|stop|turn off|switch off|shut off|knock off|get rid of|silence|disable|kill|scrap|bin)"
+    private static let verbs = "(?:cancel|delete|remove|clear|stop|turn off|switch off|shut off|knock off|get rid of|silence|disable|close|kill|scrap|bin)"
     /// Before what is meant, or nothing at all.
     private static let which = "(?:(?:the|my|this|that|those|these) )?"
     /// A single timer is not all timers, as in Turkish: only the plural means every one.
@@ -94,10 +95,10 @@ public struct EnglishReflex: Sendable {
     private static let silenceAll = [
         "\(verbs) (?:(?:all|all of|every) \(which)alarms?|\(which)alarms)(?: (?:the lot|all) of them| the lot)?",
         "(?:turn|switch) (?:(?:all|all of) )?\(which)alarms off",
-        "(?:all )?\(which)alarms off",
+        "all \(which)alarms off",
     ].map(EnglishPattern.init)
     private static let silenceOne = [
-        "\(verbs) \(which)(?:@ )?alarm(?: @)?",
+        "\(verbs) \(which)(?:@ )?alarm(?:(?: of)? @)?",
         "(?:turn|switch) \(which)(?:@ )?alarm off",
     ].map(EnglishPattern.init)
     private static let silenceNamed = [
@@ -118,6 +119,11 @@ public struct EnglishReflex: Sendable {
         return (1...3).contains(words.count) && words.allSatisfy { !noNames.contains($0) && !isTimeWord($0) && !$0.contains(where: \.isNumber) && EnglishNumber.small(0, [$0]) == nil }
     }
 
+    private static func isSaidName(_ name: String) -> Bool {
+        let parts: Set<String> = ["morning", "afternoon", "evening", "night"]
+        return isName(name.split(separator: " ").filter { !parts.contains(String($0)) }.joined(separator: " "))
+    }
+
     private func silence(_ said: EnglishSentence, now: Date) -> Order? {
         let text = said.text, moment = said.moment
         if moment.isEmpty, Self.silenceTimers.contains(where: { $0.match(text) != nil }) { return .silence(.timers) }
@@ -135,7 +141,7 @@ public struct EnglishReflex: Sendable {
     }
 
     private static let listing = EnglishPattern(
-        "(?:what|which) alarms (?:do i have(?: set| on)?|are (?:set|on)|have i got(?: set)?)|(?:tell me )?what alarms are (?:on|set)|what are my alarms"
+        "(?:what|which) alarms (?:do i have(?: set| on)?|i have|are (?:set|on)|have i got(?: set| on)?)|(?:tell me )?what alarms are (?:on|set)|what are my alarms"
             + "|(?:show|list|read)(?: me)?(?: out)? (?:all |all of )?my alarms|do i have any alarms(?: set| on)?|(?:when|what time) is my alarm(?: set for)?"
     )
 
@@ -144,8 +150,8 @@ public struct EnglishReflex: Sendable {
     }
 
     private static let setting = [
-        "(?:@ )*(?:(?:set|create|make|add|put|pop|stick|whack|chuck|get me|i need|give me|id like|i would like|can i get|can i have) )?(?:(?:an|a|the|another|my) )?(?:(?:new|repeating|recurring) )*(?:@ )?"
-            + "alarm(?: on)?(?: @)*(?: (?:called|named|name|with the name|labelled|labeled) (?<name>[^@]+?))?(?: @)*",
+        "(?:@ )*(?:(?:set|create|make|add|put|pop|stick|whack|chuck|get me|i need|i want|give me|gimme|set me|make me|do me|id like|i would like|can i get|can i have) )?(?:(?:an|a|and|the|another|my) )?(?:(?:new|repeating|recurring) )*(?:@ )?"
+            + "alarm(?: on)?(?: @)*(?: (?:called|named|name|with name|with the name|labelled|labeled) (?<name>[^@]+?))?(?: @)*",
         "(?:@ )*(?:set|create|make|add|put|pop|stick) (?:an|a) (?<name>[^@]+?) alarm(?: on)?(?: @)+",
     ].map(EnglishPattern.init)
     private static let waking = EnglishPattern("(?:@ )*(?:wake me(?: up)?|get me up)(?: @)+")
@@ -157,7 +163,8 @@ public struct EnglishReflex: Sendable {
         if !isWaking {
             guard let found = Self.setting.lazy.compactMap({ $0.match(text) }).first else { return nil }
             if let name = found["name"], let places = found.places("name"), !["wake up", "wakeup"].contains(name) {
-                guard Self.isName(name) else { return nil }
+                let isSaid = ["called", "named", "name"].contains(where: { text.contains(" \($0) \(name)") })
+                guard isSaid ? Self.isSaidName(name) : Self.isName(name) else { return nil }
                 label = said.said(places).withCapital
             }
         }
@@ -197,6 +204,8 @@ public struct EnglishReflex: Sendable {
         guard let last = words.last, !pointing.contains(last), !open.contains(last), !["for", "to", "of", "about", "with"].contains(words[0]) else { return nil }
         let text = " \(words.joined(separator: " ")) "
         guard !tellingPairs.contains(where: { text.contains(" \($0) ") }) else { return nil }
+        // "pay the rent on the first": a day that was not read
+        guard !words.indices.dropFirst(2).contains(where: { words[$0 - 2] == "on" && words[$0 - 1] == "the" && EnglishTime.isOrdinal(words[$0]) }) else { return nil }
         guard words.allSatisfy({ !telling.contains($0) && !isTimeWord($0) && !$0.contains(where: \.isNumber) && EnglishNumber.small(0, [$0]) == nil }) else { return nil }
         return said.said(places).withCapital
     }
@@ -228,6 +237,8 @@ public struct EnglishReflex: Sendable {
         "(?:@ )*(?:create|add|make|set up) (?:a|an) (?:new )?(?:calendar )?event (?:called|named) (?<title>[^@]+?)(?: @)+",
         "(?:@ )*(?:(?:new|add a|create a|make a) )?calendar (?:entry|event) (?:@ )*(?:(?:called|named) )?(?<title>[^@]+?)(?: @)*",
         "(?:block out|block off) (?:@ )+for (?<title>[^@]+?)(?: @)*",
+        "(?:@ )*(?:add|put|write) (?:to|in|into|on) (?:(?:my|the) )?(?:calendar|diary) (?<title>[^@]+?)(?: @)+",
+        "(?:@ )*(?:create|make) (?:(?:a|an) )?(?:new )?event (?<title>[^@]+?)(?: @)+",
     ].map(EnglishPattern.init)
     /// Without the word calendar, only what is surely an appointment, or with somebody.
     private static let arranging = EnglishPattern("(?:@ )*(?:add|schedule) (?<title>[^@]+?)(?: @)+")
@@ -242,7 +253,8 @@ public struct EnglishReflex: Sendable {
         guard var places = (entered ?? Self.arranging.match(text))?.places("title") else { return nil }
         if places.count > 1, ["a", "an", "the"].contains(said.words[places.lowerBound].plain) { places = places.dropFirst() }
         let words = said.words[places].map(\.plain)
-        guard entered != nil || words.contains(where: Self.appointments.contains) || words.contains("with") && !words.contains(where: Self.sendings.contains) else { return nil }
+        let isMet = said.words.contains(where: { $0.plain == "schedule" }) && words.contains("with") && !words.contains(where: Self.sendings.contains)
+        guard entered != nil || words.contains(where: Self.appointments.contains) || isMet else { return nil }
         // another list, another calendar, or a change to what is there
         guard !words.contains(where: Self.elsewhere.contains) else { return nil }
         guard let title = Self.title(said, places), said.moment.days.isEmpty else { return nil }
@@ -262,9 +274,10 @@ public struct EnglishReflex: Sendable {
         "what does (?:my|the) \(calendars) look like(?: (?:for|on))?(?: @)?",
         // without a day he may mean all that are to come
         "(?:show|read|check|tell)(?: me)? (?:my|the) (?:appointments|meetings)(?: (?:for|on))? @",
-        "(?:do i have|have i got) (?:anything|any \(things))(?: (?:in|on) (?:my|the) \(calendars))?(?: on)? @",
+        "(?:do i have|have i got) (?:anything|something|any \(things))(?: (?:in|on) (?:my|the) \(calendars))?(?: on)? @",
         "(?:anything|any \(things))(?: (?:in|on) (?:my|the) \(calendars))?(?: for)? @",
-        "(?:what do (?:i|we) have|what have (?:i|we) got|what am i doing)(?: on)? @",
+        "(?:what do (?:i|we) have|what have (?:i|we) got|what (?:i|we) have|what am i doing)(?: on| in (?:(?:my|the) )?\(calendars))? @",
+        "whats happening (?:in|on) (?:my|the) \(calendars)(?: @)?",
         "am i (?:free|busy) @",
         "read me @ (?:appointments|meetings|\(calendars))",
     ].map(EnglishPattern.init)
@@ -281,14 +294,15 @@ public struct EnglishReflex: Sendable {
     private static let falls = "(?:rain|snow|frost|fog|sun|sunshine|showers)"
     private static let worn = "(?:umbrella|brolly|coat|jacket|raincoat|rain jacket|sunscreen|sun cream|wellies|gloves)"
     private static let weathers: [EnglishPattern] = [
-        "(?:whats|what is|hows|how is) the (?:weather|forecast|weather forecast)(?: like)?(?: going to be(?: like)?)?",
+        "(?:whats|what is|hows|how is) (?:(?:the )?weather(?: forecast)?|the forecast)(?: like)?(?: going to be(?: like)?)?",
         "(?:tell me|check|show me|get) the (?:weather|forecast|weather forecast)",
         "(?:the )?(?:weather forecast|weather|forecast)",
         "what will the weather be(?: like)?",
         "(?:will it|is it going to|is it gonna) \(skies)",
         "is it (?:raining|snowing)",
-        "(?:do i need|will i need|should i take|should i bring) (?:(?:a|an|my) )?\(worn)",
+        "(?:do i need|will i need|should i take|should i bring) (?:(?:a|an|my) )?(?:(?:big|warm) )?\(worn)",
         "(?:any chance of|will there be|is there going to be)(?: any)? \(falls)",
+        "any \(falls)",
         "how (?:hot|cold|warm) (?:is it|will it be|is it going to be)",
     ].map { EnglishPattern("(?:@ )*(?:\($0))(?: outside| out there)?(?: @)*(?: (?:in|for) (?<place>[^@]+?))?(?: @)*") } + [
         // "how's it looking" alone may be about anything: a day, a place or the outside says that it is the sky
@@ -298,7 +312,7 @@ public struct EnglishReflex: Sendable {
     ].map(EnglishPattern.init)
 
     /// Said after "in" or "for" and no place, alone or in any place of a name.
-    private static let noPlaceWords: Set<String> = ["the", "my", "a", "an", "this", "that", "our", "your", "his", "her", "their", "may", "march"]
+    private static let noPlaceWords: Set<String> = ["the", "my", "a", "an", "this", "that", "our", "your", "his", "her", "their", "may", "march", "in", "summer", "winter", "spring", "autumn"]
     private static let noPlaces: Set<String> = [
         "here", "there", "celsius", "fahrenheit", "degrees", "detail", "general", "english", "metric", "area", "city", "town", "office", "park", "garden", "mountains", "weekend", "car",
         "house", "bedroom", "kitchen", "fridge", "oven", "golf", "work", "school", "tennis", "football",
@@ -306,6 +320,7 @@ public struct EnglishReflex: Sendable {
 
     private func weather(_ said: EnglishSentence, now: Date) -> Order? {
         let moment = said.moment
+        guard said.text.hasPrefix("any \(EnglishSentence.time)") || !said.words.map(\.plain).starts(with: ["any"]) || said.words.contains(where: { $0.plain == EnglishSentence.time }) || said.text.hasPrefix("any chance") else { return nil }
         guard moment.clock == nil, moment.exact == nil, moment.days.isEmpty, let found = Self.weathers.lazy.compactMap({ $0.match(said.text) }).first else { return nil }
         var place: String?
         if let places = found.places("place") {
@@ -323,7 +338,7 @@ public struct EnglishReflex: Sendable {
 /// The closed list of kinds of place, the same as in Turkish, by the words that mean each one in Britain and America.
 enum EnglishPlaces {
     private static let all: [(word: String, aliases: [String])] = [
-        ("pharmacy", ["chemist", "drugstore", "chemists"]), ("hospital", []), ("bank", []), ("ATM", ["cash machine", "cashpoint"]), ("supermarket", ["grocery store"]),
+        ("pharmacy", ["chemist", "drugstore", "chemists"]), ("hospital", []), ("bank", []), ("ATM", ["cash machine", "cashpoint", "a t m"]), ("supermarket", ["grocery store"]),
         ("cafe", ["coffee shop", "café", "coffee"]), ("restaurant", []), ("pizza", ["pizza place", "pizzeria"]), ("bakery", []), ("parking", ["car park", "parking lot"]), ("gas station", ["petrol station", "petrol", "gas"]), ("bus stop", []),
         ("taxi stand", ["taxi rank"]), ("subway station", ["metro station", "tube station", "underground station"]), ("train station", ["railway station"]), ("bus station", []),
         ("airport", []), ("police station", []), ("fire station", []), ("mosque", []), ("school", []), ("university", []), ("library", []), ("gym", []),
@@ -332,13 +347,13 @@ enum EnglishPlaces {
     ]
     private static let words = Dictionary(uniqueKeysWithValues: all.flatMap { entry in ([entry.word.lowercased()] + entry.aliases).map { ($0, entry.word) } })
 
-    private static let lead = "(?:(?:wheres|where is|whats|what is|find me|find|im looking for|i am looking for|show me|look for|is there|are there|can you find) )?(?:(?:the|a|an|any) )?"
-    private static let around = "(?:near me|nearby|near here|around here|close by|around me)"
+    private static let lead = "(?:(?:wheres|where is|whats|what is|find me|find|im looking for|i am looking for|show me|look for|is there|are there|can you find|there is|where i can find) )?(?:(?:the|a|an|any|some) )?"
+    private static let around = "(?:near me|near to me|nearby|near here|around here|close by|around me)"
     /// It has to be said that the nearest is meant: "where is the bank" may be about one that he knows.
     private static let asked = [
         "\(lead)(?:nearest|closest) (?<kind>[a-zé ]+?)(?: \(around))?",
         "\(lead)(?<kind>[a-zé ]+?) \(around)",
-        "where can i (?:find|get) (?:(?:a|an|some|the) )?(?<kind>[a-zé ]+?)(?: \(around))?",
+        "(?:where can i|where i can) (?:find|get) (?:(?:a|an|some|the) )?(?<kind>[a-zé ]+?)(?: \(around))?",
     ].map(EnglishPattern.init)
 
     static func kind(_ text: String) -> String? {

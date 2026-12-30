@@ -915,3 +915,38 @@ E0913	none	alarm for tomorrow	-
 E0914	none	alarm named pills	-
 E0915	none	christmas is coming	-
 E0916	none	add christmas dinner to my calendar	-
+E0917	timer	set me a timer for 4 minutes	timer 240
+E0918	timer	gimme a two minute timer	timer 120
+E0919	timer	can you do me a timer 45 seconds	timer 45
+E0920	alarm	make me an alarm called night shift for 7 pm	alarm 2026-12-24 19:00 Night shift
+E0921	alarm	set a alarm for in 25 minutes	alarm 2026-12-24 13:35
+E0922	alarm	alarm every day at 10 pm with name tablets	alarm 2026-12-24 22:00 days [1, 2, 3, 4, 5, 6, 7] Tablets
+E0923	alarm	set alarm at quarter past six morning tomorrow	alarm 2026-12-25 06:15
+E0924	alarm	i need a alarm for 6 45 tonight	alarm 2026-12-24 18:45
+E0925	alarm	wake me up in like two hours	alarm 2026-12-24 15:10
+E0926	silence	delete please every alarm	silence all
+E0927	silence	close the alarm of 7 30 tomorrow	silence 07:30? 2026-12-25
+E0928	alarms	which alarms i have	alarms
+E0929	fact	how much storage i got left	fact storage
+E0930	fact	how many percent is my battery	fact battery
+E0931	fact	how loud is my volume rn	fact loudness
+E0932	fact	tell me what hour is it	fact time
+E0933	fact	which version of ios i have	fact version
+E0934	agenda	what i have in calendar tomorrow	agenda 2026-12-25
+E0935	agenda	do i have something on monday	agenda 2026-12-28
+E0936	agenda	whats happening in my calendar today	agenda 2026-12-24
+E0937	event	add to calendar meeting with the landlord monday at 3 pm	event Meeting with the landlord 2026-12-28 15:00
+E0938	event	create event pottery course on tuesday evening	event Pottery course 2026-12-29 19:00
+E0939	near	where i can find bakery	near bakery
+E0940	near	there is some pharmacy near to me	near pharmacy
+E0941	answer	what's 11 and a half times 2	That's 23.
+E0942	chance	throw one die	dice
+E0943	chance	throw a coin	coin
+E0944	loudness	put the sound on half	loud 50
+E0945	weather	will i need my warm coat on sunday	weather 2026-12-27
+E0946	weather	how is weather today	weather 2026-12-24
+E0947	none	what is weather like in summer in Spain	-
+E0948	none	how is forecast for sales	-
+E0949	none	alarms off	-
+E0950	none	add milk with honey tomorrow evening	-
+E0951	none	reminder to pay rent on the first	-

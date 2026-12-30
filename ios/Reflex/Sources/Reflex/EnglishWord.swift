@@ -31,7 +31,7 @@ struct EnglishWord {
     }
 
     /// Words that come twice only when somebody begins again, as in "set a set a timer".
-    private static let stammered: Set<String> = ["a", "an", "the", "my", "set", "timer", "alarm", "for", "to", "at", "me", "please", "can", "you", "what", "is", "turn", "on", "off", "up", "down", "remind", "add"]
+    private static let stammered: Set<String> = ["a", "an", "the", "my", "set", "timer", "alarm", "for", "to", "at", "me", "please", "can", "you", "what", "is", "turn", "on", "off", "up", "down", "remind", "add", "in", "undo"]
 
     private static func onceEach(_ words: [EnglishWord]) -> [EnglishWord] {
         var kept: [EnglishWord] = []
@@ -39,7 +39,7 @@ struct EnglishWord {
             kept.append(word)
             for length in [1, 2] where kept.count >= 2 * length {
                 // "set a set an alarm"
-                let said = { (words: [EnglishWord].SubSequence) in words.suffix(length).map { $0.plain == "an" ? "a" : $0.plain } }
+                let said = { (words: [EnglishWord].SubSequence) in words.suffix(length).map { $0.plain == "an" && length > 1 ? "a" : $0.plain } }
                 let last = said(kept[...])
                 if last == said(kept.dropLast(length)), last.allSatisfy(stammered.contains) { kept.removeSubrange((kept.count - 2 * length)..<(kept.count - length)) }
             }
@@ -49,12 +49,12 @@ struct EnglishWord {
 
     /// Say nothing about what is wanted, before the request and after it.
     private static let before = phrases([
-        "hey", "hi", "hello", "yo", "ok", "okay", "so", "and", "um", "uh", "er", "erm", "hmm", "oh", "right", "alright", "yeah", "actually", "freefall", "please", "kindly",
+        "hey", "hi", "hello", "yo", "ok", "okay", "so", "and", "um", "uh", "ugh", "er", "erm", "hmm", "oh", "right", "alright", "yeah", "actually", "freefall", "please", "kindly",
         "can you", "could you", "would you", "will you", "id like you to", "i would like you to", "i want you to", "i need you to", "ive lost track", "i have lost track",
     ])
     private static let after = phrases(["please", "thanks", "thank you", "cheers", "mate", "for me", "freefall", "would you", "will you", "ive lost track", "i have lost track"])
     /// Say nothing either where nothing is free: "call mum right now" is another reminder than "call mum".
-    private static let tails = phrases(["again", "at now", "now", "right now", "at the moment", "here", "on here", "on this iphone", "on my iphone", "on this phone", "on my phone", "on the phone"])
+    private static let tails = phrases(["again", "at now", "now", "right now", "rn", "at the moment", "here", "on here", "on this iphone", "on my iphone", "on this phone", "on my phone", "on the phone"])
 
     private static func phrases(_ all: [String]) -> [[String]] { all.map { $0.split(separator: " ").map(String.init) }.sorted { $0.count > $1.count } }
 
@@ -76,7 +76,9 @@ struct EnglishWord {
 
     /// For what has no title in it.
     static func withoutTails(_ all: [EnglishWord]) -> [EnglishWord] {
-        var left = all
+        // "delete please all the alarms", "in like an hour"
+        var left: [EnglishWord] = []
+        for word in all where word.plain != "please" && !(word.plain == "like" && left.last?.plain == "in") { left.append(word) }
         while let found = tails.first(where: { tail in
             // "around here" says where, and "from now" when
             left.count > tail.count && left.suffix(tail.count).map(\.plain) == tail

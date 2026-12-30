@@ -19,6 +19,10 @@ import Testing
     "show me my appointments", "show my meetings",
     // "again" points at something that was said before, and 5 is when the meeting is
     "remind me to do that again", "remind me to tell tom the meeting is at 5", "remind me to call mum first thing", "remind me to call mum this arvo",
+    // a season is no place, and neither is what has another "in" in it
+    "what is weather like in summer in Spain", "whats the weather like in winter",
+    // said of nothing in particular, or a day that was not read
+    "alarms off", "how is forecast for sales", "reminder to pay rent on the first", "add milk with honey tomorrow evening",
     // the calendar is no place for an alarm
     "add an alarm to my calendar at 3",
 ])
@@ -32,6 +36,7 @@ func looksUnderstoodButIsNot(sentence: String) {
     ("What’s the time?", "fact time"), ("set a twenty-five minute timer", "timer 1500"), ("wake me at a quarter past seven", "alarm 2026-12-25 07:15"),
     ("set an alarm for 12 tonight", "alarm 2026-12-25 00:00"), ("remind me to buy milk", "remind Buy milk"), ("remind me to call Mum's dentist tomorrow", "remind Call Mum's dentist 2026-12-25 09:00"),
     ("remind me to turn the heating on at 5", "remind Turn the heating on 2026-12-24 17:00"),
+    ("whats the weather tomorrow in in Glasgow", "weather 2026-12-25 Glasgow"), ("where can i find an a t m", "near ATM"), ("wake me tonight at 6", "alarm 2026-12-24 18:00"),
     ("what is $100 in euros", "100 USD EUR"), ("what's 1,250 times 4", "That's 5,000."), ("whats the weather in Stoke-on-Trent", "weather 2026-12-24 Stoke On Trent"),
 ])
 func spellings(sentence: String, expected: String) {

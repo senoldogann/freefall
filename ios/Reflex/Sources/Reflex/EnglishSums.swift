@@ -184,8 +184,8 @@ extension Exchange {
 }
 
 extension Chance {
-    private static let tossed = EnglishPattern("(?:flip|toss) a coin|heads or tails")
-    private static let rolled = EnglishPattern("roll (?:a die|a dice|the die|the dice|dice)")
+    private static let tossed = EnglishPattern("(?:flip|toss|throw) a coin|heads or tails")
+    private static let rolled = EnglishPattern("(?:roll|throw) (?:a die|a dice|one die|one dice|the die|the dice|dice)")
     private static let openings = [["pick"], ["choose"], ["give", "me"], []]
 
     /// "flip a coin", "roll a die", "pick a number between 1 and 10"
@@ -221,7 +221,7 @@ extension Loudness {
     private static let lower = EnglishPattern("(?:(?:turn|bring|put|knock) down \(thing)|(?:turn|bring|put|knock) \(thing) down|(?:volume|sound) down|make (?:it|\(thing))(?: a bit| a little)? quieter|(?:lower|decrease|reduce) \(thing))\(little)")
     private static let mute = EnglishPattern("mute \(thing)|kill \(thing)|turn off \(thing)|turn \(thing) off")
     private static let full = EnglishPattern("(?:full|max|maximum) volume|(?:(?:set|turn|put|crank) )?\(thing)(?: all the way up| to (?:max|maximum|full))")
-    private static let half = EnglishPattern("(?:(?:set|turn|put) )?\(thing) (?:to|at) half")
+    private static let half = EnglishPattern("(?:(?:set|turn|put) )?\(thing) (?:to|at|on) half")
     private static let levels = [
         "(?:(?:set|turn|put) )?\(thing)(?: up| down)? (?:to|at|on) (?<level>[a-z0-9 ]+?)(?: percent)?",
         "(?:(?:set|put) )?\(thing) (?<level>[a-z0-9 ]+?) percent",

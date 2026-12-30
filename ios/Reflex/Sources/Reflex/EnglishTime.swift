@@ -37,6 +37,9 @@ struct EnglishTime {
         return found
     }()
 
+    /// "first", "twenty first" by its first word, "3rd"
+    static func isOrdinal(_ word: String) -> Bool { ordinals[word] != nil || word == "twenty" || word == "thirty" }
+
     private struct Piece {
         var day: Date?
         var part: Moment.Part?
@@ -91,6 +94,8 @@ struct EnglishTime {
         if moment.exact != nil, moment != Moment(exact: moment.exact) { return nil }
         if moment.day != nil, !moment.days.isEmpty { return nil }
         if isMidnight, moment.day != nil { return nil }
+        // "tonight at 6" is in the evening, while "6 at night" may be either end of it
+        if moment.part == .night, plain.contains("tonight"), let clock = moment.clock, !clock.isCertain, (5...6).contains(clock.hour) { moment.part = .evening }
         guard fits(moment) else { return nil }
         return EnglishSentence(moment: moment, words: left, forTimes: forTimes)
     }
@@ -194,6 +199,8 @@ struct EnglishTime {
     /// "in ten minutes", "in half an hour", "two hours from now"
     private func relative(_ start: Int, _ words: [String]) -> Piece? {
         var at = start
+        // "for in 20 minutes" was begun twice
+        if word(at, words) == "for", word(at + 1, words) == "in" { at += 1 }
         let isIn = word(at, words) == "in"
         if isIn || word(at, words) == "for" { at += 1 }
         guard let found = Self.single(at, words, Self.longUnits) else { return nil }
@@ -343,6 +350,9 @@ struct EnglishTime {
 
     private func part(_ at: Int, _ words: [String]) -> Piece? {
         if word(at, words) == "in", word(at + 1, words) == "the", let part = Self.parts[word(at + 2, words)] { return Piece(part: part, length: 3) }
+        if word(at, words) == "in", let part = Self.parts[word(at + 1, words)] { return Piece(part: part, length: 2) }
+        // "half past five morning tomorrow"
+        if let part = Self.parts[word(at, words)], ["today", "tomorrow"].contains(word(at + 1, words)) { return Piece(part: part, length: 1) }
         if word(at, words) == "at", word(at + 1, words) == "night" { return Piece(part: .night, length: 2) }
         return nil
     }
