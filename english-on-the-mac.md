@@ -1,6 +1,6 @@
 # Task: in English, too, what was done once is done again without a model
 
-Branch: `freebuff/english-habits` (or `claude/english-habits`, whoever takes it)
+Branch: `claude/english-habits`
 
 ## Why
 
@@ -32,3 +32,7 @@ The rule is the old one: a wrong thing done is worse than a thought too many. Wh
 - English: a table of sentences in `mac/tests/abilities.rs` in the way of the Turkish one, those that are to be known and those that only sound like it ("open the door", "how do I close all apps", "don't turn on airplane mode", "remind me to turn off the light", "open the second one", "close it"). At least 80 and 60.
 - For learning: patterns learned from one sentence and asked with ten others, right ones and traps; nothing is learned from a request that failed, as in Turkish. The real model is not asked in your tests; the lead runs `tests/teacher.rs` with it.
 - `cd mac && cargo clippy --all-targets -- -D warnings && cargo test`, the same with `--features direct`, `cd engine && cargo test`. On Linux one test of `remote.rs` (`a_line_that_was_reset_does_not_keep_the_other_one_knocking`) is known to fail; nothing else may.
+
+## Where things stand (2026-12-30, 20:40)
+
+Nobody has written any of this yet: whoever had it before lost the work. `main` has moved a lot today; begin from its newest commit. Push after each of the two commits, so that nothing is lost if your machine ends, and open the draft pull request after the first.
