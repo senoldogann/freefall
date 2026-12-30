@@ -202,8 +202,10 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// Goes on page by page and returns all that stands there and was not seen yet, without anybody thinking in between.
     pub(super) async fn read_on(&mut self, direction: Direction, pages: usize) -> Result<String, Stop> {
         let is_seen = !self.is_unseen;
+        let start = tokio::time::Instant::now();
         let is_hurried = self.read_what_came().await?;
         self.rest().await?;
+        tracing::info!(rest_ms = start.elapsed().as_millis() as u64, "read from here");
         // of a page that was seen, only what was cut is still to be given, and not again what the last reading gave whole
         let here = if is_seen { screen::cut_lines(&self.now).into_iter().filter(|line| !self.read_last.contains(line)).collect() } else { screen::lines(&self.now) };
         self.turn_page();

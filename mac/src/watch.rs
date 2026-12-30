@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
+use tracing::info;
 
 use crate::ax::{self, Act, AxError, ObjectRef, Translator};
 use crate::core::action::Direction;
@@ -229,8 +230,10 @@ struct Pushed {
     by_finger: bool,
 }
 
-/// The next page once it holds still, `None` if there is none.
+/// The next page once it holds still, `None` if there is none. Reading is nearly half of a long request (27 of 66 s, 2026-12-31), so the log tells where the time of each push goes.
 async fn push<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction: Direction) -> Result<Option<Pushed>, PhoneError> {
+    let begun = Instant::now();
+    let ms = || begun.elapsed().as_millis() as u64;
     let unlike = Until::of(Wait::ForChange(PUSHED), now);
     let act = if direction == Direction::Down { Act::PageDown } else { Act::PageUp };
     let changed = |screen: &Screen| !screen::reads_the_same(screen, now);
@@ -246,10 +249,13 @@ async fn push<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction: Di
         let (start, end) = finger(now, direction);
         phone.slide(start, end).await?;
         if !changed(&look_until(phone, owner, now, &unlike).await?.screen) {
+            info!(lines = now.items.len(), pushed, end_ms = ms(), "nothing more in that direction");
             return Ok(None);
         }
     }
+    let moved_ms = ms();
     let screen = look_until(phone, owner, now, &Until::of(Wait::ForRest(COMES_TO_REST), now)).await?.screen;
+    info!(lines = screen.items.len(), by_finger, moved_ms, rest_ms = ms() - moved_ms, "pushed on");
     Ok(Some(Pushed { screen, by_finger }))
 }
 
