@@ -7,6 +7,7 @@ use jiff::{Timestamp, ToSpan, Zoned};
 use serde::Deserialize;
 
 use super::schedule::month;
+use crate::language::{Both, both};
 
 /// How the Mac is signed in, as `claude auth status` tells it (Claude Code 2.1.358).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
@@ -54,7 +55,7 @@ impl Allowance {
     /// What he hears when his plan is used up, with the time it comes back.
     pub fn used_up_sentence(&self, now: &Zoned) -> Option<String> {
         (self.is_used_up() && self.resets_at > now.timestamp().as_second())
-            .then(|| format!("Claude hakkın doldu. Yenilenme: {}.", moment(self.resets_at, now)))
+            .then(|| say!("Claude hakkın doldu. Yenilenme: {}.", "You've used up your Claude plan. It renews {}.", moment(self.resets_at, now)))
     }
 }
 
@@ -63,37 +64,41 @@ const DAYS_AHEAD: i64 = 7;
 /// From here on he is told what to do as well.
 const DAYS_TO_ACT: i64 = 3;
 const NEARLY_USED_UP: f64 = 0.9;
-const RENEW: &str = "Mac'te Terminal'i açıp claude auth login yaz.";
+const RENEW: Both = both("Mac'te Terminal'i açıp claude auth login yaz.", "Open Terminal on your Mac and type claude auth login.");
 
 /// What to show him now, the most urgent first.
 pub fn notices(sign_in: &SignIn, allowance: &Allowance, now: &Zoned) -> Vec<String> {
     let mut notices = Vec::new();
     if !sign_in.logged_in {
-        notices.push(format!("Mac'indeki Claude oturumu kapalı. {RENEW}"));
+        notices.push(say!("Mac'indeki Claude oturumu kapalı. {RENEW}", "Your Mac is signed out of Claude. {RENEW}"));
     } else if let Some(end) = sign_in.login_expires_at.filter(|end| *end <= now.timestamp() + (24 * DAYS_AHEAD).hours()) {
         // it stands on the first page every day, so it is short until there is something to be done
         let is_soon = end <= now.timestamp() + (24 * DAYS_TO_ACT).hours();
-        notices.push(if is_soon { format!("Mac'indeki Claude oturumunun son günü {}. Yenilemek için {RENEW}", day(end, now)) } else { format!("Claude oturumunun son günü: {}", day(end, now)) });
+        notices.push(if is_soon {
+            say!("Mac'indeki Claude oturumunun son günü {}. Yenilemek için {RENEW}", "Your Mac's Claude sign-in ends on {}. {RENEW}", day(end, now))
+        } else {
+            say!("Claude oturumunun son günü: {}", "Your Claude sign-in ends on {}", day(end, now))
+        });
     }
     if let Some(sentence) = allowance.used_up_sentence(now) {
         notices.push(sentence);
     } else if let Some(window) = allowance.unified_windows.values().filter(|window| window.utilization >= NEARLY_USED_UP && window.resets_at > now.timestamp().as_second()).max_by(|one, other| one.utilization.total_cmp(&other.utilization)) {
-        notices.push(format!("Claude hakkının %{:.0} kadarı doldu. Yenilenme: {}.", window.utilization * 100.0, moment(window.resets_at, now)));
+        notices.push(say!("Claude hakkının %{:.0} kadarı doldu. Yenilenme: {}.", "You've used {:.0}% of your Claude plan. It renews {}.", window.utilization * 100.0, moment(window.resets_at, now)));
     }
     notices
 }
 
 fn day(time: Timestamp, now: &Zoned) -> String {
     let time = time.to_zoned(now.time_zone().clone());
-    format!("{} {}", time.day(), month(time.month()))
+    say!("{} {}", "{1} {0}", time.day(), month(time.month()))
 }
 
-/// "14.30", or "3 Ocak 14.30" if that is not today.
+/// "14.30", or "3 Ocak 14.30" if that is not today. In English "at 14:30" and "on January 3 at 14:30".
 fn moment(seconds: i64, now: &Zoned) -> String {
-    let Ok(time) = Timestamp::from_second(seconds) else { return "bilinmiyor".into() };
+    let Ok(time) = Timestamp::from_second(seconds) else { return say!("bilinmiyor", "at an unknown time") };
     let clock = time.to_zoned(now.time_zone().clone());
-    let hour = clock.strftime("%H.%M").to_string();
-    if clock.date() == now.date() { hour } else { format!("{} {hour}", day(time, now)) }
+    let hour = say!("{}", "at {}", clock.strftime(both("%H.%M", "%H:%M").now()));
+    if clock.date() == now.date() { hour } else { say!("{} {hour}", "on {} {hour}", day(time, now)) }
 }
 
 #[cfg(test)]

@@ -42,9 +42,11 @@ struct WireSettings: Encodable {
     let opensWhenAsked: Bool
     /// The Mac is to stay out of the phone (`Alone`).
     let worksAlone: Bool
+    /// In which the Mac speaks to him, too.
+    let language = Language.now.rawValue
 
     private enum CodingKeys: String, CodingKey {
-        case mode, until
+        case mode, until, language
         case opensWhenAsked = "opens_when_asked"
         case worksAlone = "works_alone"
     }

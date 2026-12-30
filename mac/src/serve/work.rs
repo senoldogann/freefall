@@ -30,6 +30,7 @@ use crate::core::reason;
 use crate::core::screen::Screen;
 use crate::core::words::fold;
 use crate::jobs::{self, Book, Trail};
+use crate::language::{Both, both};
 use crate::phone::{Phone, PhoneError, Unlocking};
 use crate::ports::Device;
 use crate::store;
@@ -100,23 +101,23 @@ pub(super) struct Unproven {
 const STILL_TRUE: Duration = Duration::from_secs(60);
 
 impl Service {
-    pub(super) async fn open_up(&mut self, reach: &mut Reach<'_>) -> Result<Result<(), &'static str>, PhoneError> {
+    pub(super) async fn open_up(&mut self, reach: &mut Reach<'_>) -> Result<Result<(), Both>, PhoneError> {
         let Reach::Here(phone) = reach else { return Ok(Ok(())) };
         if !phone.is_locked().await? {
             return Ok(Ok(()));
         }
-        let Some(passcode) = store::passcode(&self.udid) else { return Ok(Err("Telefon kilitliydi ve şifresini bilmiyorum.")) };
+        let Some(passcode) = store::passcode(&self.udid) else { return Ok(Err(both("Telefon kilitliydi ve şifresini bilmiyorum.", "The phone was locked, and I don't know its passcode."))) };
         if self.is_passcode_wrong {
-            return Ok(Err("Telefon kilitliydi, bildiğim şifre yanlış."));
+            return Ok(Err(both("Telefon kilitliydi, bildiğim şifre yanlış.", "The phone was locked, and the passcode I know is wrong.")));
         }
         let result = phone.unlock(&passcode).await?;
         info!(?result, "unlocking");
         match result {
             Unlocking::Open => Ok(Ok(())),
-            Unlocking::NoKeypad => Ok(Err("Telefon kilitliydi ve şifre ekranını açamadım.")),
+            Unlocking::NoKeypad => Ok(Err(both("Telefon kilitliydi ve şifre ekranını açamadım.", "The phone was locked, and I couldn't get to the passcode page."))),
             Unlocking::Refused => {
                 self.is_passcode_wrong = true;
-                Ok(Err("Telefon şifreyi kabul etmedi. Yanlış olabilir, bir daha denemeyeceğim."))
+                Ok(Err(both("Telefon şifreyi kabul etmedi. Yanlış olabilir, bir daha denemeyeceğim.", "The phone refused the passcode. It may be wrong, so I won't try it again.")))
             }
         }
     }
@@ -154,7 +155,7 @@ impl Service {
         // what was read before that is the lock screen
         let page = if reach.is_locked().await? { None } else { page };
         if let Err(why) = self.open_up(reach).await? {
-            return Ok(Ok(Report { outcome: Outcome::Failed(why.to_owned()), way: Vec::new(), page: String::new(), thoughts: 0, is_out_of_date: false, gap: None, steps: Vec::new(), apps: None, sources: Vec::new() }));
+            return Ok(Ok(Report { outcome: Outcome::Failed(why.into()), way: Vec::new(), page: String::new(), thoughts: 0, is_out_of_date: false, gap: None, steps: Vec::new(), apps: None, sources: Vec::new() }));
         }
         let result = match reach {
             Reach::Here(phone) => self.have_it_done(wish, guess, page, way, *phone, None, catalog, app).await,
@@ -244,7 +245,7 @@ impl Service {
             }
             Event::Look { place } => {
                 info!("iOS waits for the owner's face");
-                let _ = steps.send(ToApp::Look { text: format!("Telefona bakar mısın? {place} için yüzün gerekiyor.") });
+                let _ = steps.send(ToApp::Look { text: say!("Telefona bakar mısın? {place} için yüzün gerekiyor.", "Could you look at the phone? {place} needs your face.") });
             }
             Event::Step { line, ms, problem, .. } if is_traced => info!(line, ms = ms.round(), problem, "step"),
             Event::Thought { ms } => info!(ms = ms.round(), "thought"),
@@ -259,7 +260,7 @@ impl Service {
         };
         let tell = |app: &Companion, message: ToApp| if wish.is_watched { app.send_about(wish.id, message) } else { app.send(message) };
         if wish.is_watched && wish.share.is_none() {
-            self.last = Some(Begun { id: wish.id.to_owned(), result: ToApp::Failed { text: BROKE_OFF.to_owned() } });
+            self.last = Some(Begun { id: wish.id.to_owned(), result: ToApp::Failed { text: BROKE_OFF.into() } });
         }
         let (begin, mut ahead) = match guess {
             Some(guess) => (Start::Asked(guess.screen), guess.search),

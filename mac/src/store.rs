@@ -185,7 +185,9 @@ pub struct Choices(Shelf<Settings>);
 
 impl Choices {
     pub fn load() -> Result<Self, StoreError> {
-        Shelf::load("settings.json").map(Self)
+        let choices = Self(Shelf::load("settings.json")?);
+        choices.now().language.becomes_usual();
+        Ok(choices)
     }
 
     pub fn now(&self) -> Settings {
@@ -197,6 +199,7 @@ impl Choices {
     }
 
     pub fn change(&mut self, settings: Settings) -> Result<(), StoreError> {
+        settings.language.becomes_usual();
         if settings == self.0.content { Ok(()) } else { self.0.replace(settings) }
     }
 }

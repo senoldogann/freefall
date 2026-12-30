@@ -31,6 +31,15 @@ struct EnglishTests {
         #expect(asks("tr") == Bundle.main.infoDictionary?["NSMicrophoneUsageDescription"] as? String)
     }
 
+    @Test("the Mac is told in which language it speaks to him")
+    func settings() throws {
+        let told = { () throws -> String? in
+            let settings = try JSONSerialization.jsonObject(with: JSONEncoder().encode(WireSettings(.usual, worksAlone: false)))
+            return (settings as? [String: Any])?["language"] as? String
+        }
+        #expect(try told() == "tr" && inEnglish(told) == "en")
+    }
+
     @Test("days and times are said as the phone writes them")
     func days() throws {
         let days = Days(calendar: calendar)
