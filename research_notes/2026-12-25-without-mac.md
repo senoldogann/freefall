@@ -20,7 +20,7 @@ Build it in this order. Keep the Mac route; the phone's own route is an addition
 - idevice feature remote_pairing. Enrol once over the lockdown trust: RemotePairingLockdownService::connect(door), into_client, connect(&mut RpPairingFile::generate(<unique name>), "000000"). Keep the record in the Keychain.
 - Take the port from _remotepairing._tcp. Keep the control client alive as long as the tunnel.
 - Replace way::settings with LockdownClient::connect_rsd for the lock state.
-- Checked example: /private/tmp/claude-501/-Users-dogan-Desktop-Freefall/e522ca43-8eee-4b06-b705-e01352dee215/scratchpad/selfop/probe/src/lib.rs (type-checked on macOS only; the folder is temporary).
+- Checked example: scratch/selfop/probe/src/lib.rs (type-checked on macOS only; the folder is temporary).
 
 2. Split the crate. The core (phone, ax, agent, core/*, clipboard) must not depend on usbmuxd, astro-dnssd, security-framework or processes. Make Brain and Hands traits that Swift can implement. Build it for aarch64-apple-ios with idevice default-features = false and "ring".
 
@@ -54,7 +54,7 @@ Leave planned work on a locked phone with the Mac. Repeat the route test after e
   Source: https://github.com/medsel06/phoness/blob/3f2d24f/wiki/lessons/ios27-lockdownd-vpn.md ; https://github.com/HyunSeob/iphone-cli/pull/13
 - **The replacement is RemotePairing, and our pinned idevice revision 49e9584 already contains it. Everything inside the tunnel stays as it is, except that the lock state must come from LockdownClient::connect_rsd (com.apple.mobile.lockdown.remote.trusted) instead of way::settings.** (verified, code, 2026-12-25, the plan rests on it)
   Order: TCP to the RemotePairing port, attempt_pair_verify, validate_pairing(record), create_tcp_listener, second TCP connection to that port, connect_tls_psk_tunnel_native, Adapter with MSS min(mtu, 8192) - 60, RsdHandshake. I wrote this in the scratch folder and it type-checks against 49e9584 with default-features = false and 'ring' (0 errors, on macOS; not run, not built for iOS). A working MIT version is iphone-cli src/device/remote.rs.
-  Source: /private/tmp/claude-501/-Users-dogan-Desktop-Freefall/e522ca43-8eee-4b06-b705-e01352dee215/scratchpad/selfop/probe/src/lib.rs ; https://github.com/HyunSeob/iphone-cli/blob/main/src/device/remote.rs
+  Source: scratch/selfop/probe/src/lib.rs ; https://github.com/HyunSeob/iphone-cli/blob/main/src/device/remote.rs
 - **The RemotePairing port is not always 49152. The phone names it only in its own Bonjour record, and only the record on lo0 is certain to be this phone's.** (verified, measurement, 2026-10-22 to 2026-12-21)
   Seen: 54833, 61560, 50022, 55744, 58104. Another listener can hold 49152, accept and stay silent. Mobile Dive reads _remotepairing._tcp on interface lo0 in 27 ms, then tries the port remembered since boot, then 49152; a scan of all 16,382 high ports takes 4.1 to 5.1 s.
   Source: https://github.com/PallavAg/mobile-dive/blob/8d90409/iOS/App/FlightPort.swift ; https://github.com/Leviidev/Henge/issues/67 ; https://github.com/playportdev/playport/issues/55
@@ -179,6 +179,6 @@ Leave planned work on a locked phone with the Mac. Repeat the route test after e
 - Why do some phones on iOS 27.3 fail, two iPhone 17 Pro Max among them, while another iPhone 17 Pro Max works? The owner is on 27.2, so test there first and again right after an update.
 - Does making the RemotePairing record from the Mac show a prompt? Two projects saw none, one reports a trust prompt.
 - Can the Shortcut behind Back Tap switch mobile data without a confirmation, and what happens if it is interrupted? Nobody has published this for Back Tap.
-- How fast is Private Cloud Compute, how good is it in Turkish, and may a developer in Finland use it? Apple publishes no numbers, and its EU note covers Apple Intelligence features in general.
+- How fast is Private Cloud Compute, how good is it in Turkish, and may a developer in the EU use it? Apple publishes no numbers, and its EU note covers Apple Intelligence features in general.
 - Will Apple close the packet reflector too? The pairing daemon already refuses local connections, and lockdown got its VPN check in 26.4. I found no Apple statement about it.
 - Reddit could not be searched from here, so reports there are missing. The findings rest on GitHub, Apple's and Anthropic's pages, and binary diffs.
