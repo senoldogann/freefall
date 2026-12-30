@@ -6,7 +6,8 @@
   "pages": [
    {
     "text": [
-     "The timetable below is that of a ferry. Use it for the first two questions."
+     "A small ferry crosses the river three times a day. The timetable below is for a working day.",
+     "Use the timetable for the first two questions. A crossing takes longer when the tide is against the boat."
     ],
     "table": {
      "head": [
@@ -154,18 +155,47 @@
      {
       "n": 8,
       "kind": "one",
-      "text": "If today is a Friday, which day is it in ten days?",
+      "text": "On which day in the chart did the most boats come in?",
       "options": [
-       "Sunday",
        "Monday",
-       "Tuesday"
+       "Tuesday",
+       "Friday"
       ],
       "points": 2,
       "hashes": [
-       "93658ae8d5d6a544596d030e6dc3b33dffeb5af13dee5b757ff722dee186c6f2"
+       "2b29039138c3e2b94a38f1ae4ab7a2cd2cd7a47775ab1dd579cca63360826479"
       ]
      }
-    ]
+    ],
+    "table": {
+     "as": "bars",
+     "head": [
+      "Day",
+      "Boats"
+     ],
+     "rows": [
+      [
+       "Monday",
+       12
+      ],
+      [
+       "Tuesday",
+       18
+      ],
+      [
+       "Wednesday",
+       9
+      ],
+      [
+       "Thursday",
+       15
+      ],
+      [
+       "Friday",
+       24
+      ]
+     ]
+    }
    }
   ],
   "salt": "arena:general-1"

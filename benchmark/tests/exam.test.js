@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { describe, ticks } from '../arena/exam/chart.js';
 import { answered, grade, passed, plain, questionsOf, secondsLeft } from '../arena/exam/rules.js';
 
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
@@ -52,6 +53,13 @@ test('open questions', () => {
   const [, , , many, , match] = questionsOf(exam);
   assert.ok(!answered(many, []));
   assert.ok(!answered(match, { Cow: 'Calf' }));
+});
+
+test('a chart has round steps and says only what kind it is', () => {
+  assert.deepEqual(ticks([12, 18, 24]), [0, 5, 10, 15, 20, 25]);
+  assert.deepEqual(ticks([-3, 7]), [-4, -2, 0, 2, 4, 6, 8]);
+  assert.deepEqual(ticks([0.2, 0.9]), [0, 0.2, 0.4, 0.6, 0.8, 1]);
+  assert.equal(describe({ as: 'bars', head: ['Day', 'Boats'] }), 'Bar chart. Across: Day. Up: Boats.');
 });
 
 test('passing and the clock', () => {

@@ -55,6 +55,19 @@ def answers(question):
     return [right]
 
 
+def check_material(exam, page):
+    text = page.get("text", [])
+    if len(text) > 1 and any(re.match(r"\s*\(?[0-9]+[.)]\s", paragraph) for paragraph in text):
+        sys.exit(f"{exam}: the exam hall numbers the paragraphs, leave the numbers out")
+    table = page.get("table", {})
+    if "as" in table:
+        if table["as"] not in ("bars", "lines"):
+            sys.exit(f'{exam}: a table is shown "as" bars or lines')
+        rows = table["rows"]
+        if not rows or not all(len(row) == len(table["head"]) >= 2 and all(isinstance(v, (int, float)) for v in row[1:]) for row in rows):
+            sys.exit(f"{exam}: a chart has in each row a name and then numbers, one for each head")
+
+
 def hashed(exam):
     salt = f"arena:{exam['id']}"
     numbers = [q["n"] for page in exam["pages"] for q in page["questions"]]
@@ -72,6 +85,8 @@ def hashed(exam):
         ]
         return {**{key: value for key, value in q.items() if key != "right"}, "hashes": hashes}
 
+    for page in exam["pages"]:
+        check_material(exam["id"], page)
     pages = [{**page, "questions": [question(q) for q in page["questions"]]} for page in exam["pages"]]
     return {**exam, "salt": salt, "pages": pages}
 

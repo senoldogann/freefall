@@ -1,6 +1,7 @@
 // The pages of one exam. The exam hall and the course both use it; `where` says which part of the store and which address are theirs.
 import * as store from '../core/store.js';
 import { field, go, h, select, sign } from '../core/ui.js';
+import { draw } from './chart.js';
 import { answered, grade, questionsOf, secondsLeft } from './rules.js';
 
 const points = (n) => (n === 1 ? '1 point' : `${n} points`);
@@ -105,9 +106,11 @@ function questionBlock(where, question, redraw) {
     }, sign('flag')));
 }
 
+// Several paragraphs are numbered, so that a question can name one.
 const material = ({ text, table, picture }) => [
-  text?.map((paragraph) => h('p', null, paragraph)),
-  table && h('div', { class: 'wide' }, h('table', null,
+  text?.length > 1 ? h('ol', { class: 'passage' }, text.map((paragraph) => h('li', null, paragraph))) : text?.map((paragraph) => h('p', null, paragraph)),
+  table?.as && draw(table),
+  table && !table.as && h('div', { class: 'wide' }, h('table', null,
     h('thead', null, h('tr', null, table.head.map((cell) => h('th', { scope: 'col' }, cell)))),
     h('tbody', null, table.rows.map((row) => h('tr', null, row.map((cell) => h('td', null, cell))))))),
   picture && h('img', { src: `../${picture.src}`, alt: picture.alt }),
