@@ -46,8 +46,10 @@ owner's stand over all of it: the computer goes (2026-12-28), and no overenginee
    Mac. Done when somebody has set it up with a free account.
 9. **English as fast as Turkish.** The phone understands plain English by itself, as `ios/Reflex` does it in Turkish, and what was done once is done again without a model. Proof: 180 sentences
    of others, none taken for something else, and "what time is it" answered as fast as "saat kaç".
-10. **Measured so that others believe it.** 50 tasks, the same ones for Freefall, for Siri and for one other agent, with how many were right, how long and at what cost. `SECURITY.md` and an open
-    invitation to examine it from outside. Then the steps of a request as a timeline that can be shown to others; its design as pictures first.
+10. **Hard tasks, measured so that others believe it.** What counts for the owner is what others cannot do: purchases, long planned work, a whole test exam from the first page to the last, a long book
+    read and summed up. 40 such tasks and 10 everyday ones, the same for Freefall, for Siri and for one other agent: how many were right, how long, at what cost. On pages of our own (`benchmark/arena`), where a
+    purchase costs nothing and the page says afterwards what was done. What Freefall fails at there is what is built next. `SECURITY.md` invites whoever wants to examine it. Then the steps of a request as a timeline that
+    can be shown to others; its design as pictures first.
 11. **Together with Siri.** "Siri, tell Freefall …", and the actions that an app offers (App Intents) before its screen, as far as iOS lets another app ask for them.
 12. **For whoever cannot see or move well,** and "when I come home …" beside "every morning at eight …".
 13. **Open to other agents.** An MCP server on the Mac, so that Claude Code, Cursor or Dot can hand something to the phone, under the same questions to the owner; a format in which others write
