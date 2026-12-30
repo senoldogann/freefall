@@ -63,8 +63,8 @@ owner's stand over all of it: the computer goes (2026-12-28), and no overenginee
 11. **Together with Siri.** Built (#280): "Siri, tell Freefall …". No public way was found for an app to run the actions of another one (`research_notes/2026-12-30-siri.md`). Open: said to a phone.
 12. **For whoever cannot see or move well.** Built: VoiceOver hears what is not said aloud, two fingers twice begin or stop, every step can be said, and Apple's audit finds nothing that stands in the way on 21 pages at the largest letters (#287); "when I come
     home …" (#285); a saved place can be seen and forgotten (#298). Open: all of it on the phone, and five minutes with somebody who uses VoiceOver every day.
-13. **Open to other agents.** Built (#296): `freefall mcp`, so that Claude Code, Cursor or Dot can hand something to the phone. Off until `freefall agents on`, every step that cannot be undone is asked, and an answer goes back only with a yes. Open: once with a phone; a format in which others write
-    what they know about an app.
+13. **Open to other agents.** Built (#296): `freefall mcp`, so that Claude Code, Cursor or Dot can hand something to the phone. Off until `freefall agents on`, every step that cannot be undone is asked, and an answer goes back only with a yes. What others know about an app stands in a small text
+    file of its own, which everybody can add to without knowing Rust (`mac/apps`). Open: both once with a phone.
 
 ## Later
 
