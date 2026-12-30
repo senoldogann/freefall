@@ -18,8 +18,9 @@ use crate::ports::Mind;
 const MOST_MOMENTS: usize = 7;
 const LONGEST_WHAT: usize = 26;
 const LONGEST_MORE: usize = 34;
-/// Later he has put the page away, or reads the app's own words.
-const PATIENCE: Duration = Duration::from_secs(8);
+/// Later he has put the page away. Until then he reads the app's own words. Measured on 2026-12-30 with Claude Sonnet: all lines after 2.7 to 5.4 s, and 7 to
+/// more than 8 s while the Mac was busy.
+const PATIENCE: Duration = Duration::from_secs(15);
 /// So long after he began to speak a sentence may not be over (`serve::SENTENCE`).
 const SENTENCE: Duration = Duration::from_secs(10);
 
@@ -311,12 +312,12 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn after_eight_seconds_nobody_is_waited_for() {
+    async fn after_fifteen_seconds_nobody_is_waited_for() {
         let mut mind = Script::new(&[r#"moment 4.6 "a""#]);
-        mind.after = Duration::from_secs(9);
+        mind.after = Duration::from_secs(16);
         let begun = tokio::time::Instant::now();
         assert!(recount(&mut mind, &told()).await.is_empty());
-        assert_eq!(begun.elapsed(), Duration::from_secs(8));
+        assert_eq!(begun.elapsed(), Duration::from_secs(15));
     }
 
     #[derive(Clone, Default)]
