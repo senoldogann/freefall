@@ -52,7 +52,7 @@ use crate::phone::PhoneError;
 use crate::ports::{Device, Mind};
 use crate::store::{Layouts, Plans, StoreError};
 use crate::watch::Looked;
-use crate::web::{Source, Web};
+use crate::web::{Source, Web, with_sources};
 pub use proof::Proof;
 
 /// So many looks in a row without something pressed, written or read that had not been before, and a task will not get done. A page that is new does
@@ -683,6 +683,10 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         self.glimpse_end();
         let (mut sources, mut known) = (std::mem::take(&mut self.sources), HashSet::new());
         sources.retain(|source| known.insert(source.url.clone()));
+        let outcome = match outcome {
+            Outcome::Answer(text) => Outcome::Answer(with_sources(text, &sources)),
+            outcome => outcome,
+        };
         Report { steps: std::mem::take(&mut self.steps), outcome, way: std::mem::take(&mut self.way), page: screen::render(&self.now), thoughts, is_out_of_date, gap: self.gap, apps: self.fresh_apps.take(), sources }
     }
 
