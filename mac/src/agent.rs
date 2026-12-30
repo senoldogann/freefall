@@ -272,6 +272,8 @@ struct Walk {
     deeds: Vec<String>,
     end: Option<Outcome>,
     wants_picture: bool,
+    /// Pictures that were taken on the way, of screens that are not there any more.
+    pictures: Vec<Vec<u8>>,
     /// A line did not fit what is on the phone. That the owner says no or the phone is out of reach says nothing about the way.
     does_not_fit: bool,
 }
@@ -366,6 +368,8 @@ enum Next {
     Instead { line: String, text: String },
     /// The model has to see the screen, with a picture or without.
     Show { picture: bool },
+    /// The same with the pictures of the screens it went through, and what is said about them.
+    Pictured { pictures: Vec<Vec<u8>>, text: String },
     End(Outcome),
 }
 
@@ -601,14 +605,18 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             let screen = self.phone.is_in_reach().then_some(&self.now);
             message = Some(first_message(self.task.request, self.task.is_following, &self.catalog, self.task.plans, &self.task.facts, &self.task.before, &maps, screen) + &before + &self.task.way);
         }
-        let mut picture = None;
+        let mut pictures: Vec<Vec<u8>> = Vec::new();
         let (mut done, mut in_vain) = (HashSet::new(), 0);
         let mut is_last = false;
         let mut thoughts = 0;
         loop {
             thoughts += 1;
             if let Some(message) = message.take() {
-                brain.ask(&message, picture.take().as_deref()).await?;
+                match std::mem::take(&mut pictures).as_slice() {
+                    [] => brain.ask(&message, None).await?,
+                    [one] => brain.ask(&message, Some(one)).await?,
+                    several => brain.ask_with_pictures(&message, &several.iter().map(Vec::as_slice).collect::<Vec<_>>()).await?,
+                }
             }
             let page = without_times(&screen::render(&self.now));
             let mut walk = self.walk(Lines::Model(brain)).await?;
@@ -621,27 +629,21 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             self.rest().await?;
             self.survey();
             // of the page that is there now, and not of the one the model saw
-            picture = match walk.wants_picture {
-                true if self.now.has_secret => {
-                    walk.results.push(NO_PICTURE.into());
-                    None
-                }
-                true if self.now.has_masked_number => {
-                    walk.results.push(NO_PICTURE_OF_NUMBER.into());
-                    None
-                }
+            pictures = std::mem::take(&mut walk.pictures);
+            match walk.wants_picture {
+                true if self.now.has_secret => walk.results.push(NO_PICTURE.into()),
+                true if self.now.has_masked_number => walk.results.push(NO_PICTURE_OF_NUMBER.into()),
                 true => match self.phone.picture().await {
-                    Ok(picture) => Some(picture),
+                    Ok(picture) => pictures.push(picture),
                     Err(PhoneError::OutOfReach) => return Err(PhoneError::OutOfReach.into()),
                     // most pages can be gone on with all the same, and a request must not end for this
                     Err(error) => {
                         tracing::warn!(%error, "no picture");
                         walk.results.push(PICTURE_FAILED.into());
-                        None
                     }
                 },
-                false => None,
-            };
+                false => {}
+            }
             if walk.results.is_empty() {
                 walk.results.push("Answer with action lines.".into());
             }
@@ -672,7 +674,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         if asked.is_some() {
             (self.notify)(Event::Starting { what: say!("Düşünüyorum", "Thinking"), doing: Doing::Thinking });
         }
-        let mut walk = Walk { results: Vec::new(), deeds: Vec::new(), end: None, wants_picture: false, does_not_fit: false };
+        let mut walk = Walk { results: Vec::new(), deeds: Vec::new(), end: None, wants_picture: false, pictures: Vec::new(), does_not_fit: false };
         // what our app said, as long as nothing else came after it
         let mut said: Vec<String> = Vec::new();
         let mut is_question = false;
@@ -753,7 +755,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             // names from pages and appointments of others stand in all of these
             let result = match &next {
                 Ok(Next::Said { text, .. }) if line.starts_with("web ") => format!("<web>{}</web>", prompt::disarm(text)),
-                Ok(Next::Read(text)) => text.clone(),
+                Ok(Next::Read(text) | Next::Pictured { text, .. }) => text.clone(),
                 Ok(Next::Said { text, .. } | Next::Instead { text, .. }) => prompt::disarm(text),
                 _ => prompt::disarm(problem.as_deref().unwrap_or("ok")),
             };
@@ -785,6 +787,10 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                     return Ok(walk);
                 }
                 Ok(Next::Read(_)) => return Ok(walk),
+                Ok(Next::Pictured { pictures, .. }) => {
+                    walk.pictures = pictures;
+                    return Ok(walk);
+                }
                 Ok(Next::Instead { .. }) => {
                     // the page is seen before the next line, so nobody goes back from it for a name
                     self.is_just_opened = false;
@@ -887,6 +893,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             }
             Action::Top => self.scroll_to_top().await?,
             Action::ReadOn(direction, pages) => return self.read_on(direction, pages).await.map(Next::Read),
+            Action::PictureOn(screens) => return self.picture_on(screens).await,
             Action::Back => {
                 if !self.back().await? {
                     return refuse("there is no page to go back to");
