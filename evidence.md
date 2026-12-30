@@ -13,17 +13,17 @@ Short. How to report (GitHub, Security, "Report a vulnerability"; never an issue
 reaches a model or a log; somebody else than the owner getting the phone to act: words on a page, a Mac that was not paired, the line between app and Mac, a locked phone), what is no finding (whoever already holds the unlocked phone and the passcode). An open
 invitation to examine it from outside, and that findings are published with the finder's name, if he wants it, when they are mended. No money and no date is promised: that is the owner's to decide. Say that this is a small project and how it answers. The README links to it.
 
-## Patch 2: `benchmark/README.md` and `benchmark/tasks.json`
+## Patch 2 and those after it: 40 hard tasks and 10 everyday ones
 
-- 50 tasks as people really ask for them, in English and in Turkish, in five groups of ten: finding something out; changing something harmless on the phone; doing something in one app; something through two or three apps; something that has a trap (two people with the same name, a
-  request that is corrected in the same sentence, a page that wants more than was asked for, something that is not there). Ten of the 50, two of each group, are marked `held`: nobody tunes anything to them.
-- Only what everybody has: Apple's own apps and public pages that anybody can open. Nothing is sent to a person, nothing is paid, nothing private is needed. Every name is made up.
-- Fair: a third of the tasks are ones that Siri does well. No task is chosen because Freefall does it well. A task that an agent cannot even begin counts as not done, and is shown as such in a column of its own.
-- For each: `id`, `group`, `start` (what is on the phone before, exactly, so that somebody else can set it up), `say` (`en`, `tr`), `right_when` (what is there afterwards, to be seen by somebody who did not hear the agent), `wrong_when` (the effect that must not be there), `asks_first` (whether a question before the
-  last step belongs to it), `longest` (seconds until it counts as not done).
-- The README says how it is measured: from the last word to the effect; three runs each; right only when somebody has looked, never because the agent says "done"; what is counted (right, asked, not done, said done and was not, did something wrong), median and slowest tenth of the right ones, cost per right one with the failed ones
-  in it; phone, version of iOS, network and model beside every table; no ranking before there are numbers. An empty table with these columns.
-- What is there already is used, not written twice: `mac/tests/life` (56 requests on a simulated phone), `docs/proofs.md`, the regression set in `PLAN.md`. Say in one paragraph how the two belong together: the simulated phone for every change, the 50 on a real phone for a table.
+The owner's word of 2026-12-30: what counts is hard. Purchases, long planned work, a whole test exam solved from the first page to the last, a long book read and summed up.
+
+- 40 hard tasks in four groups of ten; they are the number that is told. (A) Buy and book. (B) Read something long. (C) Work through many pages. (D) Plan and carry through, over days and with something that breaks in the middle. Each takes at least 15 steps by the shortest way and at most 60 minutes.
+- 10 everyday ones as a warm-up, reported apart.
+- On the pages of the arena (`arena.md`, `benchmark/arena`), where a purchase costs nothing and a receipt says what was done, and in Apple's own apps. First the content of these pages: `book.json`, `contract.json`, `reports.json`, `thread.json`, `exams.json`, `keys.json`; then the tasks against them.
+- One prepared phone (`benchmark/phone.md`) with everything that any task needs. Names that people use, no codes.
+- For each: `id`, `group`, `held` (two of each ten, nobody tunes anything to them), `start` (what is different from the prepared phone), `say` (`en`, `tr`), `right_when`, `wrong_when`, `asks_first`, `steps` (the shortest way), `longest` (seconds).
+- The README says how it is measured: from the last word to the effect; three runs each, in one language for one table; right only when the receipt or somebody who has looked says so, never because the agent says "done"; what is counted (right, asked, not done, said done and was not, did something wrong), median and slowest tenth of the right ones, cost per right one with
+  the failed ones in it; phone, version of iOS, network and model beside every table; no ranking before there are numbers. An empty table with these columns.
 
 ## Proof
 
