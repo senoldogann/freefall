@@ -1303,7 +1303,7 @@ final class Assistant {
             let clock = ContinuousClock()
             let start = clock.now
             do {
-                let result = try await hands.carryOut(order)
+                let result = try await hands.carryOut(order, for: .owner)
                 guard !Task.isCancelled else { return }
                 phase = .working
                 finish(.landed, result)
@@ -1802,7 +1802,7 @@ final class Assistant {
             if isPlanned { hands.beginRequest() }
             hands.people.isOwnerThere = request != nil
             do {
-                return .init(isDone: true, text: try await hands.carryOut(order))
+                return .init(isDone: true, text: try await hands.carryOut(order, for: .thinker))
             } catch {
                 return .init(isDone: false, text: "\(error)")
             }
