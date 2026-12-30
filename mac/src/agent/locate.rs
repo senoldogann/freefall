@@ -10,6 +10,7 @@ use crate::core::atlas::Step;
 use crate::core::guard::{self, Risk};
 use crate::core::proof::finds_nothing;
 use crate::core::screen::{self, Found, Item, Role, Screen};
+use crate::core::stakes;
 use crate::core::words::fold;
 use crate::phone::Spot;
 use crate::ports::{Device, Mind};
@@ -29,10 +30,11 @@ const QUIET_IN_PLACE: Duration = Duration::from_millis(250);
 /// Scrolling for a name ends after this long: a list of settings is through by then, and a feed has no end.
 pub(super) const LONGEST_SEARCH: Duration = Duration::from_millis(2500);
 
-/// Whether nothing came and nothing went since the last press, so that at most something was selected.
+/// Whether nothing came and nothing went since the last press, so that at most something was selected. On the web no page slides over another one: there a clock may be
+/// written anew every second and "saved" may come below an answer, as long as all that can be pressed is still there.
 fn stays_in_place(before: &Screen, now: &Screen) -> bool {
-    let has_all = |one: &Screen, other: &Screen| one.items.iter().all(|item| other.items.iter().any(|there| there.object == item.object));
-    before.items.len() == now.items.len() && has_all(before, now) && has_all(now, before)
+    let missing = |one: &Screen, other: &Screen| one.items.iter().filter(|item| other.items.iter().all(|there| there.object != item.object)).cloned().collect::<Vec<_>>();
+    missing(before, now).iter().all(|item| item.is_web && item.role.is_passive()) && missing(now, before).iter().all(|item| item.is_web)
 }
 
 /// What came of looking for a name on the whole page.
@@ -61,15 +63,34 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 };
                 // a number is from the page the model saw, which must not be mistaken for one that is just leaving
                 self.rest().await?;
-                match screen::relocate(wanted, &self.now) {
+                let is_it = |item: &&Item| item.object == wanted.object && item.label == wanted.label;
+                if !self.now.items.iter().any(|item| is_it(&item)) && self.out.iter().any(|item| is_it(&item)) {
+                    self.bring(wanted.object).await?;
+                    self.rest().await?;
+                }
+                match self.now.items.iter().find(is_it).or_else(|| screen::relocate(wanted, &self.now)) {
                     Some(item) => Ok(item.clone()),
                     None => refuse(format!("item {number} is gone")),
                 }
             }
             Aim::Name(name) => {
+                // what was read further up or down on this page need not be waited for, unless something may come of it for good: a page that is just coming goes before that
+                let is_for_good = stakes::is_grave(name) || guard::risk_of_control(name, &self.now).is_some();
+                // a mere text of that name on the screen is not what is meant where something else is called the same: "A1" stands before a paragraph and beside its list
+                let is_here = match screen::find_to_press(name, &self.now) {
+                    Found::None => false,
+                    Found::One(item) => !item.role.is_passive(),
+                    Found::Several(_) => true,
+                };
+                if !is_for_good && !is_here && let Some(item) = self.bring_back(name).await? {
+                    return Ok(item);
+                }
                 // on a page that whoever thinks has seen at rest, and on which nothing was done since, nothing is on its way
                 let is_at_rest = !self.is_unseen && self.moving.is_none();
                 if let Some(item) = self.appears(name, if may_go_back || is_at_rest { GLIMPSE } else { PATIENCE }).await? {
+                    return Ok(item);
+                }
+                if is_for_good && let Some(item) = self.bring_back(name).await? {
                     return Ok(item);
                 }
                 // as it is before anything is moved, so that its map learns what is not there any more
@@ -109,6 +130,13 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 refuse(format!("there is no \"{name}\" on this page, not even further down"))
             }
         }
+    }
+
+    /// What was seen further up or down on this page under this name, if it was one thing only.
+    async fn bring_back(&mut self, name: &str) -> Result<Option<Item>, Stop> {
+        let out = Screen { items: self.out.clone(), ..Screen::default() };
+        let Found::One(item) = screen::find_to_press(name, &out) else { return Ok(None) };
+        if self.bring(item.object).await? { self.appears(name, GLIMPSE).await } else { Ok(None) }
     }
 
     /// "Kapıcı Hasan" may stand there as "Hasan Kapıcı", which only whoever thinks can tell to be the same.
@@ -198,7 +226,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             let stays = self.moving.as_ref().is_some_and(|moving| stays_in_place(&moving.from, &self.now));
             let quiet = match &found {
                 // what cannot be undone is not pressed on a page that may still make way
-                Found::One(item) if stays && guard::risk_of_item(item, &self.now).is_none() => QUIET_IN_PLACE,
+                Found::One(item) if stays && guard::risk_of_item(item, &self.now).is_none_or(|risk| risk == Risk::Setting) => QUIET_IN_PLACE,
                 Found::None if stays => QUIET_IN_PLACE,
                 _ => QUIET,
             };
@@ -310,5 +338,30 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             }
             self.now = self.glance_on(ARRIVAL.saturating_sub(start.elapsed())).await?;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ax::ObjectRef;
+
+    /// An exam had a clock above its questions, and after every answer the next one waited 0.65 s, as if the page were sliding away (2026-12-30).
+    #[test]
+    fn a_clock_on_a_page_of_the_web_does_not_make_it_another_page() {
+        let item = |id: u64, role: Role, is_web: bool| Item {
+            object: ObjectRef { pid: 1, id, is_app: false }, role, label: format!("{id}"), value: String::new(), whole: None, is_selected: false, is_enabled: true, is_focused: false, is_web, frame: crate::ax::Rect::default(),
+        };
+        let page = |items: &[Item]| Screen { items: items.to_vec(), ..Screen::default() };
+        let (bar, answer, clock) = (item(1, Role::Button, false), item(2, Role::Switch, true), item(3, Role::Text, true));
+        let before = page(&[bar.clone(), answer.clone(), clock]);
+        let is_in_place = |now: &[Item]| stays_in_place(&before, &page(now));
+        assert!(is_in_place(&before.items) && is_in_place(&[bar.clone(), answer.clone(), item(4, Role::Text, true), item(5, Role::Text, true)]));
+        // an answer that has gone, and a page of an app that comes over this one
+        assert!(!is_in_place(&[bar.clone(), item(4, Role::Text, true)]));
+        assert!(!is_in_place(&[before.items.clone(), vec![item(6, Role::Button, false)]].concat()));
+        // where an app writes something anew nobody knows whether its page is just leaving
+        let old = page(&[bar.clone(), item(7, Role::Text, false)]);
+        assert!(!stays_in_place(&old, &page(&[bar, item(8, Role::Text, false)])));
     }
 }

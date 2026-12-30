@@ -324,6 +324,8 @@ struct State {
     scrolled: usize,
     /// How often a page was moved, by whatever way.
     moves: usize,
+    /// How often something was brought into sight by itself.
+    brought: usize,
     /// How often the screen was read, and how often something was pressed or a page moved.
     looks: usize,
     presses: usize,
@@ -868,6 +870,10 @@ impl World {
     }
 
     /// How often a page was moved.
+    pub fn brought(&self) -> usize {
+        lock(&self.0).brought
+    }
+
     pub fn moves(&self) -> usize {
         lock(&self.0).moves
     }
@@ -1066,10 +1072,11 @@ impl Eyes {
         ObjectRef { pid: place, id: 1, is_app: true }
     }
 
-    /// The same row keeps its number for as long as its page is open.
+    /// The same row keeps its number for as long as its page is open. None of them is that of the app itself, and "Soru 1" and "Soru 3" are two.
     fn number(page: &str, row: &Row) -> u64 {
         let twin = if row.twin == 0 { String::new() } else { format!("|{}", row.twin) };
-        format!("{page}|{}|{}{twin}", row.kind, row.label).bytes().fold(7, |sum: u64, byte| sum.wrapping_mul(31).wrapping_add(u64::from(byte))) | 2
+        let sum = format!("{page}|{}|{}{twin}", row.kind, row.label).bytes().fold(7, |sum: u64, byte| sum.wrapping_mul(31).wrapping_add(u64::from(byte)));
+        sum << 2 | 2
     }
 
     fn describe(state: &State, object: ObjectRef) -> Option<Data> {
@@ -1167,6 +1174,16 @@ impl Eyes {
             11 if page == SWITCHER => {
                 state.middle = state.running.iter().position(|app| *app == row.label).unwrap_or_default();
                 true
+            }
+            // what can be seen is not moved, and the phone says so
+            11 => {
+                let at = state.rows().iter().position(|other| Self::number(&page, other) == object.id).unwrap_or_default();
+                let is_out = !(state.scrolled..state.scrolled + ROWS_ON_A_PAGE).contains(&at);
+                if is_out {
+                    state.scrolled = at.saturating_sub(ROWS_ON_A_PAGE / 2).min(last);
+                    state.brought += 1;
+                }
+                is_out
             }
             6 if state.scrolled < last => {
                 state.scrolled = (state.scrolled + ROWS_ON_A_PAGE - 2).min(last);

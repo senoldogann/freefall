@@ -39,7 +39,8 @@ owner's stand over all of it: the computer goes (2026-12-28), and no overenginee
 3. **iOS 27.3.1, before 12 January 2027** (F8), because the beta ends on the 19th. Step by step in `research_notes/2026-12-28-to-ios-27.3.1.md`. Before it Apple's developer
    image is taken off once, to see that it comes back by itself.
 4. **Long requests are faster.** Ten thoughts of 1.1 to 1.4 s are most of the time. The way of a similar request from before halves them: 56 instead of 123 in the
-   exam. Open: the same on the phone, at home and on mobile data, and whether it is us that makes the phone stutter.
+   exam. On long pages it is not the thinking: on the iPhone one `read down` took 8 s and a press further up 5 s (2026-12-30). The press is solved (H10); next the reading, by asking the phone for the
+   whole page at once. Open: both on the phone, at home and on mobile data, and whether it is us that makes the phone stutter.
 5. **He is heard.** "Hey ajan" once more right after an answer, a soft voice, AirPods, English words in Turkish sentences, and nobody else taken for him (#204). Ten calls of each,
    counted in the log. From 2027-01-03 on, `pauses` in the log says whether the second of silence after a complete sentence can be halved: below 1 in 50 it can.
 6. **What it costs the battery.** Half a day with the tunnel of the app and half a day without, off the charger (`tools/power.sh`). #75 comes after that and is

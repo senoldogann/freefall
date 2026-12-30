@@ -400,6 +400,13 @@ pub fn relocate<'a>(wanted: &Item, screen: &'a Screen) -> Option<&'a Item> {
     alike.min_by(|a, b| distance(a).total_cmp(&distance(b)))
 }
 
+/// What can be pressed and is out of sight, because the page was moved from `before` to `now`. `out`: what was so until then.
+pub fn out_of_sight(out: &[Item], before: &Screen, now: &Screen) -> Vec<Item> {
+    let is_on = |screen: &Screen, item: &Item| screen.items.iter().any(|other| other.object == item.object);
+    let left = before.items.iter().filter(|item| !item.role.is_passive() && !item.label.is_empty());
+    left.chain(out.iter().filter(|item| !is_on(before, item))).filter(|item| !is_on(now, item)).cloned().collect()
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Found<'a> {
     One(&'a Item),
