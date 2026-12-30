@@ -15,6 +15,7 @@ use crate::companion::Companion;
 use crate::core::schedule;
 use crate::core::settings::Settings;
 use crate::phone::{Phone, PhoneError};
+use crate::programs;
 use crate::store::StoreError;
 use crate::way::{Route, Way};
 
@@ -129,6 +130,11 @@ impl Service {
                 Some(words) = self.rehearsals.recv() => {
                     self.rehearsed = Some(words);
                     break "somebody wants to try something";
+                }
+                // only a locked phone is let go, so there is nothing to take up
+                Some(call) = self.calls.recv() => {
+                    let circumstances = self.circumstances(&call)?;
+                    programs::admit(&call, circumstances);
                 }
                 // what was begun before goes on without the phone
                 news = within(&mut self.keeper, &mut self.lessons.1, &mut self.brains, &mut self.sign_ins.1) => self.take_in(news, &mut None, None)?,

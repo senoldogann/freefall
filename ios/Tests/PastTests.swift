@@ -28,6 +28,17 @@ struct PastTests {
         #expect(Turn.leaving(unread, after: [blue, green]) == [grey, anotherGrey])
     }
 
+    @Test("What a program of the Mac had done keeps its name and is not what he has just said")
+    func aProgramIsNotHim() throws {
+        var theirs = turn("deneme gönder", result: "deneme", answer: nil)
+        theirs.asker = "Claude Code"
+        let his = turn("deneme bir", result: "deneme", answer: nil)
+        #expect(Turn.lately([theirs, his], at: Date(timeIntervalSince1970: 1)).map(\.words) == ["deneme bir"])
+        #expect(try JSONDecoder().decode(Turn.self, from: JSONEncoder().encode(theirs)).asker == "Claude Code")
+        // a list from before has no name in it
+        #expect(try JSONDecoder().decode(Turn.self, from: JSONEncoder().encode(his)).asker == nil)
+    }
+
     @Test("Forget everything forgets everything; an empty selection forgets nothing")
     func allOrNothing() throws {
         let old = [turn("deneme bir", result: "deneme", answer: nil), turn("deneme iki", result: "deneme", answer: nil)]

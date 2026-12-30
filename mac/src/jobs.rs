@@ -199,6 +199,8 @@ pub struct Book<'a> {
     is_shut: bool,
     /// The request is done inside the app of the phone (`crate::here`), where there are no plans and no jobs. `None` on this Mac.
     here: Option<Lasting>,
+    /// The request is another program's and not the owner's (`crate::programs`): it neither plans nor becomes a job.
+    is_for_another: bool,
     /// The step that is being taken.
     at_hand: Option<String>,
     /// The heading of the page that shows what is to be deleted, before it is opened.
@@ -220,7 +222,7 @@ type IntendedOrder = (String, Order, Option<ledger::State>);
 
 impl<'a> Book<'a> {
     pub fn new(jobs: &'a mut dyn Keep, id: &'a str, words: &'a str, part: Option<usize>) -> Self {
-        Self { jobs, id, words, part, is_shut: false, here: None, at_hand: None, listed_on: None, told: Vec::new(), held_back: None, before: Vec::new(), has_agreed: false, is_again: false }
+        Self { jobs, id, words, part, is_shut: false, here: None, is_for_another: false, at_hand: None, listed_on: None, told: Vec::new(), held_back: None, before: Vec::new(), has_agreed: false, is_again: false }
     }
 
     /// For somebody who only looks.
@@ -236,6 +238,16 @@ impl<'a> Book<'a> {
     /// A part of a job that the crew in the app does, or the proof that looks at what it did.
     pub fn here_of(jobs: &'a mut dyn Keep, id: &'a str, words: &'a str, part: usize, lasting: Lasting, is_shut: bool) -> Self {
         Self { is_shut, here: Some(lasting), ..Self::new(jobs, id, words, Some(part)) }
+    }
+
+    /// For what another program asks for.
+    pub fn for_another(jobs: &'a mut dyn Keep, id: &'a str) -> Self {
+        // none of its words are written down
+        Self { is_for_another: true, ..Self::new(jobs, id, "", None) }
+    }
+
+    pub fn is_for_another(&self) -> bool {
+        self.is_for_another
     }
 
     pub fn is_here(&self) -> bool {
