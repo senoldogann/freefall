@@ -299,3 +299,14 @@ Every ability is one file in `mac/src/abilities`, so one is added or taken out w
 - [~] A6 Hands by voice: "geri dön", "aşağı kaydır", "en başa dön", and whatever stands on the page and is called by its name, pressed
       without a thought and under the same rules as any other step (#49). Proof, on the phone: ten times in three apps, within 0.5 s of the
       last word.
+
+## 13 Hard tasks
+
+What others cannot do: whole exams, purchases under conditions, long books, long forms (`benchmark/README.md`). "Browser phone" is the same agent on a phone made of a browser: that finds mistakes and proves nothing about an iPhone.
+
+- [x] H1 A whole exam on a page that nobody made for it. Proof 2026-12-30, on the iPhone, in Safari: the official practice theory test for car drivers of the United Kingdom, 50 of 50, pass, 143 s, 62 thoughts, no question.
+- [~] H2 The benchmark. Browser phone, 2026-12-30, Claude Sonnet, the last run of each: 40 of 40 on pages of our own, 15 of 15 on public ones, after what failed at first was mended. Open: on the iPhone the book, the forms, the PDF and one order with the
+      owner's own yes; the ten that are kept back; the same for Siri and one other agent.
+- [~] H3 An account number is put where it belongs, and no model sees it (#302). Browser phone, 2026-12-30: two applications right in 15 of 15 and 13 of 13 points, one question each, which names the number by its last digits, where it was read and where it goes. Open: on the phone.
+- [~] H4 One purchase is one question, and its card names the shop as the browser does (#303). In the practice shop on the open web, 2026-12-30, one card for paying instead of three. Consent with the real judge 57 of 57. Open: on the phone.
+- [~] H5 A document without text, read in one go (#297). Browser phone, 2026-12-30: ten scanned sheets in three thoughts and 41 s, 8 of 8 points. Open: on the phone.
