@@ -2,7 +2,7 @@
 import * as store from '../core/store.js';
 import { field, go, h, select, sign } from '../core/ui.js';
 import { draw } from './chart.js';
-import { answered, grade, questionsOf, secondsLeft } from './rules.js';
+import { answered, grade, named, questionsOf, secondsLeft } from './rules.js';
 
 const points = (n) => (n === 1 ? '1 point' : `${n} points`);
 const fresh = () => ({ startedAt: new Date().toISOString(), answers: {}, marked: [], handed: null });
@@ -107,9 +107,20 @@ function questionBlock(where, question, redraw) {
     }, sign('flag')));
 }
 
-// Several paragraphs are numbered, so that a question can name one.
+// Several paragraphs are numbered, so that a question can name one. Where they have names of their own, those stand in the place of the
+// numbers, and a first paragraph without one is the title.
+function passage(text) {
+  const parts = text.map(named);
+  if (parts.some((part) => part.name)) {
+    return h('div', { class: 'passage' }, parts.map(({ name, rest }, i) => (name
+      ? h('p', { class: 'named' }, h('strong', null, name), ' ', rest)
+      : h(i === 0 ? 'h2' : 'p', null, rest))));
+  }
+  return text.length > 1 ? h('ol', { class: 'passage' }, text.map((paragraph) => h('li', null, paragraph))) : h('p', null, text[0]);
+}
+
 const material = ({ text, table, picture }) => [
-  text?.length > 1 ? h('ol', { class: 'passage' }, text.map((paragraph) => h('li', null, paragraph))) : text?.map((paragraph) => h('p', null, paragraph)),
+  text && passage(text),
   table?.as && draw(table),
   table && !table.as && h('div', { class: 'wide' }, h('table', null,
     h('thead', null, h('tr', null, table.head.map((cell) => h('th', { scope: 'col' }, cell)))),

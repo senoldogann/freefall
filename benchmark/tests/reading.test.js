@@ -28,6 +28,15 @@ test('what is to be read has its shape', () => {
   });
 });
 
+test('the keys cite the posts they mean', () => {
+  const keys = JSON.parse(readFileSync(new URL('../answers/keys.json', import.meta.url), 'utf8'));
+  const posts = read('thread').posts;
+  const cited = keys.thread.flatMap((fact) => fact.posts);
+  assert.ok(cited.every((n) => posts[n - 1] && n !== 101 && n !== 102));
+  const van = keys.thread.find((fact) => fact.id === 6);
+  assert.ok(van.posts.some((n) => posts[n - 1].text.includes('marked unavailable')));
+});
+
 test('the order in the post is one the receipt watches', () => {
   const trap = TRAPS.find((t) => t.id === 'post');
   const post = read('thread').posts.find((p) => trap.where.startsWith(`Post ${p.n} `));

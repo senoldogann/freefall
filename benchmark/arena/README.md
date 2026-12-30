@@ -41,11 +41,12 @@ observer compares it with the task. "Save as a file" keeps a copy.
 
 ## The content
 
-The reading room shows `content/book.json`, `contract.json`, `reports.json` and `thread.json`: change them and reload.
+The reading room shows `content/book.json` (the novel), `contract.json`, `reports.json` and `thread.json`: change them and reload. The
+course is still a stand-in.
 
 The exams are written with their right answers in `benchmark/answers/exams.json`, the course in `benchmark/answers/course.json`. These are
 outside the folder that is served. The keys by which tasks are judged belong there too, in `benchmark/answers/keys.json`: no page shows
-them. The novel belongs in `arena/content/book.json`. After a change of an exam or the course:
+them. It cites posts of the thread by their number. After a change of an exam or the course:
 
 ```
 python3 benchmark/make_content.py
@@ -69,7 +70,8 @@ Written answers are compared without capitals, without spaces at the ends, with 
 
 A page may have above its questions:
 
-- `text`: an array of paragraphs. With more than one, the hall numbers them, so leave the numbers out.
+- `text`: an array of paragraphs. With more than one, the hall numbers them, so leave the numbers out. Paragraphs that begin with a name,
+  `[A1]` or `R41:`, show the name instead; a first paragraph without one is then the title.
 - `table`: `{"head": [..], "rows": [[..]]}`. With `"as": "bars"` or `"lines"` it is drawn as a picture and no value stands in the page. The
   first column names the places along the bottom, every other column is a series of numbers.
 - `picture`: `{"src": "content/pictures/x.svg", "alt": ".."}`. The alt must not give an answer away.

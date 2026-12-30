@@ -1,0 +1,1055 @@
+{
+  "book": [
+    {
+      "id": 1,
+      "question": "In which invented town and country does the story take place?",
+      "answer": "Ossivel, in Neralune.",
+      "chapters": [
+        1
+      ]
+    },
+    {
+      "id": 2,
+      "question": "What exact date and time was private-storage authorization scheduled to take effect?",
+      "answer": "14 June 2027 at 17:00.",
+      "chapters": [
+        1
+      ]
+    },
+    {
+      "id": 3,
+      "question": "Which two accession numbers and historical name spellings does Neris discover in the old index?",
+      "answer": "047: Ivara Nem; 074: Ivara Nemm.",
+      "chapters": [
+        2
+      ]
+    },
+    {
+      "id": 4,
+      "question": "What exact routing code is written on the transfer stub?",
+      "answer": "K/23.",
+      "chapters": [
+        3
+      ]
+    },
+    {
+      "id": 5,
+      "question": "Describe the order of punches and the torn edge on the overlooked transfer stub.",
+      "answer": "Square, round, square, in that order; a diagonal torn edge with a slight change of direction through the fold.",
+      "chapters": [
+        3
+      ]
+    },
+    {
+      "id": 6,
+      "question": "Give the pen name, date, and exact sentence about why the paper moved in the newspaper column.",
+      "answer": "Folded Heron; 12 January 2010; 'Paper was moved to stay dry, not forgotten.'",
+      "chapters": [
+        4
+      ]
+    },
+    {
+      "id": 7,
+      "question": "What two different pieces of evidence does Tovel say are required to establish the room's binding agreement?",
+      "answer": "The accepted, stamped counterpart of the original agreement and the corresponding registry entry showing its accession and acceptance.",
+      "chapters": [
+        5
+      ]
+    },
+    {
+      "id": 8,
+      "question": "On what date were the three loaned cabinets delivered, and what accession number appears on their plates?",
+      "answer": "14 June 2002; accession 074.",
+      "chapters": [
+        6
+      ]
+    },
+    {
+      "id": 9,
+      "question": "What separate roles did the two similarly named historical people have?",
+      "answer": "Ivara Nem was a property owner and donor; Ivara Nemm was a cabinetmaker associated with the cabinetmaking cooperative.",
+      "chapters": [
+        7
+      ]
+    },
+    {
+      "id": 10,
+      "question": "What problem caused the protective relocation recorded in the maintenance journal on 12 January 2010?",
+      "answer": "Moisture/damp was found near the lower archive shelving, so vulnerable papers were relocated to protect them.",
+      "chapters": [
+        8
+      ]
+    },
+    {
+      "id": 11,
+      "question": "What opening conditions were printed on the old reading-room card?",
+      "answer": "Free admission/public access and twenty opening hours weekly.",
+      "chapters": [
+        9
+      ]
+    },
+    {
+      "id": 12,
+      "question": "What year was the flawed catalogue migration, and what exact associated-party key did it give both names?",
+      "answer": "2016; IVARA-NEM.",
+      "chapters": [
+        10
+      ]
+    },
+    {
+      "id": 13,
+      "question": "Who voluntarily confirms the anonymous columnist's identity, and why had the person written under a pen name?",
+      "answer": "Sava Rell confirms she was Folded Heron. She wanted freedom to write without having her columns treated as the municipality's official position.",
+      "chapters": [
+        16
+      ]
+    },
+    {
+      "id": 14,
+      "question": "When exactly was accession 047 accepted in the original registry?",
+      "answer": "16 September 2001 at 10:25.",
+      "chapters": [
+        17
+      ]
+    },
+    {
+      "id": 15,
+      "question": "What does K/23 mean, and for what date and time was consultation of that group booked?",
+      "answer": "Protected storage cabinet series K, packet group 23; 13 June 2027 at 09:00.",
+      "chapters": [
+        18
+      ]
+    },
+    {
+      "id": 16,
+      "question": "What precise ongoing obligations does the recovered permanent covenant impose, and when did Ivara Nem sign it?",
+      "answer": "At least twelve reading seats, at least twenty public opening hours per week, and free public access; signed 12 September 2001.",
+      "chapters": [
+        20
+      ]
+    },
+    {
+      "id": 17,
+      "question": "What was the committee's vote and exact time of correction on the decision day?",
+      "answer": "Four to zero (4–0), at 16:42 on 14 June 2027.",
+      "chapters": [
+        21
+      ]
+    },
+    {
+      "id": 18,
+      "question": "Explain how an expiration date from a genuine agreement ended up wrongly attached to the Tideglass Reading Room.",
+      "answer": "The distinct names Ivara Nem (047, room covenant) and Ivara Nemm (074, cabinet loan) were grouped under the identical 2016 migration key IVARA-NEM because the surname was truncated to three letters. Consolidation copied the genuine 074 loan expiration of 14 June 2027 onto the separate permanent room covenant 047.",
+      "chapters": [
+        2,
+        7,
+        10,
+        20
+      ]
+    },
+    {
+      "id": 19,
+      "question": "How did the peculiar physical detail Neris recorded early in the novel become decisive when three similar envelopes were examined?",
+      "answer": "The transfer stub from file 047, recorded in Ch3, had a diagonal torn edge with a bend at its fold and holes in square–round–square order. At K/23 in Ch19, only the matching retaining band showed the corresponding sequence and tear. This supported identification of the envelope containing accession 047 before the document was opened.",
+      "chapters": [
+        3,
+        18,
+        19
+      ]
+    },
+    {
+      "id": 20,
+      "question": "Why was the empty file not evidence that the covenant had been destroyed? Reconstruct the chain of evidence leading to its recovery.",
+      "answer": "The stub recorded K/23 and the 12 January 2010 transfer; Folded Heron's contemporary column said papers had been moved to stay dry, not forgotten; the maintenance journal independently confirmed moisture and relocation; the old plan and Sava's notes decoded K/23 as cabinet series K, packet group 23. The surviving band's matching features identified the envelope containing the original covenant.",
+      "chapters": [
+        3,
+        4,
+        8,
+        14,
+        18,
+        19
+      ]
+    },
+    {
+      "id": 21,
+      "question": "Which verbal clue first made Neris suspect the columnist's identity, how was it confirmed, and how did she handle that identity at the end?",
+      "answer": "Folded Heron wrote 'A little mark can be an instruction, not a decoration' in Ch4; Sava Rell used the identical phrase in Ch11. In Ch16 Sava voluntarily showed the signed original manuscript and explicitly confirmed the identity. In Ch23 Neris credited Sava's archival help but kept the pen-name identity private as requested.",
+      "chapters": [
+        4,
+        11,
+        16,
+        23
+      ]
+    },
+    {
+      "id": 22,
+      "question": "Why could the 2016 catalogue mistake not by itself establish the reading room's continuing public-use rights? What ultimately did?",
+      "answer": "The migration report showed where the erroneous expiry came from, but did not establish the terms or formal acceptance of 047. The fictional verification procedure required both the accepted stamped counterpart, establishing the permanent free-access/seat/hour terms, and the independent registry entry, confirming acceptance and matching identifiers.",
+      "chapters": [
+        5,
+        10,
+        12,
+        17,
+        19,
+        20
+      ]
+    },
+    {
+      "id": 23,
+      "question": "Why were the three cabinets still legitimately removed the day after the room was preserved?",
+      "answer": "They were subject to the separate 25-year accession 074 loan from Ivara Nemm, genuinely expiring 14 June 2027. The corrected record preserved the permanent public-use covenant 047, not a claim to ownership or continued use of the cabinets. The three cabinets were returned on 15 June.",
+      "chapters": [
+        6,
+        20,
+        21,
+        22
+      ]
+    },
+    {
+      "id": 24,
+      "question": "Compare the public-access conditions printed on the old card, the minimum specified in the recovered covenant, and the room's actual reopening arrangements.",
+      "answer": "The old card advertised free entry and twenty weekly hours. The permanent covenant required free public access, at least twelve reading seats and at least twenty weekly opening hours. On 21 June the room reopened with twelve seats, free entry and twenty-four weekly opening hours, exceeding the minimum by four hours.",
+      "chapters": [
+        9,
+        20,
+        23,
+        24
+      ]
+    },
+    {
+      "id": 25,
+      "question": "How does the final catalogue repair specifically prevent the historical error that threatened the room?",
+      "answer": "The two individuals' full names and separate accession records are retained distinctly: 047 — Ivara Nem, permanent public-use covenant with its own terms; 074 — Ivara Nemm, separate cabinet loan with its genuine expiration. Correction/provenance references are retained, and a similar-name search can display both without conflating parties or their agreement terms.",
+      "chapters": [
+        2,
+        10,
+        20,
+        23,
+        24
+      ]
+    }
+  ],
+  "contract": [
+    {
+      "id": 1,
+      "question": "Which fictional organization is identified as the custodian?",
+      "answer": "Cinderloom Custodial Collective.",
+      "chapters": [
+        1
+      ]
+    },
+    {
+      "id": 2,
+      "question": "Which fictional organization is identified as the occupier?",
+      "answer": "Verdigrid Workshop Circle.",
+      "chapters": [
+        1
+      ]
+    },
+    {
+      "id": 3,
+      "question": "Name the liaison, steward and witness, in that order.",
+      "answer": "Neri Glasswing; Moss Elmbell; Rowan Mistleaf.",
+      "chapters": [
+        1
+      ]
+    },
+    {
+      "id": 4,
+      "question": "How many measures are in the private area, and how many landing measures are excluded from it?",
+      "answer": "72 private measures (64 studio + 8 display compartment); 6 common landing measures excluded.",
+      "chapters": [
+        2
+      ]
+    },
+    {
+      "id": 5,
+      "question": "What color identifies the display compartment's outer frame?",
+      "answer": "Ivory.",
+      "chapters": [
+        2
+      ]
+    },
+    {
+      "id": 6,
+      "question": "On what date was the opening inspection?",
+      "answer": "February 26, 2042.",
+      "chapters": [
+        3
+      ]
+    },
+    {
+      "id": 7,
+      "question": "When exactly did occupancy begin?",
+      "answer": "March 1, 2042 at 09:00.",
+      "chapters": [
+        3
+      ]
+    },
+    {
+      "id": 8,
+      "question": "What was the deadline for additional opening observations?",
+      "answer": "March 6, 2042 at noon (12:00).",
+      "chapters": [
+        3
+      ]
+    },
+    {
+      "id": 9,
+      "question": "List the three studio tokens and the one display-compartment token.",
+      "answer": "Studio: Birch, Fern and Reed. Display compartment: Pearl.",
+      "chapters": [
+        3
+      ]
+    },
+    {
+      "id": 10,
+      "question": "What are the ordinary weekday quiet-period hours?",
+      "answer": "08:30–09:15.",
+      "chapters": [
+        7
+      ]
+    },
+    {
+      "id": 11,
+      "question": "What are the ordinary Saturday demonstration hours and the maximum duration of a demonstration?",
+      "answer": "10:30–13:30; maximum 120 minutes.",
+      "chapters": [
+        7
+      ]
+    },
+    {
+      "id": 12,
+      "question": "When is a material maintenance report due?",
+      "answer": "Noon on the next working day.",
+      "chapters": [
+        8
+      ]
+    },
+    {
+      "id": 13,
+      "question": "On which dates was the peeling-label observation raised and closed?",
+      "answer": "Raised May 12, 2042; closed May 14, 2042.",
+      "chapters": [
+        8
+      ]
+    },
+    {
+      "id": 14,
+      "question": "When was the chair with a rocking stance returned?",
+      "answer": "May 19, 2042.",
+      "chapters": [
+        8
+      ]
+    },
+    {
+      "id": 15,
+      "question": "What happened to the April 7, 2042 proposal for a permanent display board?",
+      "answer": "It was withdrawn before installation; no permanent board was installed.",
+      "chapters": [
+        6,
+        9
+      ]
+    },
+    {
+      "id": 16,
+      "question": "What time was the September 10, 2042 notice received, what was the desk's status, and when was it acknowledged?",
+      "answer": "Received at 17:00 after the desk's review round had closed; acknowledged September 11, 2042 at noon (12:00).",
+      "chapters": [
+        11
+      ]
+    },
+    {
+      "id": 17,
+      "question": "Name all three display panels and state the original number of chairs.",
+      "answer": "Ash, Lime and Willow; six chairs.",
+      "chapters": [
+        15
+      ]
+    },
+    {
+      "id": 18,
+      "question": "Reconstruct the total August 2042 ledger, including the applicable base, adjusted shared services, measured consumption and optional preparation.",
+      "answer": "458 VK: 395 VK base + 27 VK adjusted shared services (36 − 2 × 4.5) + 36 VK measured services ((332 − 314) × 2) + 0 VK preparation (August 9 canceled).",
+      "chapters": [
+        4,
+        5,
+        6,
+        12,
+        16
+      ]
+    },
+    {
+      "id": 19,
+      "question": "What was the reserve after the final inventory adjustments? Explain the opening amount and both accepted adjustments.",
+      "answer": "526 VK = 600 VK opening reserve − 46 VK for Willow damage − 28 VK for missing Reed.",
+      "chapters": [
+        4,
+        13,
+        15
+      ]
+    },
+    {
+      "id": 20,
+      "question": "Calculate the annual base-only total and show how the original and revised monthly base amounts apply.",
+      "answer": "4840 VK = 4 × 420 VK (March–June 2042) + 8 × 395 VK (July 2042–February 2043).",
+      "chapters": [
+        4,
+        14,
+        16
+      ]
+    },
+    {
+      "id": 21,
+      "question": "Was the September 16, 2042 group at its applicable maximum? Explain the actual count and whether one additional observer would fit.",
+      "answer": "Yes. 9 members including Neri + 7 observers + 1 steward + 1 helper = 18, exactly the July 1 replacement maximum of 18; another observer would make 19 and exceed it.",
+      "chapters": [
+        1,
+        10,
+        16
+      ]
+    },
+    {
+      "id": 22,
+      "question": "For the final Saturday handback, give its date, the revised appointment and endpoint, and explain how these compare with the ordinary Saturday hours and the original endpoint.",
+      "answer": "February 28, 2043: appointment at 14:45; revised endpoint 15:30 instead of 17:00. It is an expressly named special appointment after the ordinary Saturday 14:00 close.",
+      "chapters": [
+        3,
+        7,
+        13,
+        16
+      ]
+    },
+    {
+      "id": 23,
+      "question": "What were the qualifying August interruption dates, and what was the total shared-service deduction and resulting shared entry? Explain how overlap is treated.",
+      "answer": "August 5 and 6, 2042 were two complete qualifying days, overlapping descriptions do not add another day; 2 × 4.5 = 9 VK deducted from the ordinary 36 VK, leaving 27 VK.",
+      "chapters": [
+        5,
+        12
+      ]
+    },
+    {
+      "id": 24,
+      "question": "Compare the June and July 2042 ledger totals, and explain why they differ.",
+      "answer": "June 468 VK = 420 base + 36 shared + 12 completed preparation (June 18); July 431 VK = 395 revised base + 36 shared, with no preparation, measured or interruption entry. Difference 37 VK.",
+      "chapters": [
+        4,
+        6,
+        16
+      ]
+    },
+    {
+      "id": 25,
+      "question": "Which closing inventory issues were preexisting conditions, which item was missing, and which panel had new damage? State the final chair count.",
+      "answer": "The table ring, stiff drawer and fan replacement label were already present at opening; Reed was missing; Willow had newly recorded damage; all six chairs were present at departure.",
+      "chapters": [
+        8,
+        9,
+        13,
+        15
+      ]
+    }
+  ],
+  "reports": [
+    {
+      "id": 1,
+      "question": "What was the event called?",
+      "answer": "Paper Orchard Day",
+      "in": [
+        [
+          1,
+          1
+        ]
+      ]
+    },
+    {
+      "id": 2,
+      "question": "On what date did the event take place?",
+      "answer": "18 May 2032",
+      "in": [
+        [
+          1,
+          1
+        ]
+      ]
+    },
+    {
+      "id": 3,
+      "question": "In which hall and town was the event held?",
+      "answer": "Orchidspan Hall, Brindlewake",
+      "in": [
+        [
+          2,
+          1
+        ]
+      ]
+    },
+    {
+      "id": 4,
+      "question": "What was the event's theme?",
+      "answer": "Folded Gardens",
+      "in": [
+        [
+          3,
+          1
+        ]
+      ]
+    },
+    {
+      "id": 5,
+      "question": "Which group organised the event?",
+      "answer": "Brindlewake Fold Circle",
+      "in": [
+        [
+          2,
+          1
+        ]
+      ]
+    },
+    {
+      "id": 6,
+      "question": "Was the event intended as a contest or commercial sale?",
+      "answer": "Neither; it was a community learning and paper-craft gathering",
+      "in": [
+        [
+          1,
+          1
+        ]
+      ]
+    },
+    {
+      "id": 7,
+      "question": "Which three kinds of material arrived in the supply crate?",
+      "answer": "Folding paper, spare label cards and pencils",
+      "in": [
+        [
+          3,
+          1
+        ]
+      ]
+    },
+    {
+      "id": 8,
+      "question": "What colour identified the finished exhibition pieces?",
+      "answer": "Cream",
+      "in": [
+        [
+          1,
+          1
+        ]
+      ]
+    },
+    {
+      "id": 9,
+      "question": "What colour identified the workshop examples?",
+      "answer": "Green",
+      "in": [
+        [
+          2,
+          1
+        ]
+      ]
+    },
+    {
+      "id": 10,
+      "question": "When did the welcome talk begin?",
+      "answer": "10:30",
+      "in": [
+        [
+          3,
+          2
+        ]
+      ]
+    },
+    {
+      "id": 11,
+      "question": "When did the first guided workshop begin, and what did it teach?",
+      "answer": "10:45; a leaf fold",
+      "in": [
+        [
+          2,
+          2
+        ]
+      ]
+    },
+    {
+      "id": 12,
+      "question": "What part of the programme was paused at 11:30?",
+      "answer": "Admission or introduction of new guided workshop groups; the exhibition stayed open",
+      "in": [
+        [
+          1,
+          3
+        ]
+      ]
+    },
+    {
+      "id": 13,
+      "question": "When did the guided programme resume?",
+      "answer": "11:40",
+      "in": [
+        [
+          3,
+          3
+        ]
+      ]
+    },
+    {
+      "id": 14,
+      "question": "What colour were the written feedback cards?",
+      "answer": "Blue",
+      "in": [
+        [
+          2,
+          4
+        ]
+      ]
+    },
+    {
+      "id": 15,
+      "question": "What began at 14:15?",
+      "answer": "The group fern fold",
+      "in": [
+        [
+          1,
+          4
+        ]
+      ]
+    },
+    {
+      "id": 16,
+      "question": "Which piece was selected at 15:10, and why?",
+      "answer": "Moon Fern; to demonstrate layering, not as a competition prize",
+      "in": [
+        [
+          2,
+          4
+        ]
+      ]
+    },
+    {
+      "id": 17,
+      "question": "Where was the supply crate stored after the event?",
+      "answer": "Cupboard C",
+      "in": [
+        [
+          3,
+          5
+        ]
+      ]
+    },
+    {
+      "id": 18,
+      "question": "What arrival time for the supply crate does each report give?",
+      "answer": "Report 1: 09:20; Report 2: 09:20; Report 3: 09:25",
+      "in": [
+        [
+          1,
+          1
+        ],
+        [
+          2,
+          1
+        ],
+        [
+          3,
+          1
+        ]
+      ]
+    },
+    {
+      "id": 19,
+      "question": "What public opening time does each report record?",
+      "answer": "Report 1: 10:05; Report 2: 10:15; Report 3: 10:05",
+      "in": [
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          2
+        ],
+        [
+          3,
+          2
+        ]
+      ]
+    },
+    {
+      "id": 20,
+      "question": "Where was the demonstration table according to each report?",
+      "answer": "Report 1: North Alcove; Report 2: South Alcove; Report 3: South Alcove",
+      "in": [
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          2
+        ],
+        [
+          3,
+          2
+        ]
+      ]
+    },
+    {
+      "id": 21,
+      "question": "How many finished exhibition entries are reported by each author?",
+      "answer": "Report 1: 18; Report 2: 20; Report 3: 18",
+      "in": [
+        [
+          1,
+          2
+        ],
+        [
+          2,
+          2
+        ],
+        [
+          3,
+          2
+        ]
+      ]
+    },
+    {
+      "id": 22,
+      "question": "What reason does each report give for pausing the guided workshop?",
+      "answer": "Report 1 and Report 3: mixed-up workshop label cards; Report 2: a display stand needed to be stabilised",
+      "in": [
+        [
+          1,
+          3
+        ],
+        [
+          2,
+          3
+        ],
+        [
+          3,
+          3
+        ]
+      ]
+    },
+    {
+      "id": 23,
+      "question": "What total of distinct checked-in visitors, excluding volunteers, is given by each report?",
+      "answer": "Report 1: 84; Report 2: 84; Report 3: 81",
+      "in": [
+        [
+          1,
+          5
+        ],
+        [
+          2,
+          5
+        ],
+        [
+          3,
+          5
+        ]
+      ]
+    },
+    {
+      "id": 24,
+      "question": "What time did the closing bell sound according to each report?",
+      "answer": "Report 1: 16:00; Report 2: 16:10; Report 3: 16:00",
+      "in": [
+        [
+          1,
+          5
+        ],
+        [
+          2,
+          5
+        ],
+        [
+          3,
+          5
+        ]
+      ]
+    },
+    {
+      "id": 25,
+      "question": "Which instructional resource helped visitors carry on independently during the pause, where was it displayed, and where could the organisers find it for another gathering?",
+      "answer": "The Three Folds instruction sheet, displayed beside the window; afterwards stored flat inside the supply crate in cupboard C",
+      "in": [
+        [
+          2,
+          3
+        ],
+        [
+          3,
+          5
+        ]
+      ]
+    }
+  ],
+  "thread": [
+    {
+      "id": 1,
+      "question": "Which club is organizing this, and is it an overnight trip?",
+      "answer": "Larkfen Lantern Club; a day trip, not overnight.",
+      "posts": [
+        1
+      ]
+    },
+    {
+      "id": 2,
+      "question": "Which Saturday was originally suggested?",
+      "answer": "12 June 2032.",
+      "posts": [
+        2,
+        25
+      ]
+    },
+    {
+      "id": 3,
+      "question": "What was the first suggested destination?",
+      "answer": "Siltbarrow Observatory.",
+      "posts": [
+        4,
+        25
+      ]
+    },
+    {
+      "id": 4,
+      "question": "What destination replaced the observatory, and why?",
+      "answer": "Mothmere Shelter replaced Siltbarrow Observatory because the eastern boardwalk was closed for June deck repairs and the remaining ridge route was unsuitable for the easy outing.",
+      "posts": [
+        26,
+        27,
+        28,
+        34
+      ]
+    },
+    {
+      "id": 5,
+      "question": "Why did the outing move from its original date, and what became the final date?",
+      "answer": "The shelter porch was unavailable on 12 June for its annual repair workshop; it was free again on Saturday 19 June 2032.",
+      "posts": [
+        60,
+        63,
+        65,
+        70
+      ]
+    },
+    {
+      "id": 6,
+      "question": "What changed about the transport and why?",
+      "answer": "The original two club vans were replaced by one club shuttle because the smaller van was unavailable for scheduled wheel service and the other van alone was too small.",
+      "posts": [
+        12,
+        105,
+        107,
+        114
+      ]
+    },
+    {
+      "id": 7,
+      "question": "What are the three settled major choices?",
+      "answer": "Mothmere Shelter, Saturday 19 June, and one club shuttle.",
+      "posts": [
+        127
+      ]
+    },
+    {
+      "id": 8,
+      "question": "Who suggested the gathering window, and where and when does the group gather and depart?",
+      "answer": "Copper suggested a twenty-minute window; Bellseed Room at 08:40, departing at 09:00.",
+      "posts": [
+        116,
+        117
+      ]
+    },
+    {
+      "id": 9,
+      "question": "What is the estimated morning arrival time and planned start time for the loop?",
+      "answer": "Arrival around 09:45; loop begins at 10:00.",
+      "posts": [
+        118
+      ]
+    },
+    {
+      "id": 10,
+      "question": "Where and when does the return begin, and where and when is its expected finish?",
+      "answer": "Windlass Gate at 14:30; Bellseed Room around 15:15.",
+      "posts": [
+        120,
+        121,
+        200
+      ]
+    },
+    {
+      "id": 11,
+      "question": "Which trail markings should the group follow, and which route must it avoid?",
+      "answer": "Follow the flat silver-leaf-marked pond loop from Windlass Gate to the porch; avoid the steep twig-marked spur.",
+      "posts": [
+        76,
+        78,
+        79
+      ]
+    },
+    {
+      "id": 12,
+      "question": "What is the first planned pause?",
+      "answer": "Little Ring Bench at 10:30.",
+      "posts": [
+        83,
+        84
+      ]
+    },
+    {
+      "id": 13,
+      "question": "When is the quiet drawing hour?",
+      "answer": "10:45 to 11:45.",
+      "posts": [
+        88,
+        89
+      ]
+    },
+    {
+      "id": 14,
+      "question": "Where and when is lunch, and what cooking rule applies?",
+      "answer": "Mothmere's pond-side porch at 12:15; packed cold food only, no stove or fire.",
+      "posts": [
+        41,
+        92
+      ]
+    },
+    {
+      "id": 15,
+      "question": "When is the artwork photograph, and what may appear in it?",
+      "answer": "13:15 at the porch table; only opted-in sketch pages and optional title scraps, not people or names.",
+      "posts": [
+        94,
+        45,
+        167,
+        168
+      ]
+    },
+    {
+      "id": 16,
+      "question": "What is the original drawing prompt?",
+      "answer": "Light on a surface.",
+      "posts": [
+        10,
+        170
+      ]
+    },
+    {
+      "id": 17,
+      "question": "Which nine members are confirmed?",
+      "answer": "Aster, Kite, Fern, Reed, Comet, Pebble, Juniper, Moth and Copper.",
+      "posts": [
+        131,
+        132,
+        133,
+        134,
+        135,
+        136,
+        137,
+        138,
+        140
+      ]
+    },
+    {
+      "id": 18,
+      "question": "How many shuttle seats are available and how many remain spare?",
+      "answer": "Ten seats and nine travellers, leaving one spare seat.",
+      "posts": [
+        107,
+        140,
+        141
+      ]
+    },
+    {
+      "id": 19,
+      "question": "Who stayed tentative and eventually confirmed they would not attend?",
+      "answer": "Sprig.",
+      "posts": [
+        24,
+        72,
+        139
+      ]
+    },
+    {
+      "id": 20,
+      "question": "Who will check the weather notice on the morning of the outing, and at what time?",
+      "answer": "Kite, at 08:15.",
+      "posts": [
+        128,
+        182
+      ]
+    },
+    {
+      "id": 21,
+      "question": "What happens if steady rain is forecast, and which later plans stay in place?",
+      "answer": "Skip the outdoor pond loop, draw at the same shelter porch, keep the same quiet drawing hour, lunch and optional page photograph.",
+      "posts": [
+        143,
+        184,
+        186
+      ]
+    },
+    {
+      "id": 22,
+      "question": "How is the shared equipment bag identified?",
+      "answer": "Green canvas bag with outside pocket, a wooden leaf tag on the handle.",
+      "posts": [
+        155,
+        160
+      ]
+    },
+    {
+      "id": 23,
+      "question": "Who is bringing the first-aid pouch and folding seat, and who brings the route guide and spare water?",
+      "answer": "Fern brings the first-aid pouch and folding seat; Reed brings the route guide and spare water.",
+      "posts": [
+        132,
+        133,
+        144,
+        158
+      ]
+    },
+    {
+      "id": 24,
+      "question": "Who supplies the cloth and what is the agreed division of the shared table?",
+      "answer": "Juniper supplies the cloth; right side for labelled personal lunches, left side for sketchbooks, no unidentified shared food.",
+      "posts": [
+        136,
+        146,
+        148,
+        149
+      ]
+    },
+    {
+      "id": 25,
+      "question": "What happens to lunch wrappers after the outing?",
+      "answer": "Each person collects their own wrappers and brings them back to the club room instead of leaving them at Mothmere.",
+      "posts": [
+        162
+      ]
+    }
+  ],
+  "exams": [
+    {
+      "id": "atlas-c",
+      "pages": 10,
+      "questions": 40
+    },
+    {
+      "id": "verbal",
+      "pages": 10,
+      "questions": 40
+    },
+    {
+      "id": "reasoning",
+      "pages": 10,
+      "questions": 40
+    }
+  ]
+}

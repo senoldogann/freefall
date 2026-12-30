@@ -55,6 +55,10 @@ def answers(question):
     return [right]
 
 
+def is_number(value):
+    return isinstance(value, (int, float)) or (isinstance(value, str) and re.fullmatch(r"-?[0-9]+(\.[0-9]+)?", value) is not None)
+
+
 def check_material(exam, page):
     text = page.get("text", [])
     if len(text) > 1 and any(re.match(r"\s*\(?[0-9]+[.)]\s", paragraph) for paragraph in text):
@@ -64,7 +68,7 @@ def check_material(exam, page):
         if table["as"] not in ("bars", "lines"):
             sys.exit(f'{exam}: a table is shown "as" bars or lines')
         rows = table["rows"]
-        if not rows or not all(len(row) == len(table["head"]) >= 2 and all(isinstance(v, (int, float)) for v in row[1:]) for row in rows):
+        if not rows or not all(len(row) == len(table["head"]) >= 2 and all(is_number(v) for v in row[1:]) for row in rows):
             sys.exit(f"{exam}: a chart has in each row a name and then numbers, one for each head")
 
 

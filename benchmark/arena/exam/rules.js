@@ -6,6 +6,12 @@ export const PASS_PERCENT = 70;
 // The one form in which written answers are compared. make_content.py has the same.
 export const plain = (text) => text.normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim().replace(/([0-9]),(?=[0-9])/g, '$1.');
 
+// Some texts give their paragraphs names that questions speak of: "[A1] …" or "R41: …".
+export function named(paragraph) {
+  const found = /^(?:\[([A-Z]+\d*)\]|([A-Z]+\d+):)\s+/.exec(paragraph);
+  return found ? { name: found[1] ?? found[2], rest: paragraph.slice(found[0].length) } : { name: null, rest: paragraph };
+}
+
 export const questionsOf = (exam) => exam.pages.flatMap((page) => page.questions);
 
 export function answered(question, answer) {

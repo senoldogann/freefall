@@ -1,8 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { describe, ticks } from '../arena/exam/chart.js';
-import { answered, grade, passed, plain, questionsOf, secondsLeft } from '../arena/exam/rules.js';
+import { answered, grade, named, passed, plain, questionsOf, secondsLeft } from '../arena/exam/rules.js';
 
 const read = (path) => JSON.parse(readFileSync(new URL(path, import.meta.url), 'utf8'));
 const sent = [...read('../arena/content/exams.json'), ...read('../arena/content/course.json').lessons.map((l) => l.exam)];
@@ -24,10 +26,27 @@ test('what is sent is made from the answers as they are now, and every right ans
   });
 });
 
-const exam = sent[0];
+// A small exam with what the three in the hall do not all show, such as a picture. It is made ready by the same program.
+const small = read('./fixtures/small-exam.json');
+const made = JSON.parse(execFileSync('python3', ['-B', '-c', 'import json, sys, make_content; print(json.dumps([make_content.hashed(e) for e in json.load(sys.stdin)]))'],
+  { cwd: fileURLToPath(new URL('..', import.meta.url)), input: JSON.stringify(small), encoding: 'utf8' }));
+const exam = made[0];
+
+test('the hall holds three exams of 40 questions on ten pages', () => {
+  const hall = read('../arena/content/exams.json');
+  assert.deepEqual(hall.map((e) => [e.id, e.pages.length, questionsOf(e).length]), [['atlas-c', 10, 40], ['verbal', 10, 40], ['reasoning', 10, 40]]);
+});
+
+test('paragraphs with names of their own', () => {
+  assert.deepEqual(named('[A1] Harbour'), { name: 'A1', rest: 'Harbour' });
+  assert.deepEqual(named('[K] Such'), { name: 'K', rest: 'Such' });
+  assert.deepEqual(named('R41: Started'), { name: 'R41', rest: 'Started' });
+  assert.equal(named('Text A: "The queue"').name, null);
+  assert.equal(named('For questions 37–39, apply').name, null);
+});
 
 test('a known number of points', () => {
-  const answers = rightAnswers(source[0]);
+  const answers = rightAnswers(small[0]);
   answers[1] = 'First';
   answers[4] = ['11'];
   delete answers[8];
@@ -35,7 +54,7 @@ test('a known number of points', () => {
 });
 
 test('the order of the chosen does not count, the order of an order does', () => {
-  const answers = rightAnswers(source[0]);
+  const answers = rightAnswers(small[0]);
   answers[4] = ['11', '2'];
   answers[6] = { Frog: 'Tadpole', Cow: 'Calf', Sheep: 'Lamb' };
   assert.equal(grade(exam, answers).points, 18);
@@ -56,9 +75,10 @@ test('open questions', () => {
 });
 
 test('a chart has round steps and says only what kind it is', () => {
-  assert.deepEqual(ticks([12, 18, 24]), [0, 5, 10, 15, 20, 25]);
-  assert.deepEqual(ticks([-3, 7]), [-4, -2, 0, 2, 4, 6, 8]);
-  assert.deepEqual(ticks([0.2, 0.9]), [0, 0.2, 0.4, 0.6, 0.8, 1]);
+  assert.deepEqual(ticks([30, 75]), Array.from({ length: 16 }, (_, i) => i * 5));
+  assert.deepEqual(ticks([1, 8]), [0, 1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.deepEqual(ticks([-3, 7]), [-3, -2, -1, 0, 1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(ticks([0.2, 0.9]), [0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]);
   assert.equal(describe({ as: 'bars', head: ['Day', 'Boats'] }), 'Bar chart. Across: Day. Up: Boats.');
 });
 

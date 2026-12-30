@@ -1,11 +1,12 @@
 // A table drawn as a chart. It is a picture of dots and nothing else: no value of it stands in the page as text.
 import { h } from '../core/ui.js';
 
-// From zero, or from the lowest value below it, to a round number above the highest, in at most six steps.
+// From zero, or from the lowest value below it, to a round number above the highest, in at most sixteen lines: nothing stands at the bars
+// and points, so the axis has to be fine enough to read them off.
 export function ticks(values) {
   const low = Math.min(0, ...values);
   const high = Math.max(0, ...values);
-  const rough = (high - low || 1) / 5;
+  const rough = (high - low || 1) / 15;
   const ten = 10 ** Math.floor(Math.log10(rough));
   const step = [1, 2, 5, 10].map((n) => n * ten).find((n) => n >= rough);
   const list = [];
@@ -19,9 +20,10 @@ export const describe = ({ as, head }) =>
 
 const COLOURS = ['#4b3aa8', '#c4621a', '#1d7a4f', '#a3195b'];
 const DASHES = [[], [8, 4], [2, 3], [12, 3, 2, 3]];
-const WIDTH = 360, HEIGHT = 300, LEFT = 48, RIGHT = 8, TOP = 56, BOTTOM = 64;
+const WIDTH = 360, HEIGHT = 360, LEFT = 48, RIGHT = 8, TOP = 56, BOTTOM = 64;
 
-export function draw({ as, head, rows }) {
+export function draw({ as, head, rows: written }) {
+  const rows = written.map(([name, ...values]) => [name, ...values.map(Number)]);
   const canvas = document.createElement('canvas');
   canvas.width = WIDTH * 3;
   canvas.height = HEIGHT * 3;
