@@ -35,18 +35,19 @@ pub const SWITCH: Ability = Ability {
         Some(Deed { doing, done, risk: risk.map(|risk| (risk, order)), work: Work::Switch(name, is_on) })
     },
     sayings: &[
-        Saying { said: spoken(&["* aç", "*'i aç", "* etkinleştir", "*'i etkinleştir", "*'i çalıştır", "*'e geç", "*'e al", "Telefonu *'e al"], &["turn on *", "turn on my *", "turn * on", "switch on *", "switch * on", "enable *", "* on"]), lines: Lines::Same(&["switch \"*1\" on"]) },
+        Saying { said: spoken(&["* aç", "*'i aç", "* etkinleştir", "*'i etkinleştir", "*'i çalıştır", "*'e geç", "*'e al", "Telefonu *'e al"], &["turn on *", "turn * on", "switch on *", "switch * on", "enable *", "* on"]), lines: Lines::Same(&["switch \"*1\" on"]) },
         Saying { said: spoken(&[], &["turn on always on display", "turn always on display on", "enable always on display"]), lines: Lines::Same(&["switch \"Always On Display\" on"]) },
-        Saying { said: spoken(&["* kapat", "*'i kapat", "* devre dışı bırak", "*'i devre dışı bırak", "*'i etkisizleştir", "*'den çık", "Telefonu *'den çıkar"], &["turn off *", "turn off my *", "turn * off", "switch off *", "switch * off", "disable *", "* off"]), lines: Lines::Same(&["switch \"*1\" off"]) },
+        Saying { said: spoken(&["* kapat", "*'i kapat", "* devre dışı bırak", "*'i devre dışı bırak", "*'i etkisizleştir", "*'den çık", "Telefonu *'den çıkar"], &["turn off *", "turn * off", "switch off *", "switch * off", "disable *", "* off"]), lines: Lines::Same(&["switch \"*1\" off"]) },
         Saying { said: spoken(&[], &["turn off always on display", "turn always on display off", "disable always on display"]), lines: Lines::Same(&["switch \"Always On Display\" off"]) },
         Saying { said: spoken(&["Feneri yak", "El fenerini yak", "Fener yak"], &[]), lines: Lines::Each(spoken(&["switch \"El Feneri\" on"], &["switch \"Flashlight\" on"])) },
         Saying { said: spoken(&["Feneri söndür", "El fenerini söndür"], &[]), lines: Lines::Each(spoken(&["switch \"El Feneri\" off"], &["switch \"Flashlight\" off"])) },
         Saying { said: spoken(&["Ekranı döndürmeyi kilitle", "Ekranın dönmesini kapat", "Ekran dönmesin"], &["lock rotation", "lock screen rotation"]), lines: Lines::Each(spoken(&["switch \"Yönü Kilitle\" on"], &["switch \"Lock Rotation\" on"])) },
         Saying { said: spoken(&["Ekranın dönmesini aç", "Ekran dönsün"], &["unlock rotation", "unlock screen rotation"]), lines: Lines::Each(spoken(&["switch \"Yönü Kilitle\" off"], &["switch \"Lock Rotation\" off"])) },
-        Saying { said: spoken(&["Telefonu sessize al", "Sessize al"], &["silence phone", "silence my phone", "put phone on silent", "put my phone on silent", "set phone to silent", "set my phone to silent"]), lines: Lines::Each(spoken(&["switch \"Sessiz Mod\" on"], &["switch \"Silent Mode\" on"])) },
-        Saying { said: spoken(&["Telefonu sessizden çıkar", "Sessizden çıkar", "Sessizden çık"], &["take phone off silent", "take my phone off silent"]), lines: Lines::Each(spoken(&["switch \"Sessiz Mod\" off"], &["switch \"Silent Mode\" off"])) },
+        Saying { said: spoken(&["Telefonu sessize al", "Sessize al"], &["silence phone", "put phone on silent", "set phone to silent"]), lines: Lines::Each(spoken(&["switch \"Sessiz Mod\" on"], &["switch \"Silent Mode\" on"])) },
+        Saying { said: spoken(&["Telefonu sessizden çıkar", "Sessizden çıkar", "Sessizden çık"], &["take phone off silent"]), lines: Lines::Each(spoken(&["switch \"Sessiz Mod\" off"], &["switch \"Silent Mode\" off"])) },
     ],
-    fillers: PAGE.fillers,
+    // "my" may stand wherever "the" may
+    fillers: spoken(PAGE.fillers.turkish, &["the", "my"]),
 };
 
 pub const NOTIFICATIONS: Ability = Ability {
@@ -105,7 +106,7 @@ const fn control(turkish: &'static [&'static str], english: &'static [&'static s
 const SWITCHES: &[Switch] = &[
     Switch { cuts: Some(false), ..switch_at(&["Wi-Fi", "Wifi", "Kablosuz Ağ"], &["Wi-Fi", "Wifi"], both("Wi-Fi", "Wi-Fi"), "prefs:root=WIFI") },
     switch_at(&["Bluetooth"], &["Bluetooth"], both("Bluetooth", "Bluetooth"), "prefs:root=Bluetooth"),
-    Switch { cuts: Some(true), ..switch_at(&["Uçak Modu"], &["Airplane Mode"], both("Uçak Modu", "Airplane Mode"), "prefs:root=ROOT#AIRPLANE_MODE") },
+    Switch { cuts: Some(true), ..switch_at(&["Uçak Modu"], &["Airplane Mode", "Flight Mode"], both("Uçak Modu", "Airplane Mode"), "prefs:root=ROOT#AIRPLANE_MODE") },
     Switch { cuts: Some(false), ..switch_at(&["Hücresel Veri", "Mobil Veri", "Mobil İnternet"], &["Cellular Data", "Mobile Data"], both("Hücresel Veri", "Cellular Data"), "prefs:root=MOBILE_DATA_SETTINGS_ID") },
     switch_at(&["Kişisel Erişim Noktası", "Hotspot", "İnternet Paylaşımı"], &["Personal Hotspot", "Hotspot"], both("Diğerleri Katılabilsin", "Allow Others to Join"), "prefs:root=INTERNET_TETHERING"),
     switch_at(&["Düşük Güç Modu", "Düşük Güç", "Pil Tasarrufu", "Pil Tasarruf Modu", "Pil Tasarrufu Modu", "Güç Tasarrufu", "Güç Tasarruf Modu", "Tasarruf Modu"], &["Low Power Mode", "Low Power", "Battery Saver"], both("Düşük Güç Modu", "Low Power Mode"), "settings-navigation://com.apple.Settings.Battery/POWER_MODE_SPECIFIER_IDENTIFIER"),

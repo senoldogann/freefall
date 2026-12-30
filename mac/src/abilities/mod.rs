@@ -30,7 +30,8 @@ pub use hands::{at_hand, is_told_to_press};
 
 use crate::ax::AxError;
 use crate::core::action::{self, Action};
-use crate::core::catalog::Catalog;
+use crate::core::catalog::{App, Catalog};
+use crate::core::english;
 use crate::core::command::{Command, Place};
 use crate::core::fact::{self, Name};
 use crate::core::guard::Risk;
@@ -232,6 +233,7 @@ static HABITS: LazyLock<Vec<(Spoken, Vec<Habit>)>> = LazyLock::new(|| {
 /// The lines for a request that asks for one of these and for nothing else, so that nobody has to think about it. `names` are
 /// those that the owner uses for something that is called otherwise.
 pub fn known(said: &str, names: &[Name], catalog: &Catalog) -> Option<Vec<String>> {
+    let said = &meant_to_say(said);
     HABITS.iter().find_map(|(fillers, habits)| {
         let bare = |word: &&str| !fillers.now().contains(&fold(&word.to_lowercase()).trim());
         let said = said.split_whitespace().filter(bare).collect::<Vec<_>>().join(" ");
@@ -243,12 +245,47 @@ pub fn known(said: &str, names: &[Name], catalog: &Catalog) -> Option<Vec<String
 
 /// The lines for a request that only wants an app open. That is no ability, because it comes to the front as he left it.
 pub fn opening(said: &str, names: &[Name], catalog: &Catalog) -> Option<Vec<String>> {
-    let name = habit::app_to_open(said)?;
-    let find = |name: &str| catalog.to_open(fact::meant(names, name).unwrap_or(name));
-    // "open the camera", and "The Guardian" is an app
-    let without_the = || name.split_once(' ').filter(|(first, _)| Language::now() == Language::English && first.eq_ignore_ascii_case("the")).map(|(_, rest)| rest);
-    let (name, app) = find(&name).map(|app| (name.as_str(), app)).or_else(|| without_the().and_then(|name| find(name).map(|app| (name, app))))?;
+    let said = &meant_to_say(said);
+    let (name, app) = match Language::now() {
+        Language::Turkish => habit::app_to_open(said).and_then(|name| catalog.to_open(fact::meant(names, &name).unwrap_or(&name)).map(|app| (name, app))),
+        Language::English => opening_in_english(said, names, catalog),
+    }?;
     Some(vec![format!("open \"{}\"", app.name), format!("done \"{}\"", say!("{name} açık.", "{name} is open."))])
+}
+
+/// What he calls the app, and the app: "open the Clock app", "open my calendar", "get Spotify open" or nothing but "Spotify".
+fn opening_in_english<'a>(said: &str, names: &[Name], catalog: &'a Catalog) -> Option<(String, &'a App)> {
+    let meant = |name: &'_ str| fact::meant(names, name).unwrap_or(name).to_owned();
+    // "open the camera", and "The Guardian" is an app
+    let either = |name: String| {
+        let rest = name.split_once(' ').filter(|(first, _)| ["the", "my"].iter().any(|word| first.eq_ignore_ascii_case(word))).map(|(_, rest)| rest.to_owned());
+        std::iter::once(name).chain(rest)
+    };
+    if let Some(name) = habit::app_called_app(said) {
+        // "the Clock app" is no alarm and no time, so the words that otherwise count for more than an app do not here
+        return either(name).find_map(|name| catalog.exactly_called(&meant(&name)).next().map(|app| (name, app)));
+    }
+    if let Some(name) = habit::app_to_open(said) {
+        return either(name).find_map(|name| catalog.to_open(&meant(&name)).map(|app| (name, app)));
+    }
+    // by its own name only: what he calls "music" is not opened by the word alone, and "mail" may be what has come
+    let name = habit::bare_name(said);
+    let app = catalog.to_open(&name).filter(|_| !name.eq_ignore_ascii_case("mail"))?;
+    Some((name, app))
+}
+
+/// Whether the name of an app may be what he answers to a question he has just heard, and not a wish to see it.
+pub fn may_be_an_answer(said: &str, before: Option<(&str, &str)>) -> bool {
+    let was_asked = before.is_some_and(|(_, heard)| heard.trim_end().ends_with('?'));
+    Language::now() == Language::English && was_asked && habit::app_to_open(said).is_none() && habit::app_called_app(said).is_none()
+}
+
+/// An English request without what is added at its end. Nothing here writes, sends or searches.
+fn meant_to_say(said: &str) -> String {
+    match Language::now() {
+        Language::Turkish => said.to_owned(),
+        Language::English => english::without_afterthoughts(said),
+    }
 }
 
 /// Whether nobody else can be meant: "Saati kapat" may be about an app or about an alarm.

@@ -2,6 +2,7 @@
 //! a star stands for is looked at harder here. Whatever is not certain is left to somebody who thinks.
 
 use super::habit::Word;
+use super::words::fold;
 
 /// Said before a request and of no part in it.
 const OPENERS: [&[&str]; 10] = [&["hey", "freefall"], &["freefall"], &["hey"], &["okay"], &["ok"], &["please"], &["can", "you"], &["could", "you"], &["would", "you"], &["will", "you"]];
@@ -11,10 +12,10 @@ const CLOSER: &str = "please";
 /// Words that begin another request or take the first one back.
 const TURNS: [&str; 15] = ["and", "then", "but", "no", "wait", "actually", "sorry", "instead", "nevermind", "never", "scratch", "except", "after", "before", "or"];
 /// What people have a phone do.
-const ORDERS: [&str; 58] = [
+const ORDERS: [&str; 62] = [
     "open", "close", "call", "send", "write", "type", "play", "pause", "stop", "turn", "switch", "delete", "remove", "add", "create", "search", "find", "show", "go", "read", "buy", "order", "install", "download", "share",
     "message", "email", "unlock", "mute", "unmute", "take", "make", "reply", "remind", "set", "enable", "disable", "cancel", "book", "post", "follow", "text", "lock", "update", "check", "pay", "launch", "get", "tell",
-    "ask", "resume", "skip", "dim", "increase", "decrease", "raise", "lower", "uninstall",
+    "ask", "quit", "kill", "shut", "start", "resume", "skip", "dim", "increase", "decrease", "raise", "lower", "uninstall",
 ];
 /// These stand inside names, "Text Size" and "Software Update", so after the first word of a name they do not count.
 const ALSO_IN_NAMES: [&str; 5] = ["text", "lock", "update", "check", "pay"];
@@ -49,6 +50,22 @@ const WORKS: [&str; 6] = ["play", "listen", "watch", "download", "install", "str
 const TOWARDS: [&str; 8] = ["call", "text", "message", "email", "facetime", "ring", "send", "to"];
 /// Say only that something is to be seen.
 const SHOWING: [&str; 15] = ["open", "show", "go", "to", "find", "get", "view", "see", "the", "a", "page", "screen", "section", "me", "of"];
+
+/// The request without what is added at its end and means nothing: "for me", "now", "please". Only for what writes, sends and searches nothing,
+/// where these may belong to the text.
+pub fn without_afterthoughts(said: &str) -> String {
+    let words: Vec<&str> = said.split_whitespace().collect();
+    let plain: Vec<String> = words.iter().map(|word| fold(&word.to_lowercase()).trim().to_owned()).collect();
+    let mut end = words.len();
+    loop {
+        end -= match &plain[..end] {
+            [_, .., last] if last == "please" || last == "now" => 1,
+            [_, .., before, last] if before == "for" && last == "me" => 2,
+            _ => break,
+        };
+    }
+    words[..end].join(" ")
+}
 
 fn is_in(list: &[&str], word: &Word) -> bool {
     list.contains(&word.plain.as_str())

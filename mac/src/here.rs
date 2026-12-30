@@ -189,7 +189,7 @@ pub fn known_with(habits: &[Habit], words: &str, mode: Mode, catalog: &Catalog, 
     if let Some((pattern, lines)) = habit::recall_after(habits, words, &[], before) {
         return Some(Known { lines, pattern: Some(pattern) });
     }
-    let lines = abilities::opening(words, &[], catalog)?;
+    let lines = abilities::opening(words, &[], catalog).filter(|_| !abilities::may_be_an_answer(words, before))?;
     lines.iter().all(|line| is_free(line, mode)).then_some(Known { lines, pattern: None })
 }
 

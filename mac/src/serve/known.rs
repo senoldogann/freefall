@@ -68,7 +68,7 @@ impl Service {
         {
             return Some(Known { from: From::Habit, pattern: Some(pattern), lines });
         }
-        abilities::opening(words, &names, catalog).map(|lines| Known { from: From::App, pattern: None, lines })
+        abilities::opening(words, &names, catalog).filter(|_| !abilities::may_be_an_answer(words, before)).map(|lines| Known { from: From::App, pattern: None, lines })
     }
 
     /// The same for a part of a job.

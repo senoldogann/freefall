@@ -195,7 +195,7 @@ const OTHERS: [&str; 83] = [
 ];
 
 /// The same on an English phone. It knows these, and nothing of the Turkish ones.
-const ASKED_IN_ENGLISH: [(&str, &[&str]); 93] = [
+const ASKED_IN_ENGLISH: [(&str, &[&str]); 115] = [
     ("close all apps", &["close all"]),
     ("Close all the apps.", &["close all"]),
     ("can you close all apps please", &["close all"]),
@@ -289,10 +289,32 @@ const ASKED_IN_ENGLISH: [(&str, &[&str]); 93] = [
     ("go back", &["back", "done \"\""]),
     ("scroll down", &["scroll down", "done \"\""]),
     ("scroll to the top", &["scroll top", "done \"\""]),
+    ("close all apps for me", &["close all"]),
+    ("take a screenshot now", &["screenshot"]),
+    ("turn off Wi-Fi for me please", &["switch \"Wi-Fi\" off"]),
+    ("scroll down now please", &["scroll down", "done \"\""]),
+    ("kill all apps", &["close all"]),
+    ("shut everything", &["close all"]),
+    ("kill Spotify", &["close \"Spotify\""]),
+    ("shut the Spotify app", &["close \"Spotify\""]),
+    ("kill everything except WhatsApp", &["close all but \"WhatsApp\""]),
+    ("close everything that's open", &["close all"]),
+    ("close all the apps I have open", &["close all"]),
+    ("quit everything that I have open", &["close all"]),
+    ("turn on flight mode", &["switch \"flight mode\" on"]),
+    ("flight mode off", &["switch \"flight mode\" off"]),
+    ("turn my flashlight on", &["switch \"flashlight\" on"]),
+    ("switch off my Bluetooth", &["switch \"Bluetooth\" off"]),
+    ("enable my hotspot", &["switch \"hotspot\" on"]),
+    ("start a new note", &["open \"Notes\"", "tap \"New Note\"", "done \"A new note is open.\""]),
+    ("write a new note", &["open \"Notes\"", "tap \"New Note\"", "done \"A new note is open.\""]),
+    ("show me the battery page in settings", &["page \"battery page\""]),
+    ("take me to the battery page in settings", &["page \"battery page\""]),
+    ("take me to accessibility", &["page \"accessibility\""]),
 ];
 
 /// Somebody has to think about these.
-const OTHERS_IN_ENGLISH: [&str; 77] = ["open the door", "how do I close all apps", "did you close all apps", "don't close all apps", "don't turn on airplane mode", "do not turn off Wi-Fi", "remind me to turn off the light", "turn off the light", "turn off the lights in the kitchen", "open the second one", "close it", "open it", "turn it on", "open that", "close the other one", "close all apps and lock the phone", "turn on airplane mode and close Spotify", "turn on airplane mode at 8", "turn off Wi-Fi when I leave home", "turn off bluetooth tomorrow", "close WhatsApp and Spotify", "close all apps except the one I'm using", "close the door", "close this tab", "close the window", "delete Spotify from my list", "delete all my photos", "delete the note", "uninstall it", "mute Anna", "mute this chat", "turn off notifications", "turn off all notifications", "stop notifications from my mom", "turn off notifications from Anna", "is airplane mode on", "is the Wi-Fi on", "what is the Wi-Fi password", "why is Bluetooth off", "connect to the Bluetooth headphones", "turn on Do Not Disturb", "turn off the VPN", "turn off the phone", "turn the volume up and pause the music", "is the volume up", "set the volume to a hundred and fifty", "lower the alarm volume", "pause the download", "play music", "play the next episode", "skip the ad", "take a screenshot and send it to Tom", "delete the screenshot", "record the screen", "make the photo black and white", "make the text bigger in this note", "increase my steps", "open my bank", "open a tab", "open the second tab", "open the page I saw yesterday", "show me the last message", "show Anna's photos", "show the photos from Friday", "delete the last photo", "cancel my subscription", "restart the video", "reset my phone settings", "go to the next page", "tap Continue", "like it", "undo that", "open the link below", "call the number above", "open a restaurant near me", "order a pizza", "text Tom I'm late"];
+const OTHERS_IN_ENGLISH: [&str; 97] = ["open the door", "how do I close all apps", "did you close all apps", "don't close all apps", "don't turn on airplane mode", "do not turn off Wi-Fi", "remind me to turn off the light", "turn off the light", "turn off the lights in the kitchen", "open the second one", "close it", "open it", "turn it on", "open that", "close the other one", "close all apps and lock the phone", "turn on airplane mode and close Spotify", "turn on airplane mode at 8", "turn off Wi-Fi when I leave home", "turn off bluetooth tomorrow", "close WhatsApp and Spotify", "close all apps except the one I'm using", "close the door", "close this tab", "close the window", "delete Spotify from my list", "delete all my photos", "delete the note", "uninstall it", "mute Anna", "mute this chat", "turn off notifications", "turn off all notifications", "stop notifications from my mom", "turn off notifications from Anna", "is airplane mode on", "is the Wi-Fi on", "what is the Wi-Fi password", "why is Bluetooth off", "connect to the Bluetooth headphones", "turn on Do Not Disturb", "turn off the VPN", "turn off the phone", "turn the volume up and pause the music", "is the volume up", "set the volume to a hundred and fifty", "lower the alarm volume", "pause the download", "play music", "play the next episode", "skip the ad", "take a screenshot and send it to Tom", "delete the screenshot", "record the screen", "make the photo black and white", "make the text bigger in this note", "increase my steps", "open my bank", "open a tab", "open the second tab", "open the page I saw yesterday", "show me the last message", "show Anna's photos", "show the photos from Friday", "delete the last photo", "cancel my subscription", "restart the video", "reset my phone settings", "go to the next page", "tap Continue", "like it", "undo that", "open the link below", "call the number above", "open a restaurant near me", "order a pizza", "text Tom I'm late", "not now", "close all apps for now", "turn off Wi-Fi in an hour", "kill time", "kill the lights", "shut the door", "shut the window now", "kill the music", "close everything that's wrong", "delete everything I have", "start a new chat", "write a note to Anna", "write a new message", "turn on my TV", "turn on do not disturb", "turn off flight mode when we land", "take me to the airport", "show me the battery page in Spotify", "start the car", "open the flight app store"];
 
 #[test]
 fn plain_english_requests_need_no_thought() {
@@ -335,6 +357,25 @@ fn an_app_is_opened_in_english() {
         for said in ["open the door", "open Spotify and play", "open Spotify on my laptop", "how do I open Spotify", "don't open Spotify", "open it"] {
             assert_eq!(opened(said), None, "{said}");
         }
+    });
+}
+
+#[test]
+fn an_app_is_opened_by_its_name_or_as_an_app() {
+    Language::English.within(|| {
+        let opened = |said: &str| abilities::opening(said, &[], &installed()).map(|lines| lines[0].clone());
+        for (said, app) in [
+            ("Spotify", "Spotify"), ("Spotify please", "Spotify"), ("App Store now", "App Store"), ("get Spotify open", "Spotify"), ("get the Spotify app open for me", "Spotify"), ("open my Photos", "Photos"),
+            ("open up Spotify", "Spotify"), ("open the Clock app", "Clock"), ("open the Notes app", "Notes"), ("launch my Music app now", "Music"), ("open the Phone app", "Phone"),
+        ] {
+            assert_eq!(opened(said), Some(format!("open \"{app}\"")), "{said}");
+        }
+        for said in ["Clock", "Notes", "music", "mail", "my bank", "the app", "open the app", "Spotify and Maps", "not Spotify", "get the door open", "get Spotify", "open my bank app", "open the Clock app and set an alarm", "don't open the Notes app", "Spotify tomorrow"] {
+            assert_eq!(opened(said), None, "{said}");
+        }
+        let asked = Some(("play something", "Where should I play it?"));
+        assert!(abilities::may_be_an_answer("Spotify", asked) && !abilities::may_be_an_answer("open Spotify", asked));
+        assert!(!abilities::may_be_an_answer("Spotify", Some(("what time is it", "It is noon."))) && !abilities::may_be_an_answer("Spotify", None));
     });
 }
 

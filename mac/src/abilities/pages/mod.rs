@@ -63,8 +63,8 @@ pub const PAGE: Ability = Ability {
         _ => None,
     },
     sayings: &[
-        Saying { said: spoken(&["* aç", "*'i aç", "* göster", "*'i göster", "*'e git", "*'e gir", "*'e bak", "Ayarlarda * aç", "Ayarlardan * aç", "Ayarlar'da *'i aç", "Ayarlar'dan *'i aç", "Ayarlarda *'i göster"], &["open *", "show *", "show me *", "go to *", "open * in settings", "go to * in settings"]), lines: Lines::Same(&["page \"*1\""]) },
-        Saying { said: spoken(&["Yeni not aç", "Yeni bir not aç", "Yeni not oluştur"], &["new note", "open new note", "open a new note", "create new note", "create a new note"]), lines: Lines::Each(spoken(&["open \"Notlar\"", "tap \"Yeni not\"", "done \"Yeni not açık.\""], &["open \"Notes\"", "tap \"New Note\"", "done \"A new note is open.\""])) },
+        Saying { said: spoken(&["* aç", "*'i aç", "* göster", "*'i göster", "*'e git", "*'e gir", "*'e bak", "Ayarlarda * aç", "Ayarlardan * aç", "Ayarlar'da *'i aç", "Ayarlar'dan *'i aç", "Ayarlarda *'i göster"], &["open *", "show *", "show me *", "go to *", "take me to *", "open * in settings", "show * in settings", "show me * in settings", "go to * in settings", "take me to * in settings"]), lines: Lines::Same(&["page \"*1\""]) },
+        Saying { said: spoken(&["Yeni not aç", "Yeni bir not aç", "Yeni not oluştur"], &["new note", "open new note", "open a new note", "create new note", "create a new note", "start new note", "start a new note", "write new note", "write a new note"]), lines: Lines::Each(spoken(&["open \"Notlar\"", "tap \"Yeni not\"", "done \"Yeni not açık.\""], &["open \"Notes\"", "tap \"New Note\"", "done \"A new note is open.\""])) },
         // "son", "my" and "recent" point at something, so a star does not stand for them
         Saying { said: spoken(&[], &["open my card", "show my card"]), lines: Lines::Same(&["page \"My Card\""]) },
         Saying { said: spoken(&[], &["open my rings", "show my rings"]), lines: Lines::Same(&["page \"My Rings\""]) },

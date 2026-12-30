@@ -585,8 +585,19 @@ pub(super) fn is_said_to_him(text: &str) -> bool {
 /// that name has to be seen.
 pub fn app_to_open(said: &str) -> Option<String> {
     let said = words(said);
-    let patterns: &[&str] = if is_english() { &["open * app", "open *", "launch *", "open up *"] } else { &["* uygulamasını aç", "*'i aç", "* aç"] };
+    let patterns: &[&str] = if is_english() { &["open up *", "open *", "launch *", "get * open"] } else { &["* uygulamasını aç", "*'i aç", "* aç"] };
     patterns.iter().find_map(|pattern| matches(&wanted(pattern), &said)?.pop()).filter(could_be_a_title).map(|star| star.text)
+}
+
+/// The same where he says in English that it is an app, which nothing else can then be meant by: "open the Clock app".
+pub fn app_called_app(said: &str) -> Option<String> {
+    let said = words(said);
+    ["open up * app", "open * app", "launch * app", "get * app open"].iter().find_map(|pattern| matches(&wanted(pattern), &said)?.pop()).filter(could_be_a_title).map(|star| star.text)
+}
+
+/// All that was said, without what is polite around it, as it may be nothing but the name of an app.
+pub fn bare_name(said: &str) -> String {
+    words(said).iter().map(|word| word.said.as_str()).collect::<Vec<_>>().join(" ")
 }
 
 /// Whether the owner says that the last thing was not what he meant.
