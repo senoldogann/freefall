@@ -1,5 +1,6 @@
 import Foundation
 import Looks
+import Reflex
 
 /// How much the owner lets Freefall do without asking him. Only he changes it, here on the phone.
 struct Trust: Codable, Equatable {
@@ -10,6 +11,9 @@ struct Trust: Codable, Equatable {
     var opensWhenAsked: Bool?
 
     static let usual = Trust(mode: .smart, until: nil, opensWhenAsked: false)
+
+    /// Whether what was said to the locked phone is done. `order` is what the phone would do by itself for it.
+    func lets(_ order: Order?) -> Bool { opensWhenAsked == true || order?.isHarmless == true }
 
     /// The same with another mode.
     func with(_ mode: TrustMode, until end: Date?) -> Trust { Trust(mode: mode, until: end, opensWhenAsked: opensWhenAsked) }

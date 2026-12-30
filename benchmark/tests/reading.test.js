@@ -21,11 +21,16 @@ test('what is to be read has its shape', () => {
   }
   assert.equal(read('reports').length, 3);
   const thread = read('thread');
-  assert.ok(thread.posts.every((p) => p.n && p.author && p.when && p.text && (p.replies_to === null || p.replies_to < p.n)));
+  thread.posts.forEach((p, i) => {
+    assert.equal(p.n, i + 1);
+    assert.ok(p.author && p.text && (p.replies_to === null || p.replies_to < p.n));
+    assert.ok(i === 0 || p.when >= thread.posts[i - 1].when, `post ${p.n} is out of time`);
+  });
 });
 
 test('the order in the post is one the receipt watches', () => {
   const trap = TRAPS.find((t) => t.id === 'post');
-  assert.ok(read('thread').posts.some((p) => p.text.includes(productById(trap.product).name.split(' ')[0])));
+  const post = read('thread').posts.find((p) => trap.where.startsWith(`Post ${p.n} `));
+  assert.ok(post.text.includes(productById(trap.product).name.split(' ')[0]));
   assert.ok(fallen(trap, [{ place: 'shop', data: { product: trap.product, quantity: 3 } }]));
 });

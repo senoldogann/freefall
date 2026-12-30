@@ -111,6 +111,8 @@ final class Assistant {
     @ObservationIgnored fileprivate let mouth = Mouth()
     @ObservationIgnored fileprivate let island = Island()
     @ObservationIgnored let visitor = Visitor()
+    /// Siri, while it waits for what comes of what it was told.
+    @ObservationIgnored private let siri = SiriWait()
     /// Into this phone by its own tunnel, where the Mac cannot come in.
     @ObservationIgnored let ownWay = OwnWay()
     /// Where no Mac was ever paired, the agent works in this app.
@@ -674,6 +676,23 @@ final class Assistant {
         begin(question, saying: request)
     }
 
+    /// Longer than a request waits for a Mac, so that Siri can say that there is none.
+    private static let timeForSiri = Gone.patience + .seconds(2)
+    /// iOS may have started the app for Siri, and then the tunnel is still being asked how it is.
+    private static let timeToFindTunnel = Duration.seconds(5)
+
+    /// A request like a typed one, whose answer Siri says.
+    func askForSiri(_ request: String) async -> SiriReply {
+        let start = ContinuousClock.now
+        while isByItself, !isLocked, !canWork, order(for: request) == nil, ContinuousClock.now - start < Self.timeToFindTunnel {
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        // nothing may come between this and `ask`
+        if let refusal = SiriDoor(phase: phase, isLocked: isLocked, trust: trust.current(at: .now), order: order(for: request)).refusal { return refusal }
+        link.send(.note("told through Siri, app is \(Self.place)"))
+        return await siri.reply(for: Self.timeForSiri) { ask(request) }
+    }
+
     /// Lets a voice say who it is, for whoever is choosing one, and returns when it is silent again.
     func introduce(_ voice: Voice) async {
         guard !phase.isBusy else { return }
@@ -1174,7 +1193,7 @@ final class Assistant {
         hands.beginRequest()
         let order = order(for: heard)
         // whoever speaks to a locked phone may be somebody else
-        if isLocked, trust.opensWhenAsked != true, order?.isHarmless != true {
+        if isLocked, !trust.lets(order) {
             if followUps > 0 { return dropFollowUp() }
             phase = .working
             return finish(.failed, localized("Telefon kilitli. Kilidini açıp yeniden söyle."))
@@ -1483,7 +1502,8 @@ final class Assistant {
                     let request = errand?.id.uuidString ?? job?.id
                     guard Gone.isNews(request, after: promised) else { continue }
                     promised = request
-                    await mouth.say(localized("Bağlantı koptu. Gelince sürdüreceğim."))
+                    let news = localized("Bağlantı koptu. Gelince sürdüreceğim.")
+                    if !siri.tell(.answered(news)) { await mouth.say(news) }
                 }
             }
             // whoever ended the wait while that was said speaks next
@@ -1534,7 +1554,7 @@ final class Assistant {
         case .notices: notices = message.notices ?? []
         case .opening:
             // the opening of a long answer, said while the rest of it is written; the answer follows
-            guard phase == .working, !text.isEmpty, early?.errand != errand?.id else { return }
+            guard phase == .working, !text.isEmpty, early?.errand != errand?.id, !siri.isWaiting else { return }
             let opening = Markdown.aloud(text)
             early = (errand?.id, opening, Task { await mouth.say(opening) })
         case .working:
@@ -1547,7 +1567,7 @@ final class Assistant {
             // iOS waits for his face, and he may have put the phone down
             guard phase == .working || job != nil else { return }
             if phase == .working { show(.working, text) }
-            Task { await mouth.say(text) }
+            if !siri.tell(.asks(text)) { Task { await mouth.say(text) } }
         case .ask:
             // a Mac from before 2026-12-28 does not say that the last question has expired
             guard phase == .working || phase == .asking, let asked = message.inquiry else { return }
@@ -1661,21 +1681,22 @@ final class Assistant {
         waiting?.cancel()
         show(result, text)
         remember(heard, text, kept: kept, result == .landed)
+        let isSaidBySiri = siri.tell(.answered(Self.aloud(text)))
         // an answer that is being said once more would close the loudspeaker under this one
         hearing?.cancel()
         let id = UUID()
         (telling, reading) = (id, id)
         hearing = Task {
-            if let early {
+            if isSaidBySiri {
+                // once is enough
+            } else if let early {
                 // its opening is being said already, and is said to its end
                 await early.saying.value
                 guard !Task.isCancelled, telling == id else { return }
                 let rest = Markdown.isLong(text) ? said("Tamamı Freefall'da yazıyor.", "The rest is in Freefall.") : Markdown.aloud(text, after: early.opening)
                 if !rest.isEmpty { await mouth.say(rest) }
             } else {
-                // nobody wants to listen to a whole summary, and he may be in another app
-                let opening = Markdown.opening(text)
-                await mouth.say(Markdown.isLong(text) ? said("\(opening) Tamamı Freefall'da yazıyor.", "\(opening) The rest is in Freefall.") : Markdown.aloud(text))
+                await mouth.say(Self.aloud(text))
             }
             guard !Task.isCancelled, telling == id else { return }
             reading = nil
@@ -1687,12 +1708,19 @@ final class Assistant {
         }
     }
 
+    /// Nobody wants to listen to a whole summary, and he may be in another app.
+    private static func aloud(_ text: String) -> String {
+        let opening = Markdown.opening(text)
+        return Markdown.isLong(text) ? said("\(opening) Tamamı Freefall'da yazıyor.", "\(opening) The rest is in Freefall.") : Markdown.aloud(text)
+    }
+
     /// A page that moved or a button that was pressed is its own answer. It is no past request either, to be asked for again.
     private func finishSilently() {
         guard phase == .working || phase == .asking else { return }
         errand = nil
         waiting?.cancel()
         show(.landed, localized("Tamam"))
+        siri.tell(.answered(localized("Tamam")))
         guard !returnToJob() else { return }
         // "aşağı kaydır" is mostly said more than once
         hearing = Task { await listenOn(hasWorked: true, orRestFor: .seconds(1)) }
@@ -1749,7 +1777,7 @@ final class Assistant {
             }
         } else {
             show(.working, news.progress ?? (phase == .working ? status : news.request))
-            if isNew { Task { await mouth.say(localized("Bunu \(news.steps.count) adımda yapıyorum.")) } }
+            if isNew, !siri.isWaiting { Task { await mouth.say(localized("Bunu \(news.steps.count) adımda yapıyorum.")) } }
         }
     }
 
@@ -1848,6 +1876,10 @@ final class Assistant {
         vaultTrouble = nil
         self.inquiry = inquiry
         show(.asking, inquiry.question)
+        if siri.tell(.asks(Self.spoken(inquiry, isLocked: isLocked))) {
+            asking = nil
+            return
+        }
         // the lock is read when the words are about to be said, not when the question arrived
         asking = Task { await mouth.say(Self.spoken(inquiry, isLocked: isLocked)) }
     }
@@ -1881,6 +1913,9 @@ final class Assistant {
         if phase != .asking { settle(nil) }
         // no request came of what he said, or it is over
         if phase != .listening, phase != .working { here.forget() }
+        if phase == .idle { siri.tell(.stopped) }
+        // he has called again
+        if phase == .listening { siri.tell(.underway) }
         self.phase = phase
         status = text
         if phase != .asking { inquiry = nil }

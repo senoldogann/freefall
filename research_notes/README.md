@@ -1,6 +1,6 @@
 # Research notes
 
-These 56 notes hold the sources behind Freefall's decisions: Apple documentation, disassembled system binaries, open-source code, and measurements on the owner's iPhone and Mac. Dead ends and reverted ideas stay here so nobody builds them twice. Notes are grouped by subject, newest first within each group, and later corrections are noted where an earlier claim was overturned. Paths that begin with `scratch/` were tries of the moment and were not kept.
+These 57 notes hold the sources behind Freefall's decisions: Apple documentation, disassembled system binaries, open-source code, and measurements on the owner's iPhone and Mac. Dead ends and reverted ideas stay here so nobody builds them twice. Notes are grouped by subject, newest first within each group, and later corrections are noted where an earlier claim was overturned. Paths that begin with `scratch/` were tries of the moment and were not kept.
 
 ## Reaching the phone without a computer
 
@@ -84,6 +84,7 @@ These 56 notes hold the sources behind Freefall's decisions: Apple documentation
 
 | Note | Finding |
 |---|---|
+| [What Siri can hand to Freefall](2026-12-30-siri.md) (2026-12-30) | An App Shortcut phrase takes no free `String`; Siri AI tool intents need iOS 27.3, are not in the EU on iPhone and would take the App Shortcuts from Siri; no public way runs another app's intent. |
 | [Agent skills and little-known iPhone features](2026-12-28-little-known.md) (2026-12-28) | Checked six directions against sources: stale iOS 27.3 pairings that fail only at the listener, Power Profiler for per-extension battery traces, Apple CDN associated-domain links, and Xcode 27.3's built-in Apple agent skills. |
 | [A lighter iOS simulator](2026-12-27-simulator.md) (2026-12-27) | Switching off 173 simulator services with SimSlim on an M4 16 GB Mac cut resting memory from 2.79 GB to 0.67 GB (277 → 86 processes) and app test time from 39 s to 27 s (30/30 passing), letting four simulators run at once. |
 | [Unused iOS capabilities](2026-12-26-apple.md) (2026-12-26) | `WeatherKit` needs both Capabilities and App Services ticked, `MKLocalSearch` finds nearby places in 0.25–0.4 s vs 8–10 s, AX attributes 8 and 9 duplicate children, and phone logs confirmed Vocal Shortcuts pause on a dark screen off-charger. |

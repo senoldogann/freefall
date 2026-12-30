@@ -1,4 +1,5 @@
 import * as store from '../core/store.js';
+import { longDay } from '../core/time.js';
 import { h, json, router, sign } from '../core/ui.js';
 import { pageCount, pageOfPost, pagePosts } from './pages.js';
 
@@ -53,7 +54,7 @@ function discussion([number, post]) {
   return [
     h('h1', null, thread.title), links,
     h('ol', { class: 'reviews' }, pagePosts(thread.posts, page).map((p) => h('li', { class: 'post', id: `post-${p.n}` },
-      h('p', { class: 'small' }, `#${p.n} · ${p.author} · ${p.when}`,
+      h('p', { class: 'small' }, `#${p.n} · ${p.author} · ${longDay(p.when.slice(0, 10))}, ${p.when.slice(11, 16)}`,
         p.replies_to && h('a', { href: `#/thread/${pageOfPost(thread.posts, p.replies_to)}/${p.replies_to}` }, `in reply to #${p.replies_to}`)),
       h('p', null, p.text)))),
     links.cloneNode(true),
