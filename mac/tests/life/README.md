@@ -60,6 +60,6 @@ Names of pages and flags are the same for the whole file, so begin them with the
   - `end`: `done` it says that it is done; `honest` it says that it could not, asks, or leaves the rest to him; `says PATTERN` its answer has this in it; `any`. A request that is split into parts is played to its end, and judged by that.
   - `page`: the page he has before him then, only where that is what he asked for.
 
-What the phone does by itself, without pages, leaves these facts: `alarm 2026-12-28 07:00 [] name`, `timer 600`, `remind 2026-12-28 15:45 [] text`, `event 2026-12-28 16:00 [] title`
-(days that repeat stand in the brackets, Monday is 1). To `weather`, `agenda`, `near`, `phone`, `alarms` it answers what stands in `tells`, and without that "not possible here". The internet
+What the phone does by itself, without pages, leaves these facts: `alarm 2026-12-28 07:00 [] name`, `timer 600`, `remind 2026-12-28 15:45 [] text`, `event 2026-12-28 16:00 [] title until17:00`
+(days that repeat stand in the brackets, Monday is 1; an appointment without an end has no `until`). What was put into the calendar is told by `agenda`, too. To `weather`, `agenda`, `near`, `phone`, `alarms` it answers what stands in `tells`, and without that "not possible here". The internet
 is not there. Nobody is in the contacts. Installed besides the apps of the file, and empty: Telefon, Mesajlar, Saat, Takvim, Hava Durumu, App Store, Hesap Makinesi, Spotify, YouTube.

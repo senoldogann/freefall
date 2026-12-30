@@ -258,12 +258,27 @@ async fn done_by_our_app(world: &World, tells: &[(&str, &str)], order: &Order) -
     match order {
         Order::Alarm { at, days, text } => did(format!("alarm {} {days:?} {text}", clock(at)), "Alarm kuruldu."),
         Order::Remind { text, at, days } => did(format!("remind {} {days:?} {text}", at.as_ref().map(clock).unwrap_or_default()), "Anımsatıcı eklendi."),
-        Order::Event { text, at, days, .. } => did(format!("event {} {days:?} {text}", clock(at)), "Takvime eklendi."),
+        Order::Event { text, at, end, days } => did(format!("event {} {days:?} {text}{}", clock(at), end.map(|end| format!(" until{}", end.strftime("%H:%M"))).unwrap_or_default()), "Takvime eklendi."),
         Order::Timer { seconds } => did(format!("timer {seconds}"), "Sayaç başladı."),
         // nobody is in the contacts of this phone, so everybody is looked for as he was heard
         Order::Person { .. } => Err("unknown".to_owned()),
-        order => tells.iter().find(|(kind, _)| *kind == order.kind()).map(|(_, said)| (*said).to_owned()).ok_or_else(|| "not possible here".to_owned()),
+        order => {
+            let said = tells.iter().find(|(kind, _)| *kind == order.kind()).map(|(_, said)| (*said).to_owned()).ok_or_else(|| "not possible here".to_owned());
+            // what was put into the calendar meanwhile stands there, too
+            let since = if let Order::Agenda { day } = order { put_in(world, &day.to_string()) } else { String::new() };
+            said.map(|said| said + &since)
+        }
     }
+}
+
+/// The appointments of this day that were made during the request, as our app tells them (`Days.spans`).
+fn put_in(world: &World, day: &str) -> String {
+    let made = |fact: &String| {
+        let (at, title) = fact.strip_prefix("event ")?.strip_prefix(day)?.trim_start().split_once(" [] ")?;
+        let (title, end) = title.rsplit_once(" until").unwrap_or((title, ""));
+        Some(format!(" {at}–{end} {title}."))
+    };
+    world.facts().iter().filter_map(made).collect()
 }
 
 /// In our own cases he agrees to everything, so whatever goes wrong was decided by whoever thinks. Writes down what he was asked.

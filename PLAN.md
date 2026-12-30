@@ -19,6 +19,7 @@ What was proved, part by part, is in [docs/proofs.md](docs/proofs.md); a letter 
   forty questions each, a course, a novel of 25,000 words told with twenty-five things from it. All 40 tasks that are not kept back for the end were right by the evening, the last two once an account
   number that no model may see could be put where it belongs (#302). On public pages that nobody made for it (`benchmark/others.json`, #299) 15 of 15 were right once what they showed was mended: two orders in shops for practising, a book of 82,000 words, two
   practice tests for drivers, forms of a government, a regulation, open data. The sixteenth is a PDF and waits for the phone.
+  Ten long plans over Notes, Calendar and Reminders (`benchmark/phone-tasks.json`), on the simulated phone: 20 of 20, 18 s in the median.
   **On the iPhone itself the official practice theory test for drivers of the United Kingdom: 50 of 50 in 143 s.**
 - **Built, and not or hardly tried on the phone:** the vault, photos and files in a request, jobs of several parts without the Mac, a plan whose time comes while the phone is locked, Siri (#280), a plan for a
   place (#285), the app without the tunnel for a free account (#279).
@@ -56,7 +57,7 @@ owner's stand over all of it: the computer goes (2026-12-28), and no overenginee
     read and summed up. 40 such tasks and 10 everyday ones (`benchmark/tasks.json`, #289, #290), on pages of our own (`benchmark/arena`, #283), where a purchase costs nothing and the page says afterwards what was
     done. What Freefall failed at there was built the same day: an account number that no model may see is put where it belongs (#302); a document without text is read in one go
     (#297, ten sheets in three thoughts and 41 s); one purchase asks one question, and the card names the shop (#303). Next on the phone: the book, the forms, the PDF and a list of 250 countries in
-    Safari, and one order with the owner's own yes. The ten tasks that are kept back come last. Then the same tasks for Siri and for one other agent: how many were
+    Safari, the ten long plans in its own apps, and one order with the owner's own yes. The ten tasks that are kept back come last. Then the same tasks for Siri and for one other agent: how many were
     right, how long, at what cost. `SECURITY.md` invites whoever wants to examine it. The steps of a request as a picture that can be shown to others: of three designs the owner chose
     the fall on 2026-12-30 (#301), and the key "Adımlar" in "Geçmiş" leads to it (#304). Open: seen on the phone.
 11. **Together with Siri.** Built (#280): "Siri, tell Freefall …". No public way was found for an app to run the actions of another one (`research_notes/2026-12-30-siri.md`). Open: said to a phone.
