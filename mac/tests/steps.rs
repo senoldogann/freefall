@@ -237,6 +237,22 @@ async fn a_name_further_up_is_found_on_a_page_of_the_web_as_well() {
     assert_eq!((went(&talk, "WhatsApp").await, talk.facts()), (Outcome::Done("Olmadı.".into()), Vec::new()));
 }
 
+/// The address of the page was the only field in sight, so it got what belonged further down (browser phone, 2026-12-30).
+#[tokio::test(start_paused = true)]
+async fn what_belongs_on_a_page_is_not_written_into_its_address() {
+    let is_written = async |page: String| {
+        let world = World::staged(Scene::read(&format!("== com.apple.mobilesafari Safari\n# soru\n{page}")), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+        let mut team = Team::new(&["open \"Safari\"", "type \"Cevabın\" \"75\"", "look"], &["harmless"]);
+        team.claude.then(&["done \"Bitti.\""]);
+        carry_out(&world, "Cevap yetmiş beş", Vec::new(), &mut team).await;
+        team.claude.asked[1].contains("type \"Cevabın\" \"75\": ok")
+    };
+    let lines: String = (0..40).map(|number| format!("text Satır {number}\n")).collect();
+    assert!(!is_written(format!("{lines}field Adres = ornek.fi")).await, "the page has no field");
+    assert!(!is_written(format!("field Adres = ornek.fi\n{lines}webfield Yanıt")).await, "its field is out of sight and has another name");
+    assert!(is_written("webfield Yanıt\nfield Adres = ornek.fi".into()).await, "the one field of the page is meant, however it is called");
+}
+
 #[tokio::test(start_paused = true)]
 async fn what_is_still_there_is_not_pressed_again_by_itself() {
     let world = world();

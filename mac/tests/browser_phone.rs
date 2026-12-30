@@ -174,6 +174,24 @@ async fn lists_questions_the_way_back_and_other_apps_work() {
     assert!(went.receipt.contains("Colour: Green") && went.receipt.contains("Colour: Red") && went.receipt.contains("Sent"), "{}", went.receipt);
 }
 
+/// With its own field out of sight, an answer was written into the field with the address, four times in 45 runs of the benchmark (2026-12-30). From there it goes to
+/// a search engine.
+#[tokio::test]
+async fn an_answer_is_never_written_into_the_address() {
+    let folder = phone::nowhere();
+    std::fs::create_dir_all(&folder).expect("a folder");
+    for name in ["page.js", "receipt.html", "style.css"] {
+        std::fs::copy(pages().join(name), folder.join(name)).expect("copied");
+    }
+    let lines: String = (0..60).map(|number| format!("<p>Line {number}</p>")).collect();
+    let page = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Question</title>LINES<label>Your answer <input oninput="localStorage.setItem('done', JSON.stringify(['Answer: ' + this.value]))"></label><p>End</p>"#;
+    std::fs::write(folder.join("question.html"), page.replace("LINES", &lines)).expect("written");
+    let went = run_in(&folder, "question.html", "The answer is 75.", |_| &[r#"type "Your answer" "75""#, r#"done "Done.""#]).await;
+    std::fs::remove_dir_all(&folder).expect("removed");
+    let Some(went) = went else { return };
+    assert!(went.receipt.contains("Answer: 75"), "{}\n{}", went.receipt, went.asked.join("\n---\n"));
+}
+
 #[tokio::test]
 async fn the_picture_is_of_the_whole_screen() {
     let Some(mut phone) = open(&pages(), "shop.html").await else { return };
