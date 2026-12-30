@@ -19,6 +19,13 @@ E is practice, not part of the hard score; its two held-out prompts are likewise
 
 `mac/tests/arena.rs` has the real agent of Freefall do the tasks on a phone made of a browser, and an examiner (Claude Opus) compares the receipt and the answer with `right_when` and, for a text to be read, with `answers/keys.json`. It prints a verdict for each run and says what is missing. This finds mistakes; it is not a measurement of a phone. `AGENTS.md` has the command.
 
+## Pages of others
+
+Whoever makes the pages himself also makes them easy without knowing it. So `others.json` has six tasks on public pages that nobody made for Freefall: an order in each of two shops for people who practise testing, where nothing is
+paid or sent, a whole official practice test for drivers with fifty questions, a book of 82,000 words from Project Gutenberg with twelve questions about it, and two forms of the British government. They need no phone either:
+`cargo test --features live-eval --test arena the_tasks_on_pages_of_others -- --ignored --nocapture`. There is no receipt; the examiner reads what the last pages said. These pages belong to others: ask them rarely, one run at a time, and expect
+them to change.
+
 ## Run a comparison
 
 1. Follow [the phone protocol](phone.md). Begin each of three independent runs from the same declared fixture state, with a fresh agent conversation and no task-specific memory from another run. Keep the fixture version, input modality, permissions, deadlines and wording identical for systems compared in the same table. Fix and record the order of tasks in advance. Do not feed the agent the key, expected state, receipt or source implementation.

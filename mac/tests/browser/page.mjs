@@ -14,6 +14,11 @@ const SIGHT = 796;
 const OVER_KEYBOARD = 514;
 /// So long a press is given to lead somewhere.
 const NAVIGATES = 80;
+/// A page of the world is read before the last of its pictures has come, as on the phone.
+const LOADS = 6000;
+/// So many pages are kept that something was pressed on, and so much of each.
+const KEPT = 8;
+const KEPT_LETTERS = 5000;
 
 const answer = (value) => process.stdout.write(JSON.stringify(value) + "\n");
 
@@ -27,6 +32,7 @@ try {
 }
 
 const folder = resolve(process.argv[2]);
+const isInTheWorld = process.argv[3] === "world";
 const TYPES = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json", ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".pdf": "application/pdf" };
 const server = createServer((request, response) => {
   const named = join(folder, decodeURIComponent(new URL(request.url, "http://localhost").pathname));
@@ -67,9 +73,9 @@ const context = await browser.newContext({
   userAgent: playwright.devices["iPhone 15 Pro Max"].userAgent,
   locale: "en-GB",
 });
-// nothing is fetched from anywhere else; Safari says so much of a page it cannot reach
+// nothing is fetched from anywhere else, unless the task is about pages of others; Safari says so much of a page it cannot reach
 const OFFLINE = { contentType: "text/html", body: '<meta name="viewport" content="width=device-width"><h1>Safari cannot open the page</h1><p>The iPhone is not connected to the internet.</p>' };
-await context.route("**/*", (route) => (new URL(route.request().url()).origin === origin ? route.continue() : route.fulfill(OFFLINE)));
+if (!isInTheWorld) await context.route("**/*", (route) => (new URL(route.request().url()).origin === origin ? route.continue() : route.fulfill(OFFLINE)));
 const page = await context.newPage();
 let loads = 0;
 page.on("load", () => loads++);
@@ -85,11 +91,16 @@ page.on("dialog", (asked) => {
 await context.addInitScript(() => {
   const base = Math.floor(Math.random() * 1e8 + 1) * 1e5;
   window.freefall = { nodes: new Map(), ids: new WeakMap(), next: base };
+  // there is one tab
+  window.open = (url) => void (location.href = url);
+  document.addEventListener("click", (event) => event.target.closest?.("a[target]")?.removeAttribute("target"), true);
 });
 
 /// Everything that VoiceOver would read, in its order. Runs in the page.
 function readPage({ sight, keyboard }) {
   const known = window.freefall;
+  // a page that says nothing about phones is laid out for a wide window and shown smaller
+  const zoom = visualViewport.scale;
   const idOf = (node) => {
     let id = known.ids.get(node);
     if (id === undefined) {
@@ -136,13 +147,13 @@ function readPage({ sight, keyboard }) {
     }
     const x = rect.x + rect.width / 2;
     const y = rect.y + rect.height / 2;
-    let inSight = rect.width > 1 && rect.height > 1 && x >= 0 && x <= innerWidth && y >= 0 && y <= sight;
+    let inSight = rect.width > 1 && rect.height > 1 && x >= 0 && x <= innerWidth && y >= 0 && y * zoom <= sight;
     for (let box = node.parentElement; inSight && box && box !== document.body && box !== document.documentElement; box = box.parentElement) {
       if (getComputedStyle(box).overflow === "visible") continue;
       const edge = box.getBoundingClientRect();
       inSight = x >= edge.left && x <= edge.right && y >= edge.top && y <= edge.bottom;
     }
-    return { frame: [rect.x, rect.y, rect.width, rect.height], inSight };
+    return { frame: [rect.x, rect.y, rect.width, rect.height].map((side) => side * zoom), inSight };
   };
 
   const items = [];
@@ -234,11 +245,21 @@ const makeRoom = () =>
       document.documentElement.style.paddingBottom = writing ? `${room}px` : "";
       if (writing) {
         const rect = focused.getBoundingClientRect();
-        if (rect.bottom > sight || rect.top < 0) scrollBy(0, rect.top - sight / 2);
+        const seen = sight / visualViewport.scale;
+        if (rect.bottom > seen || rect.top < 0) scrollBy(0, rect.top - seen / 2);
       }
     },
     { room: SIGHT - OVER_KEYBOARD, sight: OVER_KEYBOARD },
   );
+
+/// What the pages said on which something was pressed, the last at the end. Pages of others keep no receipt.
+const trail = [];
+const said = () => page.evaluate((most) => document.body?.innerText.replace(/\s+/g, " ").slice(0, most) ?? "", KEPT_LETTERS).then((text) => `${page.url()}\n${text}`, () => page.url());
+async function remember() {
+  if (!isInTheWorld || dialog) return;
+  trail.push(await said());
+  if (trail.length > KEPT) trail.shift();
+}
 
 /// Waits for what came of doing something: another page, or a question of the page, which would let nothing else be answered.
 async function doing(what) {
@@ -257,7 +278,7 @@ async function doing(what) {
   }
   if (await Promise.race([started, asked])) {
     await Promise.race([arrived, asked]);
-    if (!dialog) await page.waitForLoadState("load");
+    if (!dialog) await page.waitForLoadState("load", { timeout: LOADS }).catch(() => {});
   }
   return { result: await done };
 }
@@ -292,6 +313,7 @@ const commands = {
       return element.tagName === "SELECT" && !element.disabled ? [...element.options].map((option) => ({ label: option.label, selected: option.selected, disabled: option.disabled })) : null;
     });
     if (options) return { picker: options };
+    await remember();
     await doing(() =>
       element.evaluate((node) => {
         const element = node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
@@ -330,7 +352,7 @@ const commands = {
     await doing(() =>
       page.evaluate(
         ({ x, y }) => {
-          const hit = document.elementFromPoint(x, y);
+          const hit = document.elementFromPoint(x / visualViewport.scale, y / visualViewport.scale);
           if (!hit) return;
           if (hit.matches("input, textarea")) hit.focus();
           hit.click();
@@ -355,6 +377,7 @@ const commands = {
   },
 
   async enter() {
+    await remember();
     await doing(() => page.keyboard.press("Enter"));
     return {};
   },
@@ -376,7 +399,7 @@ const commands = {
         const target = box && box !== document.body && box !== document.documentElement ? box : document.scrollingElement;
         const before = target.scrollTop;
         // some lines of the screen before stay, as on the phone
-        target.scrollBy({ top: screens * Math.min(sight, target.clientHeight) * 0.85, behavior: "instant" });
+        target.scrollBy({ top: screens * Math.min(sight / visualViewport.scale, target.clientHeight) * 0.85, behavior: "instant" });
         return Math.abs(target.scrollTop - before) > 1;
       },
       { element, screens, sight: (await isWriting()) ? OVER_KEYBOARD : SIGHT },
@@ -385,7 +408,7 @@ const commands = {
   },
 
   async slide({ dy }) {
-    await page.evaluate((dy) => scrollBy({ top: dy, behavior: "instant" }), dy);
+    await page.evaluate((dy) => scrollBy({ top: dy / visualViewport.scale, behavior: "instant" }), dy);
     return {};
   },
 
@@ -449,6 +472,12 @@ const commands = {
     if (dialog) await commands.dialog({ accept: false });
     await page.goto(`${origin}/receipt.html`);
     return { text: await page.evaluate(() => document.body.innerText) };
+  },
+
+  /// The same of pages that keep none: what was on them.
+  async trail() {
+    if (dialog) await commands.dialog({ accept: false });
+    return { text: [...trail, await said()].join("\n\n") };
   },
 };
 

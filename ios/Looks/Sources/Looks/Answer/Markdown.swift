@@ -8,6 +8,25 @@ public enum Markdown {
         /// "•", or which one it is.
         let mark: String
         let text: AttributedString
+
+        var plain: String { "\(String(repeating: "  ", count: depth))\(mark) \(text.plain)" }
+    }
+
+    /// What is compared by the same points. A row may have fewer cells than there are names.
+    struct Table: Hashable, Sendable {
+        let names: [AttributedString]
+        let rows: [[AttributedString]]
+
+        /// The same without columns, for the voice, for other apps and for very large letters: each row says before a cell what it is.
+        var points: [Point] {
+            rows.map { row in
+                let others = row.enumerated().dropFirst().filter { !$0.element.plain.isEmpty }.map { at, cell in
+                    names.indices.contains(at) && !names[at].plain.isEmpty ? names[at] + AttributedString(": ") + cell : cell
+                }
+                let cells = row.prefix(1).filter { !$0.plain.isEmpty } + others
+                return Point(depth: 0, mark: "•", text: cells.dropFirst().reduce(cells.first ?? AttributedString()) { $0 + AttributedString(", ") + $1 })
+            }
+        }
     }
 
     /// Lines that only begin with "-" are none of it: those are laid out by what they say (`AnswerRows`).
@@ -19,7 +38,10 @@ public enum Markdown {
     public static func opening(_ text: String) -> String {
         guard isIn(text) else { return text }
         let parts = parts(of: text)
-        return parts.lazy.compactMap { if case let .text(words) = $0 { words.plain } else { nil } }.first ?? parts.first?.plain ?? ""
+        if let words = parts.lazy.compactMap({ if case let .text(words) = $0 { words.plain } else { nil } }).first { return words }
+        // of a table as of a list only the first line
+        if case let .table(table)? = parts.first { return table.points.first?.plain ?? "" }
+        return parts.first?.plain ?? ""
     }
 
     /// Without the signs, for other apps and for the voice. All of a text that is no Markdown.
@@ -29,7 +51,7 @@ public enum Markdown {
         return zip(parts, [nil] + parts.map(Optional.some)).reduce(into: "") { whole, pair in
             let (part, before) = pair
             // the points of a list stay together, and with the heading above them
-            if let before { whole += part.isPoint && (before.isPoint || before.isHeading) ? "\n" : "\n\n" }
+            if let before { whole += part.isList && (before.isList || before.isHeading) ? "\n" : "\n\n" }
             whole += part.plain
         }
     }
@@ -60,6 +82,7 @@ public enum Markdown {
             case let .heading(words): blocks.append(.heading(words.plain))
             case let .text(words): blocks.append(.text(words))
             case let .code(lines): blocks.append(.code(lines))
+            case let .table(table): blocks.append(.table(table))
             case let .point(point):
                 if case let .points(before)? = blocks.last { blocks[blocks.count - 1] = .points(before + [point]) } else { blocks.append(.points([point])) }
             }
@@ -69,22 +92,28 @@ public enum Markdown {
     // MARK: line by line
 
     private enum Part {
-        case heading(AttributedString), text(AttributedString), point(Point), code(String)
+        case heading(AttributedString), text(AttributedString), point(Point), table(Table), code(String)
 
-        var isPoint: Bool { if case .point = self { true } else { false } }
+        var isList: Bool {
+            switch self {
+            case .point, .table: true
+            case .heading, .text, .code: false
+            }
+        }
         var isHeading: Bool { if case .heading = self { true } else { false } }
 
         var plain: String {
             switch self {
             case let .heading(words), let .text(words): words.plain
-            case let .point(point): "\(String(repeating: "  ", count: point.depth))\(point.mark) \(point.text.plain)"
+            case let .point(point): point.plain
+            case let .table(table): table.points.map(\.plain).joined(separator: "\n")
             case let .code(lines): lines
             }
         }
     }
 
     private static func parts(of text: String) -> [Part] {
-        var parts: [Part] = [], code: [Substring]?, header: [String]?, isAfterGap = true
+        var parts: [Part] = [], code: [Substring]?, names: [AttributedString]?, isAfterGap = true
         for line in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
             let words = line.trimmingCharacters(in: .whitespaces)
             if words.hasPrefix("```") {
@@ -97,7 +126,7 @@ public enum Markdown {
                 continue
             }
             let isTable = words.count > 1 && words.hasPrefix("|") && words.hasSuffix("|")
-            if !isTable { header = nil }
+            if !isTable { names = nil }
             if words.isEmpty || words.wholeMatch(of: /(?:-\s?){3,}|(?:\*\s?){3,}|_{3,}/) != nil {
                 isAfterGap = true
                 continue
@@ -105,13 +134,12 @@ public enum Markdown {
             if isTable {
                 let cells = words.dropFirst().dropLast().split(separator: "|", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
                 if cells.allSatisfy({ $0.wholeMatch(of: /:?-+:?/) != nil }) { continue }
-                guard let names = header else {
-                    header = cells
+                let row = cells.map(inline)
+                guard let names else {
+                    names = row
                     continue
                 }
-                // a phone is too narrow for columns: each row is a point, and says before each cell what it is
-                let others = cells.indices.dropFirst().filter { !cells[$0].isEmpty }.map { names.indices.contains($0) && !names[$0].isEmpty ? "\(names[$0]): \(cells[$0])" : cells[$0] }
-                parts.append(.point(Point(depth: 0, mark: "•", text: inline(([cells[0]].filter { !$0.isEmpty } + others).joined(separator: ", ")))))
+                if !isAfterGap, case let .table(before)? = parts.last { parts[parts.count - 1] = .table(Table(names: names, rows: before.rows + [row])) } else { parts.append(.table(Table(names: names, rows: [row]))) }
             } else if let heading = words.wholeMatch(of: /#{1,6}\s+(.+?)(?:\s+#+)?/) {
                 parts.append(.heading(inline(String(heading.1))))
             } else if let point = words.wholeMatch(of: /(?:[-*+•–]|(\d{1,3}[.)]))\s+(.+)/) {
