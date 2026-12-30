@@ -206,6 +206,25 @@ func aQuarterToOneIsTheNextOne(now: String, expected: String) {
     #expect(short(Reflex(calendar: calendar).order(for: "Bire çeyrek kala alarm kur", now: format.date(from: now)!)) == "alarm \(expected)")
 }
 
+/// Whoever is still up after midnight calls the day that has begun tomorrow. Until 2026-12-31 "yarın sekize alarm kur" at twenty to one was set for a day later, and nothing rang that morning.
+@Test(arguments: [
+    ("00:40", "Yarın sekize alarm kur", "alarm 2026-12-25 08:00"),
+    ("03:50", "Yarın sabah yedi buçukta beni uyandır", "alarm 2026-12-25 07:30"),
+    ("00:40", "Yarın 14'te dişçi randevusu ekle", "event Dişçi randevusu 2026-12-25 14:00"),
+    ("00:40", "Bugün 14'te dişçi randevusu ekle", "event Dişçi randevusu 2026-12-25 14:00"),
+    ("00:40", "Öbür gün 9'da ilaç almayı hatırlat", "remind İlaç al 2026-12-26 09:00"),
+    // and whoever is up already means the next one
+    ("04:10", "Yarın sekize alarm kur", "alarm 2026-12-26 08:00"),
+    ("00:40", "Set an alarm for 8 tomorrow morning", "alarm 2026-12-25 08:00"),
+    ("00:40", "Remind me to take my pills the day after tomorrow at 9 am", "remind Take my pills 2026-12-26 09:00"),
+    ("04:10", "Set an alarm for 8 tomorrow morning", "alarm 2026-12-26 08:00"),
+])
+func tomorrowBeginsWithTheMorning(clock: String, sentence: String, expected: String) {
+    let isEnglish = sentence.contains("tomorrow")
+    let now = format.date(from: "2026-12-25 \(clock)")!
+    #expect(short(isEnglish ? EnglishReflex(calendar: calendar).order(for: sentence, now: now) : Reflex(calendar: calendar).order(for: sentence, now: now)) == expected)
+}
+
 /// 29 February asked for after February of a leap year is left to the model, not moved to 1 March of the next year.
 @Test func leavesALeapDayWithNoNextYearToTheModel() {
     let march = format.date(from: "2028-03-01 13:10")!

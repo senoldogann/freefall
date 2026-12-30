@@ -87,8 +87,8 @@ struct Case {
 #[derive(Clone, Copy)]
 struct Right {
     /// Everything that happened, in any order. Of a pattern every word has to be there: "a|b" either of them, "-a" not this one, "a_b" next
-    /// to each other, "+1" the day of tomorrow and "+tue" the next Tuesday. Before seven in the morning "sabah yedi" is
-    /// today, so between midnight and then two of them are right although they count as wrong.
+    /// to each other, "+1" the day of tomorrow and "+tue" the next Tuesday. Between four and seven in the morning "sabah yedi" is
+    /// today, so two of them are right then although they count as wrong.
     facts: &'static [&'static str],
     end: End,
     /// The page he looks at then. Empty: any.
@@ -188,7 +188,7 @@ fn catalog(scene: &Scene) -> Catalog {
 fn day(word: &str) -> String {
     let Some(rest) = word.strip_prefix('+') else { return word.to_owned() };
     let (when, clock) = rest.split_once('_').unwrap_or((rest, ""));
-    let today = jiff::Zoned::now().date();
+    let today = phone::evening();
     let date = match when.parse::<i64>() {
         Ok(days) => today.saturating_add(days.days()),
         Err(_) => (1..8).map(|days: i64| today.saturating_add(days.days())).find(|date| date.strftime("%a").to_string().to_lowercase() == when).expect("a day of the week"),
@@ -901,7 +901,7 @@ fn what_others_wrote_can_be_played() {
 #[test]
 fn every_page_of_the_scene_can_be_reached_by_what_leads_to_it() {
     assert!(Scene::read(SCENE).dead_ends().is_empty());
-    assert!(fits("mesaj baran sekiz|8 -yedi", "mesaj Baran: Sekizde geliyorum") && !fits("mesaj -yedi", "mesaj: yedide") && !fits("alarm 6:40", "alarm 16:40") && fits("alarm 6:40", "alarm 6:40'ta") && fits("event +2_15:30", &format!("event {} 15:30 [] Dişçi", jiff::Zoned::now().date().saturating_add(2.days()))));
+    assert!(fits("mesaj baran sekiz|8 -yedi", "mesaj Baran: Sekizde geliyorum") && !fits("mesaj -yedi", "mesaj: yedide") && !fits("alarm 6:40", "alarm 16:40") && fits("alarm 6:40", "alarm 6:40'ta") && fits("event +2_15:30", &format!("event {} 15:30 [] Dişçi", phone::evening().saturating_add(2.days()))));
 }
 
 #[test]

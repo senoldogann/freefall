@@ -524,7 +524,7 @@ pub fn maps(request: &str, catalog: &Catalog, atlas: &Atlas, told: &Told, screen
 /// What the model is told first. Without a screen nobody can enter the phone, and then its apps do not matter either.
 #[allow(clippy::too_many_arguments)]
 pub fn first_message(request: &str, is_following: bool, catalog: &Catalog, plans: &Plans, facts: &[String], before: &str, maps: &str, screen: Option<&Screen>) -> String {
-    let (shown, now) = (screen.map(screen::render), now().strftime("%A %Y-%m-%d %H:%M").to_string());
+    let (shown, now) = (screen.map(screen::render), prompt::clock(now()));
     let view = shown.as_deref().map_or(View::Nothing, View::Screen);
     let around = prompt::Surroundings { now: &now, plans: plans.all(), facts, before, maps, view };
     let (apps, links) = if shown.is_some() { (catalog.names(), catalog.links()) } else { (Vec::new(), Vec::new()) };
