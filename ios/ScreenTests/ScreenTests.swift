@@ -22,7 +22,8 @@ final class ScreenTests: XCTestCase {
         try look(at: "first")
         try tap("History")
         try look(at: "history")
-        try tap("Close")
+        // a launch of its own, so that nothing depends on how the sheet before is closed
+        launch(category, nil)
         try tap("Settings")
         try look(at: "settings")
         try visit("Appearance", "appearance") {
@@ -58,7 +59,11 @@ final class ScreenTests: XCTestCase {
 
     private func tap(_ label: String) throws {
         let button = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
-        XCTAssertTrue(button.waitForExistence(timeout: 10), "no button \(label) at \(size) text:\n\(app.debugDescription)")
+        if !button.waitForExistence(timeout: 10) {
+            // one line each, so that they are found in the log of a run
+            for other in app.buttons.allElementsBoundByIndex { print("AUDIT | \(size) | there is a button \"\(other.label)\"") }
+            XCTFail("no button \(label) at \(size) text")
+        }
         button.tap()
     }
 
