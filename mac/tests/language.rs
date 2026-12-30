@@ -49,7 +49,8 @@ fn a_turkish_phone_tells_the_model_what_it_always_told() {
     // 2026-12-30: picture down, for what stands on a page without being text
     // 2026-12-30: where writing is explained, that an account number is written by its mask
     // 2026-12-30: a plan that ends in appointments is no job, and a day of the calendar tells when each ends
-    assert_eq!(sum(&told), "5128bcca265b01e229b4f001d4f90643d055098c87e5c5a648e53bf9c6e00894");
+    // 2026-12-30: whoever judges hears that a box below a contract confirms nothing by itself, and that what did not work was not done
+    assert_eq!(sum(&told), "8f22e0eed5ac1ef8dba74c52f78ae6f17f0887507e13488c0cd2443476e6f855");
     assert_eq!(sum(&Language::Turkish.within(|| self::told(&catalog()))), sum(&told));
 }
 
@@ -83,7 +84,7 @@ fn nothing_he_reads_on_an_english_phone_is_turkish() {
             }
         }
         for risk in risks {
-            let card = consent::for_owner(&Question { risk, times: 0, owner: "", people: &[], part: "", app: "Clock", page: "", control: "OK", written: &[], trail: &[], page_says: None, is_his: false });
+            let card = consent::for_owner(&Question { risk, times: 0, owner: "", people: &[], part: "", app: "Clock", page: "", control: "OK", written: &[], trail: &[], page_says: None, is_his: false, failed: None });
             read.extend([card.question, card.yes]);
         }
         read.extend(Provider::ALL.into_iter().flat_map(|provider| troubles().map(|trouble| explain(provider, trouble))));

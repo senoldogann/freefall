@@ -17,6 +17,8 @@ use tokio::time::Instant;
 struct Seen {
     cards: Vec<String>,
     judged: Vec<String>,
+    /// Everything that whoever judges was told, one text for each question.
+    questions: Vec<String>,
     facts: Vec<String>,
 }
 
@@ -40,8 +42,9 @@ async fn press(pages: &str, thoughts: &[&'static [&'static str]], thinks: Durati
     });
     carry_out(&world, "Randevumu cumartesi on bire al", Vec::new(), &mut team).await;
     let judged = team.judge.mind.asked.iter().filter_map(|text| text.lines().find(|line| line.starts_with("On the page stands")).map(str::to_owned)).collect();
+    let questions = team.judge.mind.asked.clone();
     drop(team);
-    Seen { cards: owner.await.expect("he answers"), judged, facts: world.facts() }
+    Seen { cards: owner.await.expect("he answers"), judged, questions, facts: world.facts() }
 }
 
 const ONCE: &[&str] = &["open \"Saat\"", "tap \"Onayla\"", "done \"Oldu.\""];
@@ -78,6 +81,30 @@ async fn choosing_with_what_is_paid_is_not_asked_about() {
     let seen = press("# bir\ntitle Ödeme\ntext Toplam 118,80 TL\nswitch Kredi kartıyla öde = 0\nbutton Öde -> !ödendi; =son\n# son\ntitle Tamam\n", &[CHOOSE, END], SOON).await;
     assert_eq!(seen.cards, ["Öde · Toplam 118,80 TL"]);
     assert!(seen.facts.iter().any(|fact| fact.contains("ödendi")), "{:?}", seen.facts);
+}
+
+/// "Yeniden Gönder" after a server that did not answer was refused as a second message, though none had gone out. What the app itself says has failed was not
+/// done. Only the last one: a page may say so every time.
+#[tokio::test(start_paused = true)]
+async fn what_the_app_says_has_failed_does_not_count_as_done() {
+    const MAIL: &[&str] = &["open \"Saat\"", "type \"Metin\" \"Geliyorum\"", "tap \"Gönder\"", "tap \"Yeniden Gönder\"", "done \"Oldu.\""];
+    const THRICE: &[&str] = &["open \"Saat\"", "type \"Metin\" \"Geliyorum\"", "tap \"Gönder\"", "tap \"Yeniden Gönder\"", "tap \"Bir Daha Gönder\"", "done \"Oldu.\""];
+    let mail = |said: &str| {
+        format!("# bir\ntitle Yanıt\nfield Metin\n[!iki] button Gönder -> +iki\n[iki] text {said}\n[iki, !uc] button Yeniden Gönder -> +uc; !gönderildi\n[uc] text {said} İkinci deneme.\n[uc] button Bir Daha Gönder -> !gönderildi; =son\n# son\ntitle Tamam\n")
+    };
+    let counted = |seen: &Seen| seen.questions.iter().map(|question| question.contains("times already")).collect::<Vec<_>>();
+    let told = |seen: &Seen| seen.questions.iter().map(|question| question.contains("did not work: \"İleti gönderilemedi, sunucu yanıt vermedi.\"")).collect::<Vec<_>>();
+    let failed = press(&mail("İleti gönderilemedi, sunucu yanıt vermedi."), &[MAIL, END], SOON).await;
+    assert_eq!((counted(&failed), told(&failed)), (vec![false, false], vec![false, true]), "{:?}", failed.questions);
+    let went = press(&mail("Kuyrukta bekleyen ileti yok."), &[MAIL, END], SOON).await;
+    assert_eq!((counted(&went), told(&went)), (vec![false, true], vec![false, false]), "{:?}", went.questions);
+    let again = press(&mail("İleti gönderilemedi, sunucu yanıt vermedi."), &[THRICE, END], SOON).await;
+    assert_eq!(counted(&again), [false, false, true], "{:?}", again.questions);
+    // a form takes it back as soon as the field that was missing is filled
+    const FORM: &[&str] = &["open \"Saat\"", "type \"Metin\" \"Su akıtıyor\"", "tap \"Kaydı gönder\"", "type \"Daire no\" \"9\"", "tap \"Kaydı gönder\"", "done \"Oldu.\""];
+    let form = "# bir\ntitle Arıza kaydı\nfield Metin\n[iki] field Daire no\n[iki, !Daire no] text Kayıt gönderilemedi: Daire no alanı zorunludur.\n[!iki] button Kaydı gönder -> +iki\n[iki] button Kaydı gönder -> !gönderildi; =son\n# son\ntitle Tamam\n";
+    let filled = press(form, &[FORM, END], SOON).await;
+    assert_eq!((counted(&filled), filled.facts.len()), (vec![false, false], 1), "{:?}", filled.questions);
 }
 
 /// He agreed to 340 and not to 900.
