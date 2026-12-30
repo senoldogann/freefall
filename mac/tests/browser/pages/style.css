@@ -1,0 +1,8 @@
+body { margin: 0; padding: 16px; font: 17px/26px -apple-system, sans-serif; }
+h1 { font-size: 26px; line-height: 32px; }
+h2 { font-size: 20px; }
+label, a.go, button { display: block; margin: 8px 0; }
+button, a.go { font: inherit; padding: 8px 14px; }
+input[type=text] { display: block; font: inherit; width: 90%; }
+input[type=checkbox], input[type=radio] { margin-right: 8px; }
+fieldset { border: 0; padding: 0; margin: 0 0 20px; }

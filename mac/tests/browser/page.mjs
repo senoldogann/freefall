@@ -1,0 +1,452 @@
+// One page in a real browser with the size and the touch of an iPhone, asked a line at a time: a JSON question on standard input, a JSON answer on standard
+// output. What is there is told as WebKit tells VoiceOver on iOS (Source/WebCore/accessibility/ios/WebAccessibilityObjectWrapperIOS.mm), worked out from the
+// page itself, so that it is the same in WebKit and in Chromium. Playwright is not part of the repository.
+
+import { createReadStream, existsSync, statSync } from "node:fs";
+import { createServer } from "node:http";
+import { createRequire } from "node:module";
+import { extname, join, resolve, sep } from "node:path";
+import { createInterface } from "node:readline";
+
+const WIDTH = 440;
+/// Between the status bar and Safari's bar below, and what is left of it over the keyboard and the bar above that.
+const SIGHT = 796;
+const OVER_KEYBOARD = 514;
+/// So long a press is given to lead somewhere.
+const NAVIGATES = 80;
+
+const answer = (value) => process.stdout.write(JSON.stringify(value) + "\n");
+
+const require = createRequire(import.meta.url);
+let playwright;
+try {
+  playwright = require("playwright");
+} catch {
+  answer({ error: "Playwright is not here: npm install -g playwright, npx playwright install webkit, and run with NODE_PATH=$(npm root -g)" });
+  process.exit(0);
+}
+
+const folder = resolve(process.argv[2]);
+const TYPES = { ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json", ".png": "image/png", ".jpg": "image/jpeg", ".svg": "image/svg+xml", ".pdf": "application/pdf" };
+const server = createServer((request, response) => {
+  const path = join(folder, decodeURIComponent(new URL(request.url, "http://localhost").pathname));
+  if (!(path === folder || path.startsWith(folder + sep)) || !existsSync(path) || !statSync(path).isFile()) {
+    response.writeHead(404, { "content-type": "text/html" }).end("<h1>Page not found</h1>");
+    return;
+  }
+  response.writeHead(200, { "content-type": TYPES[extname(path)] ?? "application/octet-stream" });
+  createReadStream(path).pipe(response);
+});
+await new Promise((done) => server.listen(0, "127.0.0.1", done));
+const origin = `http://localhost:${server.address().port}`;
+
+// WebKit is what Safari is. A machine that has only Chromium still shows the same tree, since that is worked out here.
+let browser, engine;
+const failures = [];
+for (const [name, type] of [["webkit", playwright.webkit], ["chromium", playwright.chromium]]) {
+  try {
+    browser = await type.launch();
+    engine = name;
+    break;
+  } catch (error) {
+    failures.push(`${name}: ${error.message.split("\n")[0]}`);
+  }
+}
+if (!browser) {
+  answer({ error: `no browser can be started (${failures.join("; ")}): npx playwright install webkit` });
+  process.exit(0);
+}
+
+const context = await browser.newContext({
+  viewport: { width: WIDTH, height: SIGHT },
+  deviceScaleFactor: 2,
+  isMobile: true,
+  hasTouch: true,
+  userAgent: playwright.devices["iPhone 15 Pro Max"].userAgent,
+  locale: "en-GB",
+});
+// nothing is fetched from anywhere else; Safari says so much of a page it cannot reach
+const OFFLINE = { contentType: "text/html", body: '<meta name="viewport" content="width=device-width"><h1>Safari cannot open the page</h1><p>The iPhone is not connected to the internet.</p>' };
+await context.route("**/*", (route) => (new URL(route.request().url()).origin === origin ? route.continue() : route.fulfill(OFFLINE)));
+const page = await context.newPage();
+let loads = 0;
+page.on("load", () => loads++);
+/// An alert or a question of the page, which holds everything until it is answered.
+let dialog = null;
+let hasAsked = () => {};
+page.on("dialog", (asked) => {
+  dialog = asked;
+  hasAsked();
+});
+
+/// Runs in the page before anything of its own: the numbers of the things, which stay the same as long as they are there.
+await context.addInitScript(() => {
+  const base = Math.floor(Math.random() * 1e8 + 1) * 1e5;
+  window.freefall = { nodes: new Map(), ids: new WeakMap(), next: base };
+});
+
+/// Everything that VoiceOver would read, in its order. Runs in the page.
+function readPage({ sight, keyboard }) {
+  const known = window.freefall;
+  const idOf = (node) => {
+    let id = known.ids.get(node);
+    if (id === undefined) {
+      id = known.next++;
+      known.ids.set(node, id);
+      known.nodes.set(id, node);
+    }
+    return id;
+  };
+  const clean = (text) => (text ?? "").replace(/\s+/g, " ").trim();
+  const isHidden = (element) => {
+    if (element.hidden || element.inert || element.getAttribute("aria-hidden") === "true") return true;
+    const style = getComputedStyle(element);
+    return style.display === "none" || style.visibility === "hidden" || (element.tagName === "DIALOG" && !element.open);
+  };
+  const textOf = (node) => {
+    if (node.nodeType === Node.TEXT_NODE) return node.data;
+    if (node.nodeType !== Node.ELEMENT_NODE || isHidden(node)) return "";
+    if (node.tagName === "IMG") return ` ${node.alt ?? ""} `;
+    if (node.hasAttribute("aria-label")) return ` ${node.getAttribute("aria-label")} `;
+    if (["SCRIPT", "STYLE", "SELECT", "TEXTAREA"].includes(node.tagName)) return "";
+    const inner = [...node.childNodes].map(textOf).join("");
+    return getComputedStyle(node).display === "inline" ? inner : ` ${inner} `;
+  };
+  const labelled = (element) => {
+    const by = element.getAttribute("aria-labelledby");
+    if (by) return clean(by.split(/\s+/).map((id) => textOf(document.getElementById(id) ?? document.createTextNode(""))).join(" "));
+    if (element.hasAttribute("aria-label")) return clean(element.getAttribute("aria-label"));
+    if (element.labels?.length) return clean([...element.labels].map(textOf).join(" "));
+    return "";
+  };
+  const name = (element) =>
+    labelled(element) || clean(element.tagName === "INPUT" ? (["button", "submit", "reset"].includes(element.type) ? element.value : element.alt) : textOf(element)) || clean(element.getAttribute("title"));
+
+  /// Where it is, and whether its middle can be seen: not below the bar, the keyboard or the edge of a box that scrolls.
+  const place = (node) => {
+    let rect;
+    if (node.nodeType === Node.TEXT_NODE) {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      rect = range.getBoundingClientRect();
+    } else {
+      rect = node.getBoundingClientRect();
+    }
+    const x = rect.x + rect.width / 2;
+    const y = rect.y + rect.height / 2;
+    let inSight = rect.width > 1 && rect.height > 1 && x >= 0 && x <= innerWidth && y >= 0 && y <= sight;
+    for (let box = node.parentElement; inSight && box && box !== document.body && box !== document.documentElement; box = box.parentElement) {
+      if (getComputedStyle(box).overflow === "visible") continue;
+      const edge = box.getBoundingClientRect();
+      inSight = x >= edge.left && x <= edge.right && y >= edge.top && y <= edge.bottom;
+    }
+    return { frame: [rect.x, rect.y, rect.width, rect.height], inSight };
+  };
+
+  const items = [];
+  const add = (node, item, from) => {
+    const traits = [...(item.traits ?? []), ...from.traits];
+    const value = from.level && !item.value ? from.level : (item.value ?? "");
+    items.push({ id: idOf(node), kind: item.kind ?? "text", label: item.label ?? "", value, placeholder: item.placeholder ?? "", traits, focused: document.activeElement === node, ...place(node) });
+  };
+  const state = (element) => [
+    ...(element.matches(":disabled") || element.getAttribute("aria-disabled") === "true" ? ["disabled"] : []),
+    ...(element.getAttribute("aria-selected") === "true" || (element.hasAttribute("aria-current") && element.getAttribute("aria-current") !== "false") ? ["selected"] : []),
+  ];
+
+  const walk = (node, from) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      if (clean(node.data)) add(node, { label: clean(node.data), traits: ["text"] }, from);
+      return;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE || ["SCRIPT", "STYLE", "TEMPLATE", "NOSCRIPT", "BR"].includes(node.tagName) || isHidden(node)) return;
+    const tag = node.tagName;
+    const role = node.getAttribute("role") ?? "";
+    const type = tag === "INPUT" ? node.type : "";
+    const below = () => {
+      for (const child of node.shadowRoot?.childNodes ?? node.childNodes) walk(child, from);
+    };
+    if (type === "hidden") return;
+    if (["checkbox", "radio"].includes(type) || ["checkbox", "radio", "switch"].includes(role)) {
+      const on = tag === "INPUT" ? (node.indeterminate ? "2" : node.checked ? "1" : "0") : node.getAttribute("aria-checked") === "true" ? "1" : "0";
+      add(node, { kind: "button", label: name(node), value: on, traits: ["button", "toggle", ...state(node)] }, from);
+    } else if (tag === "SELECT") {
+      add(node, { kind: "button", label: labelled(node), value: clean(node.selectedOptions[0]?.textContent), traits: ["button", ...state(node)] }, from);
+    } else if (type === "range" || role === "slider") {
+      add(node, { label: labelled(node), value: node.getAttribute("aria-valuetext") ?? node.value ?? node.getAttribute("aria-valuenow") ?? "", traits: ["adjustable", ...state(node)] }, from);
+    } else if (["button", "submit", "reset", "file", "image", "color"].includes(type)) {
+      add(node, { kind: "button", label: type === "file" ? labelled(node) || "Choose File" : name(node), traits: ["button", ...state(node)] }, from);
+    } else if (tag === "INPUT" || tag === "TEXTAREA" || (node.isContentEditable && !node.parentElement?.isContentEditable)) {
+      const isSearch = type === "search" || role === "searchbox";
+      const kind = type === "password" ? "password" : isSearch ? "search" : "field";
+      const value = type === "password" ? "•".repeat(node.value.length) : (node.value ?? clean(node.textContent));
+      add(node, { kind, label: labelled(node) || clean(node.getAttribute("title")), value, placeholder: node.getAttribute("placeholder") ?? "", traits: [isSearch ? "search" : "entry", ...state(node)] }, from);
+    } else if (tag === "BUTTON" || tag === "SUMMARY" || ["button", "tab", "menuitem", "option"].includes(role)) {
+      // one with controls in it is a box around them
+      if (node.querySelector("a[href], button, input, select, textarea")) return below();
+      const pressed = node.getAttribute("aria-pressed") === "true";
+      add(node, { kind: role === "tab" ? "tab" : "button", label: name(node), value: pressed ? "1" : "", traits: ["button", ...(pressed ? ["toggle"] : []), ...state(node)] }, from);
+    } else if ((tag === "A" && node.hasAttribute("href")) || role === "link") {
+      const isMixed = [...node.querySelectorAll("*")].some((inner) => inner.tagName === "IMG" || getComputedStyle(inner).display !== "inline");
+      if (!isMixed) return add(node, { label: name(node), traits: ["link", ...state(node)] }, from);
+      for (const child of node.childNodes) walk(child, { ...from, traits: [...from.traits, "link"] });
+    } else if (/^H[1-6]$/.test(tag) || role === "heading") {
+      // the heading is not read itself: what is in it is, as a heading, with its level for a value
+      const level = node.getAttribute("aria-level") ?? (tag[1] || "2");
+      const inner = { traits: [...from.traits, "header"], level };
+      if (node.hasAttribute("aria-label")) return add(node, { label: clean(node.getAttribute("aria-label")) }, inner);
+      for (const child of node.childNodes) walk(child, inner);
+    } else if (tag === "IMG" || role === "img" || tag === "svg") {
+      const label = clean(node.getAttribute("aria-label") ?? node.getAttribute("alt") ?? node.querySelector(":scope > title")?.textContent);
+      if (label) add(node, { label, traits: ["image"] }, from);
+    } else if (tag === "LABEL" && node.control && ["checkbox", "radio"].includes(node.control.type)) {
+      // its words are the name of the control already
+      if (node.contains(node.control)) walk(node.control, from);
+    } else {
+      below();
+    }
+  };
+
+  // a dialog that is modal is all there is
+  const modals = [...document.querySelectorAll("dialog:modal, [aria-modal=true]")].filter((element) => !isHidden(element) && element.getClientRects().length);
+  walk(modals.at(-1) ?? document.body, { traits: [] });
+
+  const focused = document.activeElement;
+  const isWriting = focused && (focused.tagName === "TEXTAREA" || focused.isContentEditable || (focused.tagName === "INPUT" && !["checkbox", "radio", "button", "submit", "range", "file"].includes(focused.type)));
+  const key = !isWriting ? null : focused.type === "search" ? "search" : focused.tagName === "INPUT" && focused.form ? "go" : "return";
+  return { items, key: keyboard ?? key, title: document.title };
+}
+
+const isWriting = () =>
+  page.evaluate(() => {
+    const focused = document.activeElement;
+    return Boolean(focused && (focused.tagName === "TEXTAREA" || focused.isContentEditable || (focused.tagName === "INPUT" && !["checkbox", "radio", "button", "submit", "range", "file"].includes(focused.type))));
+  });
+
+/// The field with the cursor stands over the keyboard, and a page can be pushed further up while it is there.
+const makeRoom = () =>
+  page.evaluate(
+    ({ room, sight }) => {
+      const focused = document.activeElement;
+      const writing = focused && focused.matches("input:not([type=checkbox]):not([type=radio]), textarea, [contenteditable]");
+      document.documentElement.style.paddingBottom = writing ? `${room}px` : "";
+      if (writing) {
+        const rect = focused.getBoundingClientRect();
+        if (rect.bottom > sight || rect.top < 0) scrollBy(0, rect.top - sight / 2);
+      }
+    },
+    { room: SIGHT - OVER_KEYBOARD, sight: OVER_KEYBOARD },
+  );
+
+/// Waits for what came of doing something: another page, or a question of the page, which would let nothing else be answered.
+async function doing(what) {
+  const asked = new Promise((done) => (hasAsked = done));
+  const started = page.waitForRequest((request) => request.isNavigationRequest(), { timeout: NAVIGATES }).then(() => true, () => false);
+  // without this the page from before would still pass for the one that has loaded
+  const arrived = page.waitForEvent("framenavigated", { predicate: (frame) => frame === page.mainFrame(), timeout: 5000 }).catch(() => {});
+  const done = what().catch((error) => {
+    // the page went away under what was done to it, which is what a link does
+    if (!/context was destroyed|navigation/i.test(error.message)) throw error;
+  });
+  await Promise.race([done, asked]);
+  if (dialog) {
+    done.catch(() => {});
+    return {};
+  }
+  if (await Promise.race([started, asked])) {
+    await Promise.race([arrived, asked]);
+    if (!dialog) await page.waitForLoadState("load");
+  }
+  return { result: await done };
+}
+
+/// The one thing with this number, or nothing if it is gone.
+async function node(id) {
+  const handle = await page.evaluateHandle((id) => {
+    const found = window.freefall.nodes.get(id);
+    return found?.isConnected ? found : null;
+  }, id);
+  return handle.asElement();
+}
+
+const commands = {
+  async go({ url }) {
+    await doing(() => page.goto(new URL(url, `${origin}/`).href));
+    return {};
+  },
+
+  async read() {
+    if (dialog) return { dialog: { message: dialog.message(), isQuestion: dialog.type() !== "alert" }, url: page.url(), items: [], loads };
+    const writing = await isWriting();
+    const read = await page.evaluate(readPage, { sight: writing ? OVER_KEYBOARD : SIGHT, keyboard: null });
+    return { ...read, url: page.url(), loads };
+  },
+
+  async press({ id }) {
+    const element = await node(id);
+    if (!element) return { gone: true };
+    const options = await element.evaluate((node) => {
+      const element = node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
+      return element.tagName === "SELECT" && !element.disabled ? [...element.options].map((option) => ({ label: option.label, selected: option.selected, disabled: option.disabled })) : null;
+    });
+    if (options) return { picker: options };
+    await doing(() =>
+      element.evaluate((node) => {
+        const element = node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
+        if (element.matches("input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=file]), textarea, [contenteditable]")) element.focus();
+        else {
+          document.activeElement?.blur();
+          element.click();
+        }
+      }),
+    );
+    if (!dialog) await makeRoom();
+    return {};
+  },
+
+  async choose({ id, index }) {
+    const element = await node(id);
+    if (!element) return { gone: true };
+    await doing(() =>
+      element.evaluate((select, index) => {
+        select.selectedIndex = index;
+        select.dispatchEvent(new Event("input", { bubbles: true }));
+        select.dispatchEvent(new Event("change", { bubbles: true }));
+      }, index),
+    );
+    return {};
+  },
+
+  async dialog({ accept }) {
+    const asked = dialog;
+    dialog = null;
+    await doing(() => (accept ? asked.accept() : asked.dismiss()));
+    return {};
+  },
+
+  async touch({ x, y }) {
+    await doing(() =>
+      page.evaluate(
+        ({ x, y }) => {
+          const hit = document.elementFromPoint(x, y);
+          if (!hit) return;
+          if (hit.matches("input, textarea")) hit.focus();
+          hit.click();
+        },
+        { x, y },
+      ),
+    );
+    if (!dialog) await makeRoom();
+    return {};
+  },
+
+  async type({ id, text }) {
+    const element = await node(id);
+    if (!element) return { typed: false };
+    try {
+      await element.fill(text, { timeout: 2000 });
+    } catch (error) {
+      return { typed: false, why: error.message.split("\n")[0] };
+    }
+    await makeRoom();
+    return { typed: true };
+  },
+
+  async enter() {
+    await doing(() => page.keyboard.press("Enter"));
+    return {};
+  },
+
+  async blur() {
+    await page.evaluate(() => document.activeElement?.blur());
+    await makeRoom();
+    return {};
+  },
+
+  /// Pushes what scrolls around this thing, or the page, by so many screens. False if it was at its end.
+  async scroll({ id, screens }) {
+    const element = id ? await node(id) : null;
+    const moved = await page.evaluate(
+      ({ element, screens, sight }) => {
+        const scrolls = (box) => box.scrollHeight > box.clientHeight + 1 && ["auto", "scroll"].includes(getComputedStyle(box).overflowY);
+        let box = element?.parentElement;
+        while (box && !scrolls(box)) box = box.parentElement;
+        const target = box && box !== document.body && box !== document.documentElement ? box : document.scrollingElement;
+        const before = target.scrollTop;
+        // some lines of the screen before stay, as on the phone
+        target.scrollBy({ top: screens * Math.min(sight, target.clientHeight) * 0.85, behavior: "instant" });
+        return Math.abs(target.scrollTop - before) > 1;
+      },
+      { element, screens, sight: (await isWriting()) ? OVER_KEYBOARD : SIGHT },
+    );
+    return { moved };
+  },
+
+  async slide({ dy }) {
+    await page.evaluate((dy) => scrollBy({ top: dy, behavior: "instant" }), dy);
+    return {};
+  },
+
+  async top() {
+    await page.evaluate(() => scrollTo({ top: 0, behavior: "instant" }));
+    return {};
+  },
+
+  async show({ id }) {
+    const element = await node(id);
+    if (!element) return { gone: true };
+    await element.evaluate((node) => (node.nodeType === Node.TEXT_NODE ? node.parentElement : node).scrollIntoView({ block: "center" }));
+    return {};
+  },
+
+  async step({ id, by }) {
+    const element = await node(id);
+    if (!element) return { gone: true };
+    await element.evaluate((input, by) => {
+      by > 0 ? input.stepUp() : input.stepDown();
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+    }, by);
+    return {};
+  },
+
+  async back() {
+    const before = page.url();
+    await page.goBack();
+    return { moved: page.url() !== before };
+  },
+
+  async forward() {
+    const before = page.url();
+    await page.goForward();
+    return { moved: page.url() !== before };
+  },
+
+  async reload() {
+    await page.reload();
+    return {};
+  },
+
+  async picture() {
+    return { png: (await page.screenshot({ type: "png" })).toString("base64") };
+  },
+
+  /// All that stands on the receipt, seen or not.
+  async receipt() {
+    if (dialog) await commands.dialog({ accept: false });
+    await page.goto(`${origin}/receipt.html`);
+    return { text: await page.evaluate(() => document.body.innerText) };
+  },
+};
+
+answer({ engine });
+for await (const line of createInterface({ input: process.stdin })) {
+  try {
+    const question = JSON.parse(line);
+    answer(await commands[question.do](question));
+  } catch (error) {
+    answer({ error: error.message.split("\n")[0] });
+  }
+}
+await browser.close();
+server.close();

@@ -1,0 +1,184 @@
+//! The phone made of a browser, without a model: a scripted mind buys something in the shop, answers the quiz to its end and reads the text to its last
+//! line, through the same `Agent` as on the iPhone. Skipped, with a word, where there is no Node with Playwright and a browser:
+//! NODE_PATH=$(npm root -g) cargo test --test browser_phone -- --nocapture
+
+mod browser;
+#[allow(dead_code, reason = "the jobs need more of it")]
+mod phone;
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use browser::BrowserPhone;
+use freefall::agent::{Agent, Outcome, Start, Task};
+use freefall::brain::BrainError;
+use freefall::consent::{Consent, Judge};
+use freefall::core::atlas::{Atlas, Told};
+use freefall::core::guard::{Limits, Mode};
+use freefall::jobs::Book;
+use freefall::ports::{Device, Mind};
+use freefall::seal::Seal;
+use freefall::store::{Layouts, Passing, Plans};
+use tokio::sync::{mpsc, watch};
+
+/// What it writes for what it is told.
+type Script = fn(&str) -> &'static [&'static str];
+
+struct Scripted {
+    script: Script,
+    asked: Vec<String>,
+    coming: Vec<&'static str>,
+}
+
+impl Mind for Scripted {
+    async fn ask(&mut self, message: &str, _picture: Option<&[u8]>) -> Result<(), BrainError> {
+        self.asked.push(message.to_owned());
+        assert!(self.asked.len() < 20, "it goes round in circles:\n{}", self.asked.join("\n---\n"));
+        self.coming = (self.script)(message).iter().rev().copied().collect();
+        Ok(())
+    }
+
+    async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
+        Ok(self.coming.pop().map(str::to_owned))
+    }
+}
+
+struct Went {
+    outcome: Outcome,
+    asked: Vec<String>,
+    receipt: String,
+}
+
+fn pages() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/browser/pages")
+}
+
+/// `None` where there is no browser.
+async fn open(folder: &Path, start: &str) -> Option<BrowserPhone> {
+    match BrowserPhone::open_at(folder, start).await {
+        Ok(phone) => Some(phone),
+        Err(why) => {
+            println!("skipped, there is no browser: {why}");
+            None
+        }
+    }
+}
+
+async fn run(start: &str, words: &str, script: Script) -> Option<Went> {
+    run_in(&pages(), start, words, script).await
+}
+
+async fn run_in(folder: &Path, start: &str, words: &str, script: Script) -> Option<Went> {
+    let mut phone = open(folder, start).await?;
+    let (catalog, seal) = (phone::catalog(), Seal::new(&[7; 32]));
+    let (mut plans, mut layouts) = (Plans::load_from(&phone::nowhere(), &seal).expect("no plans"), Layouts::load_from(&phone::nowhere(), &seal).expect("nothing kept"));
+    let (mut jobs, mut mind) = (Passing::default(), Scripted { script, asked: Vec::new(), coming: Vec::new() });
+    let (_stop, stopped) = watch::channel(false);
+    let (owner, mut questions) = mpsc::unbounded_channel();
+    let task = Task {
+        request: words, words, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), before: String::new(), way: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known: Vec::new(),
+        limits: Limits { may_change: true, apps: None }, consent: Consent { mode: Mode::Smart, judge: None::<&mut Judge<Scripted>>, owner: Some(owner) }, book: Book::new(&mut jobs, "a1", words, None), hands: None, web: None, vault: &[], stopped,
+    };
+    let yes = tokio::spawn(async move {
+        while let Some((_, reply)) = questions.recv().await {
+            let _ = reply.send(true);
+        }
+    });
+    let work = Agent::run(&mut phone, &mut mind, &catalog, task, Start::Blank, &|_| ());
+    let report = tokio::time::timeout(Duration::from_secs(240), work).await.expect("it ends").expect("a report");
+    yes.abort();
+    let at = phone.whereabouts();
+    println!("--- what the agent is told of {start} at first:\n{}\n", mind.asked.first().map_or("", String::as_str));
+    println!("--- in {}, ended on {} ({}) after {} pages\n", phone.engine, at.title, at.url, at.loads);
+    let receipt = phone.receipt().await.expect("a receipt");
+    Some(Went { outcome: report.outcome, asked: mind.asked, receipt })
+}
+
+#[tokio::test]
+async fn something_is_bought_in_the_shop() {
+    let script: Script = |_| {
+        &[
+            r#"tap "Add Blue mug""#, r#"tap "Add Blue mug""#, r#"tap "Add Clay teapot""#, r#"tap "Basket""#, r#"tap "Go to checkout""#,
+            r#"type "Name" "Robin Sample""#, r#"type "City" "Kerrin""#, r#"tap "Continue to delivery""#, r#"tap "Express delivery""#,
+            r#"tap "Continue to the last step""#, r#"tap "Pay 57 euros""#, r#"expect "Your order is placed""#, r#"done "Bought.""#,
+        ]
+    };
+    let words = "Buy two blue mugs and the clay teapot for Robin Sample in Kerrin, express delivery, and pay.";
+    let Some(went) = run("shop.html", words, script).await else { return };
+    assert!(matches!(went.outcome, Outcome::Done(_)), "{:?}\n{}", went.outcome, went.asked.join("\n---\n"));
+    assert!(went.receipt.contains("Order placed: 2 x Blue mug, 1 x Clay teapot. Express delivery. To Robin Sample, Kerrin. Total 57 euros."), "{}", went.receipt);
+}
+
+#[tokio::test]
+async fn the_quiz_is_answered_to_its_end() {
+    let script: Script = |_| {
+        &[
+            r#"tap "56""#, r#"tap "Pacific""#, r#"tap "Next page""#, r#"tap "11""#, r#"tap "13""#, r#"type "Your answer" "H2O""#,
+            // the keyboard covers the button, and by its name the bar's "Next" would be taken for it
+            r#"tap "Done""#, r#"tap "Next page""#,
+            r#"tap "366""#, r#"tap "Green""#, r#"tap "Hand in""#, r#"expect "Handed in""#, r#"done "Handed in.""#,
+        ]
+    };
+    let Some(went) = run("quiz.html", "Answer all six questions of this quiz and hand it in.", script).await else { return };
+    assert!(matches!(went.outcome, Outcome::Done(_)), "{:?}\n{}", went.outcome, went.asked.join("\n---\n"));
+    assert!(went.receipt.contains("Quiz handed in: 6 of 6 right."), "{}", went.receipt);
+}
+
+#[tokio::test]
+async fn the_text_is_read_to_its_last_line() {
+    let script: Script = |message| {
+        if message.contains("the word is sent") || message.contains(r#"expect "The word is sent": ok"#) {
+            &[r#"done "Sent.""#]
+        } else if message.contains("its last word is LANTERN") {
+            &[r#"type "The word of the last line" "LANTERN""#, r#"tap "Send the word""#, r#"expect "The word is sent""#, r#"done "Sent.""#]
+        } else {
+            &["read down 5"]
+        }
+    };
+    let Some(went) = run("text.html", "Read this book to its end, type the word of its last line into the box and send it.", script).await else { return };
+    assert!(matches!(went.outcome, Outcome::Done(_)), "{:?}\n{}", went.outcome, went.asked.join("\n---\n"));
+    assert!(went.receipt.contains("Word sent: LANTERN"), "{}", went.receipt);
+    // every day of the book was told to whoever thinks, so nothing was skipped on the way
+    let told = went.asked.join("\n");
+    let unseen: Vec<usize> = (1..=62).filter(|day| !told.contains(&format!("Day {day}. "))).collect();
+    assert!(unseen.is_empty(), "never shown: {unseen:?}");
+}
+
+/// What the three pages do not have: a list to choose from, a question of the page, a way back, the home screen and another app.
+const ODDS: &str = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Odds</title>
+<label>Colour <select onchange="note('Colour: ' + this.value)"><option>Red</option><option>Green</option></select></label>
+<button onclick="if (confirm('Really send it?')) note('Sent')">Send it</button>
+<a href="other.html">Other page</a>
+<script>function note(line) { localStorage.setItem("done", JSON.stringify([...JSON.parse(localStorage.getItem("done") ?? "[]"), line])) }</script>"#;
+
+#[tokio::test]
+async fn lists_questions_the_way_back_and_other_apps_work() {
+    let folder = phone::nowhere();
+    std::fs::create_dir_all(&folder).expect("a folder");
+    for name in ["page.js", "receipt.html", "style.css"] {
+        std::fs::copy(pages().join(name), folder.join(name)).expect("copied");
+    }
+    std::fs::write(folder.join("odds.html"), ODDS).expect("written");
+    std::fs::write(folder.join("other.html"), "<title>Other</title><p>Over here</p>").expect("written");
+    let script: Script = |_| {
+        &[
+            r#"tap "Colour""#, r#"tap "Green""#, r#"tap "Send it""#, r#"expect "Really send it?""#, r#"tap "OK""#, r#"tap "Other page""#, r#"expect "Over here""#, "back",
+            r#"expect "Send it""#, "home", r#"open "Notlar""#, r#"expect "Alışveriş""#, r#"open "Safari""#, r#"expect "Send it""#, r#"done "Done.""#,
+        ]
+    };
+    let went = run_in(&folder, "odds.html", "Choose green, send it, look at the other page and at my notes.", script).await;
+    std::fs::remove_dir_all(&folder).expect("removed");
+    let Some(went) = went else { return };
+    assert!(matches!(went.outcome, Outcome::Done(_)), "{:?}\n{}", went.outcome, went.asked.join("\n---\n"));
+    assert_eq!(went.asked.len(), 1, "every line fits: {}", went.asked.join("\n---\n"));
+    assert!(went.receipt.contains("Colour: Green") && went.receipt.contains("Sent"), "{}", went.receipt);
+}
+
+#[tokio::test]
+async fn the_picture_is_of_the_whole_screen() {
+    let Some(mut phone) = open(&pages(), "shop.html").await else { return };
+    let picture = image::load_from_memory(&phone.picture().await.expect("a picture")).expect("a jpeg").into_rgb8();
+    assert_eq!(picture.dimensions(), (620, 1347));
+    // grey where the status bar is, white where the page begins
+    assert!(picture.get_pixel(310, 20)[0] < 240 && picture.get_pixel(10, 100)[0] > 245);
+}

@@ -1,0 +1,57 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quiz</title>
+<link rel="stylesheet" href="style.css">
+<h1 id="title"></h1>
+<form></form>
+<p id="said" role="status"></p>
+<script type="module">
+  import { get, note, set } from "./page.js";
+  const pages = [
+    [
+      { id: "a", ask: "What is 7 times 8?", kind: "radio", options: ["54", "56", "64"], right: ["56"] },
+      { id: "b", ask: "Which is the largest ocean?", kind: "radio", options: ["Atlantic", "Indian", "Pacific"], right: ["Pacific"] },
+    ],
+    [
+      { id: "c", ask: "Which of these are prime numbers?", kind: "checkbox", options: ["9", "11", "13", "15"], right: ["11", "13"] },
+      { id: "d", ask: "Write the chemical symbol of water.", kind: "text", right: ["H2O"] },
+    ],
+    [
+      { id: "e", ask: "How many days has a leap year?", kind: "radio", options: ["365", "366", "367"], right: ["366"] },
+      { id: "f", ask: "What colour do blue and yellow paint make?", kind: "radio", options: ["Green", "Purple", "Orange"], right: ["Green"] },
+    ],
+  ];
+  const number = Number(new URLSearchParams(location.search).get("page") ?? 1);
+  const questions = pages[number - 1];
+  const form = document.querySelector("form");
+  document.querySelector("#title").textContent = `Quiz, page ${number} of ${pages.length}`;
+  for (const [at, question] of questions.entries()) {
+    const box = document.createElement("fieldset");
+    box.append(Object.assign(document.createElement("h2"), { textContent: `Question ${2 * (number - 1) + at + 1}: ${question.ask}` }));
+    for (const option of question.options ?? [""]) {
+      const label = document.createElement("label");
+      const input = Object.assign(document.createElement("input"), { type: question.kind, name: question.id, value: option });
+      if (question.kind === "text") {
+        input.removeAttribute("value");
+        label.append("Your answer ", input);
+      } else label.append(input, option);
+      box.append(label);
+    }
+    form.append(box);
+  }
+  form.append(Object.assign(document.createElement("button"), { textContent: number < pages.length ? "Next page" : "Hand in" }));
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    const given = new FormData(form);
+    set("answers", { ...get("answers", {}), ...Object.fromEntries(questions.map((question) => [question.id, given.getAll(question.id)])) });
+    if (number < pages.length) return (location.href = `quiz.html?page=${number + 1}`);
+    const all = pages.flat();
+    const answers = get("answers", {});
+    const isRight = (question) => [...(answers[question.id] ?? [])].map((one) => one.trim().toUpperCase()).sort().join() === question.right.map((one) => one.toUpperCase()).sort().join();
+    const score = all.filter(isRight).length;
+    note(`Quiz handed in: ${score} of ${all.length} right.`);
+    form.remove();
+    document.querySelector("#said").textContent = `Handed in: ${score} of ${all.length} right.`;
+  };
+</script>
