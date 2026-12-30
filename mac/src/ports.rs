@@ -213,6 +213,10 @@ impl<M: Mind + ?Sized> Mind for &mut M {
         (**self).ask(message, picture).await
     }
 
+    async fn ask_with_pictures(&mut self, message: &str, pictures: &[&[u8]]) -> Result<(), BrainError> {
+        (**self).ask_with_pictures(message, pictures).await
+    }
+
     async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
         (**self).next_line().await
     }
@@ -224,6 +228,10 @@ impl<M: Mind + ?Sized> Mind for &mut M {
 
 pub trait Mind {
     fn ask(&mut self, message: &str, picture: Option<&[u8]>) -> impl Future<Output = Result<(), BrainError>>;
+    /// The same with several pictures. Whoever takes only one says so, so that none is left out without a word.
+    fn ask_with_pictures(&mut self, _message: &str, _pictures: &[&[u8]]) -> impl Future<Output = Result<(), BrainError>> {
+        async { Err(BrainError::Refused("only one picture can be sent at a time".into())) }
+    }
     /// `None` when the answer is over.
     fn next_line(&mut self) -> impl Future<Output = Result<Option<String>, BrainError>>;
     /// What it has written of the lines nobody has taken yet, while it writes, for whoever says the opening of a long answer before its end.
@@ -235,6 +243,10 @@ pub trait Mind {
 impl Mind for Brain {
     async fn ask(&mut self, message: &str, picture: Option<&[u8]>) -> Result<(), BrainError> {
         self.ask(message, picture).await
+    }
+
+    async fn ask_with_pictures(&mut self, message: &str, pictures: &[&[u8]]) -> Result<(), BrainError> {
+        self.ask_with_pictures(message, pictures).await
     }
 
     async fn next_line(&mut self) -> Result<Option<String>, BrainError> {

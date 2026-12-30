@@ -29,6 +29,8 @@ struct Scripted {
     script: Script,
     asked: Vec<String>,
     coming: Vec<&'static str>,
+    /// The pictures that came several at a time.
+    pictures: Vec<Vec<u8>>,
 }
 
 impl Mind for Scripted {
@@ -39,6 +41,11 @@ impl Mind for Scripted {
         Ok(())
     }
 
+    async fn ask_with_pictures(&mut self, message: &str, pictures: &[&[u8]]) -> Result<(), BrainError> {
+        self.pictures.extend(pictures.iter().map(|picture| picture.to_vec()));
+        self.ask(message, None).await
+    }
+
     async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
         Ok(self.coming.pop().map(str::to_owned))
     }
@@ -47,6 +54,7 @@ impl Mind for Scripted {
 struct Went {
     outcome: Outcome,
     asked: Vec<String>,
+    pictures: Vec<Vec<u8>>,
     receipt: String,
 }
 
@@ -73,7 +81,7 @@ async fn run_in(folder: &Path, start: &str, words: &str, script: Script) -> Opti
     let mut phone = open(folder, start).await?;
     let (catalog, seal) = (phone::catalog(), Seal::new(&[7; 32]));
     let (mut plans, mut layouts) = (Plans::load_from(&phone::nowhere(), &seal).expect("no plans"), Layouts::load_from(&phone::nowhere(), &seal).expect("nothing kept"));
-    let (mut jobs, mut mind) = (Passing::default(), Scripted { script, asked: Vec::new(), coming: Vec::new() });
+    let (mut jobs, mut mind) = (Passing::default(), Scripted { script, asked: Vec::new(), coming: Vec::new(), pictures: Vec::new() });
     let (_stop, stopped) = watch::channel(false);
     let (owner, mut questions) = mpsc::unbounded_channel();
     let task = Task {
@@ -93,7 +101,7 @@ async fn run_in(folder: &Path, start: &str, words: &str, script: Script) -> Opti
     println!("--- what the agent is told of {start} at first:\n{}\n", mind.asked.first().map_or("", String::as_str));
     println!("--- in {}, ended on {} ({}) after {} pages\n", phone.engine, at.title, at.url, at.loads);
     let receipt = phone.receipt().await.expect("a receipt");
-    Some(Went { outcome: report.outcome, asked: mind.asked, receipt })
+    Some(Went { outcome: report.outcome, asked: mind.asked, pictures: mind.pictures, receipt })
 }
 
 #[tokio::test]
@@ -188,6 +196,51 @@ async fn long_paragraphs_are_read_to_their_end() {
         assert!(told.contains(&format!("The last word of this clause is {word}.")), "the end of the clause with {word} was never shown");
     }
     assert!(went.asked[0].contains("more letters]"), "what is cut says how much is missing: {}", went.asked[0]);
+}
+
+/// Six sheets of a document that was scanned: nothing on them is text. Each has a colour of its own, to be found again in the pictures.
+const SCAN: &str = r##"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Scan</title>
+<main></main>
+<script>
+for (const colour of ["#d00000", "#00a000", "#0000d0", "#d0a000", "#a000a0", "#00a0a0"]) {
+  const sheet = document.createElement("canvas");
+  sheet.width = 360; sheet.height = 560; sheet.style.display = "block";
+  const ink = sheet.getContext("2d");
+  ink.fillStyle = colour;
+  ink.fillRect(60, 200, 240, 160);
+  document.querySelector("main").append(sheet);
+}
+AFTER
+</script>"##;
+
+/// Of the colours of the sheets, those that no picture shows.
+fn unseen(pictures: &[Vec<u8>]) -> Vec<[u8; 3]> {
+    let pictures: Vec<_> = pictures.iter().map(|jpeg| image::load_from_memory(jpeg).expect("a jpeg").into_rgb8()).collect();
+    let is_near = |one: &image::Rgb<u8>, other: [u8; 3]| one.0.iter().zip(other).all(|(one, other)| one.abs_diff(other) < 40);
+    let colours = [[208, 0, 0], [0, 160, 0], [0, 0, 208], [208, 160, 0], [160, 0, 160], [0, 160, 160]];
+    colours.into_iter().filter(|colour| !pictures.iter().any(|picture| picture.pixels().any(|pixel| is_near(pixel, *colour)))).collect()
+}
+
+#[tokio::test]
+async fn a_document_without_text_is_pictured_to_its_end_in_one_go() {
+    let script: Script = |message| if message.contains("pictures come with this") { &[r#"done "Read.""#] } else { &["picture down 10"] };
+    let Some(went) = run_on("scan.html", &SCAN.replace("AFTER", ""), "Tell me what this document says.", script).await else { return };
+    assert!(matches!(went.outcome, Outcome::Done(_)), "{:?}\n{}", went.outcome, went.asked.join("\n---\n"));
+    assert_eq!(went.asked.len(), 2, "one thought to ask for the pictures and one with them: {}", went.asked.join("\n---\n"));
+    assert!(went.asked[1].contains("There is nothing more below the last one."), "{}", went.asked[1]);
+    assert_eq!(unseen(&went.pictures), Vec::<[u8; 3]>::new(), "in {} pictures", went.pictures.len());
+    assert!(went.pictures.len() <= 11, "{}", went.pictures.len());
+}
+
+#[tokio::test]
+async fn what_must_not_be_seen_further_down_is_not_pictured() {
+    let script: Script = |message| if message.contains("pictures come with this") { &[r#"done "Read.""#] } else { &["picture down 10"] };
+    let page = SCAN.replace("AFTER", r#"document.querySelector("main").insertAdjacentHTML("beforeend", '<label>Password <input type="password"></label><p style="height: 900px"></p>')"#);
+    let Some(went) = run_on("locked.html", &page, "Tell me what this document says.", script).await else { return };
+    assert!(went.asked.len() == 2 && went.asked[1].contains("there is a password on this page"), "{}", went.asked.join("\n---\n"));
+    // the last picture is from before the field was there to be read
+    let last = image::load_from_memory(went.pictures.last().expect("some")).expect("a jpeg").into_rgb8();
+    assert!(last.pixels().any(|pixel| pixel[1] > 120 && pixel[0] < 40), "it got down to the last sheet");
 }
 
 /// Forty pages that each take three presses, with the same names on every page.
