@@ -80,6 +80,7 @@ final class Hands {
         case let .person(name): try await people.meet(name).title
         case let .here(place): try await arrivals.remember(place)
         case let .watch(place): try await watching(place)
+        case let .forgetPlace(place): try await arrivals.forgetAsked(place)
         case .undo: try await undo()
         }
     }

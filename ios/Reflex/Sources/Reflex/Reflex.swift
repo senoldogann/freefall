@@ -14,6 +14,7 @@ public struct Reflex: Sendable {
         while let last = all.last, Self.trailingFillers.contains(last.plain) { all.removeLast() }
         guard !all.isEmpty else { return nil }
         let cleaned = Self.corrected(all)
+        if let place = Self.forgottenPlace(cleaned, isQuestion: isQuestion) { return .forgetPlace(place) }
         if let timer = timer(cleaned, isQuestion: isQuestion, now: now) { return timer }
         if let silence = silence(cleaned, isQuestion: isQuestion, now: now) { return silence }
         if let loudness = Loudness(all, isQuestion: isQuestion) { return .loudness(loudness) }
@@ -38,6 +39,29 @@ public struct Reflex: Sendable {
         guard let at = words.firstIndex(where: { $0.plain == "adi" }), words[..<at].contains(where: { $0.plain.hasPrefix("alarm") }) else { return (words, nil) }
         let name = words[(at + 1)...]
         return (Array(words[..<at]), Array(name.last?.plain == "olsun" ? name.dropLast() : name))
+    }
+
+    /// What may be said for where he lives or works. The whole of it is one of these, and then the verb: "evi unut" is something else.
+    private static let placesToForget: [String: String] = {
+        var places: [String: String] = [:]
+        let homes = ["ev", "evin", "evim", "evimin"], works = ["is", "isin", "isimin", "is yeri", "is yerimin", "ofis", "ofisin", "ofisimin"]
+        let wheres = ["konumu", "konumumu", "konumunu", "adresi", "adresimi", "adresini", "yerini"]
+        for (names, place) in [(homes, "home"), (works, "work")] {
+            for name in names {
+                for suffix in wheres { places["\(name) \(suffix)"] = place }
+                places["\(name) nerede oldugunu"] = place
+            }
+        }
+        for said in ["nerede oturdugumu", "nerede yasadigimi", "oturdugum yeri", "yasadigim yeri"] { places[said] = "home" }
+        for said in ["nerede calistigimi", "calistigim yeri", "is yerimi"] { places[said] = "work" }
+        return places
+    }()
+
+    /// "ev konumumu unut", "nerede çalıştığımı siler misin"
+    private static func forgottenPlace(_ words: [Word], isQuestion: Bool) -> String? {
+        var left = words.map(\.plain).filter { !["artik", "kayitli"].contains($0) }
+        guard let verb = left.popLast(), Verb.is(verb, among: ["unut", "sil", "kaldir"], isQuestion: isQuestion) else { return nil }
+        return placesToForget[left.joined(separator: " ")]
     }
 
     /// "Yedideki alarmı sil", "yarınki 7 alarmını iptal et": the one at seven is the one that rings at seven.

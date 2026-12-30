@@ -104,6 +104,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         self.said = std::mem::take(&mut self.said).and(words);
         self.put(&item, words).await?;
+        // what comes of it may be another page, with a heading of its own
+        self.passed = std::mem::take(&mut self.passed).pressed(&self.now);
         // nothing is sent or ordered by searching, whatever the field calls itself
         self.phone.press_return().await?;
         self.await_results(words);
@@ -167,6 +169,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         };
         self.steps.push(Step::Scrolled);
         self.passed = std::mem::take(&mut self.passed).scrolled(&self.now, &found, is_hurried);
+        if has_gap {
+            self.passed = std::mem::take(&mut self.passed).skipped();
+        }
         self.is_unseen |= !screen::reads_the_same(&self.now, &now);
         self.now = now;
         self.task.numbers.note(&self.now.numbers);

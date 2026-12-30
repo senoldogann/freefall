@@ -68,12 +68,13 @@ public struct ForgettingScreen: View {
                 ValueRow(RowLabel(localized("Hakkında bildiklerim")).sign(.person).value(count([.person, .app, .wish, .over])))
                 ValueRow(RowLabel(localized("Öğrendiğim işler")).sign(.bolt).value(count([.habit])))
                 ValueRow(RowLabel(localized("Telefonu kullanışın")).sign(.phone).value(count([.usage])))
+                ValueRow(RowLabel(localized("Kayıtlı yerlerin")).sign(.place).value("\(state.places.count)"))
                 ValueRow(RowLabel(localized("Geçmiş")).sign(.history).value(localized("Tümü")))
             }
             PageGroup(nil, note: state.isMacThere ? nil : localized("Mac'ine bağlanınca silebilirsin.")) {
                 DangerRow(localized("Hepsini unut"), action: forget)
             }
-            .disabled(!state.isMacThere || state.entries.isEmpty)
+            .disabled(!state.isMacThere || state.isEmpty)
         }
     }
 }

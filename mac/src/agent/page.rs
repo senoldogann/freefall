@@ -5,7 +5,7 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use super::{ARRIVAL, Agent, AgentError, Moving, Next, Outcome, PATIENCE, QUIET, Stop, refuse};
-use crate::ax::AxError;
+use crate::ax::{AxError, ObjectRef};
 use crate::core::action::Direction;
 use crate::core::atlas::Step;
 use crate::core::guard;
@@ -188,12 +188,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
     }
 
-    /// The heading of the page, often the person or thing it is about.
-    /// Of two pages that can be read at once, because one slides over the other, the new one is meant.
-    pub(super) fn heading(&self) -> String {
-        let titles = || self.now.items.iter().filter(|item| item.role == Role::Title);
-        let is_new = |item: &&Item| self.moving.as_ref().is_none_or(|moving| !moving.from.items.iter().any(|old| old.object == item.object));
-        titles().find(is_new).or_else(|| titles().next()).map(|item| item.label.clone()).unwrap_or_default()
+    /// The heading of the page, often the person or thing it is about. `button`: what is about to be pressed.
+    pub(super) fn heading(&self, button: Option<ObjectRef>) -> String {
+        self.passed.heading(&self.now, self.moving.as_ref().map(|moving| &moving.from), button)
     }
 
     pub(super) async fn expect(&mut self, text: &str) -> Result<(), Stop> {

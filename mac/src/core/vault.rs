@@ -89,18 +89,42 @@ fn addresses(screen: &Screen) -> impl Iterator<Item = &Item> {
 
 /// What an address field shows, and whether the line to it is open to others.
 fn shown_host(address: &Item) -> (String, bool) {
-    let said = fold(&address.text());
-    let is_open = [" guvenli degil ", " not secure "].iter().any(|words| said.contains(words));
-    // names of sites stand between marks for the direction of writing, which nobody sees
-    let shown: String = address.full_value().chars().filter(|letter| !matches!(letter, '\u{2066}'..='\u{2069}' | '\u{200e}' | '\u{200f}')).collect();
-    let shown = shown.trim().to_lowercase();
-    (shown.strip_prefix("www.").unwrap_or(&shown).to_owned(), is_open)
+    let shown = unmarked(address.full_value()).to_lowercase();
+    (shown.strip_prefix("www.").unwrap_or(&shown).to_owned(), is_open(address))
 }
 
 fn read(address: &Item) -> Option<String> {
     let (host, is_open) = shown_host(address);
-    let is_host = host.contains('.') && host.split('.').all(|part| !part.is_empty() && part.chars().all(|letter| letter.is_alphanumeric() || letter == '-'));
-    (is_host && !is_open).then_some(host)
+    (is_host(&host) && !is_open).then_some(host)
+}
+
+/// The site as a browser shows it to whoever looks, with its warning that the line to it is not secure. `None` where it shows none, or two.
+pub(super) fn site_as_shown(screen: &Screen) -> Option<String> {
+    let told = |address: &Item| {
+        let shown = unmarked(address.full_value());
+        // the warning stands in the value, before the name, or in the name of the field
+        let host = shown.rsplit(", ").next().unwrap_or_default();
+        let warning = if is_open(address) && host == shown { say!("güvenli değil, ", "Not Secure, ") } else { String::new() };
+        is_host(&host.to_lowercase()).then(|| format!("{warning}{shown}"))
+    };
+    let mut sites = addresses(screen).map(told);
+    let first = sites.next()??;
+    sites.all(|other| other.as_ref() == Some(&first)).then_some(first)
+}
+
+fn is_open(address: &Item) -> bool {
+    let said = fold(&address.text());
+    [" guvenli degil ", " not secure "].iter().any(|words| said.contains(words))
+}
+
+/// Names of sites stand between marks for the direction of writing, which nobody sees.
+fn unmarked(value: &str) -> String {
+    let shown: String = value.chars().filter(|letter| !matches!(letter, '\u{2066}'..='\u{2069}' | '\u{200e}' | '\u{200f}')).collect();
+    shown.trim().to_owned()
+}
+
+fn is_host(host: &str) -> bool {
+    host.contains('.') && host.split('.').all(|part| !part.is_empty() && part.chars().all(|letter| letter.is_alphanumeric() || letter == '-'))
 }
 
 impl Entry {
