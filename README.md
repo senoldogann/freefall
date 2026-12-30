@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/pictures/freefall.jpg" width="100%" alt="An iPhone hangs under an orange parachute, above the clouds at dawn. Beside it stands: Freefall. Say it. Let go.">
+  <img src="docs/pictures/freefall.webp" width="100%" alt="An iPhone hangs under an orange parachute, above the clouds at dawn. Beside it stands: Freefall. Say it. Let go.">
 </p>
 
 <h3 align="center">An open-source agent that runs your iPhone.</h3>
@@ -41,7 +41,7 @@ reminder. Twenty-nine seconds, and nobody touched the phone.
 <br>
 
 <p align="center">
-  <img src="docs/pictures/looks.jpg" width="100%" alt="A wall of phones, each showing Freefall in another look: a light bulb, ripples in water, a map, an altimeter, northern lights, a prism, a pill, a radar.">
+  <img src="docs/pictures/looks.webp" width="100%" alt="A wall of phones, each showing Freefall in another look: a light bulb, ripples in water, a map, an altimeter, northern lights, a prism, a pill, a radar.">
 </p>
 <p align="center"><sub>Thirty-one looks, each with its own arrangement, motion and icon. Drawn by the app itself.</sub></p>
 
