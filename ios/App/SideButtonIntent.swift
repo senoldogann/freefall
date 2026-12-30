@@ -2,7 +2,7 @@
 import AppIntents
 
 /// The side button held down, instead of Siri. Apple allows it in Japan only, so this is in the app only when it is built from
-/// side-button.yml, to see whether iOS offers the switch here (PLAN.md, T3).
+/// side-button.yml, to see whether iOS offers the switch here (docs/proofs.md, T3).
 @AppIntent(schema: .assistant.activate)
 struct SideButtonIntent: AppIntent {
     static let supportedModes: IntentModes = .foreground
