@@ -64,6 +64,22 @@
           }
         }
       }
+    },
+    "${applicationName}'a söyle" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tell ${applicationName}"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "${applicationName}'a söyle"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
