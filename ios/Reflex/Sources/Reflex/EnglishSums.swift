@@ -215,10 +215,15 @@ extension Chance {
 }
 
 extension Loudness {
-    private static let thing = "(?:the )?(?:volume|sound)"
-    private static let little = "(?: (?:a bit|a little|a touch|a notch|slightly))?"
-    private static let raise = EnglishPattern("(?:(?:turn|crank|bring|put|pump) up \(thing)|(?:turn|crank|bring|put) \(thing) up|(?:volume|sound) up|make (?:it|\(thing))(?: a bit| a little)? louder|(?:raise|increase) \(thing))\(little)")
-    private static let lower = EnglishPattern("(?:(?:turn|bring|put|knock) down \(thing)|(?:turn|bring|put|knock) \(thing) down|(?:volume|sound) down|make (?:it|\(thing))(?: a bit| a little)? quieter|(?:lower|decrease|reduce) \(thing))\(little)")
+    private static let thing = "\(EnglishPattern.own)(?:volume|sound)"
+    private static let little = "(?: (?:a bit|a little|a touch|a notch|slightly|a wee bit|a tiny bit|a little bit|a bit more|a little more))?"
+    /// "turn it up" is the volume, as "sesi" is in Turkish. "turn the heating up" names something else.
+    private static let raise = EnglishPattern(
+        "(?:(?:thats|its) (?:(?:far|way|much) )?too quiet )?(?:(?:turn|crank|bring|put|pump) up \(thing)|(?:turn|crank|bring|put) \(thing) up|(?:turn|crank) it up|\(thing) up|make (?:it|\(thing))\(little) louder|(?:raise|increase) \(thing))\(little)"
+    )
+    private static let lower = EnglishPattern(
+        "(?:(?:thats|its) (?:(?:far|way|much) )?too loud )?(?:(?:turn|bring|put|knock) down \(thing)|(?:turn|bring|put|knock) \(thing) down|(?:turn|crank) it down|\(thing) down|make (?:it|\(thing))\(little) (?:quieter|softer)|(?:lower|decrease|reduce) \(thing))\(little)"
+    )
     private static let mute = EnglishPattern("mute \(thing)|kill \(thing)|turn off \(thing)|turn \(thing) off")
     private static let full = EnglishPattern("(?:full|max|maximum) volume|(?:(?:set|turn|put|crank) )?\(thing)(?: all the way up| to (?:max|maximum|full))")
     private static let half = EnglishPattern("(?:(?:set|turn|put) )?\(thing) (?:to|at|on) half")

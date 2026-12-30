@@ -25,6 +25,6 @@ struct EnglishCorpusTests {
             }
         }
         #expect(wrong.isEmpty, "misunderstood (\(wrong.count)):\n\(wrong.joined(separator: "\n"))")
-        #expect(understood >= 567, "understood \(understood); left to the model (\(left.count)):\n\(left.joined(separator: "\n"))")
+        #expect(understood >= 622, "understood \(understood); left to the model (\(left.count)):\n\(left.joined(separator: "\n"))")
     }
 }

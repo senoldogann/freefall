@@ -23,6 +23,8 @@ import Testing
     "what is weather like in summer in Spain", "whats the weather like in winter",
     // said of nothing in particular, or a day that was not read
     "alarms off", "how is forecast for sales", "reminder to pay rent on the first", "add milk with honey tomorrow evening",
+    // this weekend only, or a reason that says the opposite
+    "set an alarm for 7 for the weekend", "thats too loud turn it up", "turn the heating up", "turn it up on the tv",
     // the calendar is no place for an alarm
     "add an alarm to my calendar at 3",
 ])

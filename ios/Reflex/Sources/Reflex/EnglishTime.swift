@@ -231,7 +231,8 @@ struct EnglishTime {
     private func repeated(_ start: Int, _ words: [String]) -> Piece? {
         var at = start
         if ["on", "at", "for"].contains(word(at, words)) { at += 1 }
-        if word(at, words) == "the", ["weekend", "weekends"].contains(word(at + 1, words)) { return Piece(days: [1, 7], length: at + 2 - start) }
+        // "for the weekend" may be this one only
+        if word(at, words) == "the", ["weekend", "weekends"].contains(word(at + 1, words)), word(start, words) != "for" { return Piece(days: [1, 7], length: at + 2 - start) }
         switch word(at, words) {
         case "daily": return Piece(days: Set(1...7), length: at + 1 - start)
         case "weekdays": return Piece(days: Self.weekdaysOnly, length: at + 1 - start)

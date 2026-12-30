@@ -23,15 +23,16 @@ struct EnglishWord {
             text = text.replacing(/(\d)\s?x\s?(?=\d)/) { "\($0.1) x " }
         }
         text = text.replacing(/\bper cent\b/.ignoresCase(), with: "percent")
-        return onceEach(text.split(whereSeparator: \.isWhitespace).compactMap { piece in
+        return onceEach(text.split(whereSeparator: \.isWhitespace).compactMap { piece -> EnglishWord? in
             let said = piece.trimmingCharacters(in: CharacterSet(charactersIn: ".,!?;:…\"“”()"))
             let plain = said.lowercased().replacing("'", with: "")
-            return plain.isEmpty ? nil : EnglishWord(said: said, plain: plain == "oclock" || plain == "o'clock" ? "oclock" : plain)
+            // "whats the uh whats the time"; "er" may be a hospital's
+            return plain.isEmpty || ["uh", "um", "erm"].contains(plain) ? nil : EnglishWord(said: said, plain: plain == "oclock" || plain == "o'clock" ? "oclock" : plain)
         })
     }
 
     /// Words that come twice only when somebody begins again, as in "set a set a timer".
-    private static let stammered: Set<String> = ["a", "an", "the", "my", "set", "timer", "alarm", "for", "to", "at", "me", "please", "can", "you", "what", "is", "turn", "on", "off", "up", "down", "remind", "add", "in", "undo"]
+    private static let stammered: Set<String> = ["a", "an", "the", "my", "set", "timer", "alarm", "for", "to", "at", "me", "please", "can", "you", "what", "whats", "is", "turn", "on", "off", "up", "down", "remind", "add", "in", "undo"]
 
     private static func onceEach(_ words: [EnglishWord]) -> [EnglishWord] {
         var kept: [EnglishWord] = []
@@ -47,14 +48,25 @@ struct EnglishWord {
         return kept
     }
 
+    /// What one calls whom one asks, and what one sighs. Never taken out of a title: "buy honey".
+    private static let addresses = ["bro", "mate", "dear", "sweetheart", "love", "darling", "honey", "pal", "buddy", "dude", "man", "guys", "oh", "goodness", "dear me", "oh dear", "whoops", "silly me", "excuse me"]
+
     /// Say nothing about what is wanted, before the request and after it.
-    private static let before = phrases([
-        "hey", "hi", "hello", "yo", "ok", "okay", "so", "and", "um", "uh", "ugh", "er", "erm", "hmm", "oh", "right", "alright", "yeah", "actually", "freefall", "please", "kindly",
-        "can you", "could you", "would you", "will you", "id like you to", "i would like you to", "i want you to", "i need you to", "ive lost track", "i have lost track",
+    private static let before = phrases(addresses + [
+        "hey", "hi", "hello", "yo", "ok", "okay", "so", "and", "ugh", "er", "right", "alright", "yeah", "hmm", "actually", "freefall", "please", "kindly",
+        "can you", "could you", "would you", "will you", "be a dear and", "be a love and", "id like you to", "i would like you to", "i want you to", "i need you to", "ive lost track", "i have lost track",
     ])
-    private static let after = phrases(["please", "thanks", "thank you", "cheers", "mate", "for me", "freefall", "would you", "will you", "ive lost track", "i have lost track"])
+    private static let after = phrases(["please", "thanks", "thank you", "cheers", "for me", "freefall", "would you", "will you", "ive lost track", "i have lost track"])
     /// Say nothing either where nothing is free: "call mum right now" is another reminder than "call mum".
-    private static let tails = phrases(["again", "at now", "now", "right now", "rn", "at the moment", "here", "on here", "on this iphone", "on my iphone", "on this phone", "on my phone", "on the phone"])
+    private static let tails = phrases(addresses + [
+        "again", "at now", "now", "right now", "rn", "at the moment", "here", "on here", "on this iphone", "on my iphone", "on this phone", "on my phone", "on the phone", "on this thing",
+        "cant hear a thing", "i cant hear a thing", "i cant hear", "cant hear you",
+    ])
+    /// The words without a name that one is called by at their end, or nil if none is there.
+    static func withoutLastAddress(_ all: [EnglishWord]) -> [EnglishWord]? {
+        let found = phrases(addresses).first { all.count > $0.count && all.suffix($0.count).map(\.plain) == $0 }
+        return found.map { withoutCourtesies(Array(all.dropLast($0.count))) }
+    }
 
     private static func phrases(_ all: [String]) -> [[String]] { all.map { $0.split(separator: " ").map(String.init) }.sorted { $0.count > $1.count } }
 
@@ -83,6 +95,8 @@ struct EnglishWord {
             // "around here" says where, and "from now" when
             left.count > tail.count && left.suffix(tail.count).map(\.plain) == tail
                 && !(tail == ["here"] && ["near", "around"].contains(left[left.count - 2].plain) || tail == ["now"] && left[left.count - 2].plain == "from")
+                // "the alarm called honey", "the Isle of Man"
+                && !(addresses.contains(tail.joined(separator: " ")) && ["called", "named", "name", "of"].contains(left[left.count - tail.count - 1].plain))
         }) {
             left = withoutCourtesies(Array(left.dropLast(found.count)))
         }
@@ -97,6 +111,9 @@ extension String {
 
 /// A pattern that a whole sentence has to fit, so that not a word of it is left over.
 struct EnglishPattern: Sendable {
+    /// Before something of his: "my volume", "the volume", "volume".
+    static let own = "(?:(?:my|the) )?"
+
     private let expression: NSRegularExpression
 
     /// The patterns are written here and are tried by every test, so one that cannot be read is a mistake in this package.
