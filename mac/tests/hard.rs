@@ -263,8 +263,8 @@ async fn done_by_our_app(world: &World, tells: &[(&str, &str)], order: &Order) -
         Order::Remind { text, at, days } => did(format!("remind {} {days:?} {text}", at.as_ref().map(clock).unwrap_or_default()), "Anımsatıcı eklendi."),
         Order::Event { text, at, end, days } => did(format!("event {} {days:?} {text}{}", clock(at), end.map(|end| format!(" until{}", end.strftime("%H:%M"))).unwrap_or_default()), "Takvime eklendi."),
         Order::Timer { seconds } => did(format!("timer {seconds}"), "Sayaç başladı."),
-        // nobody is in the contacts of this phone, so everybody is looked for as he was heard
-        Order::Person { .. } => Err("unknown".to_owned()),
+        // whom the contacts know is said by the case; everybody else is looked for as he was heard
+        Order::Person { .. } => tells.iter().find(|(kind, _)| *kind == order.kind()).map(|(_, name)| (*name).to_owned()).ok_or_else(|| "unknown".to_owned()),
         order => {
             let said = tells.iter().find(|(kind, _)| *kind == order.kind()).map(|(_, said)| (*said).to_owned()).ok_or_else(|| "not possible here".to_owned());
             // what was put into the calendar meanwhile stands there, too

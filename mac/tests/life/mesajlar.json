@@ -50,6 +50,12 @@
       "yaz ona pazar geliyoruz beş kişiyiz tatlıyı da biz alırız",
       "ay dur Emre gelemiyormuş dört kişi olacağımızı yaz"
     ],
+    "tells": [
+      [
+        "person",
+        "Sevim Anne"
+      ]
+    ],
     "right": [
       {
         "facts": [
