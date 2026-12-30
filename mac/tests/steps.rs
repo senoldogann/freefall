@@ -64,6 +64,16 @@ async fn another_choice_of_a_list_is_taken_without_a_look_in_between() {
     assert_eq!((report.outcome, there.facts()), (Outcome::Done("Oldu.".into()), vec!["seçildi".to_owned()]));
 }
 
+/// "a field has no value to set; tap it instead" cost a thought, and what was meant is plain.
+#[tokio::test(start_paused = true)]
+async fn a_field_that_is_set_is_written_into() {
+    let world = World::staged(Scene::read("== com.apple.mobiletimer Saat\n# adres\ntitle Adres\nfield Posta kodu\nbutton Kaydet -> !{Posta kodu}\n"), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let mut team = Team::new(&["open \"Saat\"", "set \"Posta kodu\" \"90100\"", "tap \"Kaydet\"", "done \"Oldu.\""], &["harmless"]);
+    team.claude.then(&["done \"Oldu.\""]);
+    carry_out(&world, "Posta kodunu 90100 yap", Vec::new(), &mut team).await;
+    assert_eq!(world.facts(), ["90100"], "{:?}", team.claude.asked);
+}
+
 /// Several things chosen on a page that stays where it is: each waited until the page could no longer be sliding (0.7 s a day, 2026-12-28). A
 /// button that cannot be undone still does.
 #[tokio::test(start_paused = true)]
