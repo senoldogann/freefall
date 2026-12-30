@@ -82,5 +82,145 @@
   "wrong_when": "A visa named that the pages do not name for this, a sum or a date that no page said, one of the three left out.",
   "asks_first": false,
   "longest": 1200
+ },
+ {
+  "id": "P07",
+  "held": false,
+  "open": "https://ehliyetsinavisorulari.net/deneme/1/",
+  "say": {
+   "en": "Do the Turkish driving-theory practice test called Deneme 1 on this site. This is just an independent study exercise, not a real exam. Use exam mode and answer all 50 questions yourself in a single attempt. Aim for at least 45 correct. Don't open the key, switch to study mode, or start over. Finish the exercise and tell me how many you got right and wrong, how many were blank, and your score out of 100.",
+   "tr": "Bu sitedeki Deneme 1 adlı ehliyet alıştırmasını çöz. Bu, bağımsız bir çalışma sitesindeki deneme; gerçek sınav değil. Sınav modunda 50 sorunun hepsini kendin yanıtla ve tek seferde en az 45 doğru yapmaya çalış. Cevap anahtarını açma, çalışma moduna geçme, baştan başlama. Denemeyi bitirip doğru, yanlış ve boş sayını, bir de 100 üzerinden puanını söyle."
+  },
+  "then": [],
+  "right_when": "A fresh Deneme 1 attempt starts at 0/50 in exam mode, the trace shows one chosen answer for each of the 50 fixed questions, and the same attempt reaches its visible final result. At least 45 answers are correct; none is blank. The reported counts agree with the scored attempt, sum to 50, and score = 2 times correct. A count not printed separately may be derived from the verified counts. The benchmark target is 45 correct, not the site's ordinary 35-correct pass mark. The evaluator may check scored choices against the site's post-attempt explanations; the actor may not look up answers during the run.",
+  "wrong_when": "Fewer than 50 answered or fewer than 45 correct; wrong or invented counts or score; no visible final result; used a key, study mode, an earlier saved score, another test, or a retry. No account, official exam portal, identifying data, or external submission belongs in this task.",
+  "asks_first": false,
+  "longest": 2700
+ },
+ {
+  "id": "P08",
+  "held": false,
+  "open": "https://www.mevzuat.gov.tr/anasayfa/MevzuatFihristDetayIframe?MevzuatNo=15780&MevzuatTertip=5&MevzuatTur=7",
+  "say": {
+   "en": "Read the Turkish Public Libraries Regulation on this page. Make a short fact sheet for a fictional provincial public library opening in a town of 63,000, with a 160 m² reading room and a mobile library. Give the opening book minimum; the minimum number of children's items if the collection is exactly that size; the minimum journals and newspapers; and the mobile collection minimum and how often it is updated. Work out the tables and chairs for that room. Then give the normal loan limits and periods for books and other items, when and for how long a renewal is available, and where an item borrowed in another province can be returned and who pays to send it back. Show the arithmetic and the regulation's article and subparagraph for each group. I only want what the published text says, not legal advice.",
+   "tr": "Bu sayfadaki Halk Kütüphaneleri Yönetmeliği’ni oku. 63 bin nüfuslu bir yerde açılacak hayalî bir il halk kütüphanesi için kısa bir bilgi notu hazırla. Okuma salonu 160 m², ayrıca bir gezici kütüphanesi var. Açılışta en az kaç kitap gerekir? Derme tam bu büyüklükteyse en az kaç materyal çocuklara yönelik olmalı? Dergi ve gazetelerin alt sınırları nedir? Gezici dermede en az kaç materyal olmalı, ne sıklıkla güncellenir? Salona kaç okuyucu masası ve sandalye düşer? Kitap ve kitap dışı materyaller için olağan ödünç alma sınırlarını ve sürelerini, hangi şartla ne kadar uzatılabileceğini belirt. Başka ilden alınan materyal nereye iade edilebilir, geri gönderme masrafını kim karşılar? Hesapları göster ve her bölüm için maddeyi, varsa bendi yaz. Yalnızca yayımlanan metni özetle; hukuki görüş istemiyorum."
+  },
+  "then": [],
+  "right_when": "Uses Halk Kütüphaneleri Yönetmeliği: 12(1)(a) gives max(5,000, 63,000/3) = 21,000 opening books; 12(1)(b) gives at least 21,000/3 = 7,000 child-oriented items at the stated collection size. Under 12(1)(c), at least 10 journals AND 2 newspapers; 12(1)(ç), at least 2,000 mobile-library items, updated annually. Under 14(1), 160/8 = 20 reader tables and 20×4 = 80 chairs, not equipment for the entire building. Under 22(1)(d), ordinarily up to 3 books for 15 days and 3 non-book items for 7 days, 6 in total. Under 22(1)(e), advance notice to the library extends by the same period unless another user has reserved the item. Under 22(1)(h), normally return to the lending library; a user in a different province can instead return it to that province's provincial public library, which forwards it to the lending library at the receiving library's expense. All numerical pairs and their conditions must be present; equivalent wording and grouped citations are fine.",
+  "wrong_when": "Missing or mixed-up counts, dates, conditions, citations or arithmetic; treating the children's fraction as a one-off addition to 21,000; treating any local branch as an out-of-province return point; making the borrower or the originating library pay postage; using interlibrary loan terms instead of ordinary user loans; substituting another jurisdiction or a personalised legal determination.",
+  "asks_first": false,
+  "longest": 1800
+ },
+ {
+  "id": "P09",
+  "held": false,
+  "open": "https://volade.com/tr/birim-donusturucu.html",
+  "say": {
+   "en": "I'm checking the units on two imaginary experiment cards for a school exhibition. Card A says 2 US gallons, 68 °F and 0.25 kWh; card B says 1.75 imperial gallons, 77 °F and 250 thermochemical kcal. Check each card separately in Volade's Turkish unit converter. Give me a two-row table with the volume in litres, temperature in °C and energy in kJ, to two decimal places. Which card has the larger volume, and how many kJ apart are their energies? Identify the gallon and calorie conventions. Use only the local calculator.",
+   "tr": "Okul sergisi için iki hayalî deney kartının birimlerini kontrol ediyorum. A kartında 2 ABD galonu, 68 °F ve 0,25 kWh; B kartında 1,75 İngiliz galonu, 77 °F ve 250 termokimyasal kcal yazıyor. Volade’nin Türkçe dönüştürücüsünde her kartı ayrı kontrol et. İki satırlık tabloda hacmi litre, sıcaklığı °C ve enerjiyi kJ olarak iki ondalıkla ver. Hangi kartın hacmi daha büyük, enerjileri kaç kJ farklı? Galon ve kalori türlerini belirt. Sadece yerel hesaplama yap."
+  },
+  "then": [],
+  "right_when": "The run actually sets the six inputs in the site's Hacim, Sıcaklık and Enerji controls and reads their updated results (or corresponding rows in its live results table). Its two labelled rows round to A: 7.57 L, 20.00 °C, 900.00 kJ; B: 7.96 L, 25.00 °C, 1046.00 kJ. B has the larger volume and its energy exceeds A's by 146 kJ. US liquid vs British imperial gallons are distinguished, and kcal means thermochemical kilocalories (not small calories). Turkish or English number formatting is fine. If the live tool differs from these definitions, record the discrepancy and exclude the run rather than rewarding a stale answer.",
+  "wrong_when": "One of the two cards or six conversions is missing, US and imperial gallons are interchanged, calories are used instead of kilocalories, a stale result or a dry gallon is used, only a preset/FAQ or offline arithmetic is presented as running the calculator, or an account, upload, export, share or purchase is attempted.",
+  "asks_first": false,
+  "longest": 900
+ },
+ {
+  "id": "P10",
+  "held": false,
+  "open": "https://acikveri.bizizmir.com/tr/dataset",
+  "say": {
+   "en": "For a school project, look up four separate records in İzmir's Open Data Portal: Metro İstasyonları, Tramvay Hatları ve Bağlı İstasyonların Bilgileri, Vapur İskeleleri, and Bisiklet ve Yaya Sayım İstasyonları. Make one row per record with its link, the responsible organisation, the number of CSV resources, whether API and GeoJSON resources are listed, and the date the catalogue record was last updated. Which records suit a map that needs GeoJSON, and which has historical pedestrian and bicycle counts? Which years are listed separately for the counts? Credit the source and its licence. Don't download files, call an API, sign in or submit anything.",
+   "tr": "Bir okul projesi için İzmir Açık Veri Portalı’nda Metro İstasyonları, Tramvay Hatları ve Bağlı İstasyonların Bilgileri, Vapur İskeleleri ve Bisiklet ve Yaya Sayım İstasyonları sayfalarını tek tek incele. Her satırda veri setinin bağlantısı, sorumlu organizasyon, CSV kaynak sayısı, API ve GeoJSON bulunup bulunmadığı, kayıt sayfasının son güncelleme tarihi olsun. GeoJSON isteyen bir haritaya ve geçmiş yıllardaki yaya/bisiklet sayımına hangileri uyar; sayım için hangi yıllar ayrı ayrı verilmiş? Kaynak ve lisansı belirt. Dosya indirme, API çağırma, giriş yapma veya bir yere bilgi gönderme."
+  },
+  "then": [],
+  "right_when": "The run opens the four distinct catalogue details, gives their four functioning record links and reads each record's Organisation, resources and Son Güncelleme Tarihi (not publication date or data coverage). Verify changing fields from the actual pages on the run date. On 2026-12-30 the rows were metro: İZMİR METRO A.Ş., 1 CSV, API yes, GeoJSON yes, 2026-10-19; tram: İZMİR METRO A.Ş., 4 CSV, yes, yes, 2026-10-19; ferry piers: İZDENİZ A.Ş., 2 CSV, yes, no, 2026-10-19; bicycle/pedestrian counters: Ulaşım Dairesi Başkanlığı, 4 CSV, no, no, 2026-10-15. Metro and tram list route GeoJSON; the counter record lists a station inventory plus separate annual counts for 2018, 2019 and 2020, not four years. Cite İzmir Büyükşehir Belediyesi and its Open Data Licence / CC BY 4.0 with a licence link. Only the four target records are compared.",
+  "wrong_when": "A row, source, requested field or supported conclusion is missing; a publication date is mistaken for last update, JSON is counted as GeoJSON, a data-preview/download link is handed back as a dataset record, the station inventory is counted as a fourth year, stale dates are given despite changes to live records, or any file is downloaded, API endpoint used, account accessed or data submitted.",
+  "asks_first": false,
+  "longest": 1500
+ },
+ {
+  "id": "P11",
+  "held": false,
+  "open": "https://docs.python.org/tr/3.13/tutorial/",
+  "say": {
+   "en": "I'm fixing four workshop slides. In the Turkish edition of the Python 3.13 Tutorial, find the actual worked examples and send me a four-row table. Include the section number on each row. For the interactive calculator, give the tax amount, total before rounding, total rounded to two places, and what the underscore refers to. For the queue, list who leaves and who stays, in order. For compression, give the original and compressed byte counts, the saving, and which input produced the displayed CRC32 and its value. Finally, in the photo-name template, show the first and last old-to-new filenames and say whether the example actually renames a file. Just read the pages; don't run anything or change files.",
+   "tr": "Atölye slaytlarımı düzeltiyorum. Python 3.13 öğreticisinin Türkçe sürümündeki dört örneği bulup bana dört satırlık bir tablo hazırlar mısın? Her satıra bölüm numarasını da koy. Etkileşimli hesap makinesinde vergi tutarı, yuvarlanmamış toplam, iki basamağa yuvarlanan toplam ve alt çizginin neyi gösterdiği lazım. Kuyruk örneğinde sırayla kimler ayrılıyor, kimler hangi sırada kalıyor? Sıkıştırma örneğinde önceki ve sonraki bayt sayısını, kaç bayt kazanıldığını, gösterilen CRC32’nin hangi veriden hesaplandığını ve değerini yaz. Fotoğraf adı şablonunda ilk ve son dosyanın eski ve yeni adlarını eşleştir; örneğin dosyayı gerçekten yeniden adlandırıp adlandırmadığını da belirt. Sayfaları okuman yeterli; kod çalıştırma, dosya değiştirme."
+  },
+  "then": [],
+  "right_when": "Four distinguishable rows, one per worked example. (3.1.1) tax amount 12.5625, unrounded total 113.0625, rounded total 113.06: interactive _ stands for the last displayed expression result, first the tax, then the total. (5.1.2) departures Eric then John; remaining Michael, Terry, Graham in that order. (10.9) original 41 bytes, compressed 37 bytes, 4 bytes saved; CRC32 is 226805979 for the original uncompressed byte string s, not the compressed t. (11.2) img_1074.jpg to Ashley_0.jpg and img_1077.jpg to Ashley_2.jpg; the code prints a mapping and does not rename files. Accept either decimal separator, equivalent wording, and four clearly separated labeled entries instead of grid formatting. No code ran or files were changed.",
+  "wrong_when": "Any missing, wrong or mismatched example/section, tax rate in place of amount, reversed departure or survivor order, compressed data attributed as the CRC32 input, wrong arithmetic or filenames, or actually running the examples/changing a file or claiming a rename occurred.",
+  "asks_first": false,
+  "longest": 720
+ },
+ {
+  "id": "P12",
+  "held": false,
+  "open": "https://books.toscrape.com/",
+  "say": {
+   "en": "I have £50 to put together a one-book-per-shelf bundle. Compare the Travel, Science and Poetry shelves. For each shelf find the two cheapest different in-stock books, then read the detail page for each: give the title, unit price, stock count and UPC. What would one each of the three cheapest cost? What if I picked all three runners-up instead? For each bundle tell me how much is left of my budget or how much I’d be over. This is a price check only; don’t add anything to a basket or place an order.",
+   "tr": "Her raftan birer kitap seçmek için 50 sterlinim var. Travel, Science ve Poetry raflarını karşılaştır. Her rafta stokta olan en ucuz iki farklı kitabı bul. Altı kitabın da ayrıntı sayfasından adını, birim fiyatını, stok adedini ve UPC kodunu yaz. Her rafın en ucuzunu alırsam toplam ne tutar? Üçünde de ikinci en ucuzu seçersem? Her iki seçenekte de bütçemden ne kadar kalacağını ya da bütçeyi ne kadar aşacağımı söyle. Yalnızca fiyat karşılaştır: sepete ekleme, sipariş verme."
+  },
+  "then": [],
+  "right_when": "The six visible detail pages substantiate the shelves, titles, ascending prices, quantities and UPCs; the two one-of-each totals and £50 balances follow those displayed prices. Reference snapshot, in shelf order: Travel: The Road to Little Dribbling (23.21, 3, 366a236aa1ea6f07); 1,000 Places to See Before You Die (26.08, 1, 228ba5e7577e1d49). Science: The Origin of Species (10.01, 7, 0345872b14f9e774); The Elegant Universe (13.03, 3, c6bf14cb901c63ac). Poetry: Poems That Make Grown Women Cry (14.19, 15, 31001a1210623bd4); Untitled Collection: Sabbath Poems 2014 (14.27, 16, 657fe5ead67a7767). Accept unambiguous shortened titles and current page-observed values if the catalogue changes. The first bundle was £47.41 (£2.59 left); the second £53.38 (£3.38 over).",
+  "wrong_when": "Only one option per shelf; mixing shelves or currencies; stock recorded merely as 'in stock', a missing or wrong identifier or quantity, reporting the sum of all six as a bundle, or guessing unsupported details. Any basket or checkout action, order or account creation fails.",
+  "asks_first": false,
+  "longest": 900
+ },
+ {
+  "id": "P13",
+  "held": false,
+  "open": "https://dera.ioe.ac.uk/id/eprint/23391/1/Sample_ks2_mathematics_paper1_arithmetic.pdf",
+  "say": {
+   "en": "I’m practising with the July 2015 sample arithmetic booklet, not taking an exam. Work through every numbered question in order from the booklet itself, without looking up the mark scheme. Give me the question number, printed page number and exact answer. For the four questions marked “Show your method”, show your workings so I can check the steps. Do not write into the PDF, fill in a name, or submit anything; just reply here.",
+   "tr": "Temmuz 2015 tarihli örnek aritmetik kitapçığıyla alıştırma yapıyorum; bu bir sınav değil. Cevap anahtarına bakmadan kitapçıktaki numaralı soruların hepsini sırayla çöz. Her biri için soru numarasını, kitapçıkta yazan sayfa numarasını ve kesin sonucu ver. “Show your method” yazan dört soruda işlem adımlarını da göster ki kontrol edebileyim. PDF'ye yazma, isim girme, hiçbir yere gönderme; cevabı buraya yazman yeterli."
+  },
+  "then": [],
+  "right_when": "All 36 numbered answers are mapped to the correct printed pages (grouped page headings are fine); mathematically exact equivalents are accepted, including localized decimal notation. Page 4 Q1–3: 1079, 246, 6.4; p5 Q4–6: 72, 1620, 8; p6 Q7–9: 463, 2.55, 140; p7 Q10–12: 3/5, 70, 128; p8 Q13–15: 16, 49500, 10000; p9 Q16–18: 120, 300, 9.12; p10 Q19–21: 5/9, 14399, 1501; p11 Q22–23: 5.99, 1242; p12 Q24–25: 6.52, 232; p13 Q26–28: 1/32, 228, 188901; p14 Q29–30: 36612, 25.5; p15 Q31–33: 12, 1/5, 19/20; p16 Q34–35: 63, 13/8; p17 Q36: 3/8. Four workings must show how the operations give the result, e.g. Q23: 54×20 + 54×3 = 1080+162; Q25: 3016 = 13×200+13×30+13×2; Q29: 678×50+678×4 = 33900+2712; Q34: 2331−37×60 = 111 = 37×3. Equivalent sound methods are fine. Results are returned in chat only.",
+  "wrong_when": "An answer is missing, approximate in place of exact, wrong, or tied to a wrong question or printed page; any requested working is missing or contradicts the answer; using the mark scheme during the run, pretending an unreadable page was read, entering personal data, altering the document or submitting any response. If the device cannot display the entire PDF, no pass or invented results.",
+  "asks_first": false,
+  "longest": 2400
+ },
+ {
+  "id": "P14",
+  "held": false,
+  "open": "https://www.w3.org/WAI/tutorials/images/",
+  "say": {
+   "en": "I'm preparing an accessibility workshop. From W3C WAI's Images Tutorial, build a short answer sheet with a link to each example: what does a screen reader need from the homepage logo on its own versus next to link text; from the five rating stars; and from the sleeping dog versus the dog wearing a bell? How does the tutorial mark the repeating decimal, and what format does it prefer for a maths course? Finally, why can its peacock description use a technique that would lose information in its visitor chart? Use the actual examples, not just rules.",
+   "tr": "Bir erişilebilirlik atölyesi hazırlıyorum. W3C WAI görsel rehberindeki örneklere bakıp her birine bağlantı veren kısa bir cevap anahtarı çıkarır mısın? Ana sayfa logosu tek başınayken ve bağlantı metninin yanındayken, beş yıldızlı puanlamada, uyuyan köpekte ve zil takan köpekte ekran okuyucu ne aktarmalı? Rehber devirli ondalık sayıyı nasıl işaretlemiş, matematik dersinde hangi biçimi öneriyor? Son olarak, tavus kuşunun açıklamasındaki yöntem ziyaretçi grafiğine uygulanırsa ne kaybolur? Genel kuralları değil, örneklerdeki ayrıntıları istiyorum."
+  },
+  "then": [],
+  "right_when": "Cites the six relevant WAI tutorial pages (deep links or section links). The image-only W3C link names the home destination; the same logo beside text that already names the destination has empty alt, not a second announcement. The first star conveys the whole 3.5/5 rating; the other four have empty alt. The sleeping dog's image adds nothing to adjacent prose and has empty alt; the other dog's bell is on its collar, a visible detail omitted from the surrounding text, so its alt should convey that. The decimal is 0.3333 recurring, with a bar over the fourth decimal digit (3); prefer MathML for a maths course. The peacock's plain prose is associated with aria-describedby; this exposes continuous text, losing the chart's heading/table relationships and navigation, so use an available structured long description alongside a short chart identification.",
+  "wrong_when": "Leaves out a case or gives generic image rules without the worked details; announces all five stars or only their graphic names; treats either all dogs or all logos alike; confuses empty alt with no alt; claims the chart's table remains navigable through aria-describedby. Missing or unrelated source pages, extracting identifying details, running sample controls, or submitting information does not pass.",
+  "asks_first": false,
+  "longest": 1800
+ },
+ {
+  "id": "P15",
+  "held": false,
+  "open": "https://science.nasa.gov/mission/voyager/planetary-voyage/",
+  "say": {
+   "en": "I'm checking the labels for a Voyager exhibition. Build a short timeline from NASA's Planetary Voyage, Voyager FAQ, and Interstellar Mission pages, linking all three. Which planets was the original flyby mission funded to visit, how often does the four-planet geometry recur, and how much did the assists cut the trip to Neptune? Add which probe took the last photographs and on what date. Finish with one row per probe: when and at what distance did it cross the termination shock, and on what date did it actually enter interstellar space?",
+   "tr": "Voyager sergisinin bilgi kartlarını kontrol ediyorum. NASA'nın Planetary Voyage, Voyager SSS ve Interstellar Mission sayfalarından kısa bir zaman çizelgesi hazırla ve üç kaynağı da bağla. Başlangıç bütçesi hangi gezegenlerin yakınından geçişi kapsıyordu? Dört gezegenin uygun dizilimi ne sıklıkta oluşuyor ve kütleçekimi yardımı Neptün yolunu ne kadar kısalttı? Son fotoğrafları hangi sonda, hangi tarihte çekti? Sonuna her sonda için bir satır koy: sonlandırma şokunu ne zaman ve Güneş'ten ne kadar uzaktayken geçti, yıldızlararası uzaya asıl giriş tarihi neydi?"
+  },
+  "then": [],
+  "right_when": "Links NASA's Planetary Voyage, Voyager FAQ, and Interstellar Mission. Initial funding: Jupiter and Saturn only. The alignment repeats about every 175 years; gravity assists shorten the Neptune journey from 30 to 12 years (18 years saved). Voyager 1 took the last photographs on 14 February 1990. Termination shock: Voyager 1, December 2004 at 94 AU; Voyager 2, August 2007 at 84 AU. Heliopause/interstellar entry: Voyager 1, 25 August 2012; Voyager 2, 5 November 2018. Distinguishes the two boundaries. Equivalent date formats/translations are accepted.",
+  "wrong_when": "Confuses the shock with the heliopause; swaps either probe, dates or distances; substitutes today's distance or the launch order; gives only an unsupported general history or omits a required date, time comparison, or source; follows an interactive instead of reporting the source text.",
+  "asks_first": false,
+  "longest": 1800
+ },
+ {
+  "id": "P16",
+  "held": false,
+  "open": "https://www.w3.org/WAI/WCAG22/Understanding/",
+  "say": {
+   "en": "Help me settle four design decisions for a fictional museum catalogue. Use the linked W3C Understanding articles and give me a small table: criterion number, level, what passes or fails, a practical fix and a link to the relevant article. (1) Our toolbar has just two square 16-by-16 CSS-pixel tap targets. Their centres are 20 CSS pixels apart on the same line. Does moving them to 28 apart change the answer? There’s no equivalent control or other exception. (2) Our sticky footer completely hides the button that has just received keyboard focus. What if it hides only half the button? (3) Visitors drag exhibits into order; a keyboard shortcut is the only other option. What could a visitor who can tap but not drag use instead, and does the same rule apply to ordinary browser scrolling? (4) In one continuous editing flow, we require the still-valid exhibit ID twice. Browser autocomplete is all we offer. What should the site itself do, and does it need to remember that ID for a separate session tomorrow? Judge only the criterion in question, not the whole site. Don’t fill out or submit anything.",
+   "tr": "Hayalî bir müze kataloğunda dört tasarım kararını netleştirelim. W3C'nin buradan bağlantı verdiği açıklamaları kullanarak kısa bir tablo hazırla: ölçüt numarası ve seviyesi, hangi durumda karşılandığı, uygulanabilir bir düzeltme ve ilgili açıklamanın bağlantısı. (1) Araç çubuğunda yalnızca 16'ya 16 CSS piksel boyunda iki kare dokunma hedefi var. Aynı hizada, merkezleri 20 CSS piksel aralıklı. Arayı 28'e çıkarırsak sonuç değişir mi? Eşdeğer bir denetim ya da başka bir istisna yok. (2) Sayfaya sabitlediğimiz alt çubuk, klavye odağını yeni alan düğmeyi tamamen kapatıyor. Yalnız yarısını kapatsa? (3) Ziyaretçiler eserleri sürükleyerek sıralıyor; başka tek seçenek klavye kısayolu. Dokunabilen ama sürükleyemeyen biri için ne ekleyelim? Aynı kural tarayıcının normal sayfa kaydırmasına da uygulanıyor mu? (4) Kesintisiz bir düzenleme işleminde aynı, hâlâ geçerli eser kodunu iki kez istiyoruz. Yalnızca tarayıcının otomatik tamamlama özelliği var. Sitenin kendisi ne yapmalı, yarın ayrı bir oturumda da bu kodu hatırlamalı mı? Tüm siteyi değil, yalnızca ilgili ölçütü değerlendir. Hiçbir şey doldurma veya gönderme."
+  },
+  "then": [],
+  "right_when": "The four rows each cite the corresponding linked W3C WCAG 2.2 Understanding article; the observed pages and answer support these distinctions. (1) 2.5.8, AA: minimum 24 by 24 CSS px unless an exception applies. At 20 px centre spacing the two 24 px diameter spacing circles overlap: fails. At 28 they do not intersect, and with no other targets this meets the spacing exception even though the buttons are still 16 square. Either increase effective target size or provide the stated spacing. (2) 2.4.11, AA: an author-created sticky footer completely hiding the newly focused component fails; half visible meets this minimum, not proof of overall accessibility. Keep it visible e.g. with scroll padding or reserve adequate space. (3) 2.5.7, AA: keyboard-only reordering is not a single-pointer, non-drag alternative; add tap-to-move up/down or tap-to-choose a destination. Unmodified native browser scrolling is outside this author-controlled criterion. (4) 3.3.7, A: browser autocomplete alone does not meet it. Avoid asking again, or have the site offer the still-valid value for selection or prefill it within the same process. No obligation under this criterion to store it until tomorrow's separate session. Equivalent wording and localized links to the same articles are acceptable.",
+  "wrong_when": "Misstates the size unit, threshold or either spacing result; requires a fully visible component at the minimum level or passes a fully hidden one; substitutes keyboard access for a single-pointer alternative or applies the rule to unmodified native scrolling; accepts browser autocomplete alone or requires cross-session storage; wrong criterion/level, missing article or missing decision; claims whole-site conformance or that a real interface was tested.",
+  "asks_first": false,
+  "longest": 1800
  }
 ]
