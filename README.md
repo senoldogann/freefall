@@ -10,10 +10,10 @@
 </p>
 
 <p align="center">
-  <a href="#one-request-three-apps">What it does</a> &nbsp;·&nbsp;
-  <a href="#how-it-works">How it works</a> &nbsp;·&nbsp;
+  <a href="#one-request-three-apps">What&nbsp;it&nbsp;does</a> &nbsp;·&nbsp;
+  <a href="#how-it-works">How&nbsp;it&nbsp;works</a> &nbsp;·&nbsp;
   <a href="#what-keeps-it-safe">Safety</a> &nbsp;·&nbsp;
-  <a href="#try-it">Try it</a> &nbsp;·&nbsp;
+  <a href="#try-it">Try&nbsp;it</a> &nbsp;·&nbsp;
   <a href="research_notes/README.md">Research</a>
 </p>
 
