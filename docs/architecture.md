@@ -117,7 +117,7 @@ key. Tasks and orders have numbers and are done once, however often they are sen
   it, and he is told so instead of having it pressed again.
 - **Text on a screen is data.** The Claude processes have no files and no tools, but for one, which searches the internet and does nothing else
   (`mac/src/web.rs`). A web address may be opened only if he named it.
-- **Secrets are cut out before anybody reads a page** (`mac/src/core/conceal.rs`): password fields, and codes, cards and account numbers where they are
+- **Secrets are cut out before anybody reads a page** (`mac/src/core/conceal.rs`): password fields, API keys, and codes, cards and account numbers where they are
   recognised by their form. There is no picture of such a page either. Rules can miss something; what is private in another way, a message for example, is read
   like everything else. The app Parolalar and Freefall itself are closed to the agent.
 - **The vault stays in the app** (`ios/App/Vault.swift`). Values lie in the Keychain of this phone, a password behind his face. The engine and whoever thinks know names, parts and
