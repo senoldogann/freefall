@@ -50,6 +50,14 @@ int64_t freefall_here_spent(void);
 /// {"op":"type_hidden","field":...,"text":"..."} instead, once he has agreed.
 bool freefall_here_begin(const char *request, freefall_here_tell tell, void *context);
 
+/// Has whoever thinks name the moments of a request that is over, for its picture (`Recount` in src/lib.rs, as JSON). False: nobody is asked, because a request is being
+/// done or nobody can be, and `tell` is never called. Otherwise it is called exactly once, from another thread, and `context` is needed until then:
+/// {"type":"recounted","id":"...","moments":[{"at":4.6,"what":"...","more":""}]}. `moments` is empty where nothing came of it. The next request ends it.
+bool freefall_here_recount(const char *request, freefall_here_tell tell, void *context);
+
+/// The owner speaks or asks for something else: a recount that is under way ends, and tells its one line with no moments.
+void freefall_here_recount_stop(void);
+
 /// What can be done while he still speaks (`Hearing` in src/lib.rs, as JSON). It returns at once, and only decides: `tell` is called exactly once before that, with
 /// {"is_known":false,"opens":null,"op":{"op":"read_front",...}}. `op` is for the tunnel, or null. False: it was not understood, and nothing was told.
 bool freefall_here_ahead(const char *hearing, freefall_here_tell tell, void *context);

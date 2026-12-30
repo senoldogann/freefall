@@ -9,14 +9,20 @@ public struct PastRequest: Identifiable, Equatable, Sendable {
     public let date: Date
     /// The program that asked for it, if the owner did not. Such a one is not asked for again from here: that would make its words his.
     public let asker: String?
+    /// How many steps were heard of it while the app was open. None where nobody kept them.
+    public let steps: Int
 
-    public init(id: UUID, request: String, result: String, hasWorked: Bool, date: Date, asker: String?) {
+    /// With fewer there is no picture worth a look.
+    var hasSteps: Bool { steps >= 3 }
+
+    public init(id: UUID, request: String, result: String, hasWorked: Bool, date: Date, asker: String?, steps: Int) {
         self.id = id
         self.request = request
         self.result = result
         self.hasWorked = hasWorked
         self.date = date
         self.asker = asker
+        self.steps = steps
     }
 }
 
@@ -101,8 +107,11 @@ public struct PastActions {
     let again: (PastRequest) -> Void
     let copy: (PastRequest) -> Void
     let remove: (PastRequest) -> Void
+    /// Shows how it was done.
+    let steps: (PastRequest) -> Void
 
-    public init(toggle: @escaping (PastRequest) -> Void, again: @escaping (PastRequest) -> Void, copy: @escaping (PastRequest) -> Void, remove: @escaping (PastRequest) -> Void) {
+    public init(toggle: @escaping (PastRequest) -> Void, again: @escaping (PastRequest) -> Void, copy: @escaping (PastRequest) -> Void, remove: @escaping (PastRequest) -> Void, steps: @escaping (PastRequest) -> Void) {
+        self.steps = steps
         self.toggle = toggle
         self.again = again
         self.copy = copy
@@ -110,5 +119,5 @@ public struct PastActions {
     }
 
     /// For a picture, which nobody can press.
-    public static let none = PastActions(toggle: { _ in }, again: { _ in }, copy: { _ in }, remove: { _ in })
+    public static let none = PastActions(toggle: { _ in }, again: { _ in }, copy: { _ in }, remove: { _ in }, steps: { _ in })
 }

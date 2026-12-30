@@ -33,6 +33,7 @@ use freefall::here::plans::{Occurrence, Started};
 use freefall::here::{self, Line, Minds, Planning, Remembering, Shelf, Wish};
 use freefall::jobs::Lasting;
 use freefall::language::{Both, Language, both};
+use freefall::recount::{self, Recounter};
 use freefall::keeper;
 use freefall::seal::Seal;
 use freefall::store::{self, Facts, Habits, Jobs, Keep, Maps, Passing, StoreError};
@@ -667,7 +668,80 @@ fn not_due(listener: Listener) -> bool {
     true
 }
 
+/// The one request that is being told once more for its picture. His next request goes first and ends it.
+static RECOUNTER: Mutex<Recounter> = Mutex::new(Recounter::new());
+
+fn recounter() -> std::sync::MutexGuard<'static, Recounter> {
+    RECOUNTER.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// A request of which the app wants the moments named, and who is to do it.
+#[derive(serde::Deserialize)]
+struct Recount {
+    language: Language,
+    id: String,
+    #[serde(flatten)]
+    told: recount::Told,
+    /// Where a made-up model of a test answers for nothing, as in `Request`.
+    rehearsed_model: Option<String>,
+    thinker: Option<thinkers::Choice>,
+}
+
+/// The one line of a recount. It is said also where the work is dropped, or Swift would wait for ever.
+struct Answer {
+    listener: Listener,
+    id: String,
+    moments: Vec<recount::Moment>,
+}
+
+impl Drop for Answer {
+    fn drop(&mut self) {
+        let line = serde_json::to_string(&ToApp::Recounted { id: std::mem::take(&mut self.id), moments: std::mem::take(&mut self.moments) });
+        self.listener.say(&line.unwrap_or_default());
+    }
+}
+
+fn tell_once_more(request: Recount, listener: Listener) -> bool {
+    // a request that is being done goes first
+    if open().as_ref().is_some_and(|open| !open.is_closed()) {
+        return false;
+    }
+    let Some(runtime) = thinkers::runtime() else { return false };
+    let _runtime = runtime.enter();
+    let instructions = recount::instructions();
+    let mind = match (&request.thinker, &request.rehearsed_model) {
+        (Some(choice), None) => Thinkers::new(choice).map(|thinkers| thinkers.recounter(&instructions)),
+        (None, Some(address)) => rehearsed(address, &instructions).map(Watched::without_key),
+        _ => None,
+    };
+    let Some(mut mind) = mind else { return false };
+    let answer = Answer { listener, id: request.id, moments: Vec::new() };
+    recounter().begin(request.language.during(async move {
+        // as a whole: a field alone would be taken in, and the line said at once without it
+        let mut answer = answer;
+        answer.moments = recount::recount(&mut mind, &request.told).await;
+    }));
+    true
+}
+
+/// # Safety
+/// `request` ends with a zero; `tell` can be called with `context` from any thread until its one line.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn freefall_here_recount(request: *const c_char, tell: Tell, context: *mut c_void) -> bool {
+    // SAFETY: see above.
+    let request = unsafe { CStr::from_ptr(request) };
+    let tell_once_more = |request: Recount| request.language.within(|| tell_once_more(request, Listener(tell, context)));
+    catch_unwind(AssertUnwindSafe(|| serde_json::from_slice(request.to_bytes()).is_ok_and(tell_once_more))).unwrap_or(false)
+}
+
+/// He speaks, or asks for something else.
+#[unsafe(no_mangle)]
+pub extern "C" fn freefall_here_recount_stop() {
+    let _ = catch_unwind(|| recounter().stop());
+}
+
 fn begin(request: Request, listener: Listener) -> bool {
+    recounter().stop();
     if request.attachment.as_ref().is_some_and(|attachment| request.plan.is_some() || request.answer.is_some() || !attachment.is_sound()) {
         return false;
     }
@@ -1429,6 +1503,56 @@ mod tests {
         let text = last["text"].as_str().expect("a text");
         assert!(!text.trim().is_empty() && !text.contains('\n'), "{text:?}");
         assert!(!folder.join("jobs.sealed").exists());
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
+    fn recount_of(model: &str) -> CString {
+        let request = serde_json::json!({ "language": "tr", "id": "a1", "said": "deneme alarmı kur", "told": "Kuruldu.", "steps": [{ "at": 1.2, "what": "Alarm kuruluyor" }], "rehearsed_model": model });
+        CString::new(request.to_string()).expect("no zero")
+    }
+
+    fn told_once_more(model: &str, told: &std::sync::mpsc::Sender<String>) -> bool {
+        // SAFETY: the tests wait for the one line.
+        unsafe { freefall_here_recount(recount_of(model).as_ptr(), keep, std::ptr::from_ref(told).cast_mut().cast()) }
+    }
+
+    /// Takes the question and never answers.
+    fn model_that_is_silent() -> (std::net::TcpListener, String) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+        let base = format!("http://{}/v1", listener.local_addr().expect("an address"));
+        (listener, base)
+    }
+
+    #[test]
+    fn the_moments_are_named_and_the_next_request_goes_first() {
+        let _serial = one_at_a_time();
+        let folder = temp_folder();
+        assert!(open_book(&folder, &[7u8; 32]));
+        let (told, lines) = std::sync::mpsc::channel::<String>();
+        let line = || serde_json::from_str::<Value>(&lines.recv_timeout(Duration::from_secs(5)).expect("a line")).expect("json");
+        assert!(told_once_more(&model_answers("moment 1.2 \"Alarm kuruldu\" \"\""), &told));
+        assert_eq!(line(), serde_json::json!({ "type": "recounted", "id": "a1", "moments": [{ "at": 1.2, "what": "Alarm kuruldu", "more": "" }] }));
+        // nothing is asked of a model elsewhere
+        assert!(!told_once_more("https://example.com/v1", &told));
+
+        let (_listener, silent) = model_that_is_silent();
+        for stop in [true, false] {
+            assert!(told_once_more(&silent, &told));
+            assert!(lines.recv_timeout(Duration::from_millis(100)).is_err(), "it waits for the model");
+            let (other, last) = std::sync::mpsc::channel::<String>();
+            if stop {
+                freefall_here_recount_stop();
+            } else {
+                // and while that one is done none is begun
+                assert!(ask(&task("b1", ALARM, Some(&silent)), &other));
+                assert!(!told_once_more(&silent, &told));
+            }
+            assert_eq!(line()["moments"], serde_json::json!([]), "stopped at once, long before anybody gives up waiting");
+            if !stop {
+                assert!(hear(r#"{"type":"stop","id":"b1"}"#));
+                while !last.recv_timeout(Duration::from_secs(30)).expect("a line").starts_with(r#"{"type":"failed""#) {}
+            }
+        }
         let _ = std::fs::remove_dir_all(&folder);
     }
 
