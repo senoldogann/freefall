@@ -404,6 +404,18 @@ async fn run(phone: &mut Phone, what: &str, rest: &str) -> Outcome<String> {
                     Err(error) => lines += &format!("\n     inside it: refused after {:.0} ms: {error}", ms(start)),
                 }
             }
+            // another way in, should the element in the app lead nowhere: by the process that the things on the page belong to
+            if let Some(process) = usual.iter().map(|element| element.object.pid).find(|pid| *pid != root.pid) {
+                let start = Instant::now();
+                let told = match ax::app_by_process(phone.eyes(), process).await {
+                    Ok(top) => match ax::snapshot(phone.eyes(), top, &[ax::native::LABEL, ax::native::VALUE, ax::native::TRAITS, ax::native::FRAME]).await {
+                        Ok(answer) => format!("{} nodes", ax::nodes(&answer).len()),
+                        Err(error) => format!("no answer: {error}"),
+                    },
+                    Err(error) => format!("no such app: {error}"),
+                };
+                lines += &format!("\n     by the process of the page: {told} in {:.0} ms", ms(start));
+            }
             let is_seen = |y: f64| (0.0..height).contains(&y);
             let kinds = |all: Vec<String>| {
                 let mut counted = std::collections::BTreeMap::new();
