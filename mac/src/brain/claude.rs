@@ -157,8 +157,10 @@ impl ClaudeCode {
     }
 
     pub async fn ask(&mut self, message: &str, picture: Option<&[u8]>) -> Result<(), BrainError> {
+        let was_answering = self.is_answering;
         self.hush().await?;
-        let mut content = vec![json!({ "type": "text", "text": message })];
+        let why = if was_answering { NOT_HIS_WORD } else { "" };
+        let mut content = vec![json!({ "type": "text", "text": format!("{why}{message}") })];
         content.extend(picture.map(|jpeg| {
             json!({ "type": "image", "source": { "type": "base64", "media_type": "image/jpeg", "data": BASE64.encode(jpeg) } })
         }));
@@ -270,6 +272,10 @@ async fn listen(mut errors: ChildStderr, complaints: Arc<Mutex<String>>) {
     }
 }
 
+/// Claude Code writes "[Request interrupted by user]" into the talk where it was hushed. In the middle of an exam Claude took that for the word of the owner, and gave
+/// up with everything it needed in front of it (2026-12-30).
+const NOT_HIS_WORD: &str = "(The rest of your last answer was not needed, so the phone cut it off. The owner has stopped nothing.)\n";
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -288,6 +294,24 @@ mod tests {
         let broken = answer(r#"{"type":"result","is_error":true,"api_error_status":null,"result":"No connection"}"#).await;
         assert!(matches!(broken, Err(BrainError::Refused(why)) if why == "No connection"));
         assert!(matches!(answer(r#"{"type":"result","is_error":false,"result":"ok"}"#).await.as_deref(), Ok("ok")));
+    }
+
+    #[tokio::test]
+    async fn whoever_was_hushed_hears_that_the_owner_has_stopped_nothing() {
+        let heard = std::env::temp_dir().join(format!("freefall-test-{:016x}", rand::random::<u64>()));
+        let mut command = Command::new("sh");
+        // it begins an answer that is never ended, and ends it only when it is hushed
+        let begun = r#"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"tap 3\ntap 4\n"}]}}"#;
+        let over = r#"{"type":"result","is_error":false,"result":""}"#;
+        command.args(["-c", "for answer in \"$2\" \"$3\" \"$3\"; do read -r line; printf '%s\n' \"$line\" >> \"$1\"; printf '%s\n' \"$answer\"; done", "sh"]).arg(&heard).args([begun, over]);
+        let mut claude = ClaudeCode::run(command, true).expect("started");
+        claude.ask("first", None).await.expect("asked");
+        claude.ask("second", None).await.expect("asked");
+        while claude.next_line().await.expect("an end").is_some() {}
+        let (file, heard) = (heard.clone(), std::fs::read_to_string(&heard).expect("read"));
+        std::fs::remove_file(file).expect("removed");
+        let lines: Vec<&str> = heard.lines().collect();
+        assert!(lines.len() == 3 && !lines[0].contains(NOT_HIS_WORD.trim_end()) && lines[1].contains("interrupt") && lines[2].contains(NOT_HIS_WORD.trim_end()) && lines[2].contains("second"), "{heard}");
     }
 
     #[tokio::test]

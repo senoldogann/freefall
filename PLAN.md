@@ -14,8 +14,12 @@ What was proved, part by part, is in [docs/proofs.md](docs/proofs.md); a letter 
   done before need no model. Questions for the internet, plans for later, and a question before anything that cannot be undone.
 - **With a Mac or without one.** The agent runs in the service on the Mac or inside the app. Without the Mac the phone pairs with itself, and whoever thinks is asked
   with an API key of the owner's.
-- **English** since 2026-12-29, on the phone since 2026-12-30. Every request is thought about, and nothing is learned from it yet.
-- **Built, and hardly tried on the phone:** the vault, photos and files in a request, jobs of several parts without the Mac, a plan whose time comes while the phone is locked.
+- **English** since 2026-12-29, on the phone since 2026-12-30. That it understands plain English without a model is built (#282) and not on the phone yet; what was done once is not known again without one.
+- **Hard tasks,** 2026-12-30, on a phone made of a browser and not on an iPhone, with Claude Sonnet, one run each (`benchmark/README.md`): purchases under five conditions, journeys, plans in two parts, an exam of
+  forty questions, a course, a novel of 25,000 words told with twenty-five things from it. Of the 40 tasks that are not kept back for the end 33 were right. Two exams ended at the limit of 80 thoughts, two
+  applications at an account number that no model may see, and three reports on long texts missed one or two of the things they had to have.
+- **Built, and not or hardly tried on the phone:** the vault, photos and files in a request, jobs of several parts without the Mac, a plan whose time comes while the phone is locked, Siri (#280), a plan for a
+  place (#285), the app without the tunnel for a free account (#279).
 
 ## Now
 
@@ -42,16 +46,17 @@ owner's stand over all of it: the computer goes (2026-12-28), and no overenginee
 
 **In the cloud**: the owner's wishes of 2026-12-30, in this order. Whenever the phone is free, lines 2 and 3 come before all of them.
 
-8. **Set up with one command, and without a paid account.** `tools/setup.sh` finds the phone and the team by itself. A free account gets the app without the tunnel, for use at home with the
+8. **Set up with one command, and without a paid account.** Built (#279): `tools/setup.sh` finds the phone and the team by itself, and a free account gets the app without the tunnel, for use at home with the
    Mac. Done when somebody has set it up with a free account.
-9. **English as fast as Turkish.** The phone understands plain English by itself, as `ios/Reflex` does it in Turkish, and what was done once is done again without a model. Proof: 180 sentences
-   of others, none taken for something else, and "what time is it" answered as fast as "saat kaç".
+9. **English as fast as Turkish.** The parser is built (#282): of four sets of 90 sentences by others it knew 58, 58, 58 and, of the one nobody had looked at, 38 of 60, and took none for something else. Open: what was
+   done once is done again without a model, and "what time is it" on the phone as fast as "saat kaç".
 10. **Hard tasks, measured so that others believe it.** What counts for the owner is what others cannot do: purchases, long planned work, a whole test exam from the first page to the last, a long book
-    read and summed up. 40 such tasks and 10 everyday ones, the same for Freefall, for Siri and for one other agent: how many were right, how long, at what cost. On pages of our own (`benchmark/arena`), where a
-    purchase costs nothing and the page says afterwards what was done. What Freefall fails at there is what is built next. `SECURITY.md` invites whoever wants to examine it. Then the steps of a request as a timeline that
-    can be shown to others; its design as pictures first.
-11. **Together with Siri.** "Siri, tell Freefall …", and the actions that an app offers (App Intents) before its screen, as far as iOS lets another app ask for them.
-12. **For whoever cannot see or move well,** and "when I come home …" beside "every morning at eight …".
+    read and summed up. 40 such tasks and 10 everyday ones (`benchmark/tasks.json`, #289, #290), on pages of our own (`benchmark/arena`, #283), where a purchase costs nothing and the page says afterwards what was
+    done. What Freefall fails at there is what is built next: a text longer than 600 letters is read to its end and a request goes on after 80 thoughts; an account number that no model may see is put where it belongs;
+    a document without text is read in one go (sixteen thoughts and 43 s for one, in the owner's own use on 2026-12-30). Then the same tasks in Safari on the phone, for Siri and for one other agent: how many were
+    right, how long, at what cost. `SECURITY.md` invites whoever wants to examine it. Then the steps of a request as a timeline that can be shown to others: three designs were drawn on 2026-12-30 and wait for the owner's choice.
+11. **Together with Siri.** Built (#280): "Siri, tell Freefall …". No public way was found for an app to run the actions of another one (`research_notes/2026-12-30-siri.md`). Open: said to a phone.
+12. **For whoever cannot see or move well,** being built. "When I come home …" is built (#285). Open there: on the phone; a place cannot be deleted, and a plan for a place nobody has named is kept without a word.
 13. **Open to other agents.** An MCP server on the Mac, so that Claude Code, Cursor or Dot can hand something to the phone, under the same questions to the owner; a format in which others write
     what they know about an app.
 

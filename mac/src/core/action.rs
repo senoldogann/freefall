@@ -258,7 +258,8 @@ pub fn parse(line: &str) -> Result<Action, Unreadable> {
         "expect" => Action::Expect(quoted(rest).ok_or_else(unreadable)?.0),
                     "answer" => match rest.strip_prefix("value of") {
             Some(name) => Action::AnswerValue(quoted(name).ok_or_else(unreadable)?.0),
-            None => Action::Answer(words()),
+            // whoever counts once more writes the whole answer again, right behind the first, and means the second
+            None => Action::Answer(rest.rfind("\"answer \"").and_then(|at| last_quoted(&rest[at + 1..])).unwrap_or_else(words)),
         },
         "done" => Action::Done(words()),
         "fail" => Action::Fail(words()),
@@ -394,6 +395,14 @@ mod tests {
         ] {
             assert_eq!(parse(line), Ok(expected), "{line}");
         }
+    }
+
+    #[test]
+    fn whoever_answers_twice_in_one_line_means_the_second_answer() {
+        // Claude on the benchmark, 2026-12-30: it counted once more and wrote the whole report again, right behind the first
+        assert_eq!(parse("answer \"They disagree on six of seven.\\n\\n## Doors\"answer \"They disagree on all seven.\\n\\n## Doors\""), Ok(Action::Answer("They disagree on all seven.\n\n## Doors".into())));
+        // one that only quotes something is one
+        assert_eq!(parse("answer \"He wrote \\\"answer \\\" on it\""), Ok(Action::Answer("He wrote \"answer \" on it".into())));
     }
 
     #[test]

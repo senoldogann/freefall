@@ -45,6 +45,35 @@ async fn whoever_gets_on_may_look_as_often_as_it_takes() {
     assert_eq!((report.outcome, report.thoughts, world.page().as_str()), (Outcome::Done("Bitti.".into()), 42, "sayfa 40"));
 }
 
+/// Of the 17 thoughts for a train ticket four only looked at a list that had been opened (browser phone, 2026-12-30).
+#[tokio::test(start_paused = true)]
+async fn another_choice_of_a_list_is_taken_without_a_look_in_between() {
+    let form = "title Adres\nbutton Ülke = Türkiye -> +liste\nbutton Şehir = İzmir -> +şehirler\ntext Finlandiya\n[liste] button Türkiye -> -liste\n[liste] button Finlandiya -> set Ülke = Finlandiya; !seçildi; -liste\n[şehirler] button İzmir -> -şehirler\n[şehirler] button Oulu, kuzeyde -> set Şehir = Oulu; -şehirler\n";
+    let world = || World::staged(Scene::read(&format!("== com.apple.mobiletimer Saat\n# adres\n{form}")), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let (here, start) = (world(), tokio::time::Instant::now());
+    let mut team = Team::new(&["open \"Saat\"", "set \"Ülke\" \"Finlandiya\"", "set \"Şehir\" \"Oulu\"", "expect \"Oulu\"", "done \"Oldu.\""], &["harmless"]);
+    let report = carry_out(&here, "Ülkeyi Finlandiya, şehri Oulu yap", Vec::new(), &mut team).await;
+    assert_eq!((report.outcome, report.thoughts, here.facts()), (Outcome::Done("Oldu.".into()), 1, vec!["seçildi".to_owned()]), "{:?}", team.claude.asked);
+    assert!(start.elapsed() < Duration::from_secs(4), "{:?}", start.elapsed());
+    // what is not in the list is told with what is, and the list stays open for him who chooses
+    let mut team = Team::new(&["open \"Saat\"", "set \"Ülke\" \"Finland\""], &["harmless"]);
+    team.claude.then(&["tap \"Finlandiya\"", "done \"Oldu.\""]);
+    let there = world();
+    let report = carry_out(&there, "Ülkeyi Finlandiya yap", Vec::new(), &mut team).await;
+    assert!(team.claude.asked[1].contains("\"Türkiye\", \"Finlandiya\""), "{}", team.claude.asked[1]);
+    assert_eq!((report.outcome, there.facts()), (Outcome::Done("Oldu.".into()), vec!["seçildi".to_owned()]));
+}
+
+/// "a field has no value to set; tap it instead" cost a thought, and what was meant is plain.
+#[tokio::test(start_paused = true)]
+async fn a_field_that_is_set_is_written_into() {
+    let world = World::staged(Scene::read("== com.apple.mobiletimer Saat\n# adres\ntitle Adres\nfield Posta kodu\nbutton Kaydet -> !{Posta kodu}\n"), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let mut team = Team::new(&["open \"Saat\"", "set \"Posta kodu\" \"90100\"", "tap \"Kaydet\"", "done \"Oldu.\""], &["harmless"]);
+    team.claude.then(&["done \"Oldu.\""]);
+    carry_out(&world, "Posta kodunu 90100 yap", Vec::new(), &mut team).await;
+    assert_eq!(world.facts(), ["90100"], "{:?}", team.claude.asked);
+}
+
 /// Several things chosen on a page that stays where it is: each waited until the page could no longer be sliding (0.7 s a day, 2026-12-28). A
 /// button that cannot be undone still does.
 #[tokio::test(start_paused = true)]
@@ -196,6 +225,43 @@ async fn a_name_further_up_is_found_as_well() {
     let world = world();
     let report = carry_out(&world, "Baran'ı aç", Vec::new(), &mut Team::new(&["open \"WhatsApp\"", "scroll down", "scroll down", "scroll down", "tap \"Baran\"", "done \"Açık.\""], &["harmless"])).await;
     assert_eq!((report.thoughts, world.page().as_str()), (1, "baran"));
+}
+
+/// The field with the address, which Safari always shows, made every page of the web a talk that nobody goes up in (browser phone, 2026-12-30: a thought and 1.7 s in nearly
+/// every task with a list of trains).
+#[tokio::test(start_paused = true)]
+async fn a_name_further_up_is_found_on_a_page_of_the_web_as_well() {
+    let lines: String = (0..40).map(|number| format!("text Tren {number}\n")).collect();
+    let world = |app: &str| World::staged(Scene::read(&format!("== {app}\n# sayfa\nbutton 07:16 trenini seç -> !seçildi; =son\n{lines}field Adres = ornek.fi\n# son\ntitle Seçildi\n")), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let went = async |world: &World, name: &str| {
+        let open: &'static str = Box::leak(format!("open \"{name}\"").into_boxed_str());
+        let lines: &'static [&'static str] = Box::leak(Box::new([open, "read down 20"]));
+        let mut team = Team::new(lines, &["harmless"]);
+        team.claude.then(&["tap \"07:16 trenini seç\"", "done \"Oldu.\""]);
+        team.claude.then(&["done \"Olmadı.\""]);
+        carry_out(world, "07:16 trenini seç", Vec::new(), &mut team).await.outcome
+    };
+    let (web, talk) = (world("com.apple.mobilesafari Safari"), world("net.whatsapp.WhatsApp WhatsApp"));
+    assert_eq!((went(&web, "Safari").await, web.facts()), (Outcome::Done("Oldu.".into()), vec!["seçildi".to_owned()]));
+    // in a talk he stays where the last message is
+    assert_eq!((went(&talk, "WhatsApp").await, talk.facts()), (Outcome::Done("Olmadı.".into()), Vec::new()));
+}
+
+/// The address of the page was the only field in sight, so it got what belonged further down (browser phone, 2026-12-30).
+#[tokio::test(start_paused = true)]
+async fn what_belongs_on_a_page_is_not_written_into_its_address() {
+    let is_written = async |page: String| {
+        let world = World::staged(Scene::read(&format!("== com.apple.mobilesafari Safari\n# soru\n{page}")), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+        let mut team = Team::new(&["open \"Safari\"", "look"], &["harmless"]);
+        team.claude.then(&["type \"Cevabın\" \"75\"", "look"]);
+        team.claude.then(&["done \"Bitti.\""]);
+        carry_out(&world, "Cevap yetmiş beş", Vec::new(), &mut team).await;
+        team.claude.asked[2].contains("type \"Cevabın\" \"75\": ok")
+    };
+    let lines: String = (0..40).map(|number| format!("text Satır {number}\n")).collect();
+    assert!(!is_written(format!("{lines}field Adres = ornek.fi")).await, "the page has no field");
+    assert!(!is_written(format!("field Adres = ornek.fi\n{lines}webfield Yanıt")).await, "its field is out of sight and has another name");
+    assert!(is_written("webfield Yanıt\nfield Adres = ornek.fi".into()).await, "the one field of the page is meant, however it is called");
 }
 
 #[tokio::test(start_paused = true)]
