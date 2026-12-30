@@ -213,7 +213,11 @@ impl Chat {
     /// Only sends the question off. Whoever waited here until the server began to answer would not hear meanwhile that the owner goes
     /// on speaking. What went wrong is told by `next_line`.
     pub fn ask(&mut self, message: &str, picture: Option<&[u8]>) {
-        let body = self.question(message, picture);
+        self.ask_with_pictures(message, picture.as_slice());
+    }
+
+    pub fn ask_with_pictures(&mut self, message: &str, pictures: &[&[u8]]) {
+        let body = self.question(message, pictures);
         self.begin(body, Vision::Optional, None);
     }
 
@@ -242,20 +246,20 @@ impl Chat {
         self.answer = Some(Answer { asked: Some(asked), response: None, raw: Vec::new(), pending: String::new(), written: self.written.clone(), all: String::new(), is_over: false, held: None, vision, is_again: again.is_some(), #[cfg(feature = "direct")] has_begun: false, #[cfg(feature = "direct")] told: None, #[cfg(feature = "direct")] is_rest: false });
     }
 
-    fn question(&mut self, message: &str, picture: Option<&[u8]>) -> Value {
+    fn question(&mut self, message: &str, pictures: &[&[u8]]) -> Value {
         self.keep_answer();
-        let picture = if is_blind(&self.endpoint) {
+        let pictures = if is_blind(&self.endpoint) {
             self.forget_old_pictures(UNSEEN);
-            picture.and(None)
+            &[]
         } else {
-            picture
+            pictures
         };
-        let content = match picture {
-            None => json!(message),
-            Some(jpeg) => {
-                self.forget_old_pictures(GONE);
-                Value::Array(vec![json!({ "type": "text", "text": message }), image(BASE64.encode(jpeg))])
-            }
+        let content = if pictures.is_empty() {
+            json!(message)
+        } else {
+            self.forget_old_pictures(GONE);
+            let text = json!({ "type": "text", "text": message });
+            Value::Array([text].into_iter().chain(pictures.iter().map(|jpeg| image(BASE64.encode(jpeg)))).collect())
         };
         self.body(content)
     }
@@ -755,12 +759,14 @@ mod tests {
     #[test]
     fn only_the_last_picture_goes_with_the_talk() {
         let mut chat = Chat::new(Endpoint { base: "https://example.invalid/v1".into(), key: None, model: "some".into(), effort: None }, "rules", None).expect("a chat");
-        chat.question("first", Some(b"one"));
-        let second = chat.question("second", Some(b"two"));
+        chat.question("first", &[b"one"]);
+        let second = chat.question("second", &[b"two"]);
         assert_eq!(second["messages"][1]["content"], format!("first\n{GONE}"));
         assert_eq!(second["messages"][2]["content"][1]["image_url"]["url"], format!("data:image/jpeg;base64,{}", BASE64.encode("two")));
         // a question without one is still about the last
-        assert_eq!(chat.question("third", None).to_string().matches("data:image/jpeg").count(), 1);
+        assert_eq!(chat.question("third", &[]).to_string().matches("data:image/jpeg").count(), 1);
+        // several that were asked for together all go, and take the place of the one before
+        assert_eq!(chat.question("fourth", &[b"one", b"two"]).to_string().matches("data:image/jpeg").count(), 2);
     }
 
     #[tokio::test]

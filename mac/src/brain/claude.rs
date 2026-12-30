@@ -157,11 +157,15 @@ impl ClaudeCode {
     }
 
     pub async fn ask(&mut self, message: &str, picture: Option<&[u8]>) -> Result<(), BrainError> {
+        self.ask_with_pictures(message, picture.as_slice()).await
+    }
+
+    pub async fn ask_with_pictures(&mut self, message: &str, pictures: &[&[u8]]) -> Result<(), BrainError> {
         let was_answering = self.is_answering;
         self.hush().await?;
         let why = if was_answering { NOT_HIS_WORD } else { "" };
         let mut content = vec![json!({ "type": "text", "text": format!("{why}{message}") })];
-        content.extend(picture.map(|jpeg| {
+        content.extend(pictures.iter().map(|jpeg| {
             json!({ "type": "image", "source": { "type": "base64", "media_type": "image/jpeg", "data": BASE64.encode(jpeg) } })
         }));
         self.write(&json!({ "type": "user", "message": { "role": "user", "content": content } })).await?;

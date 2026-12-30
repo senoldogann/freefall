@@ -9,6 +9,7 @@ import SwiftUI
 //        swift run LooksShots pages [page...] [look...]
 //        swift run LooksShots english ...  any of these in English, into `shots-english`
 //        swift run LooksShots attachments
+//        swift run LooksShots descent     how a request was done, into `descent`: the pictures that are shown to others
 //        swift run LooksShots emblems     the thing of every 2027 look alone, for tools/looks/icons.py
 //        swift run LooksShots english story   the four screens of the README, into `story-english`
 //
@@ -63,6 +64,24 @@ if arguments.first == "story" {
                 let home = HomeScreen(state: state, level: { 0.76 }, actions: .none)
                 album.add(try photograph(home, taste, .large, scheme, .large, camera), folder.appending(path: "\(name)-\(scheme).png"))
             }
+        }
+        return album
+    }
+    try await album.write()
+    exit(0)
+}
+if arguments.first == "descent" {
+    try Fonts.register()
+    let folder = URL.homeDirectory.appending(path: "Library/Caches/freefall/looks-work/descent\(isEnglish ? "-english" : "")")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let album = try Language.$rehearsed.withValue(language) {
+        var album = Album()
+        for (name, descent) in DescentSamples.all {
+            // as it is made on the phone for sharing
+            let renderer = ImageRenderer(content: DescentPicture(descent))
+            renderer.scale = 3
+            guard let picture = renderer.cgImage else { throw NoStage(look: Look.altimeter.id) }
+            album.add(picture, folder.appending(path: "\(name).png"))
         }
         return album
     }

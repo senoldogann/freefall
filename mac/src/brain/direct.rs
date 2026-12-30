@@ -155,7 +155,11 @@ impl Direct {
 
     /// Only sends the question off; what goes wrong after that is told by `next_line`. What was still coming of the last answer is dropped.
     pub fn ask(&mut self, message: &str, picture: Option<&[u8]>) -> Result<(), BrainError> {
-        let blocks = picture.into_iter().map(|jpeg| ContentBlockParam::from(ImageBlockParam::from_bytes(jpeg, Base64ImageSourceMediaType::Jpeg))).collect();
+        self.ask_with_pictures(message, picture.as_slice())
+    }
+
+    pub fn ask_with_pictures(&mut self, message: &str, pictures: &[&[u8]]) -> Result<(), BrainError> {
+        let blocks = pictures.iter().map(|jpeg| ContentBlockParam::from(ImageBlockParam::from_bytes(jpeg, Base64ImageSourceMediaType::Jpeg))).collect();
         self.ask_with(message, blocks)
     }
 

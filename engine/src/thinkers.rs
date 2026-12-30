@@ -243,6 +243,12 @@ impl Mind for Watched {
         asked
     }
 
+    async fn ask_with_pictures(&mut self, message: &str, pictures: &[&[u8]]) -> Result<(), BrainError> {
+        let asked = self.brain.ask_with_pictures(message, pictures).await;
+        self.note(asked.as_ref().err().and_then(told));
+        asked
+    }
+
     async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
         let line = self.brain.next_line().await;
         self.note(match &line {
