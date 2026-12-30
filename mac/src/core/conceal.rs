@@ -1,4 +1,4 @@
-//! Hides what no model may see before anybody reads a screen: passwords, codes, numbers of cards and accounts.
+//! Hides what no model may see before anybody reads a screen: passwords, codes, numbers of cards and accounts, keys of programs.
 //!
 //! iOS shows most passwords as dots, but not one it has just made up, nor one behind "show password". So a field that
 //! was secret once stays secret, and so does whatever a page puts in its place; and while a page holds a secret no field on
@@ -157,7 +157,8 @@ pub fn shows_a_mask(text: &str) -> bool {
 /// The same, and whether anything was cut out. A code the owner asked for is shown, so nothing is cut and it counts for
 /// nothing here; a card or account number is cut either way.
 fn masked_numbers(text: &str, may_show_codes: bool) -> (String, bool) {
-    if !text.bytes().any(|byte| byte.is_ascii_digit()) {
+    let may_hold_a_key = KEYS.iter().map(|(start, _)| *start).chain(AMAZON.0).any(|start| text.contains(start));
+    if !may_hold_a_key && !text.bytes().any(|byte| byte.is_ascii_digit()) {
         return (text.to_owned(), false);
     }
     let folded = fold(text);
@@ -167,7 +168,8 @@ fn masked_numbers(text: &str, may_show_codes: bool) -> (String, bool) {
     let (mut at, mut masked) = (0, false);
     while at < characters.len() {
         let is_start = at == 0 || !characters[at - 1].is_alphanumeric();
-        if is_start && let Some((length, instead)) = iban(&characters[at..]).or_else(|| card(&characters[at..])).or_else(|| if is_about_code { code(&characters[at..]) } else { None }).filter(|(length, _)| !is_sum(&characters, at, at + length)) {
+        let number = || iban(&characters[at..]).or_else(|| card(&characters[at..])).or_else(|| if is_about_code { code(&characters[at..]) } else { None }).filter(|(length, _)| !is_sum(&characters, at, at + length));
+        if is_start && let Some((length, instead)) = key(&characters[at..]).or_else(number) {
             shown.push_str(&instead);
             at += length;
             masked = true;
@@ -177,6 +179,24 @@ fn masked_numbers(text: &str, may_show_codes: bool) -> (String, bool) {
         }
     }
     (shown, masked)
+}
+
+/// How the keys begin with which a program signs in, and how long such a one is at least: Anthropic, OpenAI and OpenRouter, Stripe, GitHub, GitLab, Slack, Tailscale, signed
+/// tokens, Google, Hugging Face and npm. Names in a program begin like the last two, so those have to be as long as a real one. Many keys are letters and nothing else.
+const KEYS: [(&str, usize); 23] = [
+    ("sk-", 20), ("sk_live_", 20), ("sk_test_", 20), ("rk_live_", 20), ("ghp_", 20), ("gho_", 20), ("ghu_", 20), ("ghs_", 20), ("ghr_", 20), ("github_pat_", 20), ("glpat-", 20), ("xoxa-", 20),
+    ("xoxb-", 20), ("xoxe-", 20), ("xoxe.", 20), ("xoxp-", 20), ("xoxs-", 20), ("xapp-", 20), ("tskey-", 20), ("eyJ", 20), ("AIza", 35), ("hf_", 34), ("npm_", 40),
+];
+/// Amazon's begin like words do, but are always of this length, in capitals and digits.
+const AMAZON: ([&str; 2], usize) = (["AKIA", "ASIA"], 20);
+
+/// Whoever has such a key pays and reads in its owner's name, so nobody sees it, not even when he asks for a code.
+fn key(text: &[char]) -> Option<(usize, String)> {
+    let begins = |start: &str| text.iter().copied().take(start.len()).eq(start.chars());
+    let run = text.iter().take_while(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')).count();
+    let length = run - text[..run].iter().rev().take_while(|c| **c == '.').count();
+    let is_amazon = || AMAZON.0.into_iter().any(begins) && length == AMAZON.1 && text[..length].iter().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit());
+    (KEYS.iter().any(|(start, shortest)| length >= *shortest && begins(start)) || is_amazon()).then(|| (length, HIDDEN.to_owned()))
 }
 
 /// The runs of digits at the beginning, spaces and dashes between them left out, and how many characters each takes: all of it first, then the
@@ -277,6 +297,34 @@ fn code(text: &[char]) -> Option<(usize, String)> {
 mod tests {
     use super::*;
     use crate::core::screen::tests::element;
+
+    /// A key can stand anywhere on a page that is read, as in a note or a message. Every key here is made up.
+    #[test]
+    fn keys_of_programs_are_hidden_whoever_asks() {
+        // some of them are letters and nothing else
+        for made_up in ["a1B2".repeat(9), "abCd".repeat(9)] {
+            for start in ["sk-", "sk-ant-usr-", "sk_live_", "ghp_", "github_pat_", "glpat-", "xoxb-", "xoxe.xoxp-", "AIza", "hf_", "npm_", "eyJ", "tskey-auth-"] {
+                for may_show_codes in [false, true] {
+                    assert_eq!(without_numbers(&format!("Sunucu: {start}{made_up}, eski"), may_show_codes), "Sunucu: ••••, eski", "{start}{made_up}");
+                }
+            }
+            // one with dots in it goes as a whole, and a dot that ends the sentence stays
+            assert_eq!(without_numbers(&format!("eyJ{made_up}.{made_up}.{made_up}."), false), "••••.");
+        }
+        for body in ["QRST2345QRST2345", "QRSTUVWXQRSTUVWX"] {
+            assert_eq!(without_numbers(&format!("AKIA{body}"), false), "••••");
+        }
+        // and there is no picture of a page with one
+        let page = conceal(vec![element(48, 0, &format!("hf_{}", "abCd".repeat(9)), "", 1.0)], &mut Secrets::default(), false);
+        assert!(page.has_masked_number && page.elements[0].label == HIDDEN);
+        // what only begins like one stays
+        for text in [
+            "sk-learn 1.4 kur", "hf_2 deneme", "hf_hub_download_and_cache", "npm_config_registry_url", "AKIA 24 saat açık", "ASIA-PACIFIC-SUMMITS", "ASIAPACIFICCONFERENCE", "xoxo-gossip-girl-wallpaper", "eyJ1",
+            "https://ornek.fi/ask-12345678901234567890", "Task-20261230-toplantı-notları-son",
+        ] {
+            assert_eq!(without_numbers(text, false), text);
+        }
+    }
 
     #[test]
     fn numbers_of_cards_and_accounts_are_cut_down() {

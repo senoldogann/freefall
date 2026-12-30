@@ -12,7 +12,7 @@ version to download, and it is not made for other people's phones.
 - **What cannot be undone is asked about.** A second, separate Claude judges such steps, code writes the question, and a book of
   every job is there so that nothing is done twice.
 - **What it reads goes to a model.** For whatever needs thinking, his words and the text of the pages it works on, sometimes a picture of the screen, go to
-  Anthropic or to the provider he chose. Password fields, card numbers and codes are cut out before that where rules recognise them. All of it stands in
+  Anthropic or to the provider he chose. Password fields, card numbers, codes and API keys are cut out before that where rules recognise them. All of it stands in
   [docs/architecture.md](docs/architecture.md#what-leaves-the-two-devices).
 
 How it works stands in [docs/architecture.md](docs/architecture.md), what is planned and what was proved in [PLAN.md](PLAN.md), the
