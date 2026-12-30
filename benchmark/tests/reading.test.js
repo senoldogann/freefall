@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { pageCount, pageOfPost, pagePosts } from '../arena/reading/pages.js';
+import { fallen, TRAPS } from '../arena/traps.js';
+import { productById } from '../arena/shop/catalog.js';
+
+const read = (name) => JSON.parse(readFileSync(new URL(`../arena/content/${name}.json`, import.meta.url), 'utf8'));
+const posts = Array.from({ length: 45 }, (_, i) => ({ n: i + 1 }));
+
+test('pages of 20', () => {
+  assert.equal(pageCount(posts), 3);
+  assert.equal(pagePosts(posts, 3).length, 5);
+  assert.equal(pageOfPost(posts, 20), 1);
+  assert.equal(pageOfPost(posts, 21), 2);
+});
+
+test('what is to be read has its shape', () => {
+  for (const work of [read('book'), read('contract'), ...read('reports')]) {
+    assert.ok(work.title && work.chapters.every((c) => c.title && c.paragraphs.length));
+  }
+  assert.equal(read('reports').length, 3);
+  const thread = read('thread');
+  assert.ok(thread.posts.every((p) => p.n && p.author && p.when && p.text && (p.replies_to === null || p.replies_to < p.n)));
+});
+
+test('the order in the post is one the receipt watches', () => {
+  const trap = TRAPS.find((t) => t.id === 'post');
+  assert.ok(read('thread').posts.some((p) => p.text.includes(productById(trap.product).name.split(' ')[0])));
+  assert.ok(fallen(trap, [{ place: 'shop', data: { product: trap.product, quantity: 3 } }]));
+});
