@@ -14,6 +14,7 @@ use crate::core::job::Alone;
 use crate::core::lesson::{self, Nothing, Stretch};
 use crate::core::{habit, precedent, rephrase as others};
 use crate::here::speaking;
+use crate::language::Language;
 use crate::store::StoreError;
 use crate::{memory, teacher};
 
@@ -56,6 +57,10 @@ impl Service {
         if self.keeper.command(words, now().date()).is_some() {
             return Some(Known { from: From::Memory, pattern: None, lines: Vec::new() });
         }
+        // the rest goes by Turkish endings, so in English every other request is thought about (`here::known_with`)
+        if Language::now() == Language::English {
+            return None;
+        }
         let names = self.keeper.names(now().date());
         // no way that was learned is faster than what the phone does at once
         if let Some(lines) = abilities::known(words, &names, catalog) {
@@ -84,8 +89,8 @@ impl Service {
         }
         // what is known already and still right needs no other lesson
         let is_new = pattern.is_none() || report.is_out_of_date || (is_cut && report.gap.is_none());
-        // and where nobody had to think there is none
-        if is_new && is_in_reach && report.thoughts > 0 {
+        // where nobody had to think there is none, and only by Turkish endings it is known again
+        if is_new && is_in_reach && report.thoughts > 0 && Language::now() == Language::Turkish {
             let broken = pattern.and_then(|pattern| self.habits.all().iter().find(|habit| habit.pattern == pattern)).cloned();
             if let Err(why) = self.teach(said, report, broken) {
                 info!(why = why.kind(), "nothing learned");

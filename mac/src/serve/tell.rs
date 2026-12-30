@@ -9,11 +9,15 @@ use crate::agent::{AgentError, Outcome, Report};
 use crate::bell::Place;
 use crate::companion::{self, Companion, Missing, PlanLine, ToApp};
 use crate::core::schedule::{self, Plan};
+use crate::language::{Both, both};
 use crate::phone::{Phone, PhoneError};
 use crate::store;
 
 /// He may have taken this Mac off the phone's list himself, so it is not put there again without him.
-const FORGOTTEN: &str = "iPhone bu Mac'i artık tanımıyor, evin dışından bağlanamam. iPhone'u kabloyla bağla ve Mac'te Freefall'u yeniden tanıt: freefall introduce";
+const FORGOTTEN: Both = both(
+    "iPhone bu Mac'i artık tanımıyor, evin dışından bağlanamam. iPhone'u kabloyla bağla ve Mac'te Freefall'u yeniden tanıt: freefall introduce",
+    "Your iPhone no longer knows this Mac, so I can't reach it away from home. Connect the iPhone with a cable and introduce the Mac again: freefall introduce",
+);
 
 impl Service {
     /// The app on the phone, if it is running and is what it says it is.
@@ -89,7 +93,7 @@ impl Service {
 
     pub(super) fn show_notices(&self, app: Option<&Companion>) {
         if let Some(app) = app {
-            let forgotten = self.way.is_unknown().then(|| FORGOTTEN.to_owned());
+            let forgotten = self.way.is_unknown().then(|| FORGOTTEN.into());
             app.send(ToApp::Notices { notices: self.notices().into_iter().chain(forgotten).collect() });
         }
     }
@@ -106,9 +110,9 @@ impl Service {
             Ok(Outcome::Done(text)) => ToApp::Done { text },
             Ok(Outcome::Answer(text)) => ToApp::Answer { text },
             Ok(Outcome::Failed(text)) => ToApp::Failed { text },
-            Ok(Outcome::Stopped) => ToApp::Failed { text: "Durdurdum.".into() },
+            Ok(Outcome::Stopped) => ToApp::Failed { text: say!("Durdurdum.", "Stopped.") },
             // these have become jobs
-            Ok(Outcome::Parts(_) | Outcome::Needs(_)) => ToApp::Failed { text: BROKE_OFF.to_owned() },
+            Ok(Outcome::Parts(_) | Outcome::Needs(_)) => ToApp::Failed { text: BROKE_OFF.into() },
             Err(AgentError::Brain(error)) => {
                 warn!(%error, "whoever thinks failed");
                 let text = self.why_silent(&error);
@@ -117,7 +121,7 @@ impl Service {
             }
             Err(error) => {
                 warn!(%error, "task broke off");
-                ToApp::Failed { text: BROKE_OFF.to_owned() }
+                ToApp::Failed { text: BROKE_OFF.into() }
             }
         })
     }

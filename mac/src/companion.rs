@@ -672,6 +672,7 @@ impl Companion {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::language::Language;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     #[derive(Default)]
@@ -745,7 +746,7 @@ mod tests {
         assert_eq!(read(r#"{"type":"place","address":"100.64.0.42","port":58104}"#), Some(FromApp::Place { address: Ipv4Addr::new(100, 64, 0, 42), port: Some(58104) }));
         assert_eq!(read(r#"{"type":"step_aside"}"#), Some(FromApp::StepAside));
         assert_eq!(read(r#"{"type":"listening"}"#), Some(FromApp::Listening));
-        let settings = Settings { mode: Mode::Full, until: "2026-12-25T10:30:00".parse().ok(), opens_when_asked: true, works_alone: false };
+        let settings = Settings { mode: Mode::Full, until: "2026-12-25T10:30:00".parse().ok(), opens_when_asked: true, works_alone: false, language: Language::Turkish };
         assert_eq!(read(r#"{"type":"settings","settings":{"mode":"full","until":"2026-12-25T10:30:00","opens_when_asked":true}}"#), Some(FromApp::Settings { settings }));
         let alone = Settings { works_alone: true, ..settings };
         assert_eq!(read(r#"{"type":"settings","settings":{"mode":"full","until":"2026-12-25T10:30:00","opens_when_asked":true,"works_alone":true}}"#), Some(FromApp::Settings { settings: alone }));

@@ -1,12 +1,17 @@
 //! The language in which the owner reads and hears: that of the app, as iOS has chosen it. The app tells it with every request, and it holds for whatever is done for that
-//! request. The service on the Mac tells none and speaks Turkish.
+//! request. The service on the Mac is told once, with his other settings, and speaks so from then on, also in planned work.
 //!
 //! Both texts always stand together, in `say!` or in a `Both`, so that whoever changes one has the other before him, and one alone does not compile.
 
 use std::fmt;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Language {
+    /// An app that tells none is from before there was English.
+    #[default]
     #[serde(rename = "tr")]
     Turkish,
     #[serde(rename = "en")]
@@ -17,9 +22,17 @@ tokio::task_local! {
     static SPOKEN: Language;
 }
 
+/// What holds where no request tells its own.
+static IS_ENGLISH: AtomicBool = AtomicBool::new(false);
+
 impl Language {
     pub fn now() -> Self {
-        SPOKEN.try_with(|language| *language).unwrap_or(Self::Turkish)
+        SPOKEN.try_with(|language| *language).unwrap_or_else(|_| if IS_ENGLISH.load(Ordering::Relaxed) { Self::English } else { Self::Turkish })
+    }
+
+    /// For the whole program, from now on. Only the service on the Mac does this; an app on the phone tells it with every request.
+    pub fn becomes_usual(self) {
+        IS_ENGLISH.store(self == Self::English, Ordering::Relaxed);
     }
 
     /// What is spawned on the way does not know of it and has to be told anew.

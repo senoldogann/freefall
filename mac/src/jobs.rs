@@ -19,6 +19,7 @@ use crate::core::proof;
 use crate::core::screen::{Role, Screen, lines, reads_much_the_same, reads_the_same_but_for_numbers};
 use crate::core::words::fold;
 use crate::handover::Verdict;
+use crate::language::both;
 use crate::store::{Keep, StoreError};
 
 /// So many of those that are over are kept. An app asks again within seconds, or when somebody opens it the next time.
@@ -792,20 +793,20 @@ impl Runner {
     pub fn hear(&mut self, jobs: &mut dyn Keep, said: &str, now: DateTime) -> Result<Option<&'static str>, StoreError> {
         if let Some(is_yes) = self.answered(jobs, said) {
             self.answer(jobs, is_yes, now)?;
-            return Ok(Some("Tamam."));
+            return Ok(Some(both("Tamam.", "OK.").now()));
         }
         // done a second time it would be there twice; what broke off long ago goes on only by `take_up`
         if same(jobs, said).any(|job| job.broke.is_none() || !job.is_old(now)) {
             self.wake();
-            return Ok(Some("Bunu zaten yapıyorum."));
+            return Ok(Some(both("Bunu zaten yapıyorum.", "I'm already on it.").now()));
         }
         // a question of a job is open, and that is no answer to it
         if (job::goes_on(said) || same(jobs, said).next().is_some()) && self.waiting.as_ref().is_some_and(|call| call.part.is_some()) {
-            return Ok(Some("Önce sorduğum soruya cevap ver: evet ya da hayır."));
+            return Ok(Some(both("Önce sorduğum soruya cevap ver: evet ya da hayır.", "First answer what I asked you: yes or no.").now()));
         }
         let last = jobs.all().iter().rfind(|job| !job.parts.is_empty()).map(|job| job.id.clone());
         match last.filter(|_| Need::Hand.answer(said) == Some(false)) {
-            Some(id) => self.stop(jobs, &id).map(|()| Some("Durdurdum.")),
+            Some(id) => self.stop(jobs, &id).map(|()| Some(both("Durdurdum.", "Stopped.").now())),
             None => Ok(None),
         }
     }
