@@ -206,6 +206,8 @@ jobs:
         run: |
           xcodegen generate --quiet
           phone=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(p['udid'] for r in sorted(d, reverse=True) if 'iOS-27' in r for p in d[r] if p['name'].startswith('iPhone')))")
+          # the runner of a UI test gives up on a simulator that is still starting
+          xcrun simctl bootstatus "$phone" -b > /dev/null
           TEST_RUNNER_SCREENS="$RUNNER_TEMP/screens" xcodebuild test \
             -project Freefall.xcodeproj \
             -scheme ${{ matrix.scheme }} \
@@ -220,6 +222,10 @@ jobs:
             EXCLUDED_SOURCE_FILE_NAMES='Icon-*.icon' \
             2>&1 | grep -E "error:|✔|✘|crash|\*\*|^AUDIT|^Test Case"
           test "${PIPESTATUS[0]}" = 0
+      - name: Show why the test runner ended
+        if: failure() && matrix.tests == 'FreefallScreens'
+        run: |
+          find ~/Library/Logs/DiagnosticReports -name 'Freefall*' -print -exec head -c 20000 {} \; || true
       - uses: actions/upload-artifact@v4
         if: always() && matrix.tests == 'FreefallScreens'
         with:
