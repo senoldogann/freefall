@@ -53,10 +53,11 @@ use crate::watch::Looked;
 use crate::web::{Source, Web};
 pub use proof::Proof;
 
-/// So many looks in a row without a page that was not seen before, and a task will not get done.
+/// So many looks in a row without something pressed, written or read that had not been before, and a task will not get done. A page that is new does
+/// not count by itself: one that moves by itself is always new.
 const MOST_IN_VAIN: usize = 12;
-/// A task ends after so many looks, whatever it found: a page that moves by itself is always a new one.
-const MOST_CALLS: usize = 80;
+/// A task ends after so many looks, whatever it got to: whoever presses on and on on a page that moves by itself must stop some time.
+const MOST_CALLS: usize = 400;
 /// Stands under the page of the last look, so that a request that got stuck is not just over: he hears where it stands, and what he can do himself
 /// he does, and it goes on after him.
 pub(crate) const LAST_LOOK: &str = "\nThis is the last look. Write one line and nothing after it: done only if all of it is done; need hand \"...\", or need with another KIND, if the owner can take the next step himself, and you go on after him; else fail. Say in it to him, in a few plain words of his language (\"sen\" and not \"siz\"), how far it came and what is missing.";
@@ -267,6 +268,8 @@ impl<M: Mind> Lines<'_, M> {
 /// Lines carried out one after another, until they ended, did not fit or wanted the model to look.
 struct Walk {
     results: Vec<String>,
+    /// The lines that pressed, wrote or read something.
+    deeds: Vec<String>,
     end: Option<Outcome>,
     wants_picture: bool,
     /// A line did not fit what is on the phone. That the owner says no or the phone is out of reach says nothing about the way.
@@ -599,7 +602,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             message = Some(first_message(self.task.request, self.task.is_following, &self.catalog, self.task.plans, &self.task.facts, &self.task.before, &maps, screen) + &before + &self.task.way);
         }
         let mut picture = None;
-        let (mut seen, mut in_vain) = (HashSet::from([screen::render(&self.now)]), 0);
+        let (mut done, mut in_vain) = (HashSet::new(), 0);
         let mut is_last = false;
         let mut thoughts = 0;
         loop {
@@ -607,6 +610,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             if let Some(message) = message.take() {
                 brain.ask(&message, picture.take().as_deref()).await?;
             }
+            let page = without_times(&screen::render(&self.now));
             let mut walk = self.walk(Lines::Model(brain)).await?;
             if let Some(outcome) = walk.end {
                 return Ok(self.report(outcome, thoughts, is_out_of_date));
@@ -643,7 +647,9 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             }
             let (shown, maps) = (screen::render(&self.now), self.new_maps(""));
             let view = if self.phone.is_in_reach() { View::Screen(&shown) } else { View::Nothing };
-            in_vain = if seen.insert(shown.clone()) { 0 } else { in_vain + 1 };
+            // every one is noted, also after the first that is new
+            let new = walk.deeds.drain(..).map(|deed| usize::from(done.insert((page.clone(), deed)))).sum::<usize>();
+            in_vain = if new > 0 { 0 } else { in_vain + 1 };
             is_last = in_vain == MOST_IN_VAIN || thoughts + 1 == self.calls;
             let end = if is_last { prompt::told(LAST_LOOK) } else { String::new() };
             message = Some(format!("{}\n{maps}{}{end}", walk.results.join("\n"), view.text()));
@@ -666,7 +672,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         if asked.is_some() {
             (self.notify)(Event::Starting { what: say!("Düşünüyorum", "Thinking"), doing: Doing::Thinking });
         }
-        let mut walk = Walk { results: Vec::new(), end: None, wants_picture: false, does_not_fit: false };
+        let mut walk = Walk { results: Vec::new(), deeds: Vec::new(), end: None, wants_picture: false, does_not_fit: false };
         // what our app said, as long as nothing else came after it
         let mut said: Vec<String> = Vec::new();
         let mut is_question = false;
@@ -706,6 +712,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             let line = action::unglued(&line).map(str::to_owned).unwrap_or(line);
             let (start, denials) = (Instant::now(), self.denials);
             let mut named = line.clone();
+            let mut is_deed = false;
             let next = match action::parse(&line) {
                 // a step may be hidden in what was passed over; what came before it is done all the same and must not be done twice
                 Ok(Action::Done(_)) if walk.results.is_empty() && !explained.is_empty() => refuse(format!(
@@ -715,6 +722,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 Ok(action) => {
                     (self.notify)(Event::Starting { what: narrate(&action, &seen), doing: doing(&action) });
                     named = by_name(&line, &action, &seen);
+                    is_deed = !matches!(action, Action::Look | Action::Picture | Action::Wait | Action::Expect(_));
                     self.take(action, &seen, lines.coming()).await
                 }
                 // whoever does otherwise than what is remembered sometimes explains that first; his way follows all the same
@@ -750,6 +758,9 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 _ => prompt::disarm(problem.as_deref().unwrap_or("ok")),
             };
             walk.results.push(format!("{line}: {result}"));
+            if is_deed && next.is_ok() {
+                walk.deeds.push(named.clone());
+            }
             match &next {
                 // what stands there is read by the model, and is another thing the next time
                 Ok(Next::Instead { line, .. }) => self.way.extend([line.clone(), "look".to_owned()]),
@@ -965,6 +976,13 @@ fn not_here(action: &Action, has_web: bool, has_plans: bool) -> Option<Both> {
         Action::Web(_) if !has_web => Some(both("İnternet arama aracım Mac olmadan yok, isteğini tamamlayamadım. Safari'de aramamı istersen söyle.", "I can't search the internet with the AI you chose, so I couldn't finish. I can search in Safari if you like.")),
         _ => None,
     }
+}
+
+/// A page as it counts for whether something was done on it before: a clock that runs on it, or a countdown, makes no other page of it. Other numbers
+/// stay, for they may be all that tells one page of a course from the next.
+fn without_times(page: &str) -> String {
+    let is_time = |word: &&str| word.contains(':') && word.contains(|letter: char| letter.is_numeric());
+    page.split_whitespace().filter(|word| !is_time(word)).collect::<Vec<_>>().join(" ")
 }
 
 fn now() -> jiff::civil::DateTime {
