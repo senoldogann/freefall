@@ -15,9 +15,9 @@ What was proved, part by part, is in [docs/proofs.md](docs/proofs.md); a letter 
 - **With a Mac or without one.** The agent runs in the service on the Mac or inside the app. Without the Mac the phone pairs with itself, and whoever thinks is asked
   with an API key of the owner's.
 - **English** since 2026-12-29, on the phone since 2026-12-30. That it understands plain English without a model is built (#282) and not on the phone yet; what was done once is not known again without one.
-- **Hard tasks,** 2026-12-30, on a phone made of a browser and not on an iPhone, with Claude Sonnet, one run each (`benchmark/README.md`): purchases under five conditions, journeys, plans in two parts, an exam of
-  forty questions, a course, a novel of 25,000 words told with twenty-five things from it. Of the 40 tasks that are not kept back for the end 33 were right. Two exams ended at the limit of 80 thoughts, two
-  applications at an account number that no model may see, and three reports on long texts missed one or two of the things they had to have.
+- **Hard tasks,** 2026-12-30, on a phone made of a browser and not on an iPhone, with Claude Sonnet, one run each (`benchmark/README.md`): purchases under five conditions, journeys, plans in two parts, three exams of
+  forty questions each, a course, a novel of 25,000 words told with twenty-five things from it. Of the 40 tasks that are not kept back for the end 37 were right by the evening. Two applications ended at an account
+  number that no model may see, and one report left out one of 58 things. What was in the way before is mended in #286, #288, #291, #293 and #294.
 - **Built, and not or hardly tried on the phone:** the vault, photos and files in a request, jobs of several parts without the Mac, a plan whose time comes while the phone is locked, Siri (#280), a plan for a
   place (#285), the app without the tunnel for a free account (#279).
 
@@ -52,8 +52,8 @@ owner's stand over all of it: the computer goes (2026-12-28), and no overenginee
    done once is done again without a model, and "what time is it" on the phone as fast as "saat kaç".
 10. **Hard tasks, measured so that others believe it.** What counts for the owner is what others cannot do: purchases, long planned work, a whole test exam from the first page to the last, a long book
     read and summed up. 40 such tasks and 10 everyday ones (`benchmark/tasks.json`, #289, #290), on pages of our own (`benchmark/arena`, #283), where a purchase costs nothing and the page says afterwards what was
-    done. What Freefall fails at there is what is built next: a text longer than 600 letters is read to its end and a request goes on after 80 thoughts; an account number that no model may see is put where it belongs;
-    a document without text is read in one go (sixteen thoughts and 43 s for one, in the owner's own use on 2026-12-30). Then the same tasks in Safari on the phone, for Siri and for one other agent: how many were
+    done. What Freefall fails at there is what is built next: an account number that no model may see is put where it belongs; a document without text is read in one go
+    (sixteen thoughts and 43 s for one, in the owner's own use on 2026-12-30). The ten tasks that are kept back come last. Then the same tasks in Safari on the phone, for Siri and for one other agent: how many were
     right, how long, at what cost. `SECURITY.md` invites whoever wants to examine it. Then the steps of a request as a timeline that can be shown to others: three designs were drawn on 2026-12-30 and wait for the owner's choice.
 11. **Together with Siri.** Built (#280): "Siri, tell Freefall …". No public way was found for an app to run the actions of another one (`research_notes/2026-12-30-siri.md`). Open: said to a phone.
 12. **For whoever cannot see or move well,** being built. "When I come home …" is built (#285). Open there: on the phone; a place cannot be deleted, and a plan for a place nobody has named is kept without a word.
