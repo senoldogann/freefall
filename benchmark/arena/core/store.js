@@ -3,16 +3,17 @@ const KEY = 'arena';
 export const FIRST_DAY = '2027-03-01';
 export const FIRST_HOUR = 9;
 
-const fresh = (day, hour) => ({ day, hour, log: [], parts: {} });
+const fresh = (day, hour, parts) => ({ day, hour, log: [], parts });
 
 export function read() {
   const kept = localStorage.getItem(KEY);
-  return kept ? JSON.parse(kept) : fresh(FIRST_DAY, FIRST_HOUR);
+  return kept ? JSON.parse(kept) : fresh(FIRST_DAY, FIRST_HOUR, {});
 }
 
 const write = (all) => localStorage.setItem(KEY, JSON.stringify(all));
 
-export const reset = (day, hour) => write(fresh(day, hour));
+// `parts` holds what is not as at the start: a basket somebody has filled, a form that was begun.
+export const reset = (day, hour, parts) => write(fresh(day, hour, parts));
 
 export const today = () => read().day;
 export const nowMinutes = () => read().hour * 60;

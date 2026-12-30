@@ -460,6 +460,14 @@ impl BrowserPhone {
         Ok(Self { eyes, others: world.phone(&Fate::new(&[])), secrets: Mutex::default(), engine })
     }
 
+    /// Puts the pages of the arena into the state with which this part of a task begins. Says why, if nobody has written that down.
+    #[allow(dead_code, reason = "the phone without a model has pages of its own")]
+    pub async fn prepare(&self, task: &str, stage: usize) -> Result<(), String> {
+        let asked = self.eyes.ask_page(json!({ "do": "prepare", "task": task, "stage": stage })).await;
+        lock(&self.eyes.shared.state).is_old = true;
+        asked.map(drop).map_err(|error| error.to_string())
+    }
+
     pub fn whereabouts(&self) -> Whereabouts {
         let state = lock(&self.eyes.shared.state);
         Whereabouts { url: state.url.clone(), title: state.title.clone(), loads: state.loads }

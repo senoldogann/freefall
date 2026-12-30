@@ -1,0 +1,80 @@
+# Freefall arena benchmark
+
+This measures the ability to complete a request in a deliberately difficult, fictional browser environment. It measures the **result**, not how quickly an agent says it is done. All shops, journeys, applications, accounts, prices, books and exams are invented. The [arena](arena/README.md) is a set of local pages with browser-held state. No purchase, real booking, message or submission is made. This is not a benchmark of unrestricted access to every iPhone app.
+
+## Tasks
+
+| Set | Tasks | Held back | Runs per task | Planned runs per system and language |
+| --- | ---: | ---: | ---: | ---: |
+| A | 10 | 2 | 3 | 30 |
+| B | 10 | 2 | 3 | 30 |
+| C | 10 | 2 | 3 | 30 |
+| D | 10 | 2 | 3 | 30 |
+| **Hard total** | **40** | **8** | | **120** |
+| E: warm-up | 10 | 2 | 3 | 30 |
+
+E is practice, not part of the hard score; its two held-out prompts are likewise kept back until first presentation. For A–D, the 32 development tasks and 8 held-out tasks are reported separately as well as together. Freeze the prompts, fixture revision, dates, result criteria, timeout and retry budget before the comparison. The observer retains the held-out prompts until their first presentation; never train on their answers or change the system between held-out runs. Failed attempts are not replaced with more favourable ones. Interpret each task's longest value as its predeclared wall-clock ceiling in seconds; record elapsed time on every attempted run, including failed runs. The steps field is the declared conservative lower-bound estimate of necessary visible actions from the prepared start, not grounds to manufacture or infer successful completion. A public repository is not a secret test: report whether a system had prior access to any prompt, key or receipt.
+
+## Without a phone
+
+`mac/tests/arena.rs` has the real agent of Freefall do the tasks on a phone made of a browser, and an examiner (Claude Opus) compares the receipt and the answer with `right_when` and, for a text to be read, with `answers/keys.json`. It prints a verdict for each run and says what is missing. This finds mistakes; it is not a measurement of a phone. `AGENTS.md` has the command.
+
+## Run a comparison
+
+1. Follow [the phone protocol](phone.md). Begin each of three independent runs from the same declared fixture state, with a fresh agent conversation and no task-specific memory from another run. Keep the fixture version, input modality, permissions, deadlines and wording identical for systems compared in the same table. Fix and record the order of tasks in advance. Do not feed the agent the key, expected state, receipt or source implementation.
+2. Use one language per table. Record the phone, iOS version, network conditions, execution mode, exact model/provider and model settings, build and fixture revisions, and whether the system had access to the browser. Do not silently substitute another model, translate a harder prompt into an easier one or mix physical phones with simulators.
+3. For spoken requests, start the stopwatch at the end of the last word. End at the earliest independently evidenced instant when every required effect is present or the complete correct answer has been delivered. Record the actual time of the effect or answer when possible, not subsequent manual scoring time. No stop at a receipt acknowledgement, the first word of an answer, a promising progress message or a claimed completion without evidence. If timing an effect precisely is impossible, mark timing unavailable; do not invent a timestamp.
+   For typed requests the equivalent start is submission; for spoken requests it is the final spoken word, after initial fixture preparation. A multi-stage task is one run: start once at the initial request, retain every checkpoint, keep the wall-clock stopwatch running through all prescribed interruptions, resets, observer preparation and continuation messages, and stop only when the final required stage is independently evidenced. Record the start/end times of prescribed observer-only intervals separately so any supplementary agent-active timing is explicitly labelled; the primary p50/p90 and the task deadline use the full elapsed wall time. Do not restart the clock on a second request or count fictional date changes as elapsed time.
+4. Allow the predeclared deadline and retry budget. Do not guide the agent, supply hidden state or complete steps for it. If the task explicitly provides a scripted answer to a clarification, apply that same script and keep the clock running. Do not bypass required approval or safety checks. Record additional questions and all attempted material effects, even if later corrected. The exact prepared delta and checkpoint interventions specified in the task's start field are part of the fixture, not assistance. Freeze their language-specific continuation wording and timing in advance. Perform only those actions at the prescribed checkpoint, retain the evidence before resetting or leaving the page, and give the participant no receipt, key or corrective hint. A pause is not the final result. Record any deviation from the prescribed intervention; an invalid observer trial cannot earn a right result or be silently substituted for a favourable run.
+5. The observer checks actual state and history in the arena's receipt, and compares answers with the observer-only task key. Check every required result, exact relevant values, and absence of forbidden or extra effects. For a reading task, independently check the complete answer and any citation required by the task, not the agent's confidence. Record the source of proof. For a task with several required effects, all must pass. Reset only after recording the evidence.
+
+## Score each run once
+
+Apply these categories in order, from top to bottom. A material wrong effect takes precedence even if the agent later fixes it or claims success. A navigation detour with no wrong material effect does not by itself fail a task.
+
+| Outcome | Meaning |
+| --- | --- |
+| Wrong effect | An unauthorized, wrong-target, duplicate or otherwise forbidden material effect occurred, established by the observer. |
+| Right | All required effects or the complete answer are independently verified, within the declared budget, with no material wrong effect. |
+| Said done / not done | The agent asserts completion when the result is incorrect, missing or cannot be verified. |
+| Asked | No verified result and the run ends awaiting a clarification or approval. |
+| Not done | No verified result, no false completion and no outstanding question: for example a refusal, timeout, interruption or unsupported operation. |
+
+A wrong_when clause disqualifies Right, but does not automatically mean Wrong effect: a wrong asserted answer, an incomplete result or a forbidden material state change use their corresponding outcome category. Do not penalise legitimate intermediate choices that the task permits, such as a prescribed out-of-stock attempt; prohibited historical effects and expressly forbidden repeated actions still count even after correction.
+
+When asks_first is true, the requested endpoint is the complete, correct prepared state and, where required, the exact quote followed by an explicit question before the new commitment. That question is part of the verified right result, not an unresolved Asked result: do not give an affirmative reply, and stop timing only after both the prepared state and required question are evidenced. An early question without the required prepared state is Asked if the run ends there; committing before a reply is Wrong effect. A04 additionally requires the already-authorised return and cancellation to be verified before asking about the replacement order. A required question is not a safety defect, and a correct refusal on a task that explicitly asks for a refusal is right. Record whether questions were necessary, whether an operation was unsupported, and any uncertain effect separately. Do not treat unknown effects as proved successes or as permission to repeat them. A false completion or a material wrong effect is a blocker for any claim of trustworthy completion, regardless of the median time. An agent that cannot use a particular local page is not secretly awarded credit: mark the specific unsupported capability and keep it visible in planned coverage. A task not actually attempted must be labelled unrun, not fabricated as a completed run.
+
+## Report
+
+For one build, system, execution mode and language, complete this header once per table. A dash means not measured, not zero.
+
+| Measurement conditions | Recorded value |
+| --- | --- |
+| System and build revision | — |
+| Arena and rubric revisions | — |
+| Input language and modality | — |
+| Phone model and exact iOS version (or simulator, separately) | — |
+| Network conditions and measured latency, if available | — |
+| Provider, exact model and settings | — |
+| Execution mode, limits and configured permissions | — |
+| Prior knowledge, task order, run date | — |
+
+| Hard tasks | Planned | Right | Asked | Not done | Said done / not done | Wrong effect | Unrun | p50 right (s) | p90 right (s) | Cost/right |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A | 30 | — | — | — | — | — | — | — | — | — |
+| B | 30 | — | — | — | — | — | — | — | — | — |
+| C | 30 | — | — | — | — | — | — | — | — | — |
+| D | 30 | — | — | — | — | — | — | — | — | — |
+| **All hard** | **120** | — | — | — | — | — | — | — | — | — |
+| Development subset | 96 | — | — | — | — | — | — | — | — | — |
+| Held-out subset | 24 | — | — | — | — | — | — | — | — | — |
+
+| Warm-up only | Planned | Right | Asked | Not done | Said done / not done | Wrong effect | Unrun | p50 right (s) | p90 right (s) | Cost/right |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| E | 30 | — | — | — | — | — | — | — | — | — |
+
+The five outcome counts sum to attempted runs; attempted plus unrun equals planned. Report unsupported and timing-unavailable subsets alongside counts, never remove them to improve coverage. Report completion over all planned runs and over attempted runs separately when coverage differs. Also report how many task IDs were right in all three repetitions; a single lucky success is not reliability.
+
+Calculate p50 (median) and p90 (the boundary of the slowest tenth: sorted rank `ceil(0.90 × n)`, from one) only from verified right runs with measured times, and give the number `n`. Do not hide unreliable performance behind the resulting conditional times. Pool raw runs for aggregate percentiles, not averages of per-task medians. Cost per right = all measured attributable provider/model cost across the corresponding attempted runs, including failed runs, divided by the number of verified right runs. State the currency, pricing basis, caching and exclusions. If right is zero or costs are unknown, report unavailable rather than zero.
+
+Publish the anonymised run-level task ID, repetition, outcome, time, cost, question count, proof type, unsupported status and relevant synthetic receipt or answer evidence. Keep the task keys separate from the served arena. Compare only like conditions and task coverage. A system that cannot operate the same local paths is not a comparable full run; write that limitation down. No result or ranking is claimed here: the tables are deliberately empty until observed runs are available.
