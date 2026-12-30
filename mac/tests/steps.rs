@@ -48,7 +48,7 @@ async fn whoever_gets_on_may_look_as_often_as_it_takes() {
 /// Of the 17 thoughts for a train ticket four only looked at a list that had been opened (browser phone, 2026-12-30).
 #[tokio::test(start_paused = true)]
 async fn another_choice_of_a_list_is_taken_without_a_look_in_between() {
-    let form = "title Adres\nbutton Ülke = Türkiye -> +liste\nbutton Şehir = İzmir -> +şehirler\ntext Finlandiya\n[liste] button Türkiye -> -liste\n[liste] button Finlandiya -> set Ülke = Finlandiya; !seçildi; -liste\n[şehirler] button İzmir -> -şehirler\n[şehirler] button Oulu -> set Şehir = Oulu; -şehirler\n";
+    let form = "title Adres\nbutton Ülke = Türkiye -> +liste\nbutton Şehir = İzmir -> +şehirler\ntext Finlandiya\n[liste] button Türkiye -> -liste\n[liste] button Finlandiya -> set Ülke = Finlandiya; !seçildi; -liste\n[şehirler] button İzmir -> -şehirler\n[şehirler] button Oulu, kuzeyde -> set Şehir = Oulu; -şehirler\n";
     let world = || World::staged(Scene::read(&format!("== com.apple.mobiletimer Saat\n# adres\n{form}")), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
     let (here, start) = (world(), tokio::time::Instant::now());
     let mut team = Team::new(&["open \"Saat\"", "set \"Ülke\" \"Finlandiya\"", "set \"Şehir\" \"Oulu\"", "expect \"Oulu\"", "done \"Oldu.\""], &["harmless"]);

@@ -264,7 +264,10 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         loop {
             let has_come = |item: &&Item| !item.role.is_passive() && before.items.iter().all(|old| old.object != item.object);
             let listed: Vec<Item> = self.now.items.iter().filter(has_come).cloned().collect();
-            if let Some(chosen) = listed.iter().find(|item| screen::is_named(item, choice)) {
+            // "Vagon 5" is "Vagon 5, sessiz" where no other choice begins so
+            let begins = |item: &&Item| item.label.split_once(',').is_some_and(|(name, _)| fold(name) == fold(choice));
+            let only = || Some(listed.iter().filter(begins)).filter(|found| found.clone().count() == 1).and_then(|mut found| found.next());
+            if let Some(chosen) = listed.iter().find(|item| screen::is_named(item, choice)).or_else(only) {
                 return self.press(chosen).await;
             }
             // a list that is there and stands still gets no other choices
