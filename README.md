@@ -106,7 +106,7 @@ fit. A longer request is split into parts, and each part has to show that it is 
 | Something new and easy | about 1.5 s |
 
 <sub>Measured on an iPhone 17 Pro Max. Turkish is the language it learned first, and there the first three rows need no model. In English the phone
-understands the time, alarms, sums and other plain requests by itself, too, and has not been timed yet. The rest goes through the model in English.</sub>
+understands the time, alarms, sums and other plain requests by itself, too, and does again what it did once; it has not been timed there yet.</sub>
 
 More in [docs/architecture.md](docs/architecture.md).
 
