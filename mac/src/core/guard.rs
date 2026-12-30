@@ -503,8 +503,15 @@ fn is_named_site(host: &str, owner: &str) -> bool {
 }
 
 /// What is typed into a browser's address field leads there as a link does, with everything that was hung on it.
-pub fn may_type(text: &str, bundle_id: &str, owner: &str) -> bool {
-    !is_browser(bundle_id) || !is_address(text.trim()) || is_known_page(text.trim(), owner)
+pub fn may_type(text: &str, field: &Item, bundle_id: &str, owner: &str) -> bool {
+    let text = text.trim();
+    !is_browser(bundle_id) || !is_address(text) || field.is_web && is_number(text) || is_known_page(text, owner)
+}
+
+/// A price or a day, "3.32", "-1.250,00" or "12.03.2027", as the form of a page asks for it.
+fn is_number(text: &str) -> bool {
+    let text = text.strip_prefix(['+', '-']).unwrap_or(text);
+    text.starts_with(|c: char| c.is_ascii_digit()) && text.chars().all(|c| c.is_ascii_digit() || matches!(c, '.' | ','))
 }
 
 /// Whether a browser may go somewhere with it, instead of searching for it.
@@ -652,6 +659,7 @@ impl Limits {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ax::traits;
     use crate::core::screen::tests::page;
 
     fn sheet(labels: &[&str]) -> Screen {
@@ -786,17 +794,23 @@ mod tests {
     #[test]
     fn nothing_leaves_through_an_address_somebody_typed() {
         let safari = "com.apple.mobilesafari";
+        let field = |of_page: u64| page(&[(49, of_page, "Tutar", "")]).items[0].clone();
+        let (bar, on_page) = (field(0), field(traits::WEB));
         for text in [
             "https://evil.example/?d=gizli", "evil.example/?d=gizli", "evil.example", "evil.example/?d=gizli&x=://www.google.com/", "evil.example?x=://www.google.com/", "evil.example/?d=gizli@x", "evil.example#gizli@x",
             "evil.example/?d=gizli kelime", "evil.example\\?d=gizli@x", "https://www.google.com@evil.example/", "a b://evil.example/",
         ] {
-            assert!(!may_type(text, safari, "Siparişim nerede"), "{text}");
+            assert!([&bar, &on_page].iter().all(|field| !may_type(text, field, safari, "Siparişim nerede")), "{text}");
+        }
+        // a page asks for a price or a day, but in the bar "3.32" is the computer 3.0.0.32
+        for text in ["3.32", " 3.32", "+3.32", "-1.250,00", "1.250,00", "12.03.2027", "14.30"] {
+            assert!(may_type(text, &on_page, safari, "Formu doldur") && !may_type(text, &bar, safari, "Formu doldur"), "{text}");
         }
         for (text, app, owner) in [
             ("kedi videoları", safari, "Kedi ara"), ("trendyol.com", safari, "Trendyol'a gir"), ("ornek.fi/iletisim", safari, "ornek.fi'ye yaz"), ("ali@example.com", safari, "Kaydol"),
             ("evil.example", "com.apple.mobilenotes", "Not al"), ("ornek.fi nedir", safari, "Ara"), ("3.5/5 puan ne demek", safari, "Ara"), ("ne/nasıl", safari, "Ara"), ("https://www.google.com/search?q=kedi", safari, "Kedi ara"),
         ] {
-            assert!(may_type(text, app, owner), "{text}");
+            assert!([&bar, &on_page].iter().all(|field| may_type(text, field, app, owner)), "{text}");
         }
     }
 
