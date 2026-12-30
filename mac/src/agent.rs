@@ -863,7 +863,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             Action::Fill(aim, entry, part) => self.fill(&aim, &entry, &part, seen, was_just_opened).await?,
             Action::Set(aim, value) => {
                 let item = self.locate(&aim, seen, was_just_opened).await?;
-                self.set(&item, &value).await?;
+                if item.role.takes_text() { self.write(&item, &value, coming).await? } else { self.set(&item, &value).await? }
             }
             Action::Enter => self.enter().await?,
             Action::Scroll(direction) => {
