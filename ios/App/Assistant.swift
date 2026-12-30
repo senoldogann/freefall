@@ -235,6 +235,7 @@ final class Assistant {
         hands.arrivals.ask = { [weak self] in await self?.decide($0, until: $1) }
         hands.arrivals.onNote = { [link] in link.send(.note($0)) }
         hands.arrivals.onArrival = { [weak self] in self?.arrived() }
+        hands.arrivals.plansNeeding = { [weak self] in self?.plansNeeding($0) ?? 0 }
         showLastSeen()
         link.onMessage = { [weak self] message in
             guard let self else { return }
@@ -631,6 +632,16 @@ final class Assistant {
                 do { try await bell.say(plan: due.plan) } catch { link.send(.note("iOS does not announce a plan: \(error)")) }
             }
         }
+    }
+
+    /// The places of his that the phone keeps. None while they cannot be read.
+    var savedPlaces: [SavedPlace] {
+        (hands.arrivals.known ?? []).map { SavedPlace(id: $0, name: Arrivals.called($0).capitalizedFirst) }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// How many plans wait for this place, those of this phone and those of the Mac.
+    func plansNeeding(_ place: String) -> Int {
+        Watched.count(of: place, in: (phonePlans?.plans ?? []).compactMap(\.watch) + planBook.rows.compactMap(\.watch))
     }
 
     /// So long the app stays awake to say that he has arrived. iOS gives about half a minute.
@@ -1266,6 +1277,8 @@ final class Assistant {
         guard let order, followUps == 0 || order.changesNothing else { return passOn() }
         guard hands.can(order) else { return passOn(order, nil) }
         here.forget()
+        // it asks before it deletes, and only what is being worked on can ask
+        if case .forgetPlace = order { show(.working, heard) }
         hearing = Task {
             let clock = ContinuousClock()
             let start = clock.now
