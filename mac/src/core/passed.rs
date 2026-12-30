@@ -84,7 +84,7 @@ impl Page {
         }
         if guard::is_browser(&screen.bundle_id) {
             // while the keyboard hides the address the last one of this page counts
-            self.site = vault::shown_site(screen).or(self.site);
+            self.site = vault::site_as_shown(screen).or(self.site);
         }
         self
     }

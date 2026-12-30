@@ -74,7 +74,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     }
 
     /// Safari shows no address while its keyboard is up, as after the field before this one.
-    async fn with_its_address(&mut self, item: Item) -> Result<Item, Stop> {
+    pub(super) async fn with_its_address(&mut self, item: Item) -> Result<Item, Stop> {
         let Some(close) = vault::hides_address(&self.now).map(|button| button.object) else { return Ok(item) };
         self.act(close, Act::Press).await?;
         let start = Instant::now();

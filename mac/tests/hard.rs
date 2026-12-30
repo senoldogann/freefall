@@ -30,6 +30,7 @@ use freefall::consent::{self, Consent, Inquiry, Judge};
 use freefall::core::atlas::{Atlas, Told};
 use freefall::core::catalog::{App, Catalog};
 use freefall::core::guard::{Limits, Mode};
+use freefall::core::numbers::Numbers;
 use freefall::core::job::{Gate, Job};
 use freefall::core::order::{Order, Receipt};
 use freefall::core::prompt;
@@ -372,6 +373,7 @@ impl Team<'_> {
         let (_stop, stopped) = watch::channel(false);
         let atlas = Atlas::default();
         let task = Task {
+            numbers: &mut Numbers::default(),
             request: &request, words: &words, plans: &mut self.plans, layouts: &mut self.layouts, facts: Vec::new(), before, way: if matches!(aim, Aim::Said { .. }) { std::mem::take(&mut self.way) } else { String::new() }, atlas: &atlas, told, his: Vec::new(), is_following, is_called: true, known: Vec::new(),
             limits: Limits { may_change: !matches!(aim, Aim::Proof(..)), apps: None }, consent: Consent { mode: Mode::Smart, judge: self.judge.as_mut(), owner: Some(self.owner.clone()) }, book, hands: Some(self.orders.clone()), web: None, vault: &[], stopped,
         };

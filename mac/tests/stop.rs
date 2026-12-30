@@ -8,6 +8,7 @@ use freefall::brain::BrainError;
 use freefall::consent::{Consent, Judge};
 use freefall::core::atlas::{Atlas, Told};
 use freefall::core::guard::{Limits, Mode};
+use freefall::core::numbers::Numbers;
 use freefall::core::job::{self, Job};
 use freefall::jobs::Book;
 use freefall::ports::Mind;
@@ -60,6 +61,7 @@ async fn carry_out(world: &World, lines: &'static [&'static str], claude_stops_a
     let (mut plans, mut layouts) = (Plans::load_from(&nowhere(), &seal).expect("no plans"), Layouts::load_from(&nowhere(), &seal).expect("nothing kept"));
     let said = "WhatsApp'tan Ali'ye geliyorum yaz";
     let task = Task {
+        numbers: &mut Numbers::default(),
         request: said, words: said, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), before: String::new(), way: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known: Vec::new(), limits: Limits { may_change: true, apps: None },
         consent: Consent { mode: Mode::Smart, judge: Some(&mut judge), owner: None }, book: Book::new(&mut shelf, "a1", said, None), hands: None, web: None, vault: &[], stopped,
     };
@@ -108,6 +110,7 @@ async fn an_order_is_not_written_down_before_he_has_agreed() {
     let (hands, mut orders) = mpsc::unbounded_channel();
     let (ask, mut cards) = mpsc::unbounded_channel();
     let task = Task {
+        numbers: &mut Numbers::default(),
         request: said, words: said, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), before: String::new(), way: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known: Vec::new(), limits: Limits { may_change: true, apps: None },
         consent: Consent { mode: Mode::Smart, judge: Some(&mut judge), owner: Some(ask) }, book: Book::new(&mut shelf, "a1", said, Some(1)), hands: Some(hands), web: None, vault: &[], stopped,
     };
@@ -140,6 +143,7 @@ async fn whoever_takes_the_next_time_hands_it_on_also_when_the_app_was_slow_to_r
         claude.then(&["done \"14:15'e aldım.\""]);
         let mut judge = Judge::new(phone::request::Voice::new(&["asked"]));
         let task = Task {
+            numbers: &mut Numbers::default(),
             request: said, words: said, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), before: String::new(), way: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known: Vec::new(), limits: Limits { may_change: true, apps: None },
             consent: Consent { mode: Mode::Smart, judge: Some(&mut judge), owner: None }, book: Book::new(&mut shelf, "a1", said, Some(2)), hands: None, web: None, vault: &[], stopped,
         };

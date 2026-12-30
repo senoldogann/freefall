@@ -6,6 +6,7 @@
 
 use std::collections::HashSet;
 
+use super::numbers::Noted;
 use super::words::fold;
 use super::stakes;
 use crate::ax::{Element, ObjectRef, Rect, traits};
@@ -34,6 +35,16 @@ pub fn asks_for_code(owner: &str) -> bool {
     [" kod", " code", " sifre"].iter().any(|word| owner.contains(word))
 }
 
+/// Whole numbers of accounts, each with the handle under which it is asked for. They are never printed.
+#[derive(Default)]
+struct Accounts(Vec<(u64, String)>);
+
+impl std::fmt::Debug for Accounts {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("(hidden)")
+    }
+}
+
 /// The fields that held a secret once.
 #[derive(Debug, Default)]
 pub struct Secrets {
@@ -42,6 +53,8 @@ pub struct Secrets {
     texts: Vec<String>,
     /// Where they stood on the page that was read last. Many pages show a password by putting another field in its place.
     places: Vec<Rect>,
+    /// The account numbers that were cut down, so that the phone can put one where it belongs. In memory only.
+    accounts: Accounts,
 }
 
 impl Secrets {
@@ -66,6 +79,28 @@ impl Secrets {
         (shown, is_changed)
     }
 
+    /// The handle of a number, the same for the same number. `None` for one that was written from the vault: that stays there.
+    fn keep(&mut self, number: String) -> Option<u64> {
+        let compact = |text: &str| text.chars().filter(char::is_ascii_alphanumeric).collect::<String>().to_ascii_uppercase();
+        if self.texts.iter().any(|secret| compact(secret).contains(&number)) {
+            return None;
+        }
+        if let Some((id, _)) = self.accounts.0.iter().find(|(_, known)| *known == number) {
+            return Some(*id);
+        }
+        let id = rand::random();
+        self.accounts.0.push((id, number));
+        Some(id)
+    }
+
+    /// The text with the whole number in the place of its mask, for every one of these handles. `None` if one of them is not known here.
+    pub fn whole(&self, text: &str, ids: &[u64]) -> Option<String> {
+        ids.iter().try_fold(text.to_owned(), |text, id| {
+            let (_, number) = self.accounts.0.iter().find(|(known, _)| known == id)?;
+            Some(text.replace(&mask_of(number), number))
+        })
+    }
+
     fn stood_at(&self, frame: &Rect) -> bool {
         const ROUGHLY: f64 = 12.0;
         let is_near = |place: &Rect| (place.x - frame.x).abs() < ROUGHLY && (place.y - frame.y).abs() < ROUGHLY && (place.height - frame.height).abs() < ROUGHLY;
@@ -79,6 +114,8 @@ pub struct Concealed {
     pub elements: Vec<Element>,
     pub has_secret: bool,
     pub has_masked_number: bool,
+    /// The account numbers among what was cut, without saying yet where this page is.
+    pub accounts: Vec<Noted>,
 }
 
 /// The page without its secrets. `known` are fields that were secret before; the new ones are added to it.
@@ -89,22 +126,34 @@ pub fn conceal(elements: Vec<Element>, known: &mut Secrets, may_show_codes: bool
     let has_secret = !secrets.is_empty();
     known.places = secrets.iter().map(|(_, frame)| *frame).collect();
     known.fields.extend(secrets.into_iter().map(|(field, _)| field));
+    let mut accounts = Vec::new();
     let hide = |element: Element| {
+        let is_web = element.has(traits::WEB);
         let is_hidden = known.contains(&element.object) || (has_secret && is_input(&element) && !(is_address(&element) && is_site(&element.value)) && !stakes::is_amount(&element.label, &element.value));
         let (value, value_masked) = match (is_hidden, element.value.is_empty()) {
             (true, false) => (FILLED.to_owned(), false),
             (true, true) => (String::new(), false),
-            (false, _) => masked_numbers(&element.value, may_show_codes),
+            (false, _) => {
+                let (value, masked, numbers) = masked_numbers(&element.value, may_show_codes);
+                accounts.extend(numbers.into_iter().map(|number| (number, is_web)));
+                (value, masked)
+            }
         };
         // iOS puts the content of some fields into their name
         let label = if is_hidden && !element.value.is_empty() { element.label.replace(&element.value, "") } else { element.label };
-        let (label, label_masked) = masked_numbers(&label, may_show_codes);
+        let (label, label_masked, numbers) = masked_numbers(&label, may_show_codes);
+        accounts.extend(numbers.into_iter().map(|number| (number, is_web)));
         let ((value, value_hidden), (label, label_hidden)) = (known.without_texts(value), known.without_texts(label));
         (Element { label, value, ..element }, value_masked || label_masked || value_hidden || label_hidden)
     };
     let (elements, masked): (Vec<Element>, Vec<bool>) = elements.into_iter().map(hide).unzip();
     let (elements, joined_masked) = joined(elements);
-    Concealed { elements, has_secret, has_masked_number: joined_masked || masked.into_iter().any(|masked| masked) }
+    let noted = |(number, is_web): (String, bool)| {
+        let mask = mask_of(&number);
+        known.keep(number).map(|id| Noted { mask, id, is_web, from: None })
+    };
+    let accounts = accounts.into_iter().filter_map(noted).collect();
+    Concealed { elements, has_secret, has_masked_number: joined_masked || masked.into_iter().any(|masked| masked), accounts }
 }
 
 /// Where a browser shows the address of the page.
@@ -156,20 +205,24 @@ pub fn shows_a_mask(text: &str) -> bool {
 
 /// The same, and whether anything was cut out. A code the owner asked for is shown, so nothing is cut and it counts for
 /// nothing here; a card or account number is cut either way.
-fn masked_numbers(text: &str, may_show_codes: bool) -> (String, bool) {
+fn masked_numbers(text: &str, may_show_codes: bool) -> (String, bool, Vec<String>) {
     let may_hold_a_key = KEYS.iter().map(|(start, _)| *start).chain(AMAZON.0).any(|start| text.contains(start));
     if !may_hold_a_key && !text.bytes().any(|byte| byte.is_ascii_digit()) {
-        return (text.to_owned(), false);
+        return (text.to_owned(), false, Vec::new());
     }
     let folded = fold(text);
     let is_about_code = !may_show_codes && CODE_WORDS.iter().any(|word| folded.contains(word));
     let characters: Vec<char> = text.chars().collect();
     let mut shown = String::with_capacity(text.len());
-    let (mut at, mut masked) = (0, false);
+    let (mut at, mut masked, mut accounts) = (0, false, Vec::new());
     while at < characters.len() {
         let is_start = at == 0 || !characters[at - 1].is_alphanumeric();
-        let number = || iban(&characters[at..]).or_else(|| card(&characters[at..])).or_else(|| if is_about_code { code(&characters[at..]) } else { None }).filter(|(length, _)| !is_sum(&characters, at, at + length));
+        let account = || iban(&characters[at..]).map(|(length, number)| (length, mask_of(&number)));
+        let number = || account().or_else(|| card(&characters[at..])).or_else(|| if is_about_code { code(&characters[at..]) } else { None }).filter(|(length, _)| !is_sum(&characters, at, at + length));
         if is_start && let Some((length, instead)) = key(&characters[at..]).or_else(number) {
+            if let Some((_, number)) = iban(&characters[at..]).filter(|(_, number)| mask_of(number) == instead) {
+                accounts.push(number);
+            }
             shown.push_str(&instead);
             at += length;
             masked = true;
@@ -178,7 +231,7 @@ fn masked_numbers(text: &str, may_show_codes: bool) -> (String, bool) {
             at += 1;
         }
     }
-    (shown, masked)
+    (shown, masked, accounts)
 }
 
 /// How the keys begin with which a program signs in, and how long such a one is at least: Anthropic, OpenAI and OpenRouter, Stripe, GitHub, GitLab, Slack, Tailscale, signed
@@ -245,6 +298,13 @@ fn card_among((number, length): (Vec<char>, usize)) -> Option<(usize, String)> {
     (number.len() >= 13 && sum.is_multiple_of(10) && number.iter().any(|digit| *digit != '0')).then(|| (length, last_four(&number)))
 }
 
+/// What is left of an account number: its country and its last four.
+fn mask_of(number: &str) -> String {
+    let characters: Vec<char> = number.chars().collect();
+    format!("{}{}", characters.iter().take(2).collect::<String>(), last_four(&characters))
+}
+
+/// How many characters the number takes, and the number without its spaces.
 fn iban(text: &[char]) -> Option<(usize, String)> {
     let is_country = text.len() > 14 && text[0].is_ascii_alphabetic() && text[1].is_ascii_alphabetic() && text[2].is_ascii_digit() && text[3].is_ascii_digit();
     if !is_country {
@@ -271,7 +331,7 @@ fn iban(text: &[char]) -> Option<(usize, String)> {
     // small letters right behind capitals are a word that sticks to the number
     let is_boundary = |count: usize| count == 34 || text.get(ends[count - 1]).is_none_or(|next| !next.is_ascii_alphanumeric() || (next.is_ascii_lowercase() && !is_small(count)));
     let count = (15..=found.len()).rev().find(|&count| is_boundary(count) && (!is_small(count) || check(&found[..count]) == 1))?;
-    Some((ends[count - 1], format!("{}{}{}", found[0], found[1], last_four(&found[..count]))))
+    Some((ends[count - 1], found[..count].iter().collect()))
 }
 
 /// "Kodunu girdin, toplam 1250 TL": with a currency beside it a number is no code, and he has to hear the sum.
@@ -349,6 +409,26 @@ mod tests {
         for text in ["0532 123 45 67", "+358 40 123 4567", "Sipariş 1234567890123", "Sipariş 9876.5432.10", "24.12.2026 14:30", "12.03.2027", "Saat 09.45", "1.250,00 TL", "1.299,99 €", "iOS 27.2", "Sürüm 3.14.159", "1234.5678.9012.3456", "ab12 c345 6789 0123", "2 yeni mesaj", "30.06.2027 01.07.2027"] {
             assert_eq!(shown(text), text);
         }
+    }
+
+    #[test]
+    fn a_number_that_is_cut_down_is_kept_under_a_handle_and_never_printed() {
+        let mut known = Secrets::default();
+        let mut read = |text: &str| conceal(vec![element(48, 0, text, "", 1.0)], &mut known, false).accounts;
+        let first = read("IBAN ZZ21 1357 9246 8013 5792 4680");
+        let again = read("zz21135792468013579 24680, ZZ21135792468013579 24680");
+        assert_eq!((first.len(), first[0].mask.as_str()), (1, "ZZ…4680"));
+        // the same number keeps its handle, however it is written
+        let other = read("ZZ57 8642 1111 2222 3333 4680");
+        assert!(again.iter().all(|noted| noted.id == first[0].id) && other[0].id != first[0].id);
+        assert!(read("Kart 4242 4242 4242 4242, kod 4680").is_empty());
+        assert_eq!(known.whole("Kira ZZ…4680", &[first[0].id]).as_deref(), Some("Kira ZZ2113579246801357924680"));
+        assert_eq!(known.whole("ZZ…4680", &[first[0].id.wrapping_add(1)]), None);
+        assert!(!format!("{known:?}").contains("1357"));
+        // what was written from the vault stays there
+        let mut vault = Secrets::default();
+        vault.hide(ObjectRef { pid: 1, id: 1, is_app: false }, "ZZ21 1357 9246 8013 5792 4680");
+        assert!(conceal(vec![element(48, 0, "ZZ21135792468013579 24680", "", 1.0)], &mut vault, false).accounts.is_empty());
     }
 
     #[test]

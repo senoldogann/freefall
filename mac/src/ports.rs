@@ -80,6 +80,11 @@ pub trait Device: Sized {
     fn fill(&mut self, _field: ObjectRef, _entry: &str, _part: &str) -> impl Future<Output = Result<(), PhoneError>> {
         async { Err(PhoneError::OutOfReach) }
     }
+    /// Writes `text` with the whole account number in the place of its mask, for each of these handles (`core::numbers`). Only whoever has read
+    /// the number has it, and where nobody has, nothing is written.
+    fn write_numbers(&mut self, _field: ObjectRef, _text: &str, _ids: &[u64]) -> impl Future<Output = Result<(), PhoneError>> {
+        async { Err(PhoneError::NotTyped) }
+    }
     fn take_back(&mut self, typing: Self::Typing) -> impl Future<Output = Result<(), PhoneError>>;
     fn let_go(&mut self);
     fn press_return(&mut self) -> impl Future<Output = Result<(), PhoneError>>;
@@ -130,6 +135,12 @@ impl Device for Phone {
 
     fn hide(&self, field: ObjectRef, text: &str) {
         self.hide(field, text);
+    }
+
+    async fn write_numbers(&mut self, field: ObjectRef, text: &str, ids: &[u64]) -> Result<(), PhoneError> {
+        let whole = self.whole(text, ids).ok_or(PhoneError::NotTyped)?;
+        let typing = self.prepare_typing(&whole).await?;
+        self.paste(typing, field, &whole).await
     }
 
     async fn apps(&mut self) -> Result<Vec<App>, PhoneError> {
