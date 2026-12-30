@@ -1,7 +1,7 @@
 //! How bright the screen is.
 
 use super::level::{self, Level};
-use super::{Ability, Deed, Saying, tell};
+use super::{Ability, Deed, Lines, Saying, spoken, tell};
 use crate::core::command::{Button, Command};
 use crate::language::both;
 
@@ -10,14 +10,14 @@ pub const LIGHT: Ability = Ability {
     manual: &[("light up", "a brighter screen; also: light down, light 40")],
     read,
     sayings: &[
-        Saying { said: &["Parlaklığı artır", "Parlaklığını artır", "Parlaklığı arttır", "Parlaklığını arttır", "Parlaklığı yükselt", "Parlaklığını yükselt", "Parlaklığı aç", "Ekranı aydınlat"], lines: &["light up"] },
-        Saying { said: &["Parlaklığı azalt", "Parlaklığını azalt", "Parlaklığı düşür", "Parlaklığını düşür", "Parlaklığı kıs", "Parlaklığını kıs", "Ekranı karart"], lines: &["light down"] },
-        Saying { said: &["Parlaklığı sonuna kadar aç", "Parlaklığı en yükseğe getir", "Parlaklığı fulle", "Parlaklığı full yap"], lines: &["light 100"] },
-        Saying { said: &["Parlaklığı sonuna kadar kıs", "Parlaklığı en düşüğe getir", "Parlaklığı en aza indir"], lines: &["light 0"] },
-        Saying { said: &["Parlaklığı yarıya indir", "Parlaklığı yarıya getir", "Parlaklığı yarıya düşür"], lines: &["light 50"] },
-        Saying { said: &["Parlaklığı yüzde * yap", "Parlaklığı yüzde * getir", "Parlaklığı * yap", "Parlaklığı yüzde *'e getir", "Parlaklığı yüzde *'e ayarla"], lines: &["light *1"] },
+        Saying { said: spoken(&["Parlaklığı artır", "Parlaklığını artır", "Parlaklığı arttır", "Parlaklığını arttır", "Parlaklığı yükselt", "Parlaklığını yükselt", "Parlaklığı aç", "Ekranı aydınlat"], &["increase brightness", "increase screen brightness", "raise brightness", "turn up brightness", "turn brightness up", "brightness up", "brighten screen", "make screen brighter"]), lines: Lines::Same(&["light up"]) },
+        Saying { said: spoken(&["Parlaklığı azalt", "Parlaklığını azalt", "Parlaklığı düşür", "Parlaklığını düşür", "Parlaklığı kıs", "Parlaklığını kıs", "Ekranı karart"], &["decrease brightness", "decrease screen brightness", "lower brightness", "reduce brightness", "turn down brightness", "turn brightness down", "brightness down", "dim screen", "make screen darker", "make screen dimmer"]), lines: Lines::Same(&["light down"]) },
+        Saying { said: spoken(&["Parlaklığı sonuna kadar aç", "Parlaklığı en yükseğe getir", "Parlaklığı fulle", "Parlaklığı full yap"], &["set brightness to maximum", "set brightness to max", "max brightness", "turn brightness all way up"]), lines: Lines::Same(&["light 100"]) },
+        Saying { said: spoken(&["Parlaklığı sonuna kadar kıs", "Parlaklığı en düşüğe getir", "Parlaklığı en aza indir"], &["set brightness to minimum", "lowest brightness", "turn brightness all way down"]), lines: Lines::Same(&["light 0"]) },
+        Saying { said: spoken(&["Parlaklığı yarıya indir", "Parlaklığı yarıya getir", "Parlaklığı yarıya düşür"], &["set brightness to half", "turn brightness down to half"]), lines: Lines::Same(&["light 50"]) },
+        Saying { said: spoken(&["Parlaklığı yüzde * yap", "Parlaklığı yüzde * getir", "Parlaklığı * yap", "Parlaklığı yüzde *'e getir", "Parlaklığı yüzde *'e ayarla"], &["set brightness to *", "set brightness to * percent", "turn brightness to *", "turn brightness to * percent", "brightness * percent"]), lines: Lines::Same(&["light *1"]) },
     ],
-    fillers: &["biraz", "birazcik", "azicik", "ekran", "ekranin", "telefonun", "telefonumun", "iyice", "daha"],
+    fillers: spoken(&["biraz", "birazcik", "azicik", "ekran", "ekranin", "telefonun", "telefonumun", "iyice", "daha"], &["the", "my", "a", "little", "bit"]),
 };
 
 fn read(rest: &str) -> Option<Deed> {

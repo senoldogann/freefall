@@ -14,7 +14,7 @@ mod photos;
 mod settings;
 mod store;
 
-use super::{Ability, Deed, Saying, Trouble, Work};
+use super::{Ability, Deed, Lines, Saying, Trouble, Work, spoken};
 use crate::core::action::all_quoted;
 use crate::core::catalog::Catalog;
 use crate::core::endings;
@@ -63,19 +63,25 @@ pub const PAGE: Ability = Ability {
         _ => None,
     },
     sayings: &[
-        Saying { said: &["* aç", "*'i aç", "* göster", "*'i göster", "*'e git", "*'e gir", "*'e bak", "Ayarlarda * aç", "Ayarlardan * aç", "Ayarlar'da *'i aç", "Ayarlar'dan *'i aç", "Ayarlarda *'i göster"], lines: &["page \"*1\""] },
-        Saying { said: &["Yeni not aç", "Yeni bir not aç", "Yeni not oluştur"], lines: &["open \"Notlar\"", "tap \"Yeni not\"", "done \"Yeni not açık.\""] },
-        // "son" points at something, so a star does not stand for it
-        Saying { said: &["Son fotoğrafı aç", "Son fotoğrafı göster", "Son çektiğim fotoğrafı aç", "Son çektiğim fotoğrafı göster", "En son fotoğrafı göster"], lines: &["page \"Son Fotoğraf\""] },
-        Saying { said: &["Son aramaları aç", "Son aramaları göster", "Son aramalarımı göster", "Son aramalarıma bak", "Son arananları göster"], lines: &["page \"Son Aramalar\""] },
+        Saying { said: spoken(&["* aç", "*'i aç", "* göster", "*'i göster", "*'e git", "*'e gir", "*'e bak", "Ayarlarda * aç", "Ayarlardan * aç", "Ayarlar'da *'i aç", "Ayarlar'dan *'i aç", "Ayarlarda *'i göster"], &["open *", "show *", "show me *", "go to *", "open * in settings", "go to * in settings"]), lines: Lines::Same(&["page \"*1\""]) },
+        Saying { said: spoken(&["Yeni not aç", "Yeni bir not aç", "Yeni not oluştur"], &["new note", "open new note", "open a new note", "create new note", "create a new note"]), lines: Lines::Each(spoken(&["open \"Notlar\"", "tap \"Yeni not\"", "done \"Yeni not açık.\""], &["open \"Notes\"", "tap \"New Note\"", "done \"A new note is open.\""])) },
+        // "son", "my" and "recent" point at something, so a star does not stand for them
+        Saying { said: spoken(&[], &["open my card", "show my card"]), lines: Lines::Same(&["page \"My Card\""]) },
+        Saying { said: spoken(&[], &["open my rings", "show my rings"]), lines: Lines::Same(&["page \"My Rings\""]) },
+        Saying { said: spoken(&[], &["show my steps", "open my steps"]), lines: Lines::Same(&["page \"My Steps\""]) },
+        Saying { said: spoken(&[], &["show my screenshots", "open my screenshots"]), lines: Lines::Same(&["page \"My Screenshots\""]) },
+        Saying { said: spoken(&[], &["show my videos", "open my videos"]), lines: Lines::Same(&["page \"My Videos\""]) },
+        Saying { said: spoken(&[], &["show my subscriptions", "open my subscriptions"]), lines: Lines::Same(&["page \"My Subscriptions\""]) },
+        Saying { said: spoken(&["Son fotoğrafı aç", "Son fotoğrafı göster", "Son çektiğim fotoğrafı aç", "Son çektiğim fotoğrafı göster", "En son fotoğrafı göster"], &["open last photo", "show last photo", "open latest photo", "show latest photo", "open my last photo", "show my last photo", "open my latest photo", "show my latest photo", "show me my last photo", "show last photo I took"]), lines: Lines::Each(spoken(&["page \"Son Fotoğraf\""], &["page \"Last Photo\""])) },
+        Saying { said: spoken(&["Son aramaları aç", "Son aramaları göster", "Son aramalarımı göster", "Son aramalarıma bak", "Son arananları göster"], &["open recent calls", "show recent calls", "show my recent calls", "check my recent calls"]), lines: Lines::Each(spoken(&["page \"Son Aramalar\""], &["page \"Recent Calls\""])) },
         // who it was stands there, and somebody has to read it to him
-        Saying { said: &["Beni kim aradı", "Kim aradı", "Kim aramış", "Beni kim aramış", "Beni kimler aradı", "Kimler aradı", "Beni arayan kim", "En son kim aradı", "Beni en son kim aradı"], lines: &["page \"Son Aramalar\"", "look"] },
-        Saying { said: &["Kaç adım attım", "Bugün kaç adım attım", "Kaç adım atmışım", "Bugün kaç adım atmışım", "Bugün kaç adım yürüdüm", "Bugünkü adım sayım kaç", "Adım sayım kaç"], lines: &["page \"Adım Sayısı\"", "look"] },
-        Saying { said: &["Son silinen fotoğrafları aç", "Son silinen fotoğrafları göster"], lines: &["page \"Silinen Fotoğraflar\""] },
-        Saying { said: &["Pil sağlığım kaç", "Pil sağlığım ne kadar", "Pil sağlığım nasıl", "Pil sağlığım yüzde kaç", "Batarya sağlığım kaç", "Pilimin sağlığı kaç", "Pilimin sağlığı nasıl"], lines: &["page \"Pil Sağlığı\"", "answer value of \"Maksimum Kapasite\""] },
-        Saying { said: &["Pilim kaç kere şarj oldu", "Pilimin devir sayısı kaç", "Kaç şarj döngüm var"], lines: &["page \"Pil Sağlığı\"", "answer value of \"Devir Sayısı\""] },
+        Saying { said: spoken(&["Beni kim aradı", "Kim aradı", "Kim aramış", "Beni kim aramış", "Beni kimler aradı", "Kimler aradı", "Beni arayan kim", "En son kim aradı", "Beni en son kim aradı"], &["who called", "who called me", "who has called me", "who called me last"]), lines: Lines::Each(spoken(&["page \"Son Aramalar\"", "look"], &["page \"Recent Calls\"", "look"])) },
+        Saying { said: spoken(&["Kaç adım attım", "Bugün kaç adım attım", "Kaç adım atmışım", "Bugün kaç adım atmışım", "Bugün kaç adım yürüdüm", "Bugünkü adım sayım kaç", "Adım sayım kaç"], &["how many steps today", "how many steps have I taken", "how many steps have I taken today", "how many steps did I take today", "what's my step count"]), lines: Lines::Each(spoken(&["page \"Adım Sayısı\"", "look"], &["page \"Step Count\"", "look"])) },
+        Saying { said: spoken(&["Son silinen fotoğrafları aç", "Son silinen fotoğrafları göster"], &["open recently deleted photos", "show recently deleted photos"]), lines: Lines::Each(spoken(&["page \"Silinen Fotoğraflar\""], &["page \"Recently Deleted\""])) },
+        Saying { said: spoken(&["Pil sağlığım kaç", "Pil sağlığım ne kadar", "Pil sağlığım nasıl", "Pil sağlığım yüzde kaç", "Batarya sağlığım kaç", "Pilimin sağlığı kaç", "Pilimin sağlığı nasıl"], &["what's my battery health", "what is my battery health", "how is my battery health", "how healthy is my battery"]), lines: Lines::Each(spoken(&["page \"Pil Sağlığı\"", "answer value of \"Maksimum Kapasite\""], &["page \"Battery Health\"", "answer value of \"Maximum Capacity\""])) },
+        Saying { said: spoken(&["Pilim kaç kere şarj oldu", "Pilimin devir sayısı kaç", "Kaç şarj döngüm var"], &["how many charge cycles does my battery have", "how many times has my battery been charged", "what's my battery cycle count"]), lines: Lines::Each(spoken(&["page \"Pil Sağlığı\"", "answer value of \"Devir Sayısı\""], &["page \"Battery Health\"", "answer value of \"Cycle Count\""])) },
     ],
-    fillers: &["fotograflardaki", "fotograflarda", "fitnesstaki", "telefonun", "telefonumun", "telefondaki", "telefonda", "telefonumda", "iphone un"],
+    fillers: spoken(&["fotograflardaki", "fotograflarda", "fitnesstaki", "telefonun", "telefonumun", "telefondaki", "telefonda", "telefonumda", "iphone un"], &["the"]),
 };
 
 /// Say that a page is meant and nothing about which one, as `endings::words` writes them.
@@ -102,7 +108,12 @@ pub(super) fn parts(name: &str) -> (Vec<String>, bool) {
 /// Sağlığı". What is his he may call so: "pil sağlığım".
 pub(super) fn is_meant(name: &str, said: &str) -> bool {
     let ((name, needs_word), (said, has_word)) = (parts(name), parts(said));
-    (has_word || !needs_word) && endings::is_form_of(&said, &name, false)
+    // only Turkish hangs something on a name
+    let is_it = match Language::now() {
+        Language::Turkish => endings::is_form_of(&said, &name, false),
+        Language::English => said == name,
+    };
+    (has_word || !needs_word) && is_it
 }
 
 /// The page that is called so, and the app it belongs to.

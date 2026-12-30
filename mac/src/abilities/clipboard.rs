@@ -1,6 +1,6 @@
 //! Texts for the owner to paste.
 
-use super::{Ability, Deed, tell};
+use super::{Ability, Deed, spoken, tell};
 use crate::core::action::last_quoted;
 use crate::core::command::Command;
 use crate::language::both;
@@ -10,7 +10,7 @@ pub const COPY: Ability = Ability {
     manual: &[("copy \"text\"", "put a text on the clipboard for the owner")],
     read,
     sayings: &[],
-    fillers: &[],
+    fillers: spoken(&[], &[]),
 };
 
 fn read(rest: &str) -> Option<Deed> {

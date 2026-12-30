@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use super::{Ability, Deed, Saying, Trouble, Work};
+use super::{Ability, Deed, Lines, Saying, Trouble, Work, spoken};
 use crate::ax::{self, Act, AxError, ObjectRef};
 use crate::core::action::all_quoted;
 use crate::core::catalog::{App, Catalog};
@@ -19,11 +19,14 @@ pub const CLOSE: Ability = Ability {
     manual: &[("close \"App\" \"App\"", "close apps; also: close all, or close all but \"App\"")],
     read: |rest| Which::read(rest).map(|which| Deed { doing: which.doing(), work: Work::Close(which), done: String::new(), risk: None }),
     sayings: &[
-        Saying { said: &["Uygulamaları kapat", "Uygulamalarımı kapat", "Uygulamaların hepsini kapat", "Uygulamaların tümünü kapat", "Uygulamaları temizle", "Her şeyi kapat"], lines: &["close all"] },
-        Saying { said: &["*'den başka uygulamaları kapat", "* dışındaki uygulamaları kapat", "* hariç uygulamaları kapat"], lines: &["close all but \"*1\""] },
-        Saying { said: &["* uygulamasını kapat", "*'i kapat"], lines: &["close \"*1\""] },
+        Saying { said: spoken(&["Uygulamaları kapat", "Uygulamalarımı kapat", "Uygulamaların hepsini kapat", "Uygulamaların tümünü kapat", "Uygulamaları temizle", "Her şeyi kapat"], &["close apps", "close everything", "quit apps", "quit everything", "close apps on phone", "close apps on iphone", "close down apps"]), lines: Lines::Same(&["close all"]) },
+        Saying { said: spoken(&["*'den başka uygulamaları kapat", "* dışındaki uygulamaları kapat", "* hariç uygulamaları kapat"], &["close apps except *", "close everything except *", "close apps but *", "close everything but *", "close apps except for *", "close everything except for *", "close apps other than *", "close everything other than *"]), lines: Lines::Same(&["close all but \"*1\""]) },
+        Saying { said: spoken(&["* uygulamasını kapat", "*'i kapat"], &["close *", "close * app", "quit *", "quit * app"]), lines: Lines::Same(&["close \"*1\""]) },
     ],
-    fillers: &["tum", "butun", "acik", "olan", "kalan", "arka", "planda", "plandaki", "arkaplandaki", "arkaplanda", "calisan", "telefondaki", "telefonumdaki", "telefonda", "telefonumda", "su", "an", "anda"],
+    fillers: spoken(
+        &["tum", "butun", "acik", "olan", "kalan", "arka", "planda", "plandaki", "arkaplandaki", "arkaplanda", "calisan", "telefondaki", "telefonumdaki", "telefonda", "telefonumda", "su", "an", "anda"],
+        &["the", "my", "all", "of", "open", "running", "background", "in", "currently"],
+    ),
 };
 
 pub const UNINSTALL: Ability = Ability {
@@ -33,8 +36,8 @@ pub const UNINSTALL: Ability = Ability {
         [name] => Some(Deed { work: Work::Uninstall(name.clone()), doing: say!("{name} kaldırılıyor", "Removing {name}"), done: say!("{name} telefondan kaldırıldı.", "{name} is gone from the phone."), risk: Some((Risk::Delete, say!("{name} uygulamasını ve verilerini kaldır", "Remove {name} and its data"))) }),
         _ => None,
     },
-    sayings: &[Saying { said: &["* uygulamasını sil", "* uygulamasını kaldır", "* uygulamasını telefondan sil", "* uygulamasını telefondan kaldır"], lines: &["uninstall \"*1\""] }],
-    fillers: &[],
+    sayings: &[Saying { said: spoken(&["* uygulamasını sil", "* uygulamasını kaldır", "* uygulamasını telefondan sil", "* uygulamasını telefondan kaldır"], &["uninstall *", "uninstall * app", "delete * app", "remove * app", "delete * app from phone", "remove * app from phone"]), lines: Lines::Same(&["uninstall \"*1\""]) }],
+    fillers: spoken(&[], &["the", "my"]),
 };
 
 /// Which apps are to be closed, by their names.

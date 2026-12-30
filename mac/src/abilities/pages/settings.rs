@@ -7,7 +7,7 @@ pub const SETTINGS: App = App {
     bundle_id: "com.apple.Preferences",
     pages: &[
         page(&["Telefon ayarları", "Telefonun ayarları", "Telefonumun ayarları", "iPhone ayarları"], &["iPhone settings", "Phone settings"], "prefs:root=ROOT"),
-        page(&["Wi-Fi", "Wifi", "Kablosuz Ağ"], &["Wi-Fi"], "prefs:root=WIFI"),
+        page(&["Wi-Fi", "Wifi", "Kablosuz Ağ"], &["Wi-Fi", "Wifi"], "prefs:root=WIFI"),
         page(&["Bluetooth"], &["Bluetooth"], "prefs:root=Bluetooth"),
         page(&["Hücresel Veri", "Hücresel", "Mobil Veri", "Mobil Veri Kullanımı"], &["Cellular", "Cellular Data", "Mobile Data", "Mobile Service"], "prefs:root=MOBILE_DATA_SETTINGS_ID"),
         page(&["Kişisel Erişim Noktası", "Hotspot", "İnternet Paylaşımı"], &["Personal Hotspot", "Hotspot"], "prefs:root=INTERNET_TETHERING"),

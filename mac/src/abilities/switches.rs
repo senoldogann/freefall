@@ -6,7 +6,7 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use super::pages::{PAGE, is_meant, parts};
-use super::{Ability, Deed, Saying, Trouble, Work};
+use super::{Ability, Deed, Lines, Saying, Trouble, Work, spoken};
 use crate::ax::{self, Act, AxError};
 use crate::core::action::all_quoted;
 use crate::core::catalog::Catalog;
@@ -35,14 +35,16 @@ pub const SWITCH: Ability = Ability {
         Some(Deed { doing, done, risk: risk.map(|risk| (risk, order)), work: Work::Switch(name, is_on) })
     },
     sayings: &[
-        Saying { said: &["* aç", "*'i aç", "* etkinleştir", "*'i etkinleştir", "*'i çalıştır", "*'e geç", "*'e al", "Telefonu *'e al"], lines: &["switch \"*1\" on"] },
-        Saying { said: &["* kapat", "*'i kapat", "* devre dışı bırak", "*'i devre dışı bırak", "*'i etkisizleştir", "*'den çık", "Telefonu *'den çıkar"], lines: &["switch \"*1\" off"] },
-        Saying { said: &["Feneri yak", "El fenerini yak", "Fener yak"], lines: &["switch \"El Feneri\" on"] },
-        Saying { said: &["Feneri söndür", "El fenerini söndür"], lines: &["switch \"El Feneri\" off"] },
-        Saying { said: &["Ekranı döndürmeyi kilitle", "Ekranın dönmesini kapat", "Ekran dönmesin"], lines: &["switch \"Yönü Kilitle\" on"] },
-        Saying { said: &["Ekranın dönmesini aç", "Ekran dönsün"], lines: &["switch \"Yönü Kilitle\" off"] },
-        Saying { said: &["Telefonu sessize al", "Sessize al"], lines: &["switch \"Sessiz Mod\" on"] },
-        Saying { said: &["Telefonu sessizden çıkar", "Sessizden çıkar", "Sessizden çık"], lines: &["switch \"Sessiz Mod\" off"] },
+        Saying { said: spoken(&["* aç", "*'i aç", "* etkinleştir", "*'i etkinleştir", "*'i çalıştır", "*'e geç", "*'e al", "Telefonu *'e al"], &["turn on *", "turn on my *", "turn * on", "switch on *", "switch * on", "enable *", "* on"]), lines: Lines::Same(&["switch \"*1\" on"]) },
+        Saying { said: spoken(&[], &["turn on always on display", "turn always on display on", "enable always on display"]), lines: Lines::Same(&["switch \"Always On Display\" on"]) },
+        Saying { said: spoken(&["* kapat", "*'i kapat", "* devre dışı bırak", "*'i devre dışı bırak", "*'i etkisizleştir", "*'den çık", "Telefonu *'den çıkar"], &["turn off *", "turn off my *", "turn * off", "switch off *", "switch * off", "disable *", "* off"]), lines: Lines::Same(&["switch \"*1\" off"]) },
+        Saying { said: spoken(&[], &["turn off always on display", "turn always on display off", "disable always on display"]), lines: Lines::Same(&["switch \"Always On Display\" off"]) },
+        Saying { said: spoken(&["Feneri yak", "El fenerini yak", "Fener yak"], &[]), lines: Lines::Each(spoken(&["switch \"El Feneri\" on"], &["switch \"Flashlight\" on"])) },
+        Saying { said: spoken(&["Feneri söndür", "El fenerini söndür"], &[]), lines: Lines::Each(spoken(&["switch \"El Feneri\" off"], &["switch \"Flashlight\" off"])) },
+        Saying { said: spoken(&["Ekranı döndürmeyi kilitle", "Ekranın dönmesini kapat", "Ekran dönmesin"], &["lock rotation", "lock screen rotation"]), lines: Lines::Each(spoken(&["switch \"Yönü Kilitle\" on"], &["switch \"Lock Rotation\" on"])) },
+        Saying { said: spoken(&["Ekranın dönmesini aç", "Ekran dönsün"], &["unlock rotation", "unlock screen rotation"]), lines: Lines::Each(spoken(&["switch \"Yönü Kilitle\" off"], &["switch \"Lock Rotation\" off"])) },
+        Saying { said: spoken(&["Telefonu sessize al", "Sessize al"], &["silence phone", "silence my phone", "put phone on silent", "put my phone on silent", "set phone to silent", "set my phone to silent"]), lines: Lines::Each(spoken(&["switch \"Sessiz Mod\" on"], &["switch \"Silent Mode\" on"])) },
+        Saying { said: spoken(&["Telefonu sessizden çıkar", "Sessizden çıkar", "Sessizden çık"], &["take phone off silent", "take my phone off silent"]), lines: Lines::Each(spoken(&["switch \"Sessiz Mod\" off"], &["switch \"Silent Mode\" off"])) },
     ],
     fillers: PAGE.fillers,
 };
@@ -60,8 +62,8 @@ pub const NOTIFICATIONS: Ability = Ability {
         Some(Deed { doing, done, risk: Some((Risk::Setting, order)), work: Work::Notifications(app, is_on) })
     },
     sayings: &[
-        Saying { said: &["* bildirimlerini kapat", "*'in bildirimlerini kapat", "*'den gelen bildirimleri kapat", "* uygulamasının bildirimlerini kapat"], lines: &["notifications \"*1\" off"] },
-        Saying { said: &["* bildirimlerini aç", "*'in bildirimlerini aç", "* uygulamasının bildirimlerini aç"], lines: &["notifications \"*1\" on"] },
+        Saying { said: spoken(&["* bildirimlerini kapat", "*'in bildirimlerini kapat", "*'den gelen bildirimleri kapat", "* uygulamasının bildirimlerini kapat"], &["turn off notifications from *", "turn off notifications for *", "turn off * notifications", "turn * notifications off", "disable notifications from *", "disable notifications for *", "disable * notifications", "stop notifications from *", "stop getting notifications from *", "stop * notifications", "mute notifications from *", "mute notifications for *", "mute * notifications", "block notifications from *"]), lines: Lines::Same(&["notifications \"*1\" off"]) },
+        Saying { said: spoken(&["* bildirimlerini aç", "*'in bildirimlerini aç", "* uygulamasının bildirimlerini aç"], &["turn on notifications from *", "turn on notifications for *", "turn on * notifications", "turn * notifications on", "enable notifications from *", "enable notifications for *", "enable * notifications", "allow notifications from *", "allow * notifications"]), lines: Lines::Same(&["notifications \"*1\" on"]) },
     ],
     fillers: PAGE.fillers,
 };
@@ -101,7 +103,7 @@ const fn control(turkish: &'static [&'static str], english: &'static [&'static s
 
 /// Where the links and names come from is written on the pages of the settings.
 const SWITCHES: &[Switch] = &[
-    Switch { cuts: Some(false), ..switch_at(&["Wi-Fi", "Wifi", "Kablosuz Ağ"], &["Wi-Fi"], both("Wi-Fi", "Wi-Fi"), "prefs:root=WIFI") },
+    Switch { cuts: Some(false), ..switch_at(&["Wi-Fi", "Wifi", "Kablosuz Ağ"], &["Wi-Fi", "Wifi"], both("Wi-Fi", "Wi-Fi"), "prefs:root=WIFI") },
     switch_at(&["Bluetooth"], &["Bluetooth"], both("Bluetooth", "Bluetooth"), "prefs:root=Bluetooth"),
     Switch { cuts: Some(true), ..switch_at(&["Uçak Modu"], &["Airplane Mode"], both("Uçak Modu", "Airplane Mode"), "prefs:root=ROOT#AIRPLANE_MODE") },
     Switch { cuts: Some(false), ..switch_at(&["Hücresel Veri", "Mobil Veri", "Mobil İnternet"], &["Cellular Data", "Mobile Data"], both("Hücresel Veri", "Cellular Data"), "prefs:root=MOBILE_DATA_SETTINGS_ID") },

@@ -57,10 +57,6 @@ impl Service {
         if self.keeper.command(words, now().date()).is_some() {
             return Some(Known { from: From::Memory, pattern: None, lines: Vec::new() });
         }
-        // the rest goes by Turkish endings, so in English every other request is thought about (`here::known_with`)
-        if Language::now() == Language::English {
-            return None;
-        }
         let names = self.keeper.names(now().date());
         // no way that was learned is faster than what the phone does at once
         if let Some(lines) = abilities::known(words, &names, catalog) {
