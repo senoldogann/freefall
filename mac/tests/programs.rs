@@ -302,7 +302,8 @@ impl std::io::Write for Log {
 async fn its_words_are_in_no_log_and_on_no_disk() {
     let log = Log::default();
     let writer = log.clone();
-    let subscriber = tracing_subscriber::fmt().with_max_level(tracing::Level::TRACE).with_writer(move || writer.clone()).finish();
+    // without the time, which now and then has a 500 in it, too
+    let subscriber = tracing_subscriber::fmt().without_time().with_max_level(tracing::Level::TRACE).with_writer(move || writer.clone()).finish();
     // for the whole process: what the other tests log beside this has to keep to the rule as well
     tracing::subscriber::set_global_default(subscriber).expect("nobody else sets one");
     let visit = visit(&World::new(), SEND_500, &mut sends(), Owner::Agrees).await;

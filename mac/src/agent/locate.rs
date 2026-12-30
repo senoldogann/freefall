@@ -181,6 +181,14 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
     }
 
+    /// Nobody writes into a heading. The field it stands over is called the same, and may begin below the edge of the screen.
+    pub(super) async fn field_under(&mut self, item: Item) -> Result<Item, Stop> {
+        if !item.role.is_passive() || !self.scroll(Direction::Down, false).await? {
+            return Ok(item);
+        }
+        Ok(self.now.items.iter().find(|field| field.role.takes_text() && screen::is_named(field, &item.label)).cloned().unwrap_or(item))
+    }
+
     /// Looks for a name on the screen until the page has held still for `hold`.
     async fn appears(&mut self, name: &str, hold: Duration) -> Result<Option<Item>, Stop> {
         let start = Instant::now();
