@@ -24,7 +24,12 @@
 > *“Check my talk note. I'm walking there from Taksim and want to be ten minutes early. Remind me when to leave and what to bring.”*
 
 It opens the note and finds the time, the place and the cable. It asks Maps how long the walk takes, counts back, and writes the
-reminder. Twenty-nine seconds, and nobody touched the phone.
+reminder. Nineteen seconds later it says:
+
+> *“Your talk is at 14:00 at Galata Tower, north door, a 24-minute walk from Taksim. You'll be reminded on Thursday, December 31 at 13:26
+> to leave and bring the HDMI cable.”*
+
+Nobody touched the phone.
 
 <p align="center">
   <img src="docs/pictures/screens.webp" width="100%" alt="Four screens of Freefall: it listens; it works through the seven steps of a longer request; it asks “Should I send it?” before a message; it lists the day with its appointments.">
