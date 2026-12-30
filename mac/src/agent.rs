@@ -906,11 +906,15 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             }
             Action::Schedule { when, task } => {
                 self.may_change()?;
-                let Some(when) = schedule::parse(&when) else { return refuse("write the time like \"2026-12-25 08:00\" or \"daily 08:00\"") };
-                if when.next(now()).is_none() {
+                let Some(when) = schedule::parse(&when) else { return refuse("write the time like \"2026-12-25 08:00\" or \"daily 08:00\", or the place like \"arrive home\"") };
+                let watch = when.watch();
+                if watch.is_none() && when.next(now()).is_none() {
                     return refuse(format!("that time is over, it is {} now", now().strftime("%Y-%m-%d %H:%M")));
                 }
                 self.ask_consent(Risk::Plan, 0, &format!("{}: {task}", when.describe()), None).await?;
+                if let Some(watch) = watch {
+                    self.watch(watch.place).await?;
+                }
                 self.task.plans.add(when, &task, self.task.words, now())?;
                 self.task.book.settle(State::Pressed)?;
             }

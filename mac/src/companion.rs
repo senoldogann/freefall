@@ -29,6 +29,7 @@ use crate::core::job;
 use crate::core::narrate::Doing;
 use crate::core::order::{Order, Receipt};
 use crate::core::page::{Correction, Forgotten, Page};
+use crate::core::schedule::{Edge, Watch};
 use crate::core::settings::Settings;
 use crate::phone::Phone;
 use crate::secure_records::{Channel, Records, Side};
@@ -116,6 +117,8 @@ pub enum FromApp {
     Stop { id: String },
     /// Forgets a plan.
     Unplan { id: u32 },
+    /// The owner has arrived at a place for which something is planned, or left it, `ago` seconds before this was sent. Said again on every new line for a while.
+    Reached { place: String, edge: Edge, ago: u32 },
     /// The owner forgets, changes or locks something on the page "Hafıza".
     Memory { correction: Correction },
     /// The owner gives a key, examines a model or lets somebody else think on the page "Beyin".
@@ -218,6 +221,9 @@ pub struct PlanLine {
     pub id: u32,
     pub when: String,
     pub task: String,
+    /// Only of a plan of a place. An app from before passes over it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub watch: Option<Watch>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

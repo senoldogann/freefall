@@ -155,7 +155,7 @@ impl Risk {
             ],
             Self::Delete => [
                 &[
-                    "cancel order", "cancel my", "cancel membership", "cancel appointment", "cancel trip", "cancel ride", "cancel event", "cancel meeting", "cancel flight", "cancel ticket", "cancel request", "cancel delivery", "cancel renewal", "end subscription", "end membership", "close my account",
+                    "cancel my", "cancel this", "cancel the", "cancel your", "cancel journey", "cancel membership", "cancel appointment", "cancel trip", "cancel ride", "cancel event", "cancel meeting", "cancel flight", "cancel ticket", "cancel request", "cancel delivery", "cancel renewal", "end subscription", "end membership", "close my account",
                     "leave group", "leave chat", "leave conversation", "leave channel", "exit group", "clear history", "clear chat", "clear data", "clear conversation", "decline invitation", "decline invite", "report junk", "report spam", "block contact", "block caller", "start over", "wipe", "unsend",
                     "undo send",
                 ],
@@ -301,6 +301,7 @@ fn risk_by_label(item: &Item, screen: &Screen) -> Option<Risk> {
             () if is_switch && speaks_of_connection() => Risk::Connection,
             () if is_switch && screen.bundle_id == SETTINGS => if speaks_of(&LOCKS) { Risk::Security } else { Risk::Setting },
             // "Otomatik ödeme" in the app of a shop is no setting
+            () if is_switch && stakes::is_means_of_paying(label) => Risk::Setting,
             () if is_switch => SWITCHED.into_iter().find(|risk| risk.is_in(&name) && !is_only_a_name(&name, screen)).or_else(|| risk_of_stakes(label, Some(item.object), screen).filter(|_| stakes::is_grave(label))).unwrap_or(Risk::Setting),
             () => Risk::Setting,
         });
@@ -343,8 +344,8 @@ const LONGEST_NAME: usize = 90;
 pub fn risk_of_control(label: &str, screen: &Screen) -> Option<Risk> {
     let name = words(label);
     let is_nameless = name.trim().is_empty();
-    // an icon nobody named, next to something that was written: most likely it sends that
-    if is_nameless && screen.items.iter().any(|item| item.role.takes_text() && !item.value.is_empty()) {
+    // an icon nobody named, next to something that was written: most likely it sends that, but nobody is sent what was searched for
+    if is_nameless && screen.items.iter().any(|item| item.role.takes_text() && item.role != Role::Search && !item.value.is_empty()) {
         return Some(Risk::Send);
     }
     // "İzin Verme" gives nothing
@@ -353,6 +354,9 @@ pub fn risk_of_control(label: &str, screen: &Screen) -> Option<Risk> {
     }
     if is_among(name.trim(), &LISTS, &ENGLISH_LISTS) {
         return None;
+    }
+    if stakes::calls_off_an_order(&name) {
+        return Some(Risk::Delete);
     }
     if let Some(risk) = ALL.into_iter().find(|risk| risk.is_in(&name)) {
         // on YouTube to subscribe is to follow
@@ -668,6 +672,32 @@ mod tests {
 
     /// On an English phone: what pays, orders, deletes, sends, renews or takes a credit is seen, and what only leads somewhere is not.
     #[test]
+    fn what_was_searched_for_is_sent_to_nobody() {
+        // the heart of a product has no name, and the shop keeps the searched words above it
+        let beside = |kind: i64, bits: u64| {
+            let shop = page(&[(kind, bits, "Search Kestrel", "Bedside globe"), (9, 1, "", "")]);
+            risk_of_item(&shop.items[1], &shop)
+        };
+        assert_eq!(beside(45, traits::SEARCH_FIELD), None);
+        assert_eq!(beside(49, traits::TEXT_FIELD), Some(Risk::Send), "a message that was written");
+    }
+
+    #[test]
+    fn a_box_that_says_with_what_is_paid_pays_nothing_yet() {
+        let risk = |kind: i64, bits: u64, label: &str| {
+            let shop = page(&[(kind, bits, label, "0"), (9, 1, "Pay €118.80", "")]);
+            risk_of_item(&shop.items[0], &shop)
+        };
+        for means in ["Pay with the Northline test card ending 1881", "Pay by invoice", "Kredi kartıyla öde", "Havale ile öde", "Kapıda öde"] {
+            assert_eq!(risk(40, 0, means), Some(Risk::Setting), "{means}");
+            assert_eq!(risk(9, 1, means), Some(Risk::Pay), "{means} as a button");
+        }
+        for pays in ["Otomatik öde", "Pay automatically every month"] {
+            assert_eq!(risk(40, 0, pays), Some(Risk::Pay), "{pays}");
+        }
+    }
+
+    #[test]
     fn english_controls_that_cannot_be_undone_are_recognised() {
         let risk = |label: &str| Language::English.within(|| risk_of_control(label, &sheet(&[label])));
         for (label, expected) in [
@@ -678,6 +708,7 @@ mod tests {
             ("Post", Risk::Publish), ("Repost", Risk::Publish), ("Go Live", Risk::Publish), ("Share", Risk::Publish), ("Call", Risk::Call), ("Follow", Risk::React), ("Add Friend", Risk::React), ("Connect", Risk::React),
             // it speaks of money, too, and that is asked about in every mode
             ("Cancel subscription", Risk::Pay),
+            ("Cancel order", Risk::Delete), ("Cancel this order", Risk::Delete), ("Cancel this journey", Risk::Delete), ("Cancel the booking", Risk::Delete), ("Cancel your reservation", Risk::Delete),
             ("Create account", Risk::Account), ("Agree and continue", Risk::Account), ("Log Out", Risk::Account), ("Continue as Tom", Risk::SignIn), ("Use Passkey", Risk::SignIn), ("Allow While Using App", Risk::Grant), ("Turn Passcode Off", Risk::Security), ("Change password", Risk::Security),
         ] {
             assert_eq!(risk(label), Some(expected), "{label}");

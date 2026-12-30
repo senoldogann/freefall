@@ -9,6 +9,7 @@ use tracing::warn;
 
 use crate::brain::BrainError;
 use crate::core::guard::{self, Mode, Risk, Rule};
+use crate::core::stakes;
 use crate::core::words::fold;
 pub use crate::core::inquiry::Inquiry;
 use crate::language::{Both, both};
@@ -109,8 +110,15 @@ pub const TO_SOMEBODY: [Both; 2] = [SEND, CALL];
 const SEND: Both = both("Gönder", "Send");
 const CALL: Both = both("Ara", "Call");
 
+/// "Aboneliği iptal et" is neither paying nor deleting for whoever reads the card, whatever it counts as here.
+fn only_calls_off(control: &str) -> bool {
+    let name = fold(control);
+    (name.contains(" iptal et ") || name.starts_with(" cancel ") && name != " cancel ") && !stakes::pays(control)
+}
+
 pub fn for_owner(question: &Question) -> Inquiry {
     let (what, yes) = match question.risk {
+        Risk::Pay | Risk::Delete if only_calls_off(question.control) => (both("İptal edeyim mi?", "Should I call it off?"), both("İptal et", "Call it off")),
         Risk::Pay => (both("Ödeme yapayım mı?", "Should I pay?"), both("Öde", "Pay")),
         Risk::Send => (both("Göndereyim mi?", "Should I send it?"), SEND),
         Risk::Delete => (both("Sileyim mi?", "Should I delete it?"), both("Sil", "Delete")),
@@ -342,6 +350,20 @@ mod tests {
         let is_to_somebody = |risk: Risk| TO_SOMEBODY.iter().any(|yes| yes.now() == for_owner(&Question { risk, ..question.clone() }).yes);
         let is_right = || is_to_somebody(Risk::Send) && is_to_somebody(Risk::Call) && !is_to_somebody(Risk::Pay) && !is_to_somebody(Risk::Publish);
         assert!(is_right() && Language::English.within(is_right));
+    }
+
+    #[test]
+    fn calling_something_off_is_not_called_paying_or_deleting() {
+        let question = Question { risk: Risk::Delete, times: 0, owner: "sample", people: &[], part: "", app: "Safari", page: "Sample", control: "", written: &[], trail: &[], page_says: None, is_his: false };
+        let card = |language: Language, risk: Risk, control: &str| {
+            let card = language.within(|| for_owner(&Question { risk, control, ..question.clone() }));
+            (card.question, card.yes)
+        };
+        let is_called_off = ("İptal edeyim mi?".to_owned(), "İptal et".to_owned());
+        assert_eq!([card(Language::Turkish, Risk::Delete, "Siparişi iptal et"), card(Language::Turkish, Risk::Pay, "Aboneliği iptal et")], [is_called_off.clone(), is_called_off]);
+        assert_eq!(card(Language::English, Risk::Delete, "Cancel this order"), ("Should I call it off?".into(), "Call it off".into()));
+        assert_eq!(card(Language::Turkish, Risk::Delete, "Notu sil").0, "Sileyim mi?");
+        assert_eq!(card(Language::English, Risk::Pay, "Pay €27.00").0, "Should I pay?");
     }
 
     #[test]

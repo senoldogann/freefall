@@ -68,6 +68,7 @@ pub fn narrate(action: &Action, seen: &Screen) -> String {
         Action::Order(name, _) => match name.as_str() {
             "alarm" => say!("Alarm kuruluyor", "Setting the alarm"),
             "timer" => say!("Sayaç başlatılıyor", "Starting the timer"),
+            "here" => say!("Yer kaydediliyor", "Saving the place"),
             "remind" => say!("Listene ekleniyor", "Adding to your list"),
             "event" => say!("Takvime ekleniyor", "Adding to your calendar"),
             "agenda" => say!("Takvime bakılıyor", "Checking your calendar"),

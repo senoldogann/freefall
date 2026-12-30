@@ -29,13 +29,17 @@ public enum Order: Equatable, Sendable {
     case copy(String)
     /// Whom the owner means by this name, as his contacts write it.
     case person(String)
+    /// Where he stands now is this place of his.
+    case here(String)
+    /// A plan of this place is about to be made, and the phone is to watch it.
+    case watch(String)
     case undo
 
     /// Whether nothing is different afterwards. Only that the phone does for words that may have been said to somebody else.
     public var changesNothing: Bool {
         switch self {
         case .agenda, .weather, .near, .fact, .answer, .exchange, .chance, .alarms, .person: true
-        case .alarm, .timer, .reminder, .event, .loudness, .silence, .visit, .copy, .undo: false
+        case .alarm, .timer, .reminder, .event, .loudness, .silence, .visit, .copy, .here, .watch, .undo: false
         }
     }
 
@@ -43,7 +47,7 @@ public enum Order: Equatable, Sendable {
     public var isHarmless: Bool {
         switch self {
         case .alarm, .timer, .reminder, .event, .weather, .fact, .answer, .exchange, .chance, .loudness: true
-        case .near, .agenda, .alarms, .silence, .visit, .copy, .person, .undo: false
+        case .near, .agenda, .alarms, .silence, .visit, .copy, .person, .here, .watch, .undo: false
         }
     }
 }

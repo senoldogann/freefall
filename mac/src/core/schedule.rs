@@ -1,4 +1,4 @@
-//! Work for later: "her sabah 8'de hava durumunu söyle".
+//! Work for later: "her sabah 8'de hava durumunu söyle", "eve varınca kediyi hatırlat".
 
 use jiff::civil::{DateTime, Time, Weekday};
 use jiff::{Span, ToSpan};
@@ -17,6 +17,9 @@ pub struct Plan {
     pub words: String,
     /// When it was planned or last begun, whichever is later. It never comes due twice for the same time.
     pub since: DateTime,
+    /// When the owner last arrived or left, for a plan of a place. Only the app on his phone knows that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reached: Option<DateTime>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -25,6 +28,42 @@ pub enum When {
     Once { at: DateTime },
     /// On these days of the week, 1 is Monday.
     Weekly { days: Vec<i8>, at: Time },
+    /// When he arrives at a place or leaves it. Where that is only his phone knows; here it is a name such as "home".
+    Place { place: String, edge: Edge, is_every: bool },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Edge {
+    Arrive,
+    Leave,
+}
+
+impl Edge {
+    fn word(self) -> &'static str {
+        match self {
+            Self::Arrive => "arrive",
+            Self::Leave => "leave",
+        }
+    }
+}
+
+/// What the app on the phone has to watch for a plan of a place.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Watch {
+    pub place: String,
+    pub edge: Edge,
+}
+
+/// A name is a few words and no sentence.
+const LONGEST_PLACE: usize = 30;
+
+fn place(text: &str) -> Option<When> {
+    let (is_every, text) = text.strip_prefix("every ").map_or((false, text), |rest| (true, rest));
+    let (word, place) = text.split_once(' ')?;
+    let edge = [Edge::Arrive, Edge::Leave].into_iter().find(|edge| edge.word() == word)?;
+    let place = place.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!place.is_empty() && place.chars().count() <= LONGEST_PLACE).then_some(When::Place { place, edge, is_every })
 }
 
 const DAYS: [(&str, Weekday); 7] = [
@@ -37,9 +76,12 @@ const DAYS: [(&str, Weekday); 7] = [
     ("sun", Weekday::Sunday),
 ];
 
-/// Reads "2026-12-25 08:00", "daily 08:00", "weekdays 08:00", "weekends 10:00" or "mon wed fri 18:30".
+/// Reads "2026-12-25 08:00", "daily 08:00", "weekdays 08:00", "weekends 10:00", "mon wed fri 18:30", "arrive home" or "every leave work".
 pub fn parse(text: &str) -> Option<When> {
     let text = text.trim().to_lowercase();
+    if let Some(when) = place(&text) {
+        return Some(when);
+    }
     let (day, time) = text.rsplit_once(' ')?;
     let at: Time = time.parse().ok()?;
     if let Ok(date) = day.trim().parse::<jiff::civil::Date>() {
@@ -58,7 +100,14 @@ pub fn parse(text: &str) -> Option<When> {
 }
 
 impl When {
-    /// The next time after `moment`, if there is one.
+    pub fn watch(&self) -> Option<Watch> {
+        match self {
+            Self::Place { place, edge, .. } => Some(Watch { place: place.clone(), edge: *edge }),
+            _ => None,
+        }
+    }
+
+    /// The next time after `moment`, if the clock alone can tell.
     pub fn next(&self, moment: DateTime) -> Option<DateTime> {
         match self {
             Self::Once { at } => (*at > moment).then_some(*at),
@@ -67,6 +116,7 @@ impl When {
                 .filter(|date| days.contains(&date.weekday().to_monday_one_offset()))
                 .map(|date| date.to_datetime(*at))
                 .find(|time| *time > moment),
+            Self::Place { .. } => None,
         }
     }
 
@@ -84,6 +134,25 @@ impl When {
                 };
                 format!("{days} {}", at.strftime("%H:%M"))
             }
+            Self::Place { place, edge, is_every } => format!("{}{} {place}", if *is_every { "every " } else { "" }, edge.word()),
+        }
+    }
+}
+
+impl Plan {
+    /// The next time after `moment` at which it comes due. A plan of a place does when he has arrived or left, and only the once.
+    fn next(&self, moment: DateTime) -> Option<DateTime> {
+        match self.when {
+            When::Place { .. } => self.reached.filter(|reached| *reached > moment),
+            _ => self.when.next(moment),
+        }
+    }
+
+    /// Whether it stays once it has begun.
+    fn goes_on(&self, now: DateTime) -> bool {
+        match self.when {
+            When::Place { is_every, .. } => is_every,
+            _ => self.when.next(now).is_some(),
         }
     }
 }
@@ -112,6 +181,32 @@ pub fn for_owner(when: &When) -> String {
             };
             format!("{days} {}", at.strftime("%H:%M"))
         }
+        When::Place { place, edge, is_every } => at_place(place, *edge, *is_every),
+    }
+}
+
+/// "Eve varınca", "Every time you leave work".
+fn at_place(place: &str, edge: Edge, is_every: bool) -> String {
+    let turkish = match (place, edge) {
+        ("home", Edge::Arrive) => "Eve".to_owned(),
+        ("home", Edge::Leave) => "Evden".to_owned(),
+        ("work", Edge::Arrive) => "İşe".to_owned(),
+        ("work", Edge::Leave) => "İşten".to_owned(),
+        _ => format!("{place}:"),
+    };
+    let (once, every) = match edge {
+        Edge::Arrive => ("varınca", "her varışta"),
+        Edge::Leave => ("çıkınca", "her çıkışta"),
+    };
+    let english = match (place, edge) {
+        ("home", Edge::Arrive) => "you get home".to_owned(),
+        (_, Edge::Arrive) => format!("you get to {place}"),
+        (_, Edge::Leave) => format!("you leave {place}"),
+    };
+    if is_every {
+        say!("{turkish} {every}", "Every time {english}")
+    } else {
+        say!("{turkish} {once}", "When {english}")
     }
 }
 
@@ -120,7 +215,7 @@ const LATEST: i64 = 30;
 
 /// For when this plan is due, if it was not begun yet and is not too late.
 pub fn due_since(plan: &Plan, now: DateTime) -> Option<DateTime> {
-    plan.when.next(plan.since.max(now.saturating_sub(LATEST.minutes()))).filter(|time| *time <= now)
+    plan.next(plan.since.max(now.saturating_sub(LATEST.minutes()))).filter(|time| *time <= now)
 }
 
 /// From this moment on, a plan that was due then is too late.
@@ -137,19 +232,34 @@ pub fn due(plans: &[Plan], now: DateTime) -> Option<Plan> {
 /// each of them. One that is due just now is still done.
 pub fn missed(plans: &[Plan], now: DateTime) -> Option<(Plan, DateTime)> {
     let start = now.saturating_sub(LATEST.minutes());
-    let last = |plan: &Plan| std::iter::successors(plan.when.next(plan.since), |time| plan.when.next(*time)).take_while(|time| *time <= start).last();
+    let last = |plan: &Plan| std::iter::successors(plan.next(plan.since), |time| plan.next(*time)).take_while(|time| *time <= start).last();
     plans.iter().filter(|plan| due_since(plan, now).is_none()).find_map(|plan| last(plan).map(|time| (plan.clone(), time)))
 }
 
 /// The plans once this one has begun. Those that will never come due again are gone.
 pub fn begun(plans: &[Plan], id: u32, now: DateTime) -> Vec<Plan> {
     let marked = plans.iter().map(|plan| if plan.id == id { Plan { since: now, ..plan.clone() } } else { plan.clone() });
-    marked.filter(|plan| plan.id != id || plan.when.next(now).is_some()).collect()
+    marked.filter(|plan| plan.id != id || plan.goes_on(now)).collect()
 }
 
+/// The app may tell of one arrival again, and a Mac reckons its time from how long ago that was. So shortly after a plan was made or begun nothing counts.
+const SAME_ARRIVAL: i64 = 1;
+
+/// The plans once he has arrived at this place or left it. What was planned or begun after that does not count it.
+pub fn reached(plans: &[Plan], place: &str, edge: Edge, at: DateTime) -> Vec<Plan> {
+    let is_meant = |plan: &Plan| matches!(&plan.when, When::Place { place: name, edge: way, .. } if name == place && *way == edge) && at > plan.since.saturating_add(SAME_ARRIVAL.minutes());
+    plans.iter().map(|plan| if is_meant(plan) { Plan { reached: Some(at), ..plan.clone() } } else { plan.clone() }).collect()
+}
+
+/// Plans of places are numbered from here on. A version from before them numbers its own without seeing these.
+const FIRST_OF_PLACES: u32 = 1000;
+
 pub fn add(plans: &[Plan], when: When, task: &str, words: &str, now: DateTime) -> Vec<Plan> {
-    let id = plans.iter().map(|plan| plan.id).max().unwrap_or(0) + 1;
-    let plan = Plan { id, when, task: task.to_owned(), words: words.to_owned(), since: now };
+    let is_of_place = |when: &When| matches!(when, When::Place { .. });
+    let kind = is_of_place(&when);
+    let floor = if kind { FIRST_OF_PLACES } else { 0 };
+    let id = plans.iter().filter(|plan| is_of_place(&plan.when) == kind).map(|plan| plan.id).fold(floor, u32::max) + 1;
+    let plan = Plan { id, when, task: task.to_owned(), words: words.to_owned(), since: now, reached: None };
     plans.iter().cloned().chain([plan]).collect()
 }
 
@@ -265,6 +375,58 @@ mod tests {
         let plans = begun(&plans, 1, time("2026-12-25T08:01:00"));
         assert_eq!(task(&plans, "2026-12-26T08:01:00"), None);
         assert_eq!(task(&plans, "2026-12-28T08:01:00").as_deref(), Some("hava"));
+    }
+
+    #[test]
+    fn a_plan_of_a_place_is_read_and_said_the_same_way() {
+        for text in ["arrive home", "leave work", "every arrive home", "every leave the gym"] {
+            assert_eq!(parse(text).map(|when| when.describe()).as_deref(), Some(text));
+        }
+        assert_eq!(parse("Arrive   Home"), parse("arrive home"));
+        for text in ["arrive", "leave ", "every arrive", "arrive a name that is far too long to be a place"] {
+            assert_eq!(parse(text), None, "{text}");
+        }
+        let owner = |text: &str| parse(text).map(|when| for_owner(&when)).unwrap_or_default();
+        assert_eq!(owner("arrive home"), "Eve varınca");
+        assert_eq!(owner("every leave work"), "İşten her çıkışta");
+        assert_eq!(owner("leave gym"), "gym: çıkınca");
+        crate::language::Language::English.within(|| {
+            assert_eq!(owner("arrive home"), "When you get home");
+            assert_eq!(owner("every leave work"), "Every time you leave work");
+        });
+    }
+
+    #[test]
+    fn a_plan_of_a_place_comes_due_once_for_one_arrival() {
+        let made = time("2026-12-24T07:00:00");
+        let plans = add(&[], parse("daily 08:00").expect("valid"), "hava", "", made);
+        let plans = add(&plans, parse("arrive home").expect("valid"), "kedi", "", made);
+        let plans = add(&plans, parse("every leave home").expect("valid"), "ışık", "", made);
+        assert_eq!(plans.iter().map(|plan| plan.id).collect::<Vec<_>>(), [1, 1001, 1002]);
+        let task = |plans: &[Plan], now: &str| due(plans, time(now)).map(|plan| plan.task);
+        // no time of the clock makes it due, and nothing is missed
+        assert_eq!(task(&plans, "2026-12-24T07:30:00"), None);
+        assert_eq!(missed(&plans[1..], time("2026-12-28T10:00:00")), None);
+        // another place, another way and a time before the plan was made do not count
+        let elsewhere = reached(&plans, "work", Edge::Arrive, time("2026-12-24T07:20:00"));
+        let before = reached(&elsewhere, "home", Edge::Arrive, made);
+        assert_eq!(before, plans);
+        let home = reached(&plans, "home", Edge::Arrive, time("2026-12-24T07:20:00"));
+        assert_eq!(task(&home, "2026-12-24T07:20:00").as_deref(), Some("kedi"));
+        // one for a single time is over once begun, and told twice of one arrival changes nothing
+        let after = begun(&home, 1001, time("2026-12-24T07:20:01"));
+        assert_eq!(after.iter().map(|plan| plan.id).collect::<Vec<_>>(), [1, 1002]);
+        // one for every time stays, and waits for the next leaving
+        let left = reached(&after, "home", Edge::Leave, time("2026-12-24T07:40:00"));
+        assert_eq!(task(&left, "2026-12-24T07:40:00").as_deref(), Some("ışık"));
+        let after = begun(&left, 1002, time("2026-12-24T07:40:00"));
+        assert_eq!(after.len(), 2);
+        let again = reached(&after, "home", Edge::Leave, time("2026-12-24T07:40:00"));
+        assert_eq!(task(&again, "2026-12-24T07:41:00"), None);
+        // told too late, it is missed like a time
+        let late = reached(&plans, "home", Edge::Arrive, time("2026-12-24T07:20:00"));
+        assert_eq!(due_since(&late[1], time("2026-12-24T08:00:00")), None);
+        assert_eq!(missed(&late[1..2], time("2026-12-24T08:00:00")).map(|(plan, at)| (plan.id, at)), Some((1001, time("2026-12-24T07:20:00"))));
     }
 
     #[test]

@@ -26,7 +26,8 @@ final class Hands {
     }
 
     private let events = EKEventStore()
-    let places = Places()
+    let places: Places
+    let arrivals: Arrivals
     private let volume = Volume()
     private let rates = Rates()
     let people: KnownPeople
@@ -40,6 +41,8 @@ final class Hands {
     private var isOver = false
 
     init() {
+        places = Places()
+        arrivals = Arrivals(places: places)
         people = KnownPeople()
         visits = Visits(people: people)
     }
@@ -75,8 +78,16 @@ final class Hands {
         case let .visit(links, app): try await visits.go(to: links, in: app)
         case let .copy(text): copy(text)
         case let .person(name): try await people.meet(name).title
+        case let .here(place): try await arrivals.remember(place)
+        case let .watch(place): try await watching(place)
         case .undo: try await undo()
         }
+    }
+
+    /// The Mac or the engine only has to hear that it can be done; what the owner is told is that something was planned.
+    private func watching(_ place: String) async throws -> String {
+        try await arrivals.prepare(place)
+        return ""
     }
 
     private func copy(_ text: String) -> String {

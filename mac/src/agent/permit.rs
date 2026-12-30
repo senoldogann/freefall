@@ -13,7 +13,7 @@ use crate::core::agreed::Agreed;
 use crate::core::atlas;
 use crate::core::guard::{self, Risk, Verdict};
 use crate::core::job::Gate;
-use crate::core::screen::{self, Found, Item, Screen};
+use crate::core::screen::{self, Found, Item, Role, Screen};
 use crate::core::signin;
 use crate::core::stakes::{self, Stakes, Whose};
 use crate::ports::{Device, Mind};
@@ -95,6 +95,12 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
     }
 
+    /// Whether this is a box to choose a card or cash with, which takes nothing yet.
+    fn only_says_with_what(&self, pressed: &Pressed<'_>) -> bool {
+        let is_box = |item: &Item| Some(item.object) == pressed.object && item.role == Role::Switch && stakes::is_means_of_paying(item.full_label());
+        self.now.items.iter().any(is_box)
+    }
+
     /// Whether the page still loads and does not say what a press of this name confirms.
     pub(super) fn is_unfinished(&self, name: &str) -> bool {
         self.now.is_loading && stakes::is_grave(name) && stakes::of(name, None, &self.now).is_none() && self.passed.taken_by(name, false, &self.now).is_empty()
@@ -105,7 +111,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     pub(super) async fn consent(&mut self, risk: Option<Risk>, control: &str, pressed: Option<Pressed<'_>>) -> Result<Option<Risk>, Stop> {
         self.was_harmless = false;
         self.passed = std::mem::take(&mut self.passed).turned(&self.now);
-        let confirmed = pressed.filter(|_| risk != Some(Risk::Security)).and_then(|pressed| {
+        let confirmed = pressed.filter(|pressed| risk != Some(Risk::Security) && !self.only_says_with_what(pressed)).and_then(|pressed| {
             // a place on a picture of which the list knows nothing may be the button
             let is_unknown = pressed.name.trim().is_empty() && pressed.object.is_none();
             let read: Reading = if is_unknown { stakes::beside_a_total } else { stakes::of };

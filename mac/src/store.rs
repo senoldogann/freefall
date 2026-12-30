@@ -27,7 +27,7 @@ use crate::core::fact::Memory;
 use crate::core::habit::{self, Habit};
 use crate::core::provider::{Provider, Secret};
 use crate::core::job::Job;
-use crate::core::schedule::{self, Owed, Plan, Said, When};
+use crate::core::schedule::{self, Edge, Owed, Plan, Said, When};
 use crate::core::settings::Settings;
 use crate::core::usage::Diary;
 use crate::seal::{Broken, Seal};
@@ -230,12 +230,21 @@ impl Thoughts {
     }
 }
 
-pub struct Plans(Shelf<Vec<Plan>>);
+/// The plans of a time and those of a place are in a file each: a version from before reads the first and does not know the second, so it neither loses nor misreads one.
+pub struct Plans {
+    clock: Shelf<Vec<Plan>>,
+    place: Shelf<Vec<Plan>>,
+    /// Both, as `all` hands them out.
+    all: Vec<Plan>,
+}
+
+const PLACE_PLANS: &str = "place_plans";
 
 impl Plans {
     /// Where nobody keeps any. Whoever writes one down all the same gets an error.
     pub fn none() -> Self {
-        Self(Shelf { path: PathBuf::new(), seal: None, content: Vec::new() })
+        let nowhere = || Shelf { path: PathBuf::new(), seal: None, content: Vec::new() };
+        Self { clock: nowhere(), place: nowhere(), all: Vec::new() }
     }
 
     pub fn load(seal: &Seal) -> Result<Self, StoreError> {
@@ -243,32 +252,53 @@ impl Plans {
     }
 
     pub fn load_from(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
-        Shelf::unseal(folder, "plans", seal).map(Self)
+        let clock = Shelf::<Vec<Plan>>::unseal(folder, "plans", seal)?;
+        let place = Shelf::<Vec<Plan>>::sealed(folder, PLACE_PLANS, seal)?;
+        let all = clock.content.iter().chain(&place.content).cloned().collect();
+        Ok(Self { clock, place, all })
     }
 
     /// Whether anybody keeps them here.
     pub fn is_kept(&self) -> bool {
-        !self.0.path.as_os_str().is_empty()
+        !self.clock.path.as_os_str().is_empty()
     }
 
     pub fn all(&self) -> &[Plan] {
-        &self.0.content
+        &self.all
+    }
+
+    /// Writes only the file that has changed.
+    fn replace(&mut self, plans: Vec<Plan>) -> Result<(), StoreError> {
+        let (place, clock): (Vec<Plan>, Vec<Plan>) = plans.into_iter().partition(|plan| matches!(plan.when, When::Place { .. }));
+        if clock != self.clock.content {
+            self.clock.replace(clock)?;
+        }
+        if place != self.place.content {
+            self.place.replace(place)?;
+        }
+        self.all = self.clock.content.iter().chain(&self.place.content).cloned().collect();
+        Ok(())
     }
 
     pub fn add(&mut self, when: When, task: &str, words: &str, now: DateTime) -> Result<(), StoreError> {
-        self.0.replace(schedule::add(self.all(), when, task, words, now))
+        self.replace(schedule::add(self.all(), when, task, words, now))
+    }
+
+    /// He has arrived at this place or left it, as the app on his phone says.
+    pub fn reach(&mut self, place: &str, edge: Edge, at: DateTime) -> Result<(), StoreError> {
+        self.replace(schedule::reached(self.all(), place, edge, at))
     }
 
     /// Call before a plan is carried out: what is not on the disk would be done again after a crash.
     pub fn begin(&mut self, id: u32, now: DateTime) -> Result<(), StoreError> {
-        self.0.replace(schedule::begun(self.all(), id, now))
+        self.replace(schedule::begun(self.all(), id, now))
     }
 
     /// Returns whether there was such a plan.
     pub fn remove(&mut self, id: u32) -> Result<bool, StoreError> {
         let kept: Vec<Plan> = self.all().iter().filter(|plan| plan.id != id).cloned().collect();
         let was_there = kept.len() < self.all().len();
-        self.0.replace(kept)?;
+        self.replace(kept)?;
         Ok(was_there)
     }
 }
@@ -1124,9 +1154,31 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_plan_of_a_place_stands_where_the_version_before_does_not_read() {
+        let folder = Folder::new();
+        let mut plans = Plans::load_from(&folder.0, &seal()).expect("empty");
+        let add = |plans: &mut Plans, when: &str| plans.add(schedule::parse(when).expect("valid"), "kedi", "", DateTime::default()).expect("written");
+        add(&mut plans, "daily 08:00");
+        assert_eq!(folder.files(), ["plans.sealed"]);
+        add(&mut plans, "every arrive home");
+        assert_eq!(folder.files(), ["place_plans.sealed", "plans.sealed"]);
+        // what the version before reads has only what it knows
+        let old = seal().open("plans", &file(&folder, "plans.sealed")).expect("opened");
+        assert!(!String::from_utf8_lossy(&old).contains("place"));
+        assert!(!String::from_utf8_lossy(&file(&folder, "place_plans.sealed")).contains("kedi"));
+        let mut plans = Plans::load_from(&folder.0, &seal()).expect("opened again");
+        assert_eq!(plans.all().iter().map(|plan| plan.id).collect::<Vec<_>>(), [1, 1001]);
+        let later = DateTime::default().saturating_add(jiff::Span::new().hours(1));
+        plans.reach("home", Edge::Arrive, later).expect("written");
+        assert_eq!(Plans::load_from(&folder.0, &seal()).expect("opened again").all()[1].reached, Some(later));
+        assert!(plans.remove(1001).expect("written"));
+        assert_eq!(Plans::load_from(&folder.0, &seal()).expect("opened again").all().len(), 1);
+    }
+
+    #[test]
     fn a_debt_is_there_after_a_restart_until_it_is_told() {
         let folder = Folder::new();
-        let plan = Plan { id: 3, when: schedule::parse("daily 08:00").expect("valid"), task: "hava".into(), words: String::new(), since: DateTime::default() };
+        let plan = Plan { id: 3, when: schedule::parse("daily 08:00").expect("valid"), task: "hava".into(), words: String::new(), since: DateTime::default(), reached: None };
         let mut debts = Debts::at(&folder.0, &seal()).expect("empty");
         debts.owe(&plan, DateTime::default()).expect("written");
         assert_eq!(folder.files(), ["owed.sealed"]);
