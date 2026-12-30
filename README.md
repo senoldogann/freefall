@@ -151,8 +151,8 @@ tools/setup.sh
 It says what is missing on your Mac and installs what it can after one yes. It finds your phone and your team, builds the app and the Mac part,
 and installs both. Run it again whenever you want the newest version.
 
-**On the phone.** Open Freefall and allow this Mac with your face, to let it control the iPhone. Allow the microphone, tap the dial, and say what
-you want.
+**On the phone.** Open Freefall and allow this Mac with your face, to let it control the iPhone. Allow the microphone, tap the dial, and say
+*“open the Calculator”*. When it opens, everything works together.
 
 **With a free account** it is enough for use at home, with the Mac. You also have to trust your developer account once, under Settings, General,
 VPN & Device Management. Such an account does not give you:
