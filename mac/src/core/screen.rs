@@ -144,6 +144,12 @@ mod kind {
     pub const TAB: i64 = 80;
 }
 
+/// A heading of a web page that is a link or a button, too: a headline that leads to its story, a question that opens its answer. WebKit gives it the traits of both
+/// (`_accessibilityTraitsFromAncestors`) and the level of the heading for a value.
+fn leads_somewhere(heading: &Element) -> bool {
+    heading.has(traits::LINK) || heading.has(traits::WEB) && heading.has(traits::BUTTON)
+}
+
 fn role(element: &Element) -> Option<Role> {
     Some(match element.kind {
         kind::FIELD | kind::TEXT_VIEW => Role::Field,
@@ -159,7 +165,7 @@ fn role(element: &Element) -> Option<Role> {
         _ if element.has(traits::SEARCH_FIELD) => Role::Search,
         _ if element.has(traits::TEXT_FIELD) => Role::Field,
         _ if element.has(traits::TAB) => Role::Tab,
-        _ if element.has(traits::HEADER) => Role::Title,
+        _ if element.has(traits::HEADER) && !leads_somewhere(element) => Role::Title,
         kind::LINK => Role::Link,
         _ if element.has(traits::LINK) => Role::Link,
         kind::BUTTON => Role::Button,
@@ -224,7 +230,8 @@ pub fn encode(app: &str, elements: &[Element]) -> Screen {
 }
 
 fn item(element: &Element, role: Role) -> Item {
-    let value = if element.value == element.placeholder { "" } else { &element.value };
+    let is_level = element.has(traits::HEADER) && leads_somewhere(element) && element.value.len() == 1;
+    let value = if is_level || element.value == element.placeholder { "" } else { &element.value };
     let label = [&element.label, &element.placeholder].into_iter().find(|name| !name.trim().is_empty());
     // an empty field shows its hint as its value
     let (label, value) = match label {
