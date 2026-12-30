@@ -50,6 +50,11 @@ enum Command {
         #[arg(long)]
         phone: String,
     },
+    /// Speaks the Model Context Protocol over standard input and output, so that another program can ask the iPhone for something. That
+    /// program starts it, as with: claude mcp add freefall -- /path/to/freefall mcp
+    Mcp,
+    /// Lets other programs of this Mac ask the iPhone for something, or stops that. Off until it is switched on here
+    Agents { switch: Switch },
     /// Stops starting Freefall with this Mac
     Uninstall,
     /// Stops Freefall and puts plans and habits back into plain files, for a version that knows no sealed ones. Install that
@@ -86,6 +91,12 @@ enum Command {
     },
 }
 
+#[derive(Clone, Copy, clap::ValueEnum)]
+enum Switch {
+    On,
+    Off,
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (phone, limits, trace, tasks) = match Cli::parse().command {
@@ -112,6 +123,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             return Ok(());
         }
         Command::Rehearse { words } => return Ok(freefall::control::rehearse(&words).await?),
+        Command::Mcp => {
+            // what it tells a program is in the owner's language
+            store::Choices::load()?;
+            return Ok(freefall::mcp::run(tokio::io::BufReader::new(tokio::io::stdin()), tokio::io::stdout()).await?);
+        }
+        Command::Agents { switch } => return Ok(store::switch_agents(matches!(switch, Switch::On))?),
         Command::Uninstall => return Ok(freefall::setup::uninstall()?),
         Command::Unseal => return Ok(freefall::setup::go_back()?),
         Command::Passcode { phone, forget: true } => return Ok(store::forget_passcode(&phone)?),

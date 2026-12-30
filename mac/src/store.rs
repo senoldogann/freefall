@@ -204,6 +204,15 @@ impl Choices {
     }
 }
 
+/// Whether other programs of this Mac may hand something to the phone (`crate::programs`). Off until he says so here; no app changes it.
+pub fn agents_are_on() -> Result<bool, StoreError> {
+    Shelf::<bool>::load("agents.json").map(|switch| switch.content)
+}
+
+pub fn switch_agents(is_on: bool) -> Result<(), StoreError> {
+    Shelf::<bool>::load("agents.json")?.replace(is_on)
+}
+
 /// Whom he lets think.
 pub struct Thoughts(Shelf<Kept>);
 

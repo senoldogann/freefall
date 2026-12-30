@@ -809,6 +809,9 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         {
             return Ok(Next::End(Outcome::Failed(why.into())));
         }
+        if self.task.book.is_for_another() && matches!(action, Action::Schedule { .. } | Action::Unschedule(_)) {
+            return Ok(Next::End(Outcome::Failed(say!("Planlarını yalnızca sen değiştirebilirsin.", "Only the owner can change what is planned."))));
+        }
         // somebody who got no yes twice is on a wrong way, or on a page that wants something of him
         if self.denials >= MOST_DENIALS {
             return Ok(Next::End(Outcome::Failed(say!("Onayın olmadan yapamayacağım bir adıma gelip durdum.", "I reached a step I can't take without your yes, so I stopped."))));
