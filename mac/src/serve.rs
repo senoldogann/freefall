@@ -37,6 +37,7 @@ use crate::companion::{self, Companion, FromApp, Pairing, ToApp};
 use crate::consent::Judge;
 use crate::control;
 use crate::programs::{self, Call, Circumstances};
+use crate::recount::Recounter;
 use crate::core::account::SignIn;
 use crate::core::catalog::Catalog;
 use crate::core::guard::OWN;
@@ -152,6 +153,7 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
         is_called_in_vain: false,
         has_lost_way_at_rest: false,
         rang: None,
+        recounter: Recounter::new(),
     };
     service.find_other_words()?;
     let mut open: Option<Route> = None;
@@ -372,6 +374,8 @@ struct Service {
     has_lost_way_at_rest: bool,
     /// When the app rang last. It is looked for until it is found, for a while: a phone that is just waking up may not open at once.
     rang: Option<Instant>,
+    /// The request that is being told once more for its picture.
+    recounter: Recounter,
 }
 
 /// How it ends that a phone is attended to.

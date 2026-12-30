@@ -36,6 +36,7 @@ pub mod mcp;
 pub mod picture;
 pub mod ports;
 pub mod programs;
+pub mod recount;
 pub mod remote;
 pub mod seal;
 pub mod secure_records;

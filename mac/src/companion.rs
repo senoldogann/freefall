@@ -32,6 +32,7 @@ use crate::core::page::{Correction, Forgotten, Page};
 use crate::core::schedule::{Edge, Watch};
 use crate::core::settings::Settings;
 use crate::phone::Phone;
+use crate::recount;
 use crate::secure_records::{Channel, Records, Side};
 use crate::store::StoreError;
 
@@ -69,6 +70,9 @@ pub enum FromApp {
         /// Whether it can show what another program of this Mac has Freefall do (`ToApp::Visitor`). An older app says nothing about it.
         #[serde(default)]
         shows_visitors: bool,
+        /// Whether it draws how a request was done (`crate::recount`), and can be told that this Mac names the moments of it.
+        #[serde(default)]
+        shows_steps: bool,
         #[serde(default, deserialize_with = "secure_version")]
         secure_version: Option<u8>,
     },
@@ -134,6 +138,12 @@ pub enum FromApp {
     StepAside,
     /// How the app itself is doing.
     Note { text: String },
+    /// Name the moments of a request that was done, for its picture. Sent only to a Mac that has said `ToApp::Recounts`.
+    Recount {
+        id: String,
+        #[serde(flatten)]
+        request: recount::Told,
+    },
     /// What became of a `ToApp::Along`.
     Took(Took),
     /// The same of a `ToApp::LetGo`.
@@ -147,6 +157,10 @@ pub enum FromApp {
 pub enum ToApp {
     Hello { nonce: String, proof: String, #[serde(skip_serializing_if = "Option::is_none")] secure_version: Option<u8> },
     Ready,
+    /// This Mac answers `FromApp::Recount`. Sent after `Ready` to an app that says it draws the steps.
+    Recounts,
+    /// The answer to it: what holds of what was written, which may be nothing.
+    Recounted { id: String, moments: Vec<recount::Moment> },
     Pong,
     Working { text: String, doing: Doing },
     /// The owner has to look at the phone, which he may not have in his hand: said out loud as well.
@@ -421,6 +435,7 @@ struct Greeting {
     has_introduction: bool,
     takes_along: bool,
     shows_visitors: bool,
+    shows_steps: bool,
     seal: [u8; 32],
     records: Option<Mutex<Records>>,
 }
@@ -481,7 +496,7 @@ impl Companion {
 
     async fn greet(reader: &mut (impl AsyncBufRead + Unpin), writer: &mut (impl AsyncWrite + Unpin), key: &[u8], sides: &Sides, floor: &impl VersionFloor) -> Result<Greeting, Missing> {
         let hello = newline(reader, LONGEST_GREETING).await.ok_or(Missing::Absent)?;
-        let FromApp::Hello { nonce, is_paired, orders, has_introduction, takes_along, shows_visitors, secure_version } = serde_json::from_slice(&hello).map_err(|_| Missing::Stranger)? else {
+        let FromApp::Hello { nonce, is_paired, orders, has_introduction, takes_along, shows_visitors, shows_steps, secure_version } = serde_json::from_slice(&hello).map_err(|_| Missing::Stranger)? else {
             return Err(Missing::Stranger)
         };
         let secure = if secure_version.is_some() {
@@ -528,11 +543,11 @@ impl Companion {
         let ready = serde_json::to_vec(&ToApp::Ready).map_err(|_| Missing::HungUp)?;
         write_payload(writer, ready, records.as_ref()).await.ok_or(Missing::HungUp)?;
         let orders = if orders.is_empty() { FIRST_ORDERS.map(str::to_owned).to_vec() } else { orders };
-        Ok(Greeting { orders, has_introduction, takes_along: takes_along && records.is_some(), shows_visitors, seal, records })
+        Ok(Greeting { orders, has_introduction, takes_along: takes_along && records.is_some(), shows_visitors, shows_steps, seal, records })
     }
 
     fn over(mut reader: impl AsyncBufRead + Unpin + Send + 'static, mut writer: impl AsyncWrite + Unpin + Send + 'static, greeting: Greeting) -> Self {
-        let Greeting { orders, has_introduction, takes_along, shows_visitors, seal, records } = greeting;
+        let Greeting { orders, has_introduction, takes_along, shows_visitors, shows_steps, seal, records } = greeting;
         let (heard, incoming) = mpsc::unbounded_channel();
         let (outgoing, mut queue) = mpsc::unbounded_channel::<Line>();
         // whoever only listens does not keep the connection open
@@ -585,7 +600,11 @@ impl Companion {
             }
             // Drop both halves even if the stream would not finish a shutdown.
         });
-        Self { incoming, outgoing, orders, has_introduction, takes_along, shows_visitors, seal }
+        let companion = Self { incoming, outgoing, orders, has_introduction, takes_along, shows_visitors, seal };
+        if shows_steps {
+            companion.send(ToApp::Recounts);
+        }
+        companion
     }
 
     /// Tells the tunnel of the app what the phone lets this Mac in with, unless it knows. Another app on the phone may stand in between and
@@ -692,7 +711,7 @@ impl Companion {
     /// An app at the other end of a line in memory, which has greeted already.
     pub(crate) fn for_a_test(stream: tokio::io::DuplexStream) -> Self {
         let (reader, writer) = tokio::io::split(stream);
-        Self::over(BufReader::new(reader), writer, Greeting { orders: Vec::new(), has_introduction: false, takes_along: true, shows_visitors: false, seal: [0; 32], records: None })
+        Self::over(BufReader::new(reader), writer, Greeting { orders: Vec::new(), has_introduction: false, takes_along: true, shows_visitors: false, shows_steps: false, seal: [0; 32], records: None })
     }
 }
 
@@ -733,7 +752,7 @@ mod tests {
     async fn a_line_that_has_ended_is_known_before_anything_is_sent_on_it() {
         let (own, theirs) = tokio::io::duplex(64);
         let (reader, writer) = tokio::io::split(own);
-        let mut app = Companion::over(BufReader::new(reader), writer, Greeting { orders: Vec::new(), has_introduction: false, takes_along: false, shows_visitors: false, seal: [0; 32], records: None });
+        let mut app = Companion::over(BufReader::new(reader), writer, Greeting { orders: Vec::new(), has_introduction: false, takes_along: false, shows_visitors: false, shows_steps: false, seal: [0; 32], records: None });
         assert!(!app.is_gone());
         drop(theirs);
         assert!(app.incoming.recv().await.is_none());
@@ -812,6 +831,37 @@ mod tests {
         let own = proof(key, "app-call", hello["nonce"].as_str().expect("a nonce"));
         lines.get_mut().write_all(format!("{{\"type\":\"proof\",\"proof\":\"{own}\"}}\n").as_bytes()).await.expect("said");
         lines
+    }
+
+    /// An app from before says nothing of the steps, and is told nothing of them.
+    #[tokio::test]
+    async fn only_an_app_that_draws_the_steps_hears_that_this_mac_names_them() {
+        for (says, hears) in [("", None), (",\"shows_steps\":true", Some(r#"{"type":"recounts"}"#))] {
+            let key = [7; 32];
+            let (mac, app) = tokio::io::duplex(8192);
+            let peer = async {
+                let mut app = BufReader::new(app).lines();
+                app.get_mut().write_all(format!("{{\"type\":\"hello\",\"nonce\":\"00ff\",\"is_paired\":true{says}}}\n").as_bytes()).await.expect("hello");
+                let hello: serde_json::Value = serde_json::from_str(&app.next_line().await.expect("a line").expect("a greeting")).expect("json");
+                let own = proof(&key, "app", hello["nonce"].as_str().expect("a nonce"));
+                app.get_mut().write_all(format!("{{\"type\":\"proof\",\"proof\":\"{own}\"}}\n").as_bytes()).await.expect("proof");
+                assert_eq!(app.next_line().await.expect("a line").as_deref(), Some(r#"{"type":"ready"}"#));
+                app
+            };
+            let floor = MemoryFloor::default();
+            let (connected, mut app) = tokio::join!(Companion::meet(Box::new(mac), &key, &ENTERED, &floor), peer);
+            drop(connected.expect("our app"));
+            assert_eq!(app.next_line().await.expect("a line or the end").as_deref(), hears, "{says}");
+        }
+    }
+
+    #[test]
+    fn a_recount_and_its_answer_are_these_lines() {
+        let line = r#"{"type":"recount","id":"a1","said":"saat kaç","told":"On.","steps":[{"at":1.2,"what":"Saat açılıyor"}]}"#;
+        let request = crate::recount::Told { said: "saat kaç".into(), told: "On.".into(), steps: vec![crate::recount::Step { at: 1.2, what: "Saat açılıyor".into() }] };
+        assert_eq!(serde_json::from_str::<FromApp>(line).expect("a line"), FromApp::Recount { id: "a1".into(), request });
+        let answer = ToApp::Recounted { id: "a1".into(), moments: vec![crate::recount::Moment { at: 1.2, what: "Saat açıldı".into(), more: String::new() }] };
+        assert_eq!(serde_json::to_string(&answer).expect("json"), r#"{"type":"recounted","id":"a1","moments":[{"at":1.2,"what":"Saat açıldı","more":""}]}"#);
     }
 
     #[tokio::test]

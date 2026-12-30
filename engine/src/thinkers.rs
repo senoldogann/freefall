@@ -334,6 +334,11 @@ impl Thinkers {
         self.watched(Brain::start(&self.thinker, prompt::system()))
     }
 
+    /// Names the moments of a request that is over (`freefall::recount`), with instructions of its own.
+    pub fn recounter(&self, instructions: &str) -> Watched {
+        self.watched(Brain::start(&self.thinker, instructions))
+    }
+
     /// The same thinker and purse, for what the request leaves to teach.
     pub fn thinker(&self) -> Thinker {
         self.thinker.clone()
