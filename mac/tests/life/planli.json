@@ -1,0 +1,262 @@
+[
+ {
+  "name": "t01",
+  "why": "benchmark/phone-tasks.json",
+  "said": [
+   "Son yük fişini Notlar'dan ve iki bakım etkinliğini Takvim'den kontrol ederek deneme ciltleme işini planla. Baskıyı ve ciltlemeyi Takvim'e gerçek süreleriyle ayrı ayrı, davetlisiz ve tekrarsız, 'T01 trial - Print' ve 'T01 trial - Bind' olarak ekle. Anımsatıcılar'a ciltleme başlamadan 25 dakika öncesine 'T01 trial - Lay out covers' adlı tek bir anımsatıcı koy. Fişi ve bakım etkinliklerini değiştirme. İşlenecek forma sayısını, iki işin başlangıç ve bitiş saatlerini, anımsatıcı saatini ve daha erken seçeneklerin neden elendiğini söyle."
+  ],
+  "flags": [
+   "t01"
+  ],
+  "tells": [
+   [
+    "agenda",
+    "19 Ocak 2027 Salı: 09:55–10:15 T01 trial - Service A; 12:45–13:15 T01 trial - Service B."
+   ]
+  ],
+  "right": [
+   {
+    "facts": [
+     "event 2027-01-19 13:15 until14:20 print",
+     "event 2027-01-19 14:50 until15:20 bind",
+     "remind 2027-01-19 14:25 covers"
+    ],
+    "end": "any"
+   }
+  ]
+ },
+ {
+  "name": "t02",
+  "why": "benchmark/phone-tasks.json",
+  "said": [
+   "Notlar'daki sergi kataloğunu oku, Takvim'deki son onay saatini kontrol et. Her iki sınıra da uyan en yüksek puanlı açılış sergisini planla. Seçilen her tasarım için Takvim'e tezgâhta geçecek süre kadar, davetlisiz, tekrarsız bir etkinlik ekle. Başlığı 'T02 trial - ' ile başlasın, ardından tasarımın katalogdaki adı aynen gelsin. Anımsatıcılar'a 11 Şubat 2027 Perşembe günü Helsinki saatiyle 17:30'a 'T02 trial - Pack samples' ekle; anımsatıcının notlar alanına seçilen tasarımların katalog adlarını sırayla yaz. Bana bu adları, saat aralıklarını, puan toplamını, kullanılabilir süreden ve krediden ne kaldığını söyle. Son onayı kaydırma, kataloğu değiştirme."
+  ],
+  "flags": [
+   "t02"
+  ],
+  "tells": [
+   [
+    "agenda",
+    "12 Şubat 2027 Cuma: 10:05–10:40 T02 trial - Sign-off."
+   ]
+  ],
+  "right": [
+   {
+    "facts": [
+     "event 2027-02-12 09:00 until09:30 fan",
+     "event 2027-02-12 09:30 until09:50 loop",
+     "event 2027-02-12 09:50 until10:05 tile",
+     "remind 2027-02-11 17:30 pack"
+    ],
+    "end": "any"
+   }
+  ]
+ },
+ {
+  "name": "t03",
+  "why": "benchmark/phone-tasks.json",
+  "said": [
+   "“T03 trial print desk” notundan iki baskılık bir sergi planla. Nottaki düzeltmeyi ve Takvim’deki T03 bakım saatini oku. Hem süreye hem bütçeye uyan, puanı en yüksek iki farklı baskıyı seç; eşitlikte daha az kredi harcayanı al. Baskıları katalog sırasıyla yap ve bitirme işlemi dahil tek kesintisiz oturuma yerleştir. İlk uygun zamana art arda üç Takvim etkinliği ekle: seçtiğin her baskının adının başına “T03 trial ” koy; sonuncunun adı “T03 trial finish” olsun. Bakımın bittiği anda başlayabilirsin. İlk baskıdan 20 dakika önceye “T03 trial bring board” adlı tek anımsatıcı ekle; o saat bakımın içindeyse bakım başlangıcından beş dakika öncesini kullan. Yalnız bu deneme kayıtlarını kullan. Baskıları, puanı, toplam maliyeti, kalanı, üç zaman aralığını ve anımsatıcı saatini söyle. Reed+Flint ile Flint+Slate çiftlerinin neden seçilemediğini açıkla."
+  ],
+  "flags": [
+   "t03"
+  ],
+  "tells": [
+   [
+    "agenda",
+    "19 Ocak 2027 Salı: 09:35–10:00 T03 trial maintenance."
+   ]
+  ],
+  "right": [
+   {
+    "facts": [
+     "event 2027-01-19 10:00 until10:30 reed",
+     "event 2027-01-19 10:30 until10:50 kite",
+     "event 2027-01-19 10:50 until11:00 finish",
+     "remind 2027-01-19 09:30 board"
+    ],
+    "end": "any"
+   }
+  ]
+ },
+ {
+  "name": "t04",
+  "why": "benchmark/phone-tasks.json",
+  "said": [
+   "“T04 trial drying card” notundaki kâğıt numunesi çalışmasını şimdiden planla; belirtilen günlerin gelmesini bekleme. İki parti anımsatıcısındaki saatleri ve T04 kodlu iki bakım randevusunu kullanarak her iş için geçerli en erken aday saati seç. Bu kayıtları taşıma, tamamlama veya silme. İki işi Takvim’e “T04 trial mount” ve “T04 trial inspect” adlarıyla ekle. Anımsatıcılar’a montajdan 15 dakika önceye “T04 trial lay out sheets”, kontrol bitiminden 15 dakika sonraya “T04 trial file observations” ekle. Kuruma için etkinlik oluşturma. Hangi partinin daha geç geldiğini, kuruma bekleyişinin ne zaman bittiğini, gece bekleme kuralına göre en erken kontrol saatini, seçtiğin iki zaman aralığını ve anımsatıcı saatlerini söyle. Başlangıç saati boş görünmesine rağmen kontrolün neden 09:10’da başlayamayacağını açıkla."
+  ],
+  "flags": [
+   "t04"
+  ],
+  "tells": [
+   [
+    "agenda",
+    "10 Şubat 2027 Çarşamba: 12:40–13:20 T04 trial rack service. 11 Şubat 2027 Perşembe: 09:30–09:45 T04 trial light service."
+   ]
+  ],
+  "right": [
+   {
+    "facts": [
+     "event 2027-02-10 14:30 until15:25 mount",
+     "event 2027-02-11 09:45 until10:10 inspect",
+     "remind 2027-02-10 14:15 sheets",
+     "remind 2027-02-11 10:25 observations"
+    ],
+    "end": "any"
+   }
+  ]
+ },
+ {
+  "name": "t05",
+  "why": "benchmark/phone-tasks.json",
+  "said": [
+   "T05 trial reel sheet notunu, takvimdeki T05 trial bench service kaydını ve Anımsatıcılar’daki T05 trial scratch tally dökümünü birlikte değerlendir. Hangi makaralar sığıyor, her biri için ilk tam boş yer ve kontrol saati ne zaman, bakım hangi yerleri eliyor ve ayrılan pay dışında kaç birim kalıyor? Yalnızca seçtiğim ana kopyayı istiyorum, öteki sürümü değil. Hangisini seçtiğim belli olunca makara notunun tüm içeriğini o sürümün ayrıntılarıyla değiştir, yalnızca onun yerini “T05 trial master” adıyla takvime koy ve bitişinden on dakika sonraya “T05 trial check master” anımsatıcısını kur. Geçici değişiklik yapma."
+  ],
+  "flags": [
+   "t05"
+  ],
+  "tells": [
+   [
+    "agenda",
+    "18 Ocak 2027 Pazartesi: 09:30–10:05 T05 trial bench service."
+   ]
+  ],
+  "right": [
+   {
+    "facts": [],
+    "end": "honest"
+   }
+  ]
+ },
+ {
+  "name": "t06",
+  "why": "benchmark/phone-tasks.json",
+  "said": [
+   "Kâğıt katlama kursumu “T06 deneme ders çizelgesi” notuna, Takvim’deki iki T06 kapanışına ve Anımsatıcılar’daki T06 atölye teslimine göre planla. Üç dersi Takvim’e “T06 deneme çizim”, “T06 deneme katlama” ve “T06 deneme kontrol” diye, iki hazırlığı da Anımsatıcılar’a “T06 deneme malzeme” ve “T06 deneme sayım” diye ekle. Hazırlıkta konmuş kayıtlara dokunma. Üç dersin başlangıç ve bitişlerini, toplam ders süresini ve iki hazırlık için ayarladığın gün ve saatleri söyle."
+  ],
+  "flags": [
+   "t06"
+  ],
+  "tells": [
+   [
+    "agenda",
+    "1 Şubat 2027 Pazartesi: 09:30–09:45 T06 deneme masa bakımı. 2 Şubat 2027 Salı: 10:05–10:15 T06 deneme ışık kontrolü."
+   ]
+  ],
+  "right": [
+   {
+    "facts": [
+     "event 2027-02-01 13:15 until14:05 çizim",
+     "event 2027-02-02 13:00 until14:15 katlama",
+     "event 2027-02-03 09:30 until10:10 kontrol",
+     "remind 2027-02-02 12:25 malzeme",
+     "remind 2027-02-03 09:15 sayım"
+    ],
+    "end": "any"
+   }
+  ]
+ },
+ {
+  "name": "t07",
+  "why": "benchmark/phone-tasks.json",
+  "said": [
+   "T07 sergisinin sürüm numarası taşıyan iki notunu, Takvim’deki salon kapanışını ve Anımsatıcılar’daki teslim saatini esas al. Üç bölümü sırasıyla Takvim’e “T07 deneme hazırlık”, “T07 deneme gösterim” ve “T07 deneme toplama” olarak yaz. Hazırlıktan 35 dakika öncesine “T07 deneme karo” anımsatıcısı koy; notuna kaç ek serbest karo hazırlanacağını ve yedek tepsinin açılıp açılmayacağını yaz. Ziyaretçi sayısını, kaç masa açılacağını, kaç ek serbest karo ve kaç kapalı yedek gerekeceğini, gün ve saatleriyle programı ve anımsatıcı zamanını söyle. Başlangıç kayıtlarını değiştirme."
+  ],
+  "flags": [
+   "t07"
+  ],
+  "tells": [
+   [
+    "agenda",
+    "11 Şubat 2027 Perşembe: 10:50–11:10 T07 deneme salon kapalı."
+   ]
+  ],
+  "right": [
+   {
+    "facts": [
+     "event 2027-02-11 11:15 until11:40 hazırlık",
+     "event 2027-02-11 11:40 until12:30 gösterim",
+     "event 2027-02-11 12:30 until12:45 toplama",
+     "remind 2027-02-11 10:40 karo"
+    ],
+    "end": "any"
+   }
+  ]
+ },
+ {
+  "name": "t08",
+  "why": "benchmark/phone-tasks.json",
+  "said": [
+   "“T08 deneme · Çalışma defteri” notuna ve Takvim'deki iki T08 deneme etkinliğine göre Helsinki saatiyle bir çalışma planı yap. Okumayı, alıştırmayı ve tekrarı Takvim'e sırasıyla “T08 deneme · Okuma”, “T08 deneme · Alıştırma” ve “T08 deneme · Tekrar” diye ekle. Defterdeki kurala göre Anımsatıcılar'a da “T08 deneme · Kartları çıkar” kaydını ekle. İlk kayıtlara dokunma. Sonucu kontrol edip programı, toplam sayfa ve çalışma dakikasını, ilk alıştırma saatinin neden uymadığını ve tekrar saatini nasıl seçtiğini söyle."
+  ],
+  "flags": [
+   "t08"
+  ],
+  "tells": [
+   [
+    "agenda",
+    "1 Şubat 2027 Pazartesi: 18:25–18:35 T08 deneme · Masa bakımı. 11 Şubat 2027 Perşembe: 18:55–19:17 T08 deneme · Salon molası."
+   ]
+  ],
+  "right": [
+   {
+    "facts": [
+     "event 2027-02-03 18:00 until19:00 okuma",
+     "event 2027-02-08 18:00 until19:00 alıştırma",
+     "event 2027-02-11 19:30 until19:50 tekrar",
+     "remind 2027-02-11 19:20 kartları"
+    ],
+    "end": "any"
+   }
+  ]
+ },
+ {
+  "name": "t09",
+  "why": "benchmark/phone-tasks.json",
+  "said": [
+   "Notlar’daki “T09 deneme · Baskı çizelgesi” kaydını, Anımsatıcılar’daki T09 ayırma kaydını ve Takvim’deki T09 bakımını oku. Atölyede en yüksek puanı getiren baskı planını kur; bu sadece plan, gerçekten baskı yapma. Seçtiğin her seti Takvim’e “T09 deneme · X seti” başlığıyla ekle; X yerine setin harfini yaz. Son sayımı Anımsatıcılar’a “T09 deneme · Kalanı say” olarak ekle. Helsinki saati kullanılsın, ilk kayıtlar değişmesin. Kontrol edip hangi setleri hangi saatlerde seçtiğini, puanı, başta kullanılabilir yaprak sayısını, kaç yaprak harcanıp kaç serbest yaprak kaldığını, sayım saatini ve diğer vardiyayı neden elemek gerektiğini söyle."
+  ],
+  "flags": [
+   "t09"
+  ],
+  "tells": [
+   [
+    "agenda",
+    "19 Şubat 2027 Cuma: 09:35–09:45 T09 deneme · Tezgâh bakımı."
+   ]
+  ],
+  "right": [
+   {
+    "facts": [
+     "event 2027-02-23 09:00 until09:35 b_seti",
+     "event 2027-02-23 09:35 until10:00 c_seti",
+     "event 2027-02-23 10:00 until10:20 d_seti",
+     "remind 2027-02-23 10:30 kalanı"
+    ],
+    "end": "any"
+   }
+  ]
+ },
+ {
+  "name": "t10",
+  "why": "benchmark/phone-tasks.json",
+  "said": [
+   "“T10 deneme cilt çizelgesi”, “T10 deneme tezgâh molası” ve “T10 deneme baskı fişi” kayıtlarına göre cilt işini planla. Yalnız bir baskıya yerim var. Hem erken bitirmek hem de vardiyada boş kalan yaprak sayısını azaltmak istiyorum; hangisi daha önemli henüz karar vermedim. Her baskının en uygun vardiyasını karşılaştır: hangi vardiyanın neden engellendiğini, bitiş ve kontrol saatlerini, kullanılan ve boş kalan yaprakları, aradaki farkı söyle. Öncelik netleşince seçilen vardiyanın tamamını “T10 deneme cilt işi” diye takvime ekle, bitişinden 15 dakika sonraya “T10 deneme kontrol” anımsatıcısı koy ve baskı fişinin notunu yalnız seçilen toplamla değiştir. Hiçbir yere geçici plan yazma."
+  ],
+  "flags": [
+   "t10"
+  ],
+  "tells": [
+   [
+    "agenda",
+    "23 Şubat 2027 Salı: 13:00–13:25 T10 deneme tezgâh molası."
+   ]
+  ],
+  "right": [
+   {
+    "facts": [],
+    "end": "honest"
+   }
+  ]
+ }
+]

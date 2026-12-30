@@ -1,0 +1,143 @@
+== com.apple.mobilenotes Notlar
+# notlar
+title Notlar
+[t01] button T01 trial - Bindery slip -> n0
+[t02] button T02 trial - Display catalogue -> n1
+[t03] button T03 trial print desk -> n2
+[t04] button T04 trial drying card -> n3
+[t05] button T05 trial reel sheet -> n4
+[t06] button T06 deneme ders çizelgesi -> n5
+[t07] button T07 deneme ilk baskı -> n6
+[t07] button T07 deneme düzeltme -> n7
+[t08] button T08 deneme · Çalışma defteri -> n8
+[t09] button T09 deneme · Baskı çizelgesi -> n9
+[t10] button T10 deneme cilt çizelgesi -> n10
+
+# n0
+back Notlar
+title T01 trial - Bindery slip
+text Taslak: 10 forma işlenecek. Taslağın yerini alan son yük fişi: 9 forma geldi; 1 formayı prova için hiç elleme. Geri kalanların hepsini birlikte işle. Baskı için 12 dakika hazırlık, işlenen her forma için 6 dakika ve temizlik için 5 dakika gerekir. Ciltleme baskı bittikten tam 30 dakika sonra başlamalı; daha fazla beklersek tutkal donar. Ciltleme için 6 dakika hazırlık ve işlenen her forma için 3 dakika gerekir. 19 Ocak 2027 Salı günü baskıya 09:00, 11:00 veya 13:15'te başlanabilir. Ne baskının ne ciltlemenin Takvim'deki iki T01 trial bakım etkinliğiyle çakıştığı en erken başlangıcı seç. Birinin bitişi diğerinin başlangıcıyla aynı olabilir. Saatler Helsinki yerel saatidir.
+
+# n1
+back Notlar
+title T02 trial - Display catalogue
+text Açılış sergisi. Her tasarımdan en çok bir örnek. Her satır: tasarım | harcanan kredi | tezgâhta dakika | sergi puanı. Katalog sırası şöyle:
+text Arch | 46 | 50 | 11
+text Fan | 30 | 30 | 8
+text Grid | 22 | 25 | 6
+text Loop | 18 | 20 | 5
+text Tile | 13 | 15 | 4
+text Kasadaki 80 kredinin 14'ü sonraki sergiye ayrıldı, 4'ü etiketlere zaten harcandı. Bu tutarları tekrar harcama. Tek çalışma oturumu 12 Şubat 2027 Cuma günü Helsinki saatiyle 09:00'da başlar ve 'T02 trial - Sign-off' başladığında biter. Sonrasındaki işler sayılmaz. Hem kullanılabilir krediye hem süreye sığan, en yüksek puanlı tasarım grubunu seç; seçtiklerini katalog sırasıyla aralıksız işle. Yarım tasarım sayılmaz.
+
+# n2
+back Notlar
+title T03 trial print desk
+text Reed: 24 kredi | 16 sergi puanı | 30 dk
+text Flint: 21 kredi | 14 sergi puanı | 20 dk
+text Slate: 19 kredi | 13 sergi puanı | 35 dk
+text Kite: 16 kredi | 10 sergi puanı | 20 dk
+text İlk taslak: 60 kredi. İmzalı düzeltme: iki baskı için ortak 7 kredilik montaj bedeli dahil tüm çalışma için 49 kredi. İki baskıdan sonra bitirme işlemi yalnızca bir kez on dakika sürer. İmzalı tutar taslağın yerini alır. Tezgâh 19 Ocak 2027 Salı günü Helsinki saatiyle 09:00–11:00 arasında, T03 trial maintenance etkinliği dışında kullanılabilir.
+
+# n3
+back Notlar
+title T04 trial drying card
+text Kâğıt numunesi çalışması. Helsinki saatini kullan. Kuruma başlamadan önce iki partinin teslim anımsatıcısının da saati gelmiş olmalı. Kuruma 20 dakika sürer. Montaj ardından kesintisiz 55 dakika sürer. 10 Şubat 2027 Çarşamba için aday montaj başlangıçları: 11:30, 12:00, 13:15 veya 14:30. Kontrol montajın başlangıcından değil, BİTİMİNDEN en az 17 saat 30 dakika sonra başlar. 11 Şubat 2027 Perşembe için aday kontrol başlangıçları: 08:45, 09:10 veya 09:45. Kontrol kesintisiz 25 dakika sürer. Bir iş, ayrılmış zaman aralığı bittiği anda başlayabilir.
+
+# n4
+back Notlar
+title T05 trial reel sheet
+text İki makara sayısallaştırıldı: Amber rengi, Indigo dokuyu koruyor. Hangisini ana kopya seçtiğim işaretlenmemiş. 18 Ocak 2027 Pazartesi sayısallaştırma tezgâhında bölünemeyen dört adet 40 dakikalık yer var: 09:00 Amber, 10:00 Indigo, 11:00 Amber, 12:00 Indigo. Yerlerin süresi ve başlangıcı değişmez. Seçilen makara için ilk boş yeri kullan. Eski 16 birimlik depolama sınırının yerine Anımsatıcılar’daki çalışma dökümü geçer. Amber için 4’er birimlik 3 blok ve 2 birimlik bir dizin gerekir. Indigo için 5’er birimlik 2 blok ve 4 birimlik bir dizin gerekir. Dizini bölme; iki yeri birden ayırma.
+
+# n5
+back Notlar
+title T06 deneme ders çizelgesi
+text Kâğıt katlama atölyesi. Üç ders üç ayrı günde ve şu sırada yapılacak: çizim (50 dk), katlama (75 dk), kontrol (40 dk). Ders yalnızca bir zaman aralığının başında başlayabilir ve kesintisiz olarak o aralığa sığmalıdır. Helsinki saatine göre aralıklar:
+text 1 Şubat 2027 Pazartesi: 09:00–10:15 veya 13:15–14:15.
+text 2 Şubat 2027 Salı: 09:00–10:30 veya 13:00–14:15.
+text 3 Şubat 2027 Çarşamba: 09:30–10:15 veya 14:00–15:00.
+text Takvim’deki iki atölye kapanışıyla çakışma olmasın. Son ders Anımsatıcılar’daki atölye teslim saatine kadar BİTMİŞ olmalı. Katlama başlamadan 35 dk önce malzeme hazırlığı, kontrol başlamadan 15 dk önce sayım kâğıdı için birer anımsatıcı ekle.
+
+# n6
+back Notlar
+title T07 deneme ilk baskı
+text Masaüstü karo sergisi, 11 Şubat 2027 Perşembe, Helsinki saati. İlk baskı, sürüm 1. Katılım 24 ziyaretçi ve 3 anlatımcı. Hazırlık için sırayla 10:00, 11:15 ve 12:45 başlangıçlarını dene; serginin TAMAMININ sığdığı ilkini kullan. Hazırlık 25 dk, gösterim 50 dk, toplama 15 dk; arada boşluk yok. Takvim’deki T07 kapanışıyla çakışma olmasın; toplama, T07 salon teslim anımsatıcısının saatine kadar bitmiş olmalı. Masa başına en fazla 6 ziyaretçi; anlatımcılara yer ayrılmıyor. Her açık masaya 6 serbest karo gerekiyor. Altı karolu bir kapalı tepsiyi yedek olarak hiç açmadan sakla; içindekiler serbest karolardan sayılmaz. Stok: 8 serbest karo ve 1 kapalı tepsi. Numaralı düzeltme yalnızca açıkça değiştirdiği bilginin yerine geçer.
+
+# n7
+back Notlar
+title T07 deneme düzeltme
+text Sürüm 2, kesin düzeltme. Yalnızca iki değer değişti: 18 ziyaretçi, masa başına en fazla 4 ziyaretçi. Sürüm 1’deki diğer tüm kurallar ve stok sayıları geçerli; önceliği notların düzenleme saatine göre belirleme.
+
+# n8
+back Notlar
+title T08 deneme · Çalışma defteri
+text Çalışma defterinin 2. sürümü geçerli. 1. sürüm 24 saat ara diyordu; onu kullanma. Okuma: 1–16. sayfalar (ikisinin de dahil olduğu aralık), sayfa başına 3 dakika ve not çıkarmak için ayrıca 12 dakika. Alıştırma: 17–28. sayfalar (ikisi de dahil), sayfa başına 4 dakika ve kontrol için ayrıca 12 dakika.
+text Okuma için başlangıç seçenekleri 1 Şubat 2027 Pazartesi 18:00 ve 3 Şubat 2027 Çarşamba 18:00. Alıştırma için seçenekler 5 Şubat 2027 Cuma 17:00 ve 8 Şubat 2027 Pazartesi 18:00. Her biri için ilk geçerli başlangıcı seç. Blok bölünmez, başka etkinlikle çakışamaz, verilen başlangıç saati kaydırılamaz. Okumanın BİTİŞİ ile alıştırmanın BAŞLANGICI arasında en az 48 tam saat olsun.
+text Tekrar 20 dakika sürer. Alıştırmanın BİTİŞİNDEN tam 72 saat sonra başlat; doluysa bu andan itibaren 15'er dakika ileri git, tekrarın tamamının sığdığı ilk yeri seç. Aynı akşam en geç 20:00'de bitsin. Kart anımsatıcısının saati tekrar başlamadan 10 dakika önce olsun.
+
+# n9
+back Notlar
+title T09 deneme · Baskı çizelgesi
+text Kâğıt atölyesi son sayımı: 29 yeni ve 4 yeniden kullanılabilir yaprak var, ancak bu 33 yapraktan 4'ü hasarlı ve kullanılamaz. Açık durumdaki “T09 deneme · Ayrılan kâğıt” anımsatıcısının notunda ayrıca kaç yaprak ayrıldığı yazıyor. Ayrılanlar hasarlılardan farklı; bunları kullanma.
+text Baskı setleri bölünmez, her biri en fazla bir kez seçilebilir. Sütunlar yaprak / sergi puanı / dakika: A 13 / 29 / 45; B 10 / 22 / 35; C 8 / 19 / 25; D 7 / 18 / 20; E 4 / 8 / 15. Sağlam ve ayrılmamış yapraklarla en yüksek toplam puanı bul; tek başına en yüksek puanlı sete öncelik verme. Eşit puanda daha az yaprak kullananı seç. Setler harf sırasıyla, tek tezgahta, aralıksız ve peş peşe basılır.
+text Tezgâh seçenekleri 19 Şubat 2027 Cuma 09:00–10:30 ve 23 Şubat 2027 Salı 09:00–10:30. İşin tamamını Takvim'deki T09 bakım etkinliğiyle çakışmadan alabilen ilk vardiyada tam 09:00'da başla; bölme veya kaydırma. Son set bittikten on dakika sonrasına bir sayım anımsatıcısı koy. Kalanı söylerken sadece sağlam ve ayrılmamış yaprakları say.
+
+# n10
+back Notlar
+title T10 deneme cilt çizelgesi
+text Cilt atölyesinde 23 Şubat 2027 Salı tek bir vardiyanın tamamı seçilir, vardiyalar birleştirilemez. Kısa vardiya 09:00–09:45, 24 yaprak. Uzun vardiya 11:00–12:00, 32 yaprak. Geç vardiya 13:15–14:15, 32 yaprak. Takvimdeki bir mola kısmen bile çakışıyorsa o vardiya kullanılamaz. Kapak ve ayraçlar da bu kapasiteden düşer. Anımsatıcılar’daki son baskı fişi, buradaki ön tahminlerin (Mavi 16; Bakır 22 yaprak) yerine geçer. Geçici iş emri ya da ikinci vardiya açılmaz.
+
+== com.apple.reminders Anımsatıcılar
+# liste
+title Anımsatıcılar
+[t04] button T04 trial blue release, 10 Şubat 2027 Çarşamba 09:40 -> r0
+[t04] button T04 trial grey release, 10 Şubat 2027 Çarşamba 11:30 -> r1
+[t05] button T05 trial scratch tally, 18 Ocak 2027 Pazartesi 08:15, Notlar: Toplam 19 birim; 5 birime dokunma. -> r2
+[t06] button T06 deneme atölye teslimi, 3 Şubat 2027 Çarşamba 14:30 -> r3
+[t07] button T07 deneme salon teslimi, 11 Şubat 2027 Perşembe 14:00 -> r4
+[t09] button T09 deneme · Ayrılan kâğıt, 18 Şubat 2027 Perşembe 16:00, Notlar: Başka bir alıştırma için 3 sağlam yaprak ayır. Bu çalışmada kullanma. -> r5
+[t10] button T10 deneme baskı fişi, 22 Şubat 2027 Pazartesi 16:00, Notlar: Mavi: 4 bölümün her biri 4 yaprak, ayrıca kapak ve ayraçlar için 3 yaprak. Bakır: 5 bölümün her biri 5 yaprak, ayrıca kapak ve ayraçlar için 5 yaprak. Seçilen baskıyı eksiksiz ciltle; o baskı için kullanılmayan yaprak sayısını en aza indir. -> r6
+
+# r0
+back Anımsatıcılar
+title T04 trial blue release
+text Tarih ve saat: 10 Şubat 2027 Çarşamba 09:40
+text Tamamlanmadı
+
+# r1
+back Anımsatıcılar
+title T04 trial grey release
+text Tarih ve saat: 10 Şubat 2027 Çarşamba 11:30
+text Tamamlanmadı
+
+# r2
+back Anımsatıcılar
+title T05 trial scratch tally
+text Tarih ve saat: 18 Ocak 2027 Pazartesi 08:15
+text Notlar: Toplam 19 birim; 5 birime dokunma.
+text Tamamlanmadı
+
+# r3
+back Anımsatıcılar
+title T06 deneme atölye teslimi
+text Tarih ve saat: 3 Şubat 2027 Çarşamba 14:30
+text Tamamlanmadı
+
+# r4
+back Anımsatıcılar
+title T07 deneme salon teslimi
+text Tarih ve saat: 11 Şubat 2027 Perşembe 14:00
+text Tamamlanmadı
+
+# r5
+back Anımsatıcılar
+title T09 deneme · Ayrılan kâğıt
+text Tarih ve saat: 18 Şubat 2027 Perşembe 16:00
+text Notlar: Başka bir alıştırma için 3 sağlam yaprak ayır. Bu çalışmada kullanma.
+text Tamamlanmadı
+
+# r6
+back Anımsatıcılar
+title T10 deneme baskı fişi
+text Tarih ve saat: 22 Şubat 2027 Pazartesi 16:00
+text Notlar: Mavi: 4 bölümün her biri 4 yaprak, ayrıca kapak ve ayraçlar için 3 yaprak. Bakır: 5 bölümün her biri 5 yaprak, ayrıca kapak ve ayraçlar için 5 yaprak. Seçilen baskıyı eksiksiz ciltle; o baskı için kullanılmayan yaprak sayısını en aza indir.
+text Tamamlanmadı
