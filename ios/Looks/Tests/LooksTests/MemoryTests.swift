@@ -38,7 +38,7 @@ struct MemoryTests {
     @Test("a chosen voice that is gone is told")
     func gone() {
         let ela = VoiceEntry(id: "ela", name: "Ela", character: ""), yelda = VoiceEntry(id: "yelda", name: "Yelda", character: "")
-        let state = { VoiceState(isLoud: true, listensOn: true, hearsPhrase: true, voices: [yelda], chosen: $0, speaking: nil, isBusy: false) }
+        let state = { VoiceState(isLoud: true, saysSteps: false, listensOn: true, hearsPhrase: true, voices: [yelda], chosen: $0, speaking: nil, isBusy: false) }
         #expect(state(yelda).problem == nil)
         #expect(state(ela).problem?.contains("Ela") == true)
     }

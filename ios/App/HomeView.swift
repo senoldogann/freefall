@@ -24,6 +24,8 @@ struct HomeView: View {
         TimelineView(.everyMinute) { timeline in
             HomeScreen(state: state(at: timeline.date), level: { Double(assistant.level) }, actions: actions)
         }
+        // two fingers twice, with VoiceOver
+        .accessibilityAction(.magicTap, magicTap)
         .modifier(AttachmentPickers(draft: draft))
         .overlay {
             if let request = assistant.vaultRequest {
@@ -118,6 +120,15 @@ struct HomeView: View {
         // here his finger says that he is done, and never that he calls
         if assistant.phase == .listening { return await assistant.endSentence() }
         do { try await assistant.listen() } catch { problem = Assistant.reason(for: error) }
+    }
+
+    /// Begins to listen or stops. It never answers a question: that would be a yes or no nobody has chosen.
+    private func magicTap() {
+        switch assistant.phase {
+        case .asking: break
+        case .working: assistant.stop()
+        case .idle, .listening, .landed, .failed: Task { await talk() }
+        }
     }
 
     private func findMissing() { missing = Permission.allCases.filter(\.canBeAsked) }
