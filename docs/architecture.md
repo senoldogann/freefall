@@ -1,8 +1,8 @@
 # Freefall: how it works
 
-Freefall operates its owner's iPhone: he says what he wants, the phone does it and answers. It is his own program on his own
-phone, signed with his own certificate, not an App Store app. It needs a phone
-that was prepared for it. Beyond the Claude plan he has already it costs nothing, unless he chooses a provider that he pays by use.
+Freefall operates the iPhone of its owner, whoever has built and signed it: he says what he wants, the phone does it and answers. It is not
+an App Store app, and it needs a phone that was prepared for it. Beyond a Claude plan he has already it costs nothing, unless he chooses a
+provider that he pays by use.
 
 What is planned and what was proved stands in `PLAN.md`; the sources behind the decisions are in `research_notes/`; whose work
 is used is in `NOTICE.md`.
