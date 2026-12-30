@@ -30,6 +30,8 @@ final class Visitor {
         let press = assistant.press
         let isVisit = Visit.isOpened(inFrontFor: inFrontSince.map { ContinuousClock.now - $0 })
         if press == .begin { Timing.begin(button) }
+        // iOS forgets it within a second
+        if isVisit, stay == nil { assistant.lookWhoIsCovered() }
         // the sentence ends now, and not when the app has arrived in front
         if press == .end { Task { await assistant.endSentence() } }
         // neither the microphone nor the island opens to an app that is still on its way

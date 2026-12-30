@@ -14,6 +14,7 @@ use crate::ax::{self, AxError, ObjectRef, Skeleton, Translator};
 use crate::bridge::{BridgeOp, BridgeReply, Hidden, Turning, WireRequest};
 use crate::core::guard;
 use crate::core::screen::{HOME_SCREEN, Screen};
+use crate::front;
 use crate::image::{self, ImageError};
 use crate::phone::{Development, KnownSecrets, LOCK_CHANGED, News, Phone, PhoneError};
 use crate::ports::Device;
@@ -52,6 +53,8 @@ const TIME_TO_OPEN: Duration = Duration::from_secs(12);
 /// So long iOS may take for a question about Apple's image, and for the 20 MB of it.
 const TIME_TO_ASK: Duration = Duration::from_secs(15);
 const TIME_TO_MOUNT: Duration = Duration::from_secs(90);
+/// Our app waits behind this with its leaving.
+const TIME_TO_LOOK_BEHIND: Duration = Duration::from_millis(1500);
 /// What takes longer than this is told.
 const SLOW: Duration = Duration::from_millis(400);
 
@@ -171,6 +174,12 @@ impl LocalPhone {
         // before anything that opens the services
         if op == BridgeOp::SpareReader {
             self.way.spare_reader();
+            return BridgeReply::Ok;
+        }
+        // before the lock is asked for, which takes longer than iOS remembers. Nobody is told what is found
+        if op == BridgeOp::LookBehind {
+            let running = tokio::time::timeout(TIME_TO_LOOK_BEHIND, front::running(self.route.tunnel.clone(), &self.route.services)).await;
+            self.last_app = running.ok().flatten().map(|running| front::covered(&running).to_owned());
             return BridgeReply::Ok;
         }
         if !matches!(op, BridgeOp::IsLocked | BridgeOp::Apps | BridgeOp::LetGo) {
@@ -393,7 +402,7 @@ pub async fn perform<D: Device>(phone: &mut D, op: BridgeOp, last_app: &str) -> 
             Err(e) => BridgeReply::Error { text: e.to_string() },
         },
         // these need the phone itself, or our app and its vault
-        BridgeOp::Fill { .. } | BridgeOp::Picture | BridgeOp::IsLocked | BridgeOp::Apps | BridgeOp::SpareReader => BridgeReply::Error { text: "not here".into() },
+        BridgeOp::Fill { .. } | BridgeOp::Picture | BridgeOp::IsLocked | BridgeOp::Apps | BridgeOp::LookBehind | BridgeOp::SpareReader => BridgeReply::Error { text: "not here".into() },
     }
 }
 
@@ -459,6 +468,13 @@ mod tests {
     fn the_look_of_the_app_is_understood() {
         let line = include_str!("../../ios/App/Assistant.swift").lines().find_map(|line| line.split_once("here.work(#\"")?.1.strip_suffix("\"#)")).expect("the line");
         assert_eq!(serde_json::from_str::<BridgeOp>(line).expect("an op"), BridgeOp::ReadFront { skeleton: ax::Skeleton::default(), asks_for_code: false, until: crate::watch::Until::Now });
+    }
+
+    /// The app writes this line itself, too, when a button brings it to the front (`Assistant.lookWhoIsCovered`).
+    #[test]
+    fn the_question_who_is_covered_is_understood() {
+        let app = include_str!("../../ios/App/Assistant.swift");
+        assert!(app.contains(&serde_json::to_string(&BridgeOp::LookBehind).expect("an op")));
     }
 
     #[tokio::test]
