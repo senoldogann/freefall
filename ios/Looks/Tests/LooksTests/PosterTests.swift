@@ -19,9 +19,17 @@ struct PosterTests {
     @Test("fills the line with every word, however high", arguments: Phase.allCases, [12.0, 60, 150, 300, 700])
     func words(phase: Phase, height: Double) {
         let box = CGRect(x: 16, y: 100, width: 408, height: height)
-        let bounds = PosterWord.of(phase).outline(in: box).boundingRect
-        #expect(abs(bounds.minX - box.minX) < 0.5 && abs(bounds.maxX - box.maxX) < 0.5, "\(bounds)")
-        #expect(abs(bounds.minY - box.minY) < 0.5 && abs(bounds.maxY - box.maxY) < 0.5, "\(bounds)")
+        for language in [Language.turkish, .english] {
+            let bounds = Language.$rehearsed.withValue(language) { PosterWord.of(phase) }.outline(in: box).boundingRect
+            #expect(abs(bounds.minX - box.minX) < 0.5 && abs(bounds.maxX - box.maxX) < 0.5, "\(bounds)")
+            #expect(abs(bounds.minY - box.minY) < 0.5 && abs(bounds.maxY - box.maxY) < 0.5, "\(bounds)")
+        }
+    }
+
+    @Test("says something else in English", arguments: Phase.allCases)
+    func english(phase: Phase) {
+        let word = Language.$rehearsed.withValue(.english) { PosterWord.of(phase) }
+        #expect(word != PosterWord.of(phase) && !word.letters.contains(.dottedI) && !word.letters.contains(.dottedO))
     }
 
     @Test("goes down one line with every step of the work")

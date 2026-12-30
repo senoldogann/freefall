@@ -50,9 +50,13 @@ struct PosterOutline {
         case .p: p(&pen)
         case .r: r(&pen)
         case .s: s(&pen)
+        case .t:
+            pen.block(0, 0, w, b)
+            pen.block((w - t) / 2, b, t, h - b)
         case .u: u(&pen)
         case .y: y(&pen)
         case .question: question(&pen)
+        case .space: break
         }
         return pen.path
     }

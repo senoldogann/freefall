@@ -3,7 +3,7 @@ import SwiftUI
 /// The letters of the stage. They are drawn here and not taken from a font, because they are stretched to many times their
 /// width while their strokes keep their weight. The bundled fonts only become distorted.
 enum PosterLetter: Hashable, Sendable {
-    case a, d, e, i, dottedI, l, m, n, o, dottedO, p, r, s, u, y, question
+    case a, d, e, i, dottedI, l, m, n, o, dottedO, p, r, s, t, u, y, question, space
 
     /// How heavy the strokes of a word are, in points. `unit` is the width of an O.
     struct Weight: Hashable, Sendable {
@@ -23,9 +23,10 @@ enum PosterLetter: Hashable, Sendable {
     var width: CGFloat {
         switch self {
         case .i, .dottedI: Self.stem
+        case .space: 0.3
         case .l: 0.86
         case .e: 0.88
-        case .s: 0.98
+        case .s, .t: 0.98
         case .question: 0.98
         case .n: 1.04
         case .y: 1.06
