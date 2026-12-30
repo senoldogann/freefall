@@ -1,6 +1,6 @@
 # Research notes
 
-These 57 notes hold the sources behind Freefall's decisions: Apple documentation, disassembled system binaries, open-source code, and measurements on the owner's iPhone and Mac. Dead ends and reverted ideas stay here so nobody builds them twice. Notes are grouped by subject, newest first within each group, and later corrections are noted where an earlier claim was overturned. Paths that begin with `scratch/` were tries of the moment and were not kept.
+These 58 notes hold the sources behind Freefall's decisions: Apple documentation, disassembled system binaries, open-source code, and measurements on the owner's iPhone and Mac. Dead ends and reverted ideas stay here so nobody builds them twice. Notes are grouped by subject, newest first within each group, and later corrections are noted where an earlier claim was overturned. Paths that begin with `scratch/` were tries of the moment and were not kept.
 
 ## Reaching the phone without a computer
 
@@ -75,6 +75,7 @@ These 57 notes hold the sources behind Freefall's decisions: Apple documentation
 
 | Note | Finding |
 |---|---|
+| [Arriving and leaving](2026-12-30-places.md) (2026-12-30) | `CLMonitor` with "Always" is used for plans of a place; Apple names about 200 m and 20 s before a crossing is reported, 20 conditions per app, and an engineer about 30 s of runtime; not tried on a phone. |
 | [Starting without opening the app, and an island that stays](2026-12-26-island.md) (2026-12-26) | Measured on the phone: ActivityKit's undeclared `automaticDismissOption = .never` kept the expanded island open for 17/17 s over Settings across 35 live updates; Double Click on Camera Control keeps a fallback while SpringBoard logs the first click. |
 | [Hardware triggers: Camera Control, Action button and side button](2026-12-25-triggers.md) (2026-12-25) | Camera Control always opens the app in front and kills it after 10 s without a camera unless it steps aside; Action button starts `TalkControl` locked or behind apps (322–376 ms reported on iPhone 17 Pro); side button is Japan-only. |
 | [Multiple looks, icons, fonts and Dynamic Island](2026-12-25-look.md) (2026-12-25) | Script-written `.icon` folders build with XcodeGen 2.46 (7.4 MB filtered for three icons) and 51 of 53 open font families cover Turkish (Orbitron and Fredoka miss `ğ ş İ`); its fixed-tint cure for Lock Screen cards was questioned in [What the skeptic found](2026-12-25-skeptic.md). |

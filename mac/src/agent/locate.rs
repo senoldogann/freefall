@@ -164,15 +164,29 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     }
 
     /// Where there is one place to write, that is the one the model means, however it calls it. A list with a search field is
-    /// no such place: what was to go into a new note would only be looked for.
+    /// no such place: what was to go into a new note would only be looked for. Nor is the field with the address of a page: it always
+    /// stands there, and what is written into it goes to a search engine.
     pub(super) fn only_field(&self, aim: &Aim) -> Option<Item> {
         let Aim::Name(name) = aim else { return None };
-        let is_search = ["ara", "bul", "search"].iter().any(|word| fold(name).contains(&format!(" {word}")));
-        let mut fields = self.now.items.iter().filter(|item| item.role.takes_text());
+        let speaks_of = |words: &[&str]| words.iter().any(|word| fold(name).contains(&format!(" {word}")));
+        let is_browser = guard::is_browser(&self.now.bundle_id);
+        if is_browser && speaks_of(&["adres", "address", "url"]) {
+            return None;
+        }
+        let is_search = speaks_of(&["ara", "bul", "search"]);
+        let mut fields = self.now.items.iter().filter(|item| item.role.takes_text() && (item.is_web || !is_browser));
         match (fields.next(), fields.next()) {
             (Some(only), None) if only.role != Role::Search || is_search => Some(only.clone()),
             _ => None,
         }
+    }
+
+    /// Nobody writes into a heading. The field it stands over is called the same, and may begin below the edge of the screen.
+    pub(super) async fn field_under(&mut self, item: Item) -> Result<Item, Stop> {
+        if !item.role.is_passive() || !self.scroll(Direction::Down, false).await? {
+            return Ok(item);
+        }
+        Ok(self.now.items.iter().find(|field| field.role.takes_text() && screen::is_named(field, &item.label)).cloned().unwrap_or(item))
     }
 
     /// Looks for a name on the screen until the page has held still for `hold`.
@@ -233,8 +247,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if let Some(item) = found {
             return Ok(Sought::Here(item));
         }
-        // a talk opens at its end, and whoever reads it there must not find himself among old messages
-        let is_talk = pages == 0 && self.now.items.iter().any(|item| item.role.takes_text() && item.role != Role::Search);
+        // a talk opens at its end, and whoever reads it there must not find himself among old messages. A browser always shows a field, the one with the address
+        let is_talk = pages == 0 && !guard::is_browser(&self.now.bundle_id) && self.now.items.iter().any(|item| item.role.takes_text() && item.role != Role::Search);
         // a finger on the bar above closes many a menu, so none goes there before something has moved
         if is_talk || !(pages > 0 || self.scroll(Direction::Up, false).await?) {
             return Ok(without(has_ended));

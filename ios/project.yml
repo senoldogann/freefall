@@ -58,6 +58,7 @@ targets:
         NSRemindersFullAccessUsageDescription: Hatırlatmanı istediklerini hemen listene yazmak için.
         NSContactsUsageDescription: Adını söylediğin kişiyi tanımak, aramak ya da ona mesaj hazırlamak için. Yalnızca onun adı Mac'ine ve gerekirse seçtiğin yapay zekâya, numarası da açılan uygulamaya gider.
         NSFaceIDUsageDescription: Kasanı yalnızca sen aç, sormadan iş yapmama yalnızca sen izin ver diye.
+        NSLocationAlwaysAndWhenInUseUsageDescription: Eve ya da işe varınca veya oradan çıkınca planladığın şeyi yapabilmek için. Yerlerin telefondan çıkmaz.
         NSLocationWhenInUseUsageDescription: Bulunduğun yerin havasını ve en yakın yerleri sorduğunda söylemek için. Yerin bunun için Apple'a, bulunanlar Mac'ine ve gerekirse seçtiğin yapay zekâya gider.
     settings:
       base:

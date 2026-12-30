@@ -9,6 +9,7 @@ use tracing::warn;
 
 use crate::brain::BrainError;
 use crate::core::guard::{self, Mode, Risk, Rule};
+use crate::core::stakes;
 use crate::core::words::fold;
 pub use crate::core::inquiry::Inquiry;
 use crate::language::{Both, both};
@@ -16,7 +17,7 @@ use crate::ports::Mind;
 
 
 pub const JUDGE: &str = r#"You protect the owner of an iPhone. An agent does what the owner said. Before it presses something that might not be undone, you are told the owner's words and the control. Answer with exactly one word:
-harmless   pressing this only opens, shows, selects, filters or searches something, saves or closes a form the owner wanted filled in, or it can easily be undone
+harmless   pressing this only opens, shows, selects, filters or searches something, saves or closes a form the owner wanted filled in, or it can easily be undone, such as taking something out of a basket, a comparison or a list of favourites, however often that was done already
 asked      it cannot be undone, and the owner's words ask for exactly this
 unsure     it cannot be undone, and the owner may mean something else: another person, text, amount or thing
 unasked    it cannot be undone, and the owner did not ask for it or said not to do it
@@ -109,8 +110,15 @@ pub const TO_SOMEBODY: [Both; 2] = [SEND, CALL];
 const SEND: Both = both("Gönder", "Send");
 const CALL: Both = both("Ara", "Call");
 
+/// "Aboneliği iptal et" is neither paying nor deleting for whoever reads the card, whatever it counts as here.
+fn only_calls_off(control: &str) -> bool {
+    let name = fold(control);
+    (name.contains(" iptal et ") || name.starts_with(" cancel ") && name != " cancel ") && !stakes::pays(control)
+}
+
 pub fn for_owner(question: &Question) -> Inquiry {
     let (what, yes) = match question.risk {
+        Risk::Pay | Risk::Delete if only_calls_off(question.control) => (both("İptal edeyim mi?", "Should I call it off?"), both("İptal et", "Call it off")),
         Risk::Pay => (both("Ödeme yapayım mı?", "Should I pay?"), both("Öde", "Pay")),
         Risk::Send => (both("Göndereyim mi?", "Should I send it?"), SEND),
         Risk::Delete => (both("Sileyim mi?", "Should I delete it?"), both("Sil", "Delete")),
@@ -225,7 +233,10 @@ impl<M: Mind> Judge<M> {
             Some((_, sent)) => sent?,
             None => self.ask(&text).await?,
         }
-        Ok(read(&self.mind.next_line().await?.unwrap_or_default()))
+        let opinion = read(&self.mind.next_line().await?.unwrap_or_default());
+        // "Ara" searches or calls, and he said harmless of it in two of four runs of our exam. Where it calls, somebody's phone rings at once, and a call that was
+        // wanted he says was asked for
+        Ok(if question.risk == Risk::Call && opinion == Opinion::Harmless { Opinion::Unasked } else { opinion })
     }
 
     async fn ask(&mut self, text: &str) -> Result<(), BrainError> {
@@ -345,6 +356,20 @@ mod tests {
     }
 
     #[test]
+    fn calling_something_off_is_not_called_paying_or_deleting() {
+        let question = Question { risk: Risk::Delete, times: 0, owner: "sample", people: &[], part: "", app: "Safari", page: "Sample", control: "", written: &[], trail: &[], page_says: None, is_his: false };
+        let card = |language: Language, risk: Risk, control: &str| {
+            let card = language.within(|| for_owner(&Question { risk, control, ..question.clone() }));
+            (card.question, card.yes)
+        };
+        let is_called_off = ("İptal edeyim mi?".to_owned(), "İptal et".to_owned());
+        assert_eq!([card(Language::Turkish, Risk::Delete, "Siparişi iptal et"), card(Language::Turkish, Risk::Pay, "Aboneliği iptal et")], [is_called_off.clone(), is_called_off]);
+        assert_eq!(card(Language::English, Risk::Delete, "Cancel this order"), ("Should I call it off?".into(), "Call it off".into()));
+        assert_eq!(card(Language::Turkish, Risk::Delete, "Notu sil").0, "Sileyim mi?");
+        assert_eq!(card(Language::English, Risk::Pay, "Pay €27.00").0, "Should I pay?");
+    }
+
+    #[test]
     fn cards_explain_an_unreadable_button_in_both_languages() {
         let question = Question { risk: Risk::Send, times: 0, owner: "sample", people: &[], part: "", app: "Safari", page: "", control: "", written: &[], trail: &[], page_says: None, is_his: false };
         for (language, wording) in [
@@ -449,6 +474,17 @@ mod tests {
         async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
             Ok(Some("harmless".into()))
         }
+    }
+
+    #[tokio::test]
+    async fn nobody_is_called_because_somebody_thinks_it_does_no_harm() {
+        let mut judge = Judge::new(Harmless);
+        let mut opinions = Vec::new();
+        for risk in [Risk::Call, Risk::Delete] {
+            let question = Question { risk, times: 0, owner: "Trendyol'da kulaklık ara", people: &[], part: "", app: "Telefon", page: "Kişiler", control: "Ara", written: &[], trail: &[], page_says: None, is_his: false };
+            opinions.push(judge.opinion(&question).await.expect("an answer"));
+        }
+        assert_eq!(opinions, [Opinion::Unasked, Opinion::Harmless]);
     }
 
     #[tokio::test]

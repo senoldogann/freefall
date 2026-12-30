@@ -170,7 +170,7 @@ pub struct Gate {
 }
 
 /// What stands under what he has to do, as long as it is noticed that he is done, and when only he can say so.
-const NOTICED: Both = both("Bitince devam ederim.", "I'll go on when you're done.");
+pub(crate) const NOTICED: Both = both("Bitince devam ederim.", "I'll go on when you're done.");
 const ON_HIS_WORD: Both = both("Bitince “devam” de.", "Say “continue” when you're done.");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -461,7 +461,7 @@ impl Need {
 
 /// What a page says, to tell it from another one, with what stands in its fields and which of its buttons can be pressed.
 fn lines(screen: &Screen) -> Vec<String> {
-    screen::lines(screen).into_iter().take(40).collect()
+    screen::glimpsed(screen).into_iter().take(40).collect()
 }
 
 /// The card as he reads it where nobody looks whether he is done.

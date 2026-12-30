@@ -89,6 +89,11 @@ final class PlanBell: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
+    /// Says at once that a plan is ready, for one whose place he has just reached.
+    func say(plan: Int) async throws {
+        try await center.add(UNNotificationRequest(identifier: "\(PlanAlert.prefix)\(plan)-arrived", content: Self.content, trigger: nil))
+    }
+
     /// He has seen them, or started what they were about.
     func clear() async {
         let said = await center.deliveredNotifications().map(\.request.identifier).filter { $0.hasPrefix(PlanAlert.prefix) }

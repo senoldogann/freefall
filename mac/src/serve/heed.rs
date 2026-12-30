@@ -100,6 +100,12 @@ impl Service {
                 self.plans.remove(id)?;
                 self.show_plans(app);
             }
+            FromApp::Reached { place, edge, ago } => {
+                info!(ago, "he has arrived or left");
+                // what is due by that is begun like what is due by the clock
+                self.plans.reach(&place, edge, now().saturating_sub(jiff::Span::new().seconds(i64::from(ago))))?;
+                self.show_plans(app);
+            }
             FromApp::Memory { correction } => self.correct(&correction, guess, app)?,
             FromApp::Brain { wish } => self.choose(wish, guess, app)?,
             FromApp::HasLetGo { is_done } => self.has_let_go(is_done)?,

@@ -69,7 +69,18 @@ struct MarkdownTests {
         #expect(words.runs.allSatisfy { $0.link == nil })
     }
 
-    @Test("a table becomes points, and code stays as it is, also when its end is missing")
+    @Test("a table keeps its columns, also with a cell too few, and the next one is another")
+    func table() throws {
+        let text = "Üç yol var.\n\n| Yol | **Süre** | Ücret |\n|---|:-:|---|\n| Uçak | 1 saat | 90 € |\n| Tren | 5 saat |\n\n| Gün |\n|---|\n| Cuma |"
+        let blocks = try #require(Answer(text, to: "").unfolded).blocks
+        guard blocks.count == 2, case let .table(ways) = blocks[0], case let .table(days) = blocks[1] else { Issue.record("no tables: \(blocks)"); return }
+        #expect(ways.names.map(\.plain) == ["Yol", "Süre", "Ücret"])
+        #expect(ways.rows.map { $0.map(\.plain) } == [["Uçak", "1 saat", "90 €"], ["Tren", "5 saat"]])
+        #expect(ways.points.map(\.text.plain) == ["Uçak, Süre: 1 saat, Ücret: 90 €", "Tren, Süre: 5 saat"])
+        #expect(days.rows.map { $0.map(\.plain) } == [["Cuma"]])
+    }
+
+    @Test("in other apps a table becomes points, and code stays as it is, also when its end is missing")
     func others() {
         #expect(Markdown.plain("| Yol | Süre |\n|---|:-:|\n| Uçak | 1 saat |\n| Tren | 5 saat |") == "• Uçak, Süre: 1 saat\n• Tren, Süre: 5 saat")
         #expect(Markdown.plain("Çalıştır:\n```sh\nls  *.txt\n# not\n```") == "Çalıştır:\n\nls  *.txt\n# not")

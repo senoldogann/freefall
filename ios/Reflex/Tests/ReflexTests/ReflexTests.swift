@@ -43,6 +43,8 @@ func short(_ order: Order?) -> String {
     case let .visit(links, app): "visit \(app) \(links.joined(separator: " "))"
     case let .copy(text): "copy \(text)"
     case let .person(name): "person \(name)"
+    case let .here(place): "here \(place)"
+    case let .watch(place): "watch \(place)"
     case .undo: "undo"
     case .alarms: "alarms"
     case .silence(.everyAlarm): "silence all"
@@ -483,6 +485,8 @@ func leavesAloneWhatItDoesNotKnow(sentence: String) {
     (#"{"kind":"remind","text":"Süt al","at":null,"days":[]}"#, "remind Süt al"),
     (#"{"kind":"event","text":"Dişçi","at":"2026-12-25T15:00:00","end":"2026-12-25T15:30:00","days":[]}"#, "event Dişçi 2026-12-25 15:00"),
     (#"{"kind":"agenda","day":"2026-12-25"}"#, "agenda 2026-12-25"),
+    (#"{"kind":"here","place":"home"}"#, "here home"),
+    (#"{"kind":"watch","place":"work"}"#, "watch work"),
     (#"{"kind":"weather","day":"2026-12-24","place":"Ankara"}"#, "weather 2026-12-24 Ankara"),
     (#"{"kind":"alarm","days":[],"text":""}"#, "-"),
     (#"{"kind":"alarms"}"#, "alarms"),

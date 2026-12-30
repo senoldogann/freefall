@@ -13,6 +13,7 @@ mod remember;
 mod shift;
 mod talk;
 mod tell;
+mod visit;
 mod work;
 
 use std::collections::VecDeque;
@@ -35,6 +36,7 @@ use crate::brains::Brains;
 use crate::companion::{self, Companion, FromApp, Pairing, ToApp};
 use crate::consent::Judge;
 use crate::control;
+use crate::programs::{self, Call, Circumstances};
 use crate::core::account::SignIn;
 use crate::core::catalog::Catalog;
 use crate::core::guard::OWN;
@@ -99,6 +101,7 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
     let thinker = brains.thinker();
     let apps = Apps::load(&seal)?;
     let choices = Choices::load()?;
+    let (rehearsals, calls) = control::listen()?;
     let mut service = Service {
         udid: udid.to_owned(),
         way: Way::new(udid, store::anywhere(udid)?),
@@ -113,7 +116,8 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
         is_passcode_wrong: false,
         is_paired: false,
         last: shift::left_over(&jobs),
-        rehearsals: control::listen()?,
+        rehearsals,
+        calls,
         habits: Habits::load(&seal)?,
         keeper: Keeper::load(&seal, thinker)?,
         wanted: Wanted::by(&choices.now()),
@@ -304,6 +308,8 @@ struct Service {
     /// The app asks again for a task whose result it did not get. The task is not done again for that.
     last: Option<Begun>,
     rehearsals: mpsc::UnboundedReceiver<String>,
+    /// What other programs of this Mac ask for (`crate::programs`). Whoever is not taken up soon hears by itself that it is busy.
+    calls: mpsc::UnboundedReceiver<Call>,
     habits: Habits,
     /// What is known about the owner.
     keeper: Keeper,
@@ -411,6 +417,8 @@ impl Service {
         let mut last_word: Option<Instant> = None;
         let mut guess: Option<Guess> = None;
         let mut ahead = Ahead::default();
+        // the apps in front, as the phone told last
+        let mut on_screen: Vec<String> = Vec::new();
         // what the app said while the screen was read for a guess or while something was being done
         let mut came: Option<Option<FromApp>> = None;
         let mut ticks = tokio::time::interval(TICK);
@@ -507,6 +515,7 @@ impl Service {
                     continue;
                 }
                 shown = front.next() => {
+                    on_screen.clone_from(&shown.apps);
                     self.keeper.saw(&shown, now())?;
                     self.behind.saw(self.keeper.in_front());
                     continue;
@@ -544,6 +553,15 @@ impl Service {
                 }
                 Some(words) = self.rehearsals.recv() => {
                     phone.open(OWN, Some(&self.rehearsal(&words))).await?;
+                    continue;
+                }
+                Some(call) = self.calls.recv() => {
+                    let mut circumstances = Circumstances { is_locked: phone.is_locked().await?, on_screen: &on_screen, ..self.circumstances(&call)? };
+                    circumstances.is_busy |= is_speaking || hearing.is_some() || guess.is_some() || came.is_some();
+                    if programs::admit(&call, circumstances) {
+                        ahead.forget();
+                        self.visit(call, &mut phone, &catalog, &mut app).await?;
+                    }
                     continue;
                 }
                 _ = ticks.tick() => {

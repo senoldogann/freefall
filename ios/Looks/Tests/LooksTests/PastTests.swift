@@ -18,7 +18,7 @@ struct PastTests {
     private static let entries = [
         (moment(2026, 1, 2, 9), "Müziği aç", "Açtım."), (moment(2026, 1, 2, 0), "Açık eczaneler", "En yakını Çınar Eczanesi."), (moment(2026, 1, 1, 23), "saat kaç", "Saat 23.05."),
         (moment(2026, 1, 1, 8), "Hava nasıl", "Kar var."), (moment(2025, 12, 24, 20), "Alarm kur", "Kuruldu."),
-    ].map { PastRequest(id: UUID(), request: $0.1, result: $0.2, hasWorked: true, date: $0.0) }
+    ].map { PastRequest(id: UUID(), request: $0.1, result: $0.2, hasWorked: true, date: $0.0, asker: nil) }
 
     private static func state(_ search: String) -> PastState { PastState(entries: entries, search: search, opened: nil, now: moment(2026, 1, 2, 10), isBusy: false) }
 

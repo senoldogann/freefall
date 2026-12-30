@@ -6,7 +6,7 @@ use std::path::Path;
 use jiff::civil::{Date, DateTime, Time};
 use serde::{Deserialize, Serialize};
 
-use crate::core::schedule::{self, Plan, Said, When};
+use crate::core::schedule::{self, Edge, Plan, Said, Watch, When};
 use crate::language::{Both, both};
 use crate::seal::Seal;
 use crate::store::{Debts, Plans, StoreError};
@@ -52,6 +52,9 @@ pub struct Row {
     pub task: String,
     pub when: String,
     pub slots: Vec<Slot>,
+    /// Only of a plan of a place, which iOS is not told of as of a time: the app watches it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub watch: Option<Watch>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -96,7 +99,7 @@ impl Diary {
     }
 
     pub fn page(&self, now: DateTime) -> Page {
-        let row = |plan: &Plan| Row { id: plan.id, task: plan.task.clone(), when: schedule::for_owner(&plan.when), slots: slots(&plan.when) };
+        let row = |plan: &Plan| Row { id: plan.id, task: plan.task.clone(), when: schedule::for_owner(&plan.when), slots: slots(&plan.when), watch: plan.when.watch() };
         let due = |plan: &Plan| schedule::due_since(plan, now).map(|at| Due { occurrence: Occurrence { plan: plan.id, at }, until: schedule::too_late(at) });
         let trouble = |debt: &schedule::Owed| Trouble { occurrence: Occurrence { plan: debt.plan, at: debt.at }, task: debt.task.clone(), is_uncertain: debt.result.is_none() };
         Page {
@@ -104,6 +107,11 @@ impl Diary {
             due: self.plans.all().iter().filter_map(due).collect(),
             troubles: schedule::to_tell(self.debts.all(), self.plans.all(), now).iter().map(trouble).collect(),
         }
+    }
+
+    /// He has arrived at this place or left it. What is planned for that is due from then on, like what has a time.
+    pub fn reached(&mut self, place: &str, edge: Edge, at: DateTime) -> Result<(), StoreError> {
+        self.plans.reach(place, edge, at)
     }
 
     /// The plan that is due then. `None` if it is not due any more, or if that is another plan by now.
@@ -138,6 +146,7 @@ impl Diary {
 fn slots(when: &When) -> Vec<Slot> {
     let of = |at: &Time| (at.hour(), at.minute());
     match when {
+        When::Place { .. } => Vec::new(),
         When::Once { at } => vec![Slot::Once { date: at.date(), hour: at.hour(), minute: at.minute() }],
         When::Weekly { days, at } if days.len() == 7 => {
             let (hour, minute) = of(at);
@@ -252,6 +261,20 @@ mod tests {
         diary.own_up(at("2026-12-29 08:30")).expect("written");
         let page = diary.page(at("2026-12-29 08:30"));
         assert_eq!((page.plans.len(), page.troubles.len()), (0, 1));
+    }
+
+    #[test]
+    fn a_plan_of_a_place_can_be_started_once_he_has_arrived() {
+        let folder = Folder::new();
+        let mut diary = planned(&folder, "arrive home");
+        let page = diary.page(at("2026-12-29 08:00"));
+        assert_eq!((page.plans[0].slots.len(), page.due.len()), (0, 0));
+        assert_eq!(page.plans[0].watch.as_ref().map(|watch| (watch.place.as_str(), watch.edge)), Some(("home", Edge::Arrive)));
+        diary.reached("home", Edge::Arrive, at("2026-12-29 08:00")).expect("written");
+        let there = Occurrence { plan: 1001, at: at("2026-12-29 08:00") };
+        assert_eq!(due(&diary, "2026-12-29 08:10"), [there]);
+        assert!(diary.start(there, at("2026-12-29 08:10")).expect("written").is_some());
+        assert_eq!(diary.page(at("2026-12-29 08:10")).plans, []);
     }
 
     #[test]

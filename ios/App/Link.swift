@@ -29,6 +29,8 @@ enum ToMac: Encodable {
     /// The task or job with this number.
     case stop(String)
     case unplan(Int)
+    /// He has arrived at a place or left it, so many seconds ago.
+    case reached(Watched, ago: UInt32)
     /// What the owner does about something that is remembered.
     case memory(Correction)
     /// What the owner does on the page "Beyin".
@@ -43,6 +45,7 @@ enum ToMac: Encodable {
 
     private enum Key: String, CodingKey {
         case type, text, nonce, proof, id, settings, correction, wish, address, port, orders
+        case showsVisitors = "shows_visitors"
         case secureVersion = "secure_version"
         case isPaired = "is_paired"
         case hasIntroduction = "has_introduction"
@@ -52,6 +55,7 @@ enum ToMac: Encodable {
         case byPhrase = "by_phrase"
         case isDone = "is_done"
         case hasChanged = "has_changed"
+        case place, edge, ago
         case priorUnknown = "prior_unknown"
     }
 
@@ -70,6 +74,8 @@ enum ToMac: Encodable {
             try fields.encode(hasIntroduction, forKey: .hasIntroduction)
             // one from before it would be waited for in vain
             try fields.encode(true, forKey: .takesAlong)
+            // one that does not say so is never asked to
+            try fields.encode(true, forKey: .showsVisitors)
             // the Mac may be newer than this app
             try fields.encode(WireOrder.kinds, forKey: .orders)
         case let .proof(proof):
@@ -96,6 +102,11 @@ enum ToMac: Encodable {
         case let .unplan(id):
             try fields.encode("unplan", forKey: .type)
             try fields.encode(id, forKey: .id)
+        case let .reached(crossed, ago):
+            try fields.encode("reached", forKey: .type)
+            try fields.encode(crossed.place, forKey: .place)
+            try fields.encode(crossed.edge, forKey: .edge)
+            try fields.encode(ago, forKey: .ago)
         case let .brain(wish):
             try fields.encode("brain", forKey: .type)
             try fields.encode(wish, forKey: .wish)
@@ -164,6 +175,8 @@ struct Plan: Codable, Identifiable, Equatable, Sendable {
     let id: Int
     let when: String
     let task: String
+    /// Only of a plan of a place.
+    var watch: Watched? = nil
 }
 
 struct FromMac: Decodable {
@@ -177,7 +190,7 @@ struct FromMac: Decodable {
     }
 
     enum Kind: String, Decodable {
-        case hello, ready, pong, known, working, look, ask, expired, leaving, order, done, opening, answer, failed, rests, report, plans, memory, brains, notices, job, bell, introduction
+        case hello, ready, pong, known, working, look, ask, expired, leaving, order, done, opening, answer, failed, rests, report, plans, memory, brains, notices, job, bell, introduction, visitor
         #if DEBUG
         case rehearse
         #endif

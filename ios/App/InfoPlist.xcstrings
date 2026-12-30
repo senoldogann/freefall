@@ -81,6 +81,22 @@
         }
       }
     },
+    "NSLocationAlwaysAndWhenInUseUsageDescription" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "So that what you planned can be done when you arrive home or at work, or leave. Where your places are stays on your phone."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eve ya da işe varınca veya oradan çıkınca planladığın şeyi yapabilmek için. Yerlerin telefondan çıkmaz."
+          }
+        }
+      }
+    },
     "NSLocationWhenInUseUsageDescription" : {
       "localizations" : {
         "en" : {

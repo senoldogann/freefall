@@ -34,5 +34,5 @@ enum PastSamples {
         (moment(25, 12, 30), "Beş dakikalık sayaç kur", "5 dakika başladı.", true),
         (moment(24, 20, 47), "Annemin son mesajında ne yazıyor", "Cevapladım.", true),
         (moment(24, 16, 20), "Karanlık modu aç", "Açtım.", true),
-    ].map { PastRequest(id: UUID(), request: $0.1, result: $0.2, hasWorked: $0.3, date: $0.0) }
+    ].map { PastRequest(id: UUID(), request: $0.1, result: $0.2, hasWorked: $0.3, date: $0.0, asker: nil) }
 }

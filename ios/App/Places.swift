@@ -100,7 +100,7 @@ final class Places: NSObject, CLLocationManagerDelegate {
     }
 
     /// Where he is, well enough to say how far he has to walk: at once if it is known, else the best that comes within a few seconds.
-    private func exactLocation() async throws -> CLLocation {
+    func exactLocation() async throws -> CLLocation {
         if let known = manager.location, Self.isWithin(Self.exact, known) { return known }
         let looking = Task { () throws -> CLLocation? in
             var best: CLLocation?

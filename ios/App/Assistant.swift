@@ -15,8 +15,10 @@ struct Turn: Identifiable, Codable, Equatable {
     let date: Date
     /// What was read off a page for him may be somebody's message or an account. It is shown and never written down.
     var answer: String?
+    /// The program of the Mac that asked for this. Nil: he did.
+    var asker: String?
 
-    private enum CodingKeys: CodingKey { case id, request, result, hasWorked, date }
+    private enum CodingKeys: CodingKey { case id, request, result, hasWorked, date, asker }
 
     /// So many seconds he may still be speaking of what he has heard, and of so many requests.
     private static let memory = 1800.0
@@ -24,7 +26,8 @@ struct Turn: Identifiable, Codable, Equatable {
 
     /// What he may be going on about, the last at the end. One that came to nothing is part of it: "o zaman şöyle dene" is about that.
     static func lately(_ turns: [Turn], at now: Date) -> [Here.Before] {
-        turns.prefix(mostBefore).prefix { now.timeIntervalSince($0.date) < memory }.reversed().map { Here.Before(words: $0.request, answer: $0.answer ?? $0.result) }
+        // what a program had done is not what he has just said
+        turns.filter { $0.asker == nil }.prefix(mostBefore).prefix { now.timeIntervalSince($0.date) < memory }.reversed().map { Here.Before(words: $0.request, answer: $0.answer ?? $0.result) }
     }
 
     static func leaving(_ turns: [Turn], after forgotten: [Forgotten]) -> [Turn] {
@@ -158,6 +161,17 @@ final class Assistant {
     @ObservationIgnored private var stopped: String?
     /// The request that the Mac has while the line to it is gone. What he says next may be about it, and its result may come later.
     private var left: Errand?
+    /// What another program of the Mac has Freefall do (`mac/src/programs.rs`). It is no errand of his: nothing sends it again, nothing does it
+    /// here, and nothing more is heard of it once its line has gone.
+    private var guest: Guest?
+
+    private struct Guest {
+        let id: String
+        let name: String
+        let request: String
+
+        func says(_ text: String) -> String { "\(name): \(text)" }
+    }
     /// He has had something else done since, and no Mac has heard of it.
     @ObservationIgnored private var hasMovedOn = false
     /// The result that is being told. Nothing else is shown until that is over.
@@ -219,6 +233,9 @@ final class Assistant {
         readPast()
         hands.people.ask = { [weak self] in await self?.decide($0, until: $1) }
         hands.people.onNote = { [link] in link.send(.note($0)) }
+        hands.arrivals.ask = { [weak self] in await self?.decide($0, until: $1) }
+        hands.arrivals.onNote = { [link] in link.send(.note($0)) }
+        hands.arrivals.onArrival = { [weak self] in self?.arrived() }
         showLastSeen()
         link.onMessage = { [weak self] message in
             guard let self else { return }
@@ -265,6 +282,7 @@ final class Assistant {
         here.take = { [weak self] in self?.vault.take($0, of: $1, for: $2) }
         here.onEnd = { [weak self] in self?.vault.close() }
         vault.onNote = { [link] in link.send(.note($0)) }
+        hands.arrivals.start()
         here.justNow = { [weak self] in
             Turn.lately(self?.past ?? [], at: .now)
         }
@@ -310,7 +328,7 @@ final class Assistant {
             ownWayChanged()
         }
         // whoever looks at the app in the middle of something must not end it
-        if errand != nil, link.isConnected { link.seeWhetherItIsThere() } else { link.open() }
+        if errand != nil || guest != nil, link.isConnected { link.seeWhetherItIsThere() } else { link.open() }
         ownWay.look()
     }
 
@@ -549,6 +567,7 @@ final class Assistant {
 
     /// Whoever speaks again does not want to hear the rest of the last answer.
     func turnToOwner() {
+        dismissGuest()
         wake()
         lastTurn = .now
         fallSilent()
@@ -591,8 +610,13 @@ final class Assistant {
 
     /// Reads them anew and has iOS announce just these. While a Mac is wanted nothing is announced.
     func lookAtPlans() {
+        // the engine takes them only between requests, and keeps what comes due by them
+        var crossed: [Arrival] = []
+        if isByItself { crossed = hands.arrivals.waiting.filter { here.reached($0) } }
+        for arrival in crossed { hands.arrivals.told(arrival) }
         let plans = isByItself ? here.plans() : nil
         phonePlans = plans
+        if let plans { hands.arrivals.watch(plans.plans.compactMap(\.watch)) }
         // a phone that is still locked after a start gives nothing to read, and then all of it stays as it was
         guard plans != nil || !isByItself else { return }
         let before = ringing
@@ -605,6 +629,43 @@ final class Assistant {
             if !left.isEmpty { link.send(.note("iOS has no room to announce \(left.count) plans")) }
             do { try await bell.set(alerts) } catch { link.send(.note("iOS does not announce the plans: \(error)")) }
             if plans?.due.isEmpty != false { await bell.clear() }
+            let arrived = rows.filter { row in row.watch.map { watch in crossed.contains { $0.place == watch.place && $0.edge == watch.edge } } ?? false }
+            for due in plans?.due ?? [] where arrived.contains(where: { $0.id == due.plan }) {
+                do { try await bell.say(plan: due.plan) } catch { link.send(.note("iOS does not announce a plan: \(error)")) }
+            }
+        }
+    }
+
+    /// So long the app stays awake to say that he has arrived. iOS gives about half a minute.
+    private static let timeToSayArrival = Duration.seconds(20)
+
+    /// iOS may have started the app for this, on a locked phone, and ends it again soon.
+    private func arrived() {
+        let time = UIApplication.shared.beginBackgroundTask()
+        Task {
+            defer { UIApplication.shared.endBackgroundTask(time) }
+            if isByItself {
+                lookAtPlans()
+                await ringing?.value
+                return
+            }
+            let start = ContinuousClock.now
+            while !link.isConnected, ContinuousClock.now - start < Self.timeToSayArrival {
+                link.open()
+                try? await Task.sleep(for: .milliseconds(700))
+            }
+            tellArrivals()
+            // so that it is on its way before iOS stops the app
+            try? await Task.sleep(for: .seconds(2))
+        }
+    }
+
+    /// The Mac begins what is due by it. It is said again on every new line for two days, and the Mac takes it once: a line may break with it.
+    private func tellArrivals() {
+        guard !isByItself, link.isConnected else { return }
+        for arrival in hands.arrivals.waiting {
+            let ago = UInt32(max(0, Date.now.timeIntervalSince(arrival.at)).rounded(.up))
+            link.send(.reached(Watched(place: arrival.place, edge: arrival.edge), ago: ago))
         }
     }
 
@@ -1008,6 +1069,7 @@ final class Assistant {
             (stopped, self.left) = (left.id.uuidString, nil)
             link.send(.stop(left.id.uuidString))
         }
+        dismissGuest()
         fallSilent()
         hands.people.hear([])
         Task { await ear.finish() }
@@ -1447,6 +1509,12 @@ final class Assistant {
     }
 
     private func macCame(_ isThere: Bool) {
+        // the Mac ends it when its line goes, and a new line knows nothing of it
+        if guest != nil {
+            guest = nil
+            show(.idle, "")
+            island.end(after: .zero)
+        }
         isMacThere = isThere
         planTimeout?.cancel()
         planBook.lineChanged()
@@ -1462,6 +1530,7 @@ final class Assistant {
             // it leaves as soon as it has read this, and everything else is only for one that stays
             if alone.isOn { return }
             if let address = PrivateNetwork.address { link.send(.place(address, port: ownWay.state.port)) }
+            tellArrivals()
             // before what he has asked for since, or it would end that
             if let stopped { link.send(.stop(stopped)) }
             // what broke off does not go on by itself then: it may be what the phone has done meanwhile, in other words
@@ -1541,11 +1610,13 @@ final class Assistant {
 
     private func take(_ message: FromMac) {
         let text = message.text ?? ""
+        if message.type == .visitor { return welcome(message) }
+        if let guest, message.task == guest.id, [.done, .answer, .failed].contains(message.type) { return seeOff(guest, message) }
         // late news of something that was stopped
-        if let task = message.task, task != errand?.id.uuidString, task != job?.id, !takeLate(message, for: task) { return }
+        if let task = message.task, task != errand?.id.uuidString, task != job?.id, task != guest?.id, !takeLate(message, for: task) { return }
         if message.isWork, message.task != nil, message.task == errand?.id.uuidString { wasTaken = true }
         switch message.type {
-        case .hello, .ready, .pong, .bell, .introduction, .leaving: break
+        case .hello, .ready, .pong, .bell, .introduction, .leaving, .visitor: break
         #if DEBUG
         case .rehearse:
             if let link = message.link.flatMap(URL.init(string:)) { onRehearsal(link) }
@@ -1555,6 +1626,7 @@ final class Assistant {
             let list = message.plans ?? []
             planBook.receive(list)
             if planBook.removal == nil { planTimeout?.cancel() }
+            hands.arrivals.watch(list.compactMap(\.watch))
             lastSeen.record(plans: list)
         case .memory:
             memory.show(message.rows ?? [])
@@ -1575,9 +1647,10 @@ final class Assistant {
             // a thought is no step on the way
             if message.doing != .thinking { steps += 1 }
             doing = message.doing
-            show(.working, text)
+            let shown = guest?.says(text) ?? text
+            show(.working, shown)
             // nor is it worth a word, and ten of them would drown the steps
-            if message.doing != .thinking { narrate(text) }
+            if message.doing != .thinking { narrate(shown) }
         case .look:
             // iOS waits for his face, and he may have put the phone down
             guard phase == .working || job != nil else { return }
@@ -1648,6 +1721,36 @@ final class Assistant {
             phase = .working
             finish(message.hasWorked == true ? .landed : .failed, text, kept: kept)
         }
+    }
+
+    /// Shows for whom something is done from now on. While he is at something himself it is turned away.
+    private func welcome(_ message: FromMac) {
+        guard let id = message.task, let name = message.text, let request = message.request else { return }
+        guard !phase.isBusy, errand == nil, telling == nil, !isListeningOn else { return link.send(.stop(id)) }
+        let guest = Guest(id: id, name: name, request: request)
+        (self.guest, heard, steps, wasSpoken) = (guest, guest.says(request), 0, false)
+        // the Mac goes on to other apps, and iOS must not put this one to sleep meanwhile
+        mouth.holdBreath()
+        show(.working, heard)
+    }
+
+    /// Nothing is said aloud and nobody is listened to: whoever asked reads the answer on the Mac.
+    private func seeOff(_ guest: Guest, _ message: FromMac) {
+        let (text, hasWorked) = (message.text ?? "", message.type != .failed)
+        self.guest = nil
+        show(hasWorked ? .landed : .failed, guest.says(text))
+        // nothing of ours says it
+        Mouth.announce(guest.says(text))
+        let kept = message.type == .answer ? localized("Cevapladım.") : text
+        list(Turn(id: UUID(), request: guest.request, result: kept, hasWorked: hasWorked, date: .now, answer: text, asker: guest.name))
+        rest(for: Self.timeToRead)
+    }
+
+    /// He wants the phone, so what is done for another program ends.
+    private func dismissGuest() {
+        guard let guest else { return }
+        self.guest = nil
+        link.send(.stop(guest.id))
     }
 
     /// The Mac has understood what the phone can do by itself.
@@ -1836,8 +1939,12 @@ final class Assistant {
     }
 
     private func remember(_ request: String, _ text: String, kept: String, _ hasWorked: Bool) {
+        list(Turn(id: UUID(), request: request, result: kept, hasWorked: hasWorked, date: .now, answer: text))
+    }
+
+    private func list(_ turn: Turn) {
         readPast()
-        past = Array(([Turn(id: UUID(), request: request, result: kept, hasWorked: hasWorked, date: .now, answer: text)] + past).prefix(PastState.most))
+        past = Array(([turn] + past).prefix(PastState.most))
         keepPast()
     }
 

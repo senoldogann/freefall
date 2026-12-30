@@ -5,15 +5,16 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use super::permit::Pressed;
-use super::{ARRIVAL, Agent, Next, QUIET, Stop, doubt, miss, refuse};
+use super::{ARRIVAL, Agent, Next, PATIENCE, QUIET, Stop, doubt, miss, refuse};
 use crate::ax::{self, Act, AxError, ObjectRef};
-use crate::core::action::Aim;
+use crate::core::action::{Aim, Direction};
 use crate::core::atlas::Step;
 use crate::core::guard::{self, Risk};
 use crate::core::ledger::State;
-use crate::core::screen::{Item, Role, Screen, has_reached};
+use crate::core::screen::{self, Item, Role, Screen, has_reached};
 use crate::core::signin;
 use crate::core::stakes;
+use crate::core::words::fold;
 use crate::language::{Both, both};
 use crate::phone::{PhoneError, Spot};
 use crate::ports::{Device, Mind};
@@ -23,6 +24,10 @@ const QUIET_PICTURE: Duration = Duration::from_millis(120);
 pub(super) const WRITES_ITS_SUM: Duration = Duration::from_millis(1500);
 /// So often a page that is still loading is waited for.
 const MOST_WAITS: usize = 2;
+/// So long an open list is gone through for a choice. One of all countries has 250.
+const LONGEST_LIST: Duration = Duration::from_secs(10);
+/// So many choices are told where the one that was meant is not among them.
+const MOST_NAMED: usize = 40;
 const SENDS: Both = both("Gönder", "Send");
 
 impl<D: Device, M: Mind> Agent<'_, D, M> {
@@ -223,6 +228,10 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
 
     pub(super) async fn set(&mut self, item: &Item, value: &str) -> Result<(), Stop> {
         self.may_change()?;
+        // a list of a web page on which nothing was chosen yet says nothing of itself
+        if item.role == Role::Button && (!item.value.is_empty() || item.is_web) {
+            return self.choose(item, value).await;
+        }
         if !item.role.takes_value() {
             return refuse(format!("a {} has no value to set; tap it instead", item.role.name()));
         }
@@ -247,6 +256,41 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let turned = self.turn(item, value).await;
         self.settle(risk, if turned.is_ok() { State::Pressed } else { State::Unknown })?;
         turned
+    }
+
+    /// A button that shows what is chosen opens a list of what there is: a menu of iOS, or a choice on a page of the web. Both presses go by the same rules as any other.
+    async fn choose(&mut self, item: &Item, choice: &str) -> Result<(), Stop> {
+        if fold(item.full_value()) == fold(choice) {
+            return Ok(());
+        }
+        let before = self.now.clone();
+        self.press(item).await?;
+        let start = Instant::now();
+        let mut listed = loop {
+            let listed = came(&before, &self.now);
+            if let Some(chosen) = chosen(&listed, choice) {
+                return self.press(chosen).await;
+            }
+            // a list that is there and stands still gets no other choices
+            if !listed.is_empty() || start.elapsed() >= PATIENCE {
+                break listed;
+            }
+            self.now = self.glance_on(PATIENCE.saturating_sub(start.elapsed())).await?;
+        };
+        // one of all countries is longer than the screen and opens where the last choice is. A finger on the bar above would close it, so it goes up page by page
+        for direction in [Direction::Down, Direction::Up] {
+            while !listed.is_empty() && start.elapsed() < LONGEST_LIST && self.scroll(direction, false).await? {
+                let seen = came(&before, &self.now);
+                if let Some(chosen) = chosen(&seen, choice) {
+                    return self.press(chosen).await;
+                }
+                listed.extend(seen.into_iter().filter(|item| listed.iter().all(|known| known.label != item.label)).collect::<Vec<_>>());
+            }
+        }
+        // of very many only those that share a word with it are worth reading
+        let is_like = |item: &&Item| listed.len() <= MOST_NAMED || fold(choice).split_whitespace().any(|word| word.len() > 2 && fold(&item.label).contains(word));
+        let names: Vec<String> = listed.iter().filter(is_like).take(MOST_NAMED).map(|item| format!("\"{}\"", item.label)).collect();
+        refuse(format!("\"{}\" is open now and has no \"{choice}\", only: {}. Tap the one that is meant", item.label, names.join(", ")))
     }
 
     /// What it may be to draw this aside: "Kaydırarak onayla", "Slide to pay", or one without a name where the page says what is to be paid. The wheels on
@@ -352,6 +396,17 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.stir(QUIET_PICTURE).await?;
         Ok(())
     }
+}
+
+/// What can be pressed now and was not there before.
+fn came(before: &Screen, now: &Screen) -> Vec<Item> {
+    now.items.iter().filter(|item| !item.role.is_passive() && before.items.iter().all(|old| old.object != item.object)).cloned().collect()
+}
+
+/// "Vagon 5" is "Vagon 5, sessiz" where no other choice begins so.
+fn chosen<'a>(listed: &'a [Item], choice: &str) -> Option<&'a Item> {
+    let mut beginning = listed.iter().filter(|item| item.label.split_once(',').is_some_and(|(name, _)| fold(name) == fold(choice)));
+    listed.iter().find(|item| screen::is_named(item, choice)).or_else(|| beginning.next().filter(|_| beginning.next().is_none()))
 }
 
 /// What he reads of a control.

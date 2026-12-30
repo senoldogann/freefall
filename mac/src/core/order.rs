@@ -32,6 +32,10 @@ pub enum Order {
     Visit { links: Vec<String>, text: String },
     /// Whom the owner means by a name he said. The phone looks into his contacts, asks him if it is not certain, and tells the one name.
     Person { text: String },
+    /// Where he stands now is this place of his. Where that is stays on the phone.
+    Here { place: String },
+    /// A plan of this place is about to be made: the app sees that it can watch it, and asks him for what it needs for that.
+    Watch { place: String },
 }
 
 /// What the app says about this delivery. An unreadable history cannot settle a previous delivery.
@@ -79,6 +83,8 @@ impl Order {
             Self::Copy { .. } => "copy",
             Self::Visit { .. } => "visit",
             Self::Person { .. } => "person",
+            Self::Here { .. } => "here",
+            Self::Watch { .. } => "watch",
         }
     }
 
@@ -89,7 +95,7 @@ impl Order {
 
     /// Whether nothing is there afterwards that could be there twice.
     pub fn leaves_nothing(&self) -> bool {
-        self.is_question() || matches!(self, Self::Visit { .. } | Self::Copy { .. })
+        self.is_question() || matches!(self, Self::Visit { .. } | Self::Copy { .. } | Self::Watch { .. })
     }
 
     /// Whether this is most likely the same thing, only said in other words: no model names an alarm the same way twice.
@@ -117,6 +123,8 @@ impl Order {
             Self::Copy { .. } => say!("kopyalamak", "copying"),
             Self::Visit { text, .. } => say!("{text} uygulamasını açmak", "opening {text}"),
             Self::Person { text } => say!("{text} adını bulmak", "finding the name {text}"),
+            Self::Here { place } => say!("burayı {place} olarak kaydetmek", "saving this as {place}"),
+            Self::Watch { place } => say!("{place} yerini izlemek", "watching for {place}"),
             Self::Silence { text } => match text.as_str() {
                 "alarms" => say!("bütün alarmları silmek", "deleting all alarms"),
                 "timers" => say!("sayacı durdurmak", "stopping the timer"),
@@ -197,6 +205,7 @@ pub fn parse(name: &str, words: &[String], now: DateTime) -> Result<Order, Strin
         "agenda" => Ok(Order::Agenda { day: day(word(0), now)? }),
         "weather" => Ok(Order::Weather { day: day(word(0), now)?, place: word(1).cloned() }),
         "near" => Ok(Order::Near { text: text()? }),
+        "here" => Ok(Order::Here { place: text()?.trim().to_lowercase() }),
         "alarms" => Ok(Order::Alarms),
         "phone" => match word(0).map(|word| word.trim()) {
             Some(which @ ("battery" | "storage" | "version")) => Ok(Order::Fact { text: which.to_owned() }),
@@ -214,10 +223,11 @@ pub fn parse(name: &str, words: &[String], now: DateTime) -> Result<Order, Strin
 
 /// The first time and the days of the week it comes back on, 1 for Monday.
 fn time(text: &str, now: DateTime) -> Result<(DateTime, Vec<i8>), String> {
-    let when = schedule::parse(text).ok_or("write the time like \"2026-12-25 08:00\", \"daily 08:00\" or \"mon wed 18:30\"")?;
+    // nothing rings or stands in the calendar at a place
+    let when = schedule::parse(text).filter(|when| when.watch().is_none()).ok_or("write the time like \"2026-12-25 08:00\", \"daily 08:00\" or \"mon wed 18:30\"")?;
     let at = when.next(now).ok_or_else(|| format!("that time is over, it is {} now", now.strftime("%Y-%m-%d %H:%M")))?;
     let days = match when {
-        When::Once { .. } => Vec::new(),
+        When::Once { .. } | When::Place { .. } => Vec::new(),
         When::Weekly { days, .. } => days,
     };
     Ok((at, days))

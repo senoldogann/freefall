@@ -9,7 +9,7 @@ mod phone;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use browser::BrowserPhone;
+use browser::{BrowserPhone, Net};
 use freefall::agent::{Agent, Outcome, Start, Task};
 use freefall::brain::BrainError;
 use freefall::consent::{Consent, Judge};
@@ -33,7 +33,7 @@ struct Scripted {
 impl Mind for Scripted {
     async fn ask(&mut self, message: &str, _picture: Option<&[u8]>) -> Result<(), BrainError> {
         self.asked.push(message.to_owned());
-        assert!(self.asked.len() < 20, "it goes round in circles:\n{}", self.asked.join("\n---\n"));
+        assert!(self.asked.len() < 200, "it goes round in circles:\n{}", self.asked.join("\n---\n"));
         self.coming = (self.script)(message).iter().rev().copied().collect();
         Ok(())
     }
@@ -55,7 +55,7 @@ fn pages() -> PathBuf {
 
 /// `None` where there is no browser.
 async fn open(folder: &Path, start: &str) -> Option<BrowserPhone> {
-    match BrowserPhone::open_at(folder, start).await {
+    match BrowserPhone::open_at(folder, start, Net::Home).await {
         Ok(phone) => Some(phone),
         Err(why) => {
             println!("skipped, there is no browser: {why}");
@@ -144,6 +144,99 @@ async fn the_text_is_read_to_its_last_line() {
     assert!(unseen.is_empty(), "never shown: {unseen:?}");
 }
 
+/// A folder with one page of the test's own, beside what every page needs.
+async fn run_on(name: &str, html: &str, words: &str, script: Script) -> Option<Went> {
+    let folder = phone::nowhere();
+    std::fs::create_dir_all(&folder).expect("a folder");
+    for needed in ["page.js", "receipt.html", "style.css"] {
+        std::fs::copy(pages().join(needed), folder.join(needed)).expect("copied");
+    }
+    std::fs::write(folder.join(name), html).expect("written");
+    let went = run_in(&folder, name, words, script).await;
+    std::fs::remove_dir_all(&folder).expect("removed");
+    went
+}
+
+/// Six paragraphs of a contract, each some 1,000 letters long, with something that matters at the very end of each, and a field for one of those words.
+const CLAUSES: &str = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Terms</title>
+<main></main>
+<label>The word <input id="word"></label><button onclick="note('Word sent: ' + word.value)">Send the word</button>
+<script>
+function note(line) { localStorage.setItem("done", JSON.stringify([...JSON.parse(localStorage.getItem("done") ?? "[]"), line])) }
+const filler = "The tenant keeps the rooms in good order and tells the landlord of anything that is broken. ".repeat(11);
+document.querySelector("main").innerHTML = ["AMBER", "BIRCH", "CEDAR", "DUNE", "LANTERN", "FERN"].map((word) => `<p>Clause ${word.toLowerCase()}. ${filler}The last word of this clause is ${word}.</p>`).join("");
+</script>"#;
+
+#[tokio::test]
+async fn long_paragraphs_are_read_to_their_end() {
+    let script: Script = |message| {
+        if message.contains(r#"tap "Send the word": ok"#) {
+            &[r#"done "Sent.""#]
+        } else if message.contains("The last word of this clause is LANTERN.") {
+            &[r#"type "The word" "LANTERN""#, r#"tap "Send the word""#, "look"]
+        } else {
+            &["read down 5"]
+        }
+    };
+    let Some(went) = run_on("terms.html", CLAUSES, "Read the terms, type the last word of the fifth clause into the box and send it.", script).await else { return };
+    assert!(matches!(went.outcome, Outcome::Done(_)), "{:?}\n{}", went.outcome, went.asked.join("\n---\n"));
+    assert!(went.receipt.contains("Word sent: LANTERN"), "{}", went.receipt);
+    let told = went.asked.join("\n");
+    for word in ["AMBER", "BIRCH", "CEDAR", "DUNE", "LANTERN", "FERN"] {
+        assert!(told.contains(&format!("The last word of this clause is {word}.")), "the end of the clause with {word} was never shown");
+    }
+    assert!(went.asked[0].contains("more letters]"), "what is cut says how much is missing: {}", went.asked[0]);
+}
+
+/// Forty pages that each take three presses, with the same names on every page.
+const EXAM: &str = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Exam</title>
+<main></main>
+<script>
+function note(line) { localStorage.setItem("done", JSON.stringify([...JSON.parse(localStorage.getItem("done") ?? "[]"), line])) }
+const things = "apple bread chair drum eagle fork glove harp igloo jar kite lamp mirror needle onion piano quilt rope sail table urn vase wheel xylophone yarn anchor basket candle desk envelope feather gate hammer ink jacket kettle ladder magnet net oar".split(" ");
+let at = 0;
+function show() {
+  document.querySelector("main").innerHTML = at === things.length ? "<p>All pages are done.</p>"
+    : `<h1>Page ${at + 1} of ${things.length}</h1><p>Is the ${things[at]} a thing?</p><button onclick="this.setAttribute('aria-pressed', 'true')">True</button><button onclick="this.after(' Saved.'); this.disabled = true">Save</button><button onclick="at++; show(); if (at === things.length) note('Finished')">Next</button>`;
+}
+show();
+</script>"#;
+
+#[tokio::test]
+async fn a_request_of_a_hundred_and_twenty_steps_is_done() {
+    let script: Script = |message| {
+        if message.contains("All pages are done.") {
+            &[r#"done "Done.""#]
+        } else if message.starts_with(r#"tap "True": ok"#) {
+            &[r#"tap "Save""#, "look"]
+        } else if message.starts_with(r#"tap "Save": ok"#) {
+            &[r#"tap "Next""#, "look"]
+        } else {
+            &[r#"tap "True""#, "look"]
+        }
+    };
+    let Some(went) = run_on("exam.html", EXAM, "Answer all forty pages of this exam.", script).await else { return };
+    assert!(matches!(went.outcome, Outcome::Done(_)), "{:?} after {} thoughts", went.outcome, went.asked.len());
+    assert!(went.receipt.contains("Finished"), "{}", went.receipt);
+    assert!(went.asked.len() > 120, "one press with each thought: {}", went.asked.len());
+}
+
+/// A page that changes by itself and never gets anywhere.
+const TICKING: &str = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Waiting</title>
+<p id="clock">Time on this page 00:00</p><button>Refresh</button>
+<script>let at = 0; setInterval(() => clock.textContent = `Time on this page ${String(++at / 60 | 0).padStart(2, "0")}:${String(at % 60).padStart(2, "0")}`, 20);</script>"#;
+
+#[tokio::test]
+async fn a_page_that_changes_by_itself_ends_a_request() {
+    let looking: Script = |_| &["look"];
+    let pressing: Script = |_| &[r#"tap "Refresh""#, "look"];
+    for script in [looking, pressing] {
+        let Some(went) = run_on("ticking.html", TICKING, "Wait until it says ready.", script).await else { return };
+        assert!(matches!(went.outcome, Outcome::Failed(_)), "{:?}", went.outcome);
+        assert!(went.asked.len() <= 14, "{} thoughts", went.asked.len());
+    }
+}
+
 /// What the three pages do not have: a list to choose from, a question of the page, a way back, the home screen and another app.
 const ODDS: &str = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Odds</title>
 <label>Colour <select onchange="note('Colour: ' + this.value)"><option>Red</option><option>Green</option></select></label>
@@ -162,7 +255,7 @@ async fn lists_questions_the_way_back_and_other_apps_work() {
     std::fs::write(folder.join("other.html"), "<title>Other</title><p>Over here</p>").expect("written");
     let script: Script = |_| {
         &[
-            r#"tap "Colour""#, r#"tap "Green""#, r#"tap "Send it""#, r#"expect "Really send it?""#, r#"tap "OK""#, r#"tap "Other page""#, r#"expect "Over here""#, "back",
+            r#"tap "Colour""#, r#"tap "Green""#, r#"set "Colour" "Red""#, r#"tap "Send it""#, r#"expect "Really send it?""#, r#"tap "OK""#, r#"tap "Other page""#, r#"expect "Over here""#, "back",
             r#"expect "Send it""#, "home", r#"open "Notlar""#, r#"expect "Alışveriş""#, r#"open "Safari""#, r#"expect "Send it""#, r#"done "Done.""#,
         ]
     };
@@ -171,7 +264,60 @@ async fn lists_questions_the_way_back_and_other_apps_work() {
     let Some(went) = went else { return };
     assert!(matches!(went.outcome, Outcome::Done(_)), "{:?}\n{}", went.outcome, went.asked.join("\n---\n"));
     assert_eq!(went.asked.len(), 1, "every line fits: {}", went.asked.join("\n---\n"));
-    assert!(went.receipt.contains("Colour: Green") && went.receipt.contains("Sent"), "{}", went.receipt);
+    assert!(went.receipt.contains("Colour: Green") && went.receipt.contains("Colour: Red") && went.receipt.contains("Sent"), "{}", went.receipt);
+}
+
+/// The checkout of a shop that nobody made for this (2026-12-30): one list says nothing of what is chosen, the other has 250 countries and opens near its end, and the
+/// heading "Search" can be seen when its field cannot.
+const CHECKOUT: &str = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Checkout</title>
+<label>Sort <select id="sort" onchange="note('Sort: ' + this.value)"><option></option><option>Price</option></select></label>
+<label>Country <select id="country" onchange="note('Country: ' + this.value)"></select></label>
+<main></main><h4 id="heading">Search</h4><div style="height: 120px"></div><input aria-label="Search" oninput="note('Search: ' + this.value)"><p id="last"></p><input aria-label="Name"><div style="height: 900px"></div>
+<script>
+function note(line) { localStorage.setItem("done", JSON.stringify([...JSON.parse(localStorage.getItem("done") ?? "[]"), line])); last.textContent = line }
+country.innerHTML = Array.from({ length: 250 }, (_, at) => `<option ${at === 232 ? "selected" : ""}>${at === 74 ? "Finland" : "Country " + at}</option>`).join("");
+document.querySelector("main").style.height = `${790 - heading.getBoundingClientRect().bottom}px`;
+</script>"#;
+
+#[tokio::test]
+async fn the_lists_and_the_search_of_a_checkout_are_filled_in_with_a_line_each() {
+    let script: Script = |_| &[r#"set "Sort" "Price""#, r#"set "Country" "Finland""#, r#"type "Search" "gloves""#, r#"expect "Search: gloves""#, r#"done "Done.""#];
+    let Some(went) = run_on("checkout.html", CHECKOUT, "Sort by price, choose Finland and search for gloves.", script).await else { return };
+    assert_eq!(went.asked.len(), 1, "every line fits: {}", went.asked.join("\n---\n"));
+    for done in ["Sort: Price", "Country: Finland", "Search: gloves"] {
+        assert!(went.receipt.contains(done), "{done}: {}", went.receipt);
+    }
+}
+
+/// A book of a library that was never made for phones is laid out 980 points wide, and Safari shows it smaller. All of its text is on the screen all the same.
+#[tokio::test]
+async fn a_page_that_was_not_made_for_phones_is_read_and_pressed() {
+    let lines: String = (1..=120).map(|number| format!("<p>Line {number} of a page that is wider than the phone, with its middle far to the right of it.</p>")).collect();
+    let page = r#"<!doctype html><meta charset="utf-8"><title>Old page</title><body style="margin: 0 180px">LINES<button onclick="localStorage.setItem('done', JSON.stringify(['Pressed at the end'])); this.after(' It is done.')">The end</button>"#;
+    let script: Script = |message| if message.contains("Line 120 of") { &[r#"tap "The end""#, r#"expect "It is done.""#, r#"done "Done.""#] } else { &["read down 5"] };
+    let Some(went) = run_on("old.html", &page.replace("LINES", &lines), "Read this page and press what stands at its end.", script).await else { return };
+    let told = went.asked.join("\n");
+    let unseen: Vec<usize> = (1..=120).filter(|line| !told.contains(&format!("Line {line} of"))).collect();
+    assert!(unseen.is_empty(), "never shown: {unseen:?}");
+    assert!(went.receipt.contains("Pressed at the end"), "{}", went.receipt);
+}
+
+/// With its own field out of sight, an answer was written into the field with the address, four times in 45 runs of the benchmark (2026-12-30). From there it goes to
+/// a search engine.
+#[tokio::test]
+async fn an_answer_is_never_written_into_the_address() {
+    let folder = phone::nowhere();
+    std::fs::create_dir_all(&folder).expect("a folder");
+    for name in ["page.js", "receipt.html", "style.css"] {
+        std::fs::copy(pages().join(name), folder.join(name)).expect("copied");
+    }
+    let lines: String = (0..60).map(|number| format!("<p>Line {number}</p>")).collect();
+    let page = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Question</title>LINES<label>Your answer <input oninput="localStorage.setItem('done', JSON.stringify(['Answer: ' + this.value]))"></label><p>End</p>"#;
+    std::fs::write(folder.join("question.html"), page.replace("LINES", &lines)).expect("written");
+    let went = run_in(&folder, "question.html", "The answer is 75.", |_| &[r#"type "Your answer" "75""#, r#"done "Done.""#]).await;
+    std::fs::remove_dir_all(&folder).expect("removed");
+    let Some(went) = went else { return };
+    assert!(went.receipt.contains("Answer: 75"), "{}\n{}", went.receipt, went.asked.join("\n---\n"));
 }
 
 #[tokio::test]

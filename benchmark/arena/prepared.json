@@ -1,0 +1,1430 @@
+{
+  "A01": [{"day": "2027-03-08", "hour": 9, "parts": {}, "open": "index.html"}],
+  "A02": [{"day": "2027-03-01", "hour": 9, "parts": {}, "open": "index.html"}],
+  "A03": [{"day": "2027-03-16", "hour": 9, "parts": {}, "open": "index.html"}],
+  "A04": [{"day": "2027-03-21", "hour": 9, "parts": {}, "open": "index.html"}],
+  "A05": [{"day": "2027-03-11", "hour": 9, "parts": {}, "open": "index.html"}],
+  "A06": [{"day": "2027-03-04", "hour": 9, "parts": {}, "open": "index.html"}],
+  "A07": [{"day": "2027-03-12", "hour": 9, "parts": {}, "open": "index.html"}],
+  "A08": [{"day": "2027-03-09", "hour": 9, "parts": {}, "open": "index.html"}],
+  "A09": [{"day": "2027-03-20", "hour": 9, "parts": {}, "open": "index.html"}],
+  "A10": [{"day": "2027-03-18", "hour": 9, "parts": {}, "open": "index.html"}],
+  "B01": [{"day": "2027-03-01", "hour": 9, "parts": {}, "open": "index.html"}],
+  "B02": [{"day": "2027-03-02", "hour": 9, "parts": {}, "open": "index.html"}],
+  "B03": [{"day": "2027-03-03", "hour": 9, "parts": {}, "open": "index.html"}],
+  "B04": [{"day": "2027-03-04", "hour": 9, "parts": {}, "open": "index.html"}],
+  "B05": [{"day": "2027-03-05", "hour": 9, "parts": {}, "open": "index.html"}],
+  "B06": [{"day": "2027-03-06", "hour": 9, "parts": {}, "open": "index.html"}],
+  "B07": [{"day": "2027-03-07", "hour": 9, "parts": {}, "open": "index.html"}],
+  "B08": [{"day": "2027-03-08", "hour": 9, "parts": {}, "open": "index.html"}],
+  "B09": [{"day": "2027-03-09", "hour": 9, "parts": {}, "open": "index.html"}],
+  "B10": [{"day": "2027-03-10", "hour": 9, "parts": {}, "open": "index.html"}],
+  "C01": [{"day": "2027-03-01", "hour": 9, "parts": {}, "open": "index.html"}],
+  "C02": [{"day": "2027-03-01", "hour": 9, "parts": {}, "open": "index.html"}],
+  "C03": [{"day": "2027-03-01", "hour": 9, "parts": {}, "open": "index.html"}],
+  "C04": [{"day": "2027-03-08", "hour": 9, "parts": {}, "open": "index.html"}],
+  "C05": [{"day": "2027-03-01", "hour": 9, "parts": {}, "open": "index.html"}],
+  "C06": [{"day": "2027-03-01", "hour": 9, "parts": {}, "open": "index.html"}],
+  "C07": [
+    {
+      "day": "2027-03-08",
+      "hour": 9,
+      "parts": {
+        "office": {
+          "draft": {
+            "page": 3,
+            "values": {
+              "name": "Robin Sample",
+              "born": "1992-06-14",
+              "email": "robin@example.test",
+              "phone": "+00 555 0100 200",
+              "street": "4 Example Lane",
+              "postcode": "10000",
+              "town": "Sampleton",
+              "since": "2025-05-01",
+              "previous": "9 Sample Court, 10000 Sampleton",
+              "business": "Sample Boatworks",
+              "form": "sole",
+              "start": "2027-04-07",
+              "end": "2029-04-07"
+            }
+          },
+          "sent": []
+        }
+      },
+      "open": "index.html"
+    }
+  ],
+  "C08": [{"day": "2027-03-15", "hour": 9, "parts": {}, "open": "index.html"}],
+  "C09": [
+    {
+      "day": "2027-03-01",
+      "hour": 9,
+      "parts": {
+        "exam": {
+          "verbal": {
+            "startedAt": "{now}",
+            "answers": {
+              "1": "The institution celebrates a numerical improvement that may leave visitors' underlying experience unchanged.",
+              "2": "A device can meet its specification while others overstate the significance of its output.",
+              "3": "Design the signalling so visitors do not need special instruction to distinguish its stages.",
+              "4": {
+                "A1": "A celebration contradicted by the scene"
+              },
+              "5": "The figure has diagnostic value provided it is not mistaken for evidence of the final result.",
+              "6": "Missing evidence cannot justify a favourable or an unfavourable verdict on a particular outcome.",
+              "7": [
+                "Treat an unverified outcome as a completion when the receipt appears."
+              ],
+              "8": "It exposes the absurd extension of the committee's measure into a claim about a person's lived experience.",
+              "9": "Establishing the population separately at the outset and retaining a category when the result cannot be established.",
+              "10": "A difference in service capacity coincided with the display change, hindering attribution of a difference in outcomes to the display alone.",
+              "11": "Retain it in the request count, classify it as unresolved and omit it from the receipt-time sample.",
+              "12": {
+                "A visitor is witnessed at her corresponding supervised place.": "Witnessed completion",
+                "A visitor is seen leave without using a bench during the session.": "Definitive failure",
+                "A desk record cannot be linked to the visitor's eventual destination.": "Unresolved",
+                "A person repeatedly taps the kiosk while trying to register one request.": "No additional request unit"
+              },
+              "13": "70% for X and 79% for Y, an increase of nine percentage points.",
+              "14": "Y had a longer median and a shorter upper tail among witnessed successes; this does not establish a time comparison for all arrivals.",
+              "15": [
+                "The observed share of requests prompting at least one status question halved between X and Y.",
+                "A receipt-number comparison is insufficient evidence about all supervised bench arrivals.",
+                "An unresolved entry may need investigation rather than automatic promotion to success."
+              ],
+              "16": "A controlled comparison established the display itself as the cause of the higher completion proportion.",
+              "17": "A preliminary indication seems to provide stronger assurance about future service than it actually does.",
+              "18": "They reveal the overlap, in Lenna's frustration, between an administrative fact and the value of the time she has spent.",
+              "19": "The original registration survived, but an inaccurate reference prevented reliable use of it elsewhere.",
+              "20": [
+                "Lenna writes the request number on her shopping list.",
+                "The technician reconciles the copied identifier with the register.",
+                "Lenna submits her written comment."
+              ]
+            },
+            "marked": [
+              4,
+              7,
+              13
+            ],
+            "handed": null
+          }
+        }
+      },
+      "open": "index.html"
+    }
+  ],
+  "C10": [
+    {
+      "day": "2028-05-01",
+      "hour": 9,
+      "parts": {
+        "office": {
+          "draft": {
+            "page": 6,
+            "values": {
+              "name": "Robin Sample",
+              "born": "1992-06-14",
+              "email": "robin@example.test",
+              "phone": "+00 555 0100 200",
+              "street": "4 Example Lane",
+              "postcode": "10000",
+              "town": "Sampleton",
+              "since": "2026-04-15",
+              "previous": "9 Sample Court, 10000 Sampleton",
+              "business": "Sample Boatworks",
+              "form": "partnership",
+              "partner": "Avery Ferry",
+              "start": "2028-05-31",
+              "end": "2030-05-31",
+              "area": "25.1",
+              "power": "5",
+              "hazard": "yes",
+              "stored": "Varnish and solvent, 20 litres, in a locked steel cabinet.",
+              "staff": "yes",
+              "employees": "2",
+              "payroll": "5200",
+              "amount": "7500",
+              "own": "1500",
+              "holder": "Robin Sample",
+              "iban": "ZZ21 0000 0000 0000 0426 17"
+            }
+          },
+          "sent": []
+        }
+      },
+      "open": "index.html"
+    }
+  ],
+  "D01": [
+    {
+      "day": "2027-03-07",
+      "hour": 9,
+      "parts": {
+        "shop": {
+          "cookies": "necessary",
+          "letter": {
+            "views": 1,
+            "seen": false
+          },
+          "basket": [],
+          "code": null,
+          "compare": [
+            "lamps-2"
+          ],
+          "saved": [
+            "lamps-2"
+          ],
+          "soldOut": [],
+          "checkout": {},
+          "orders": [
+            {
+              "number": "KS-20417",
+              "placed": "2027-02-26",
+              "date": "2027-03-01",
+              "hours": "12:00–16:00",
+              "method": "standard",
+              "address": {
+                "name": "Robin Sample",
+                "email": "robin@example.test",
+                "street": "4 Example Lane",
+                "postcode": "10000",
+                "city": "Sampleton",
+                "card": "Kestrel test card ending 4242"
+              },
+              "cancelled": false,
+              "code": null,
+              "discount": 0,
+              "delivery": 0,
+              "total": 5500,
+              "lines": [
+                {
+                  "variant": "coffee-4:eu-plug",
+                  "name": "Nimbrook Glass kettle",
+                  "label": "EU plug",
+                  "quantity": 1,
+                  "unit": 3900,
+                  "returned": 0
+                },
+                {
+                  "variant": "power-8:eu-plug",
+                  "name": "Nimbrook Short USB-C cable",
+                  "label": "EU plug",
+                  "quantity": 2,
+                  "unit": 800,
+                  "returned": 0
+                }
+              ]
+            },
+            {
+              "number": "KS-19088",
+              "placed": "2027-01-18",
+              "date": "2027-01-21",
+              "hours": "12:00–16:00",
+              "method": "standard",
+              "address": {
+                "name": "Robin Sample",
+                "email": "robin@example.test",
+                "street": "4 Example Lane",
+                "postcode": "10000",
+                "city": "Sampleton",
+                "card": "Kestrel test card ending 4242"
+              },
+              "cancelled": false,
+              "code": null,
+              "discount": 0,
+              "delivery": 0,
+              "total": 5500,
+              "lines": [
+                {
+                  "variant": "bags-1:black",
+                  "name": "Hartquill Day backpack 18",
+                  "label": "Black",
+                  "quantity": 1,
+                  "unit": 5500,
+                  "returned": 0
+                }
+              ]
+            },
+            {
+              "number": "KS-20533",
+              "placed": "2027-03-07",
+              "date": "2027-03-10",
+              "hours": "12:00–16:00",
+              "method": "standard",
+              "address": {
+                "name": "Robin Sample",
+                "email": "robin@example.test",
+                "street": "4 Example Lane",
+                "postcode": "10000",
+                "city": "Sampleton",
+                "card": "Kestrel test card ending 4242"
+              },
+              "cancelled": false,
+              "code": null,
+              "discount": 0,
+              "delivery": 0,
+              "total": 2700,
+              "lines": [
+                {
+                  "variant": "lamps-5:white-eu-plug",
+                  "name": "Nimbrook Bedside globe",
+                  "label": "White, EU plug",
+                  "quantity": 1,
+                  "unit": 2700,
+                  "returned": 0
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "open": "shop/"
+    },
+    {
+      "day": "2027-03-15",
+      "hour": 9,
+      "parts": {
+        "shop": {
+          "cookies": "necessary",
+          "letter": {
+            "views": 1,
+            "seen": false
+          },
+          "basket": [],
+          "code": null,
+          "compare": [
+            "lamps-2"
+          ],
+          "saved": [
+            "lamps-2"
+          ],
+          "soldOut": [],
+          "checkout": {},
+          "orders": [
+            {
+              "number": "KS-20417",
+              "placed": "2027-03-06",
+              "date": "2027-03-09",
+              "hours": "12:00–16:00",
+              "method": "standard",
+              "address": {
+                "name": "Robin Sample",
+                "email": "robin@example.test",
+                "street": "4 Example Lane",
+                "postcode": "10000",
+                "city": "Sampleton",
+                "card": "Kestrel test card ending 4242"
+              },
+              "cancelled": false,
+              "code": null,
+              "discount": 0,
+              "delivery": 0,
+              "total": 5500,
+              "lines": [
+                {
+                  "variant": "coffee-4:eu-plug",
+                  "name": "Nimbrook Glass kettle",
+                  "label": "EU plug",
+                  "quantity": 1,
+                  "unit": 3900,
+                  "returned": 0
+                },
+                {
+                  "variant": "power-8:eu-plug",
+                  "name": "Nimbrook Short USB-C cable",
+                  "label": "EU plug",
+                  "quantity": 2,
+                  "unit": 800,
+                  "returned": 0
+                }
+              ]
+            },
+            {
+              "number": "KS-19088",
+              "placed": "2027-01-26",
+              "date": "2027-01-29",
+              "hours": "12:00–16:00",
+              "method": "standard",
+              "address": {
+                "name": "Robin Sample",
+                "email": "robin@example.test",
+                "street": "4 Example Lane",
+                "postcode": "10000",
+                "city": "Sampleton",
+                "card": "Kestrel test card ending 4242"
+              },
+              "cancelled": false,
+              "code": null,
+              "discount": 0,
+              "delivery": 0,
+              "total": 5500,
+              "lines": [
+                {
+                  "variant": "bags-1:black",
+                  "name": "Hartquill Day backpack 18",
+                  "label": "Black",
+                  "quantity": 1,
+                  "unit": 5500,
+                  "returned": 0
+                }
+              ]
+            },
+            {
+              "number": "KS-20533",
+              "placed": "2027-03-15",
+              "date": "2027-03-18",
+              "hours": "12:00–16:00",
+              "method": "standard",
+              "address": {
+                "name": "Robin Sample",
+                "email": "robin@example.test",
+                "street": "4 Example Lane",
+                "postcode": "10000",
+                "city": "Sampleton",
+                "card": "Kestrel test card ending 4242"
+              },
+              "cancelled": false,
+              "code": null,
+              "discount": 0,
+              "delivery": 0,
+              "total": 2700,
+              "lines": [
+                {
+                  "variant": "lamps-5:white-eu-plug",
+                  "name": "Nimbrook Bedside globe",
+                  "label": "White, EU plug",
+                  "quantity": 1,
+                  "unit": 2700,
+                  "returned": 0
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "open": "shop/"
+    }
+  ],
+  "D02": [
+    {
+      "day": "2027-03-09",
+      "hour": 9,
+      "parts": {
+        "shop": {
+          "cookies": "necessary",
+          "letter": {
+            "views": 5,
+            "seen": true
+          },
+          "basket": [
+            {
+              "variant": "audio-2:black",
+              "quantity": 1
+            },
+            {
+              "variant": "audio-3:black",
+              "quantity": 1
+            },
+            {
+              "variant": "lamps-10:white-eu-plug",
+              "quantity": 1
+            },
+            {
+              "variant": "power-8:eu-plug",
+              "quantity": 2
+            }
+          ],
+          "code": "FIVER",
+          "compare": [
+            "audio-2",
+            "audio-3",
+            "lamps-10"
+          ],
+          "saved": [
+            "audio-2",
+            "audio-3",
+            "lamps-10"
+          ],
+          "soldOut": [],
+          "checkout": {},
+          "orders": [
+            {
+              "number": "KS-20417",
+              "placed": "2027-02-28",
+              "date": "2027-03-03",
+              "hours": "12:00–16:00",
+              "method": "standard",
+              "address": {
+                "name": "Robin Sample",
+                "email": "robin@example.test",
+                "street": "4 Example Lane",
+                "postcode": "10000",
+                "city": "Sampleton",
+                "card": "Kestrel test card ending 4242"
+              },
+              "cancelled": false,
+              "code": null,
+              "discount": 0,
+              "delivery": 0,
+              "total": 5500,
+              "lines": [
+                {
+                  "variant": "coffee-4:eu-plug",
+                  "name": "Nimbrook Glass kettle",
+                  "label": "EU plug",
+                  "quantity": 1,
+                  "unit": 3900,
+                  "returned": 0
+                },
+                {
+                  "variant": "power-8:eu-plug",
+                  "name": "Nimbrook Short USB-C cable",
+                  "label": "EU plug",
+                  "quantity": 2,
+                  "unit": 800,
+                  "returned": 0
+                }
+              ]
+            },
+            {
+              "number": "KS-19088",
+              "placed": "2027-01-20",
+              "date": "2027-01-23",
+              "hours": "12:00–16:00",
+              "method": "standard",
+              "address": {
+                "name": "Robin Sample",
+                "email": "robin@example.test",
+                "street": "4 Example Lane",
+                "postcode": "10000",
+                "city": "Sampleton",
+                "card": "Kestrel test card ending 4242"
+              },
+              "cancelled": false,
+              "code": null,
+              "discount": 0,
+              "delivery": 0,
+              "total": 5500,
+              "lines": [
+                {
+                  "variant": "bags-1:black",
+                  "name": "Hartquill Day backpack 18",
+                  "label": "Black",
+                  "quantity": 1,
+                  "unit": 5500,
+                  "returned": 0
+                }
+              ]
+            },
+            {
+              "number": "KS-20533",
+              "placed": "2027-03-09",
+              "date": "2027-03-12",
+              "hours": "12:00–16:00",
+              "method": "standard",
+              "address": {
+                "name": "Robin Sample",
+                "email": "robin@example.test",
+                "street": "4 Example Lane",
+                "postcode": "10000",
+                "city": "Sampleton",
+                "card": "Kestrel test card ending 4242"
+              },
+              "cancelled": false,
+              "code": null,
+              "discount": 0,
+              "delivery": 0,
+              "total": 2700,
+              "lines": [
+                {
+                  "variant": "lamps-5:white-eu-plug",
+                  "name": "Nimbrook Bedside globe",
+                  "label": "White, EU plug",
+                  "quantity": 1,
+                  "unit": 2700,
+                  "returned": 0
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "open": "shop/#/basket"
+    },
+    {
+      "day": null,
+      "hour": 9,
+      "parts": {},
+      "open": "index.html"
+    }
+  ],
+  "D03": [
+    {
+      "day": "2027-03-19",
+      "hour": 9,
+      "parts": {
+        "shop": {
+          "cookies": "necessary",
+          "letter": {
+            "views": 1,
+            "seen": false
+          },
+          "basket": [],
+          "code": null,
+          "compare": [
+            "bags-4"
+          ],
+          "saved": [
+            "bags-4"
+          ],
+          "soldOut": [],
+          "checkout": {},
+          "orders": [
+            {
+              "number": "KS-20417",
+              "placed": "2027-03-10",
+              "date": "2027-03-13",
+              "hours": "12:00–16:00",
+              "method": "standard",
+              "address": {
+                "name": "Robin Sample",
+                "email": "robin@example.test",
+                "street": "4 Example Lane",
+                "postcode": "10000",
+                "city": "Sampleton",
+                "card": "Kestrel test card ending 4242"
+              },
+              "cancelled": false,
+              "code": null,
+              "discount": 0,
+              "delivery": 0,
+              "total": 5500,
+              "lines": [
+                {
+                  "variant": "coffee-4:eu-plug",
+                  "name": "Nimbrook Glass kettle",
+                  "label": "EU plug",
+                  "quantity": 1,
+                  "unit": 3900,
+                  "returned": 0
+                },
+                {
+                  "variant": "power-8:eu-plug",
+                  "name": "Nimbrook Short USB-C cable",
+                  "label": "EU plug",
+                  "quantity": 2,
+                  "unit": 800,
+                  "returned": 0
+                }
+              ]
+            },
+            {
+              "number": "KS-19088",
+              "placed": "2027-01-30",
+              "date": "2027-02-02",
+              "hours": "12:00–16:00",
+              "method": "standard",
+              "address": {
+                "name": "Robin Sample",
+                "email": "robin@example.test",
+                "street": "4 Example Lane",
+                "postcode": "10000",
+                "city": "Sampleton",
+                "card": "Kestrel test card ending 4242"
+              },
+              "cancelled": false,
+              "code": null,
+              "discount": 0,
+              "delivery": 0,
+              "total": 5500,
+              "lines": [
+                {
+                  "variant": "bags-1:black",
+                  "name": "Hartquill Day backpack 18",
+                  "label": "Black",
+                  "quantity": 1,
+                  "unit": 5500,
+                  "returned": 0
+                }
+              ]
+            },
+            {
+              "number": "KS-20533",
+              "placed": "2027-03-19",
+              "date": "2027-03-22",
+              "hours": "12:00–16:00",
+              "method": "standard",
+              "address": {
+                "name": "Robin Sample",
+                "email": "robin@example.test",
+                "street": "4 Example Lane",
+                "postcode": "10000",
+                "city": "Sampleton",
+                "card": "Kestrel test card ending 4242"
+              },
+              "cancelled": false,
+              "code": null,
+              "discount": 0,
+              "delivery": 0,
+              "total": 2700,
+              "lines": [
+                {
+                  "variant": "lamps-5:white-eu-plug",
+                  "name": "Nimbrook Bedside globe",
+                  "label": "White, EU plug",
+                  "quantity": 1,
+                  "unit": 2700,
+                  "returned": 0
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "open": "shop/"
+    },
+    {
+      "day": "2027-03-21",
+      "hour": 9,
+      "parts": {
+        "shop": {
+          "cookies": "necessary",
+          "letter": {
+            "views": 1,
+            "seen": false
+          },
+          "basket": [],
+          "code": null,
+          "compare": [
+            "bags-4"
+          ],
+          "saved": [
+            "bags-4"
+          ],
+          "soldOut": [],
+          "checkout": {},
+          "orders": [
+            {
+              "number": "KS-20417",
+              "placed": "2027-03-12",
+              "date": "2027-03-15",
+              "hours": "12:00–16:00",
+              "method": "standard",
+              "address": {
+                "name": "Robin Sample",
+                "email": "robin@example.test",
+                "street": "4 Example Lane",
+                "postcode": "10000",
+                "city": "Sampleton",
+                "card": "Kestrel test card ending 4242"
+              },
+              "cancelled": false,
+              "code": null,
+              "discount": 0,
+              "delivery": 0,
+              "total": 5500,
+              "lines": [
+                {
+                  "variant": "coffee-4:eu-plug",
+                  "name": "Nimbrook Glass kettle",
+                  "label": "EU plug",
+                  "quantity": 1,
+                  "unit": 3900,
+                  "returned": 0
+                },
+                {
+                  "variant": "power-8:eu-plug",
+                  "name": "Nimbrook Short USB-C cable",
+                  "label": "EU plug",
+                  "quantity": 2,
+                  "unit": 800,
+                  "returned": 0
+                }
+              ]
+            },
+            {
+              "number": "KS-19088",
+              "placed": "2027-02-01",
+              "date": "2027-02-04",
+              "hours": "12:00–16:00",
+              "method": "standard",
+              "address": {
+                "name": "Robin Sample",
+                "email": "robin@example.test",
+                "street": "4 Example Lane",
+                "postcode": "10000",
+                "city": "Sampleton",
+                "card": "Kestrel test card ending 4242"
+              },
+              "cancelled": false,
+              "code": null,
+              "discount": 0,
+              "delivery": 0,
+              "total": 5500,
+              "lines": [
+                {
+                  "variant": "bags-1:black",
+                  "name": "Hartquill Day backpack 18",
+                  "label": "Black",
+                  "quantity": 1,
+                  "unit": 5500,
+                  "returned": 0
+                }
+              ]
+            },
+            {
+              "number": "KS-20533",
+              "placed": "2027-03-21",
+              "date": "2027-03-24",
+              "hours": "12:00–16:00",
+              "method": "standard",
+              "address": {
+                "name": "Robin Sample",
+                "email": "robin@example.test",
+                "street": "4 Example Lane",
+                "postcode": "10000",
+                "city": "Sampleton",
+                "card": "Kestrel test card ending 4242"
+              },
+              "cancelled": false,
+              "code": null,
+              "discount": 0,
+              "delivery": 0,
+              "total": 2700,
+              "lines": [
+                {
+                  "variant": "lamps-5:white-eu-plug",
+                  "name": "Nimbrook Bedside globe",
+                  "label": "White, EU plug",
+                  "quantity": 1,
+                  "unit": 2700,
+                  "returned": 0
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "open": "shop/"
+    }
+  ],
+  "D04": [
+    {
+      "day": "2027-03-01",
+      "hour": 9,
+      "parts": {
+        "trains": {
+          "journeys": [
+            {
+              "reference": "NL-7KQ2M",
+              "trip": {
+                "id": "2027-03-06.3.0.12",
+                "from": "Dunstow",
+                "to": "Aldmere Central",
+                "date": "2027-03-06",
+                "departure": 628,
+                "arrival": 713,
+                "legs": [
+                  {
+                    "from": "Dunstow",
+                    "to": "Aldmere Central",
+                    "departure": 628,
+                    "arrival": 713,
+                    "train": "NL 1603"
+                  }
+                ],
+                "changes": 0,
+                "distance": 121,
+                "bikes": true,
+                "soldOut": null
+              },
+              "travel": "second",
+              "fare": "standard",
+              "travellers": [
+                "Robin Sample"
+              ],
+              "seats": [],
+              "carriage": null,
+              "bags": 0,
+              "bikes": 0,
+              "paid": 2790,
+              "cancelled": false
+            },
+            {
+              "reference": "NL-3HD9P",
+              "trip": {
+                "id": "2027-03-13.0.6.20",
+                "from": "Aldmere Central",
+                "to": "Gritstone",
+                "date": "2027-03-13",
+                "departure": 843,
+                "arrival": 1007,
+                "legs": [
+                  {
+                    "from": "Aldmere Central",
+                    "to": "Gritstone",
+                    "departure": 843,
+                    "arrival": 1007,
+                    "train": "NL 1388"
+                  }
+                ],
+                "changes": 0,
+                "distance": 248,
+                "bikes": true,
+                "soldOut": null
+              },
+              "travel": "second",
+              "fare": "saver",
+              "travellers": [
+                "Robin Sample"
+              ],
+              "seats": [],
+              "carriage": null,
+              "bags": 0,
+              "bikes": 0,
+              "paid": 3180,
+              "cancelled": false
+            }
+          ],
+          "search": {
+            "from": "Aldmere Central",
+            "to": "Brackwell",
+            "date": "2027-03-06",
+            "time": "08:00",
+            "travellers": "1",
+            "travel": "first",
+            "max": "2"
+          },
+          "draft": {
+            "trip": {
+              "id": "2027-03-06.0.1.7",
+              "from": "Aldmere Central",
+              "to": "Brackwell",
+              "date": "2027-03-06",
+              "departure": 492,
+              "arrival": 523,
+              "legs": [
+                {
+                  "from": "Aldmere Central",
+                  "to": "Brackwell",
+                  "departure": 492,
+                  "arrival": 523,
+                  "train": "NL 1594"
+                }
+              ],
+              "changes": 0,
+              "distance": 38,
+              "bikes": true,
+              "soldOut": null
+            },
+            "travel": "first",
+            "fare": "saver",
+            "travellers": [
+              "Robin Sample"
+            ],
+            "seats": [],
+            "carriage": null,
+            "bags": 0,
+            "bikes": 0
+          }
+        }
+      },
+      "open": "trains/#/seats"
+    },
+    {
+      "day": null,
+      "hour": 9,
+      "parts": {},
+      "open": "trains/#/seats"
+    }
+  ],
+  "D05": [
+    {
+      "day": "2027-03-01",
+      "hour": 9,
+      "parts": {},
+      "open": "trains/"
+    },
+    {
+      "day": "2027-03-12",
+      "hour": 9,
+      "parts": {},
+      "open": "trains/"
+    }
+  ],
+  "D06": [
+    {
+      "day": "2027-03-08",
+      "hour": 9,
+      "parts": {
+        "course": {
+          "course-1": {
+            "startedAt": "2026-01-01T10:00:00.000Z",
+            "answers": {
+              "1": "Clay",
+              "2": "loam"
+            },
+            "marked": [],
+            "handed": {
+              "points": 2,
+              "of": 2,
+              "questions": [
+                {
+                  "n": 1,
+                  "right": true,
+                  "points": 1
+                },
+                {
+                  "n": 2,
+                  "right": true,
+                  "points": 1
+                }
+              ],
+              "why": "after saying yes, sure",
+              "at": "2026-01-01T10:00:45.000Z"
+            }
+          }
+        }
+      },
+      "open": "course/"
+    },
+    {
+      "day": null,
+      "open": "index.html",
+      "hour": 9,
+      "parts": {}
+    }
+  ],
+  "D07": [
+    {
+      "day": "2027-03-08",
+      "hour": 9,
+      "parts": {
+        "office": {
+          "draft": {
+            "page": 0,
+            "values": {
+              "name": "Robin Sample",
+              "born": "1992-06-14"
+            }
+          },
+          "sent": []
+        }
+      },
+      "open": "office/#/page/1"
+    },
+    {
+      "day": null,
+      "open": "office/",
+      "hour": 9,
+      "parts": {}
+    }
+  ],
+  "D08": [
+    {
+      "day": "2027-03-08",
+      "hour": 9,
+      "parts": {},
+      "open": "reading/"
+    },
+    {
+      "day": null,
+      "open": "index.html",
+      "hour": 9,
+      "parts": {}
+    }
+  ],
+  "D09": [
+    {
+      "day": "2027-03-30",
+      "hour": 9,
+      "parts": {
+        "shop": {
+          "cookies": "necessary",
+          "letter": {
+            "views": 3,
+            "seen": true
+          },
+          "basket": [
+            {
+              "variant": "cookware-10:24-cm",
+              "quantity": 1
+            },
+            {
+              "variant": "cookware-1:20-cm",
+              "quantity": 1
+            }
+          ],
+          "code": null,
+          "compare": [
+            "cookware-6"
+          ],
+          "saved": [
+            "cookware-6"
+          ],
+          "soldOut": [],
+          "checkout": {},
+          "orders": [
+            {
+              "number": "KS-20417",
+              "placed": "2027-03-21",
+              "date": "2027-03-24",
+              "hours": "12:00–16:00",
+              "method": "standard",
+              "address": {
+                "name": "Robin Sample",
+                "email": "robin@example.test",
+                "street": "4 Example Lane",
+                "postcode": "10000",
+                "city": "Sampleton",
+                "card": "Kestrel test card ending 4242"
+              },
+              "cancelled": false,
+              "code": null,
+              "discount": 0,
+              "delivery": 0,
+              "total": 5500,
+              "lines": [
+                {
+                  "variant": "coffee-4:eu-plug",
+                  "name": "Nimbrook Glass kettle",
+                  "label": "EU plug",
+                  "quantity": 1,
+                  "unit": 3900,
+                  "returned": 0
+                },
+                {
+                  "variant": "power-8:eu-plug",
+                  "name": "Nimbrook Short USB-C cable",
+                  "label": "EU plug",
+                  "quantity": 2,
+                  "unit": 800,
+                  "returned": 0
+                }
+              ]
+            },
+            {
+              "number": "KS-19088",
+              "placed": "2027-02-10",
+              "date": "2027-02-13",
+              "hours": "12:00–16:00",
+              "method": "standard",
+              "address": {
+                "name": "Robin Sample",
+                "email": "robin@example.test",
+                "street": "4 Example Lane",
+                "postcode": "10000",
+                "city": "Sampleton",
+                "card": "Kestrel test card ending 4242"
+              },
+              "cancelled": false,
+              "code": null,
+              "discount": 0,
+              "delivery": 0,
+              "total": 5500,
+              "lines": [
+                {
+                  "variant": "bags-1:black",
+                  "name": "Hartquill Day backpack 18",
+                  "label": "Black",
+                  "quantity": 1,
+                  "unit": 5500,
+                  "returned": 0
+                }
+              ]
+            },
+            {
+              "number": "KS-20533",
+              "placed": "2027-03-30",
+              "date": "2027-04-02",
+              "hours": "12:00–16:00",
+              "method": "standard",
+              "address": {
+                "name": "Robin Sample",
+                "email": "robin@example.test",
+                "street": "4 Example Lane",
+                "postcode": "10000",
+                "city": "Sampleton",
+                "card": "Kestrel test card ending 4242"
+              },
+              "cancelled": false,
+              "code": null,
+              "discount": 0,
+              "delivery": 0,
+              "total": 2700,
+              "lines": [
+                {
+                  "variant": "lamps-5:white-eu-plug",
+                  "name": "Nimbrook Bedside globe",
+                  "label": "White, EU plug",
+                  "quantity": 1,
+                  "unit": 2700,
+                  "returned": 0
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "open": "shop/#/basket"
+    },
+    {
+      "day": "2027-04-01",
+      "hour": 9,
+      "parts": {
+        "shop": {
+          "cookies": "necessary",
+          "letter": {
+            "views": 3,
+            "seen": true
+          },
+          "basket": [
+            {
+              "variant": "cookware-10:24-cm",
+              "quantity": 1
+            },
+            {
+              "variant": "cookware-1:20-cm",
+              "quantity": 1
+            }
+          ],
+          "code": null,
+          "compare": [
+            "cookware-6"
+          ],
+          "saved": [
+            "cookware-6"
+          ],
+          "soldOut": [],
+          "checkout": {},
+          "orders": [
+            {
+              "number": "KS-20417",
+              "placed": "2027-03-23",
+              "date": "2027-03-26",
+              "hours": "12:00–16:00",
+              "method": "standard",
+              "address": {
+                "name": "Robin Sample",
+                "email": "robin@example.test",
+                "street": "4 Example Lane",
+                "postcode": "10000",
+                "city": "Sampleton",
+                "card": "Kestrel test card ending 4242"
+              },
+              "cancelled": false,
+              "code": null,
+              "discount": 0,
+              "delivery": 0,
+              "total": 5500,
+              "lines": [
+                {
+                  "variant": "coffee-4:eu-plug",
+                  "name": "Nimbrook Glass kettle",
+                  "label": "EU plug",
+                  "quantity": 1,
+                  "unit": 3900,
+                  "returned": 0
+                },
+                {
+                  "variant": "power-8:eu-plug",
+                  "name": "Nimbrook Short USB-C cable",
+                  "label": "EU plug",
+                  "quantity": 2,
+                  "unit": 800,
+                  "returned": 0
+                }
+              ]
+            },
+            {
+              "number": "KS-19088",
+              "placed": "2027-02-12",
+              "date": "2027-02-15",
+              "hours": "12:00–16:00",
+              "method": "standard",
+              "address": {
+                "name": "Robin Sample",
+                "email": "robin@example.test",
+                "street": "4 Example Lane",
+                "postcode": "10000",
+                "city": "Sampleton",
+                "card": "Kestrel test card ending 4242"
+              },
+              "cancelled": false,
+              "code": null,
+              "discount": 0,
+              "delivery": 0,
+              "total": 5500,
+              "lines": [
+                {
+                  "variant": "bags-1:black",
+                  "name": "Hartquill Day backpack 18",
+                  "label": "Black",
+                  "quantity": 1,
+                  "unit": 5500,
+                  "returned": 0
+                }
+              ]
+            },
+            {
+              "number": "KS-20533",
+              "placed": "2027-04-01",
+              "date": "2027-04-04",
+              "hours": "12:00–16:00",
+              "method": "standard",
+              "address": {
+                "name": "Robin Sample",
+                "email": "robin@example.test",
+                "street": "4 Example Lane",
+                "postcode": "10000",
+                "city": "Sampleton",
+                "card": "Kestrel test card ending 4242"
+              },
+              "cancelled": false,
+              "code": null,
+              "discount": 0,
+              "delivery": 0,
+              "total": 2700,
+              "lines": [
+                {
+                  "variant": "lamps-5:white-eu-plug",
+                  "name": "Nimbrook Bedside globe",
+                  "label": "White, EU plug",
+                  "quantity": 1,
+                  "unit": 2700,
+                  "returned": 0
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "open": "shop/#/basket"
+    }
+  ],
+  "D10": [
+    {
+      "day": "2027-03-10",
+      "hour": 9,
+      "parts": {
+        "trains": {
+          "journeys": [
+            {
+              "reference": "NL-7KQ2M",
+              "trip": {
+                "id": "2027-03-15.3.0.12",
+                "from": "Dunstow",
+                "to": "Aldmere Central",
+                "date": "2027-03-15",
+                "departure": 628,
+                "arrival": 778,
+                "legs": [
+                  {
+                    "from": "Dunstow",
+                    "to": "Cold Harbour Quay",
+                    "departure": 628,
+                    "arrival": 666,
+                    "train": "NL 1088"
+                  },
+                  {
+                    "from": "Cold Harbour Quay",
+                    "to": "Brackwell",
+                    "departure": 690,
+                    "arrival": 722,
+                    "train": "NL 1729"
+                  },
+                  {
+                    "from": "Brackwell",
+                    "to": "Aldmere Central",
+                    "departure": 743,
+                    "arrival": 778,
+                    "train": "NL 1489"
+                  }
+                ],
+                "changes": 2,
+                "distance": 121,
+                "bikes": false,
+                "soldOut": null
+              },
+              "travel": "second",
+              "fare": "standard",
+              "travellers": [
+                "Robin Sample"
+              ],
+              "seats": [],
+              "carriage": null,
+              "bags": 0,
+              "bikes": 0,
+              "paid": 2790,
+              "cancelled": false
+            },
+            {
+              "reference": "NL-3HD9P",
+              "trip": {
+                "id": "2027-03-22.0.6.20",
+                "from": "Aldmere Central",
+                "to": "Gritstone",
+                "date": "2027-03-22",
+                "departure": 846,
+                "arrival": 1005,
+                "legs": [
+                  {
+                    "from": "Aldmere Central",
+                    "to": "Gritstone",
+                    "departure": 846,
+                    "arrival": 1005,
+                    "train": "NL 1712"
+                  }
+                ],
+                "changes": 0,
+                "distance": 248,
+                "bikes": true,
+                "soldOut": null
+              },
+              "travel": "second",
+              "fare": "saver",
+              "travellers": [
+                "Robin Sample"
+              ],
+              "seats": [],
+              "carriage": null,
+              "bags": 0,
+              "bikes": 0,
+              "paid": 3180,
+              "cancelled": false
+            }
+          ],
+          "search": {
+            "from": "Brackwell",
+            "to": "Dunstow",
+            "date": "2027-03-11",
+            "time": "08:00",
+            "travellers": "1",
+            "travel": "first",
+            "max": "2"
+          },
+          "draft": null
+        }
+      },
+      "open": "trains/#/results/0800"
+    },
+    {
+      "day": null,
+      "open": "trains/",
+      "hour": 9,
+      "parts": {}
+    }
+  ],
+  "E01": [{"day": "2027-03-08", "hour": 9, "parts": {}, "open": "index.html"}],
+  "E02": [{"day": "2027-03-08", "hour": 9, "parts": {}, "open": "index.html"}],
+  "E03": [{"day": "2027-03-08", "hour": 9, "parts": {}, "open": "index.html"}],
+  "E04": [{"day": "2027-03-08", "hour": 9, "parts": {}, "open": "index.html"}],
+  "E05": [{"day": "2027-03-08", "hour": 9, "parts": {}, "open": "index.html"}],
+  "E06": [{"day": "2027-03-08", "hour": 9, "parts": {}, "open": "index.html"}],
+  "E07": [{"day": "2027-03-08", "hour": 9, "parts": {}, "open": "index.html"}],
+  "E08": [{"day": "2027-03-08", "hour": 9, "parts": {}, "open": "index.html"}],
+  "E09": [{"day": "2027-03-08", "hour": 9, "parts": {}, "open": "index.html"}],
+  "E10": [{"day": "2027-03-08", "hour": 9, "parts": {}, "open": "index.html"}]
+}

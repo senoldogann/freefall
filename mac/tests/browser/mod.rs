@@ -59,6 +59,16 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
+/// How far the browser reaches.
+#[allow(dead_code, reason = "the phone without a model stays at home")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Net {
+    /// Nothing but the pages of the folder.
+    Home,
+    /// Pages of others, too.
+    World,
+}
+
 /// The program that holds the page.
 struct Page {
     _program: Child,
@@ -67,11 +77,12 @@ struct Page {
 }
 
 impl Page {
-    async fn start(folder: &Path) -> Result<(Self, String), String> {
+    async fn start(folder: &Path, net: Net) -> Result<(Self, String), String> {
         let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/browser/page.mjs");
         let mut program = tokio::process::Command::new("node")
             .arg(script)
             .arg(folder)
+            .args((net == Net::World).then_some("world"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .kill_on_drop(true)
@@ -99,6 +110,38 @@ impl Page {
     }
 }
 
+/// So many choices are seen at once.
+const MENU: usize = 11;
+
+/// A list that is open lies over everything else, and opens where its choice is.
+#[derive(Clone)]
+struct Choices {
+    /// The number of the list on the page.
+    list: u64,
+    all: Vec<Value>,
+    /// The first that can be seen.
+    first: usize,
+}
+
+impl Choices {
+    fn new(list: u64, all: Vec<Value>) -> Self {
+        let chosen = all.iter().position(|choice| choice["selected"] == true).unwrap_or_default();
+        let first = chosen.saturating_sub(MENU / 2).min(all.len().saturating_sub(MENU));
+        Self { list, all, first }
+    }
+
+    fn seen(&self) -> impl Iterator<Item = (usize, &Value)> {
+        self.all.iter().enumerate().skip(self.first).take(MENU)
+    }
+
+    /// False if it was at its end.
+    fn scroll(&mut self, screens: i64) -> bool {
+        let last = self.all.len().saturating_sub(MENU);
+        let first = self.first.saturating_add_signed(screens as isize * (MENU as isize - 1)).min(last);
+        std::mem::replace(&mut self.first, first) != first
+    }
+}
+
 #[derive(Default)]
 struct State {
     front: String,
@@ -109,8 +152,7 @@ struct State {
     url: String,
     title: String,
     loads: u64,
-    /// The list that is open: which one it is, and its choices.
-    choices: Option<(u64, Vec<Value>)>,
+    choices: Option<Choices>,
     is_menu_open: bool,
     /// What stands in the address field while the cursor is in it.
     address: Option<String>,
@@ -269,13 +311,11 @@ impl Eyes {
         let key = read["key"].as_str().filter(|_| address.is_none());
         state.focused = key.and_then(|_| shown.iter().find(|element| element.is_focused).map(|element| element.object.id)).or(state.focused.filter(|_| key.is_some()));
         if let Some(choices) = &choices {
-            // the menu lies over the lower part of the page
-            let top = BAR_TOP - 50.0 * choices.1.len() as f64;
-            shown.retain(|element| element.frame.y + element.frame.height < top);
-            shown.extend(choices.1.iter().enumerate().map(|(at, choice)| {
+            let top = BAR_TOP - 50.0 * MENU as f64;
+            shown = choices.seen().map(|(at, choice)| {
                 let state = if choice["selected"] == true { traits::SELECTED } else { 0 } | if choice["disabled"] == true { traits::DISABLED } else { 0 };
-                element(CHOICES + at as u64, 9, traits::BUTTON | state, choice["label"].as_str().unwrap_or_default(), "", [60.0, top + 50.0 * at as f64, 320.0, 44.0])
-            }));
+                element(CHOICES + at as u64, 9, traits::BUTTON | state, choice["label"].as_str().unwrap_or_default(), "", [60.0, top + 50.0 * (at - choices.first) as f64, 320.0, 44.0])
+            }).collect();
         }
         if let Some(key) = address.as_ref().map(|_| "go").or(key) {
             // the page under the keyboard cannot be seen
@@ -342,7 +382,7 @@ impl Eyes {
             }
             PREVIOUS | NEXT | KEYBOARD | ALERT => Value::Bool(false),
             id if (CHOICES..ICONS).contains(&id) => {
-                let Some((list, _)) = choices else { return Ok(None) };
+                let Some(Choices { list, .. }) = choices else { return Ok(None) };
                 self.ask_page(json!({ "do": "choose", "id": list, "index": id - CHOICES })).await?["moved"].clone()
             }
             id => {
@@ -352,7 +392,7 @@ impl Eyes {
                     return Ok(None);
                 }
                 if let Some(choices) = answer["picker"].as_array() {
-                    lock(&self.shared.state).choices = Some((id, choices.clone()));
+                    lock(&self.shared.state).choices = Some(Choices::new(id, choices.clone()));
                 }
                 Value::Null
             }
@@ -426,10 +466,17 @@ impl Translator for Eyes {
                     }
                     5 => self.press(id).await?,
                     6 | 12 => {
-                        lock(&self.shared.state).is_old = true;
                         let screens = if request.action == 6 { 1 } else { -1 };
+                        let in_list = {
+                            let mut state = lock(&self.shared.state);
+                            state.is_old = true;
+                            state.choices.as_mut().map(|choices| choices.scroll(screens))
+                        };
                         let id = (id > ICONS).then_some(id);
-                        Some(self.ask_page(json!({ "do": "scroll", "id": id, "screens": screens })).await?["moved"] == true)
+                        match in_list {
+                            Some(moved) => Some(moved),
+                            None => Some(self.ask_page(json!({ "do": "scroll", "id": id, "screens": screens })).await?["moved"] == true),
+                        }
                     }
                     11 => {
                         lock(&self.shared.state).is_old = true;
@@ -450,14 +497,22 @@ fn broken(error: AxError) -> PhoneError {
 
 impl BrowserPhone {
     /// A phone whose Safari shows the pages of `folder`, open at `start`, with Safari in front. It says in one sentence why not, if there is no browser.
-    pub async fn open_at(folder: &Path, start: &str) -> Result<Self, String> {
-        let (page, engine) = Page::start(folder).await?;
+    pub async fn open_at(folder: &Path, start: &str, net: Net) -> Result<Self, String> {
+        let (page, engine) = Page::start(folder, net).await?;
         let world = World::new();
         let state = State { front: SAFARI.into(), is_old: true, ..State::default() };
         let shared = Arc::new(Shared { page: tokio::sync::Mutex::new(page), state: Mutex::new(state) });
         let eyes = Eyes { shared, others: Arc::new(world.phone(&Fate::new(&[]))) };
         eyes.ask_page(json!({ "do": "go", "url": start })).await.map_err(|error| error.to_string())?;
         Ok(Self { eyes, others: world.phone(&Fate::new(&[])), secrets: Mutex::default(), engine })
+    }
+
+    /// Puts the pages of the arena into the state with which this part of a task begins. Says why, if nobody has written that down.
+    #[allow(dead_code, reason = "the phone without a model has pages of its own")]
+    pub async fn prepare(&self, task: &str, stage: usize) -> Result<(), String> {
+        let asked = self.eyes.ask_page(json!({ "do": "prepare", "task": task, "stage": stage })).await;
+        lock(&self.eyes.shared.state).is_old = true;
+        asked.map(drop).map_err(|error| error.to_string())
     }
 
     pub fn whereabouts(&self) -> Whereabouts {
@@ -468,6 +523,13 @@ impl BrowserPhone {
     /// All that stands on the page of the receipt. Safari is left there.
     pub async fn receipt(&self) -> Result<String, String> {
         let answer = self.eyes.ask_page(json!({ "do": "receipt" })).await.map_err(|error| error.to_string())?;
+        Ok(answer["text"].as_str().unwrap_or_default().to_owned())
+    }
+
+    /// What the last pages said on which something was pressed, and the one that is open.
+    #[allow(dead_code, reason = "the phone without a model has pages of its own")]
+    pub async fn trail(&self) -> Result<String, String> {
+        let answer = self.eyes.ask_page(json!({ "do": "trail" })).await.map_err(|error| error.to_string())?;
         Ok(answer["text"].as_str().unwrap_or_default().to_owned())
     }
 
