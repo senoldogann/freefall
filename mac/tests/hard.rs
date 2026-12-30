@@ -16,6 +16,7 @@
 
 #[allow(dead_code, reason = "jobs.rs needs the rest of it")]
 mod phone;
+mod thinker;
 
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
@@ -47,6 +48,7 @@ use jiff::ToSpan;
 use jiff::civil::DateTime;
 use phone::scene::Scene;
 use phone::{Fate, Fault, Pace, SimulatedPhone, World, nowhere};
+use thinker::{thinker, thinker_from};
 use tokio::sync::{mpsc, oneshot, watch};
 
 /// So often a job is looked at before it is given up.
@@ -496,25 +498,6 @@ impl Crew for Team<'_> {
     fn conclude(&mut self, _job: &Job, text: &str, has_worked: bool) {
         self.end = Some(if has_worked { Outcome::Done(text.to_owned()) } else { Outcome::Failed(text.to_owned()) });
     }
-}
-
-fn thinker() -> Thinker {
-    thinker_from(|name| std::env::var(name).ok()).unwrap_or_else(|why| panic!("{why}"))
-}
-
-fn thinker_from(get: impl Fn(&str) -> Option<String>) -> Result<Thinker, String> {
-    let var = |name| get(name).map(|value| value.trim().to_owned()).filter(|value| !value.is_empty());
-    let Some(base) = var("BASE") else {
-        return Ok(Thinker::plan(&var("MODEL").unwrap_or_else(|| SONNET.to_owned())));
-    };
-    let model = var("MODEL").ok_or("BASE requires MODEL")?;
-    let key = var("API_KEY").map(|key| Secret::new(&key));
-    let effort = match var("EFFORT").as_deref() {
-        None => Some(Effort::Low),
-        Some("0") => None,
-        Some(value) => Some(serde_json::from_value(serde_json::Value::String(value.into())).map_err(|why| format!("invalid EFFORT: {why}"))?),
-    };
-    Ok(Thinker::Other(Endpoint { base: base.trim_end_matches('/').to_owned(), key, model, effort }))
 }
 
 /// A local runner can serve a single talk at a time. A second can time out in the queue.

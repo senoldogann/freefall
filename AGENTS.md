@@ -53,6 +53,7 @@ passed on the phone.
 - First time on a Mac: `tools/setup.sh`, with the phone on a cable; `tools/test-setup.sh` tries it without a Mac. It writes `tools/local.env` with `FREEFALL_PHONE=<UDID>`, `FREEFALL_MODEL=<iPhone18,2>` and `FREEFALL_TEAM=<team id>`.
   With another Apple account also `FREEFALL_APP=<org.example.freefall>`, an identifier of its own: Apple gives `dev.freefall.app` to one team only.
 - Mac: `tools/build-mac.sh` builds and signs; `cd mac && cargo test`, `cargo clippy --all-targets`.
+- Hard tasks on a phone made of a browser, without the phone: `cd mac && NODE_PATH=$(npm root -g) cargo test --features live-eval --test arena -- --ignored --nocapture`, with Node, Playwright and `npx playwright install webkit`; `--test browser_phone` is the same without a model.
 - App: `tools/build-app.sh` builds and installs a debug build; `cd ios/Reflex && swift test`.
 - While the phone is away: `FAR=1 tools/build-app.sh`, `tools/build-mac.sh`, then `tools/deliver.sh` puts both on phone and Mac over
   Tailscale. iOS lets the new connection in only while the phone is on some Wi-Fi.

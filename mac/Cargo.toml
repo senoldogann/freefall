@@ -41,10 +41,14 @@ anthropic = { version = "0.5", optional = true, default-features = false, featur
 tokio = { version = "1", features = ["test-util"] }
 
 [features]
-# Manual live-Claude eval suites (all #[ignore] except two active tests in hard); gated so CI and default `cargo test` skip all seven eval binaries.
+# Manual live-Claude eval suites (all #[ignore] except a few active tests in hard and arena); gated so CI and default `cargo test` skip these eval binaries.
 live-eval = []
 # Claude asked over HTTP with a key, for a phone without a Mac. The Mac's own build is without it.
 direct = ["dep:anthropic"]
+
+[[test]]
+name = "arena"
+required-features = ["live-eval"]
 
 [[test]]
 name = "brains"
