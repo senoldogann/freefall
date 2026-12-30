@@ -136,6 +136,26 @@ const OPENS: [&str; 8] = ["fatura ode", "kredi karti ode", "havale yap", "eft ya
 const OPENS_IN_ENGLISH: [&str; 6] = ["check out", "view cart and pay", "apply now", "upgrade", "book", "reserve"];
 /// They say that they lead there, and nothing else stands on them. The page behind them has the button that pays, and that one asks.
 const LEADS_THERE: [&str; 3] = ["go to checkout", "proceed to checkout", "continue to checkout"];
+/// Somebody without an account has given neither an address nor a way to pay, so these lead there, too.
+const AS_GUEST: [&str; 11] = [
+    "checkout as guest", "check out as guest", "checkout as a guest", "check out as a guest", "guest checkout", "continue as guest", "continue as a guest", "uye olmadan devam et", "uyeliksiz devam et", "misafir olarak devam et", "misafir olarak devam",
+];
+/// They lead there from a basket that says neither with what would be paid nor where to. Anywhere else they may take the order with what is kept.
+const FROM_A_BASKET: [&str; 4] = ["checkout", "check out", "sepeti onayla", "alisverisi tamamla"];
+/// What a basket is called in its heading.
+const BASKETS: [&str; 16] = [
+    "shopping cart", "your shopping cart", "cart", "your cart", "my cart", "basket", "your basket", "my basket", "shopping basket", "bag", "your bag", "my bag", "shopping bag", "sepet", "sepetim", "alisveris sepetim",
+];
+/// Beside the number of things in a heading of a basket.
+const THINGS: [&str; 4] = ["item", "items", "product", "urun"];
+/// Beginnings of what a line says that tells with what would be paid, or where to an order would go.
+const HOW_AND_WHERE: [&str; 56] = [
+    "visa", "mastercard", "master card", "maestro", "amex", "american express", "troy", "credit card", "debit card", "kredi kart", "banka kart", "saved card", "kayitli kart", "apple pay", "google pay", "paypal", "shop pay", "mobilepay", "klarna", "wallet", "cuzdan",
+    "invoice", "fatura", "cash on delivery", "pay on delivery", "kapida", "bank", "havale", "eft", "iban", "direct debit", "payment method", "odeme yontem", "odeme sekli", "pay with", "paying with", "pay by",
+    "deliver to", "delivering to", "delivery to", "delivery address", "shipping address", "shipping to", "ship to", "billing address", "send to", "teslimat adres", "teslim adres", "teslim edilecek", "gonderim adres", "gonderilecek adres", "adresime", "adresine", "adrese teslim", "address book", "kayitli adres",
+];
+/// A line with one of these is about the order, whatever it says of the site beside it.
+const OF_AN_ORDER: [&str; 14] = ["order", "delivery", "booking", "reservation", "appointment", "trip", "flight", "ticket", "siparis", "teslim", "kargo", "rezervasyon", "randevu", "bilet"];
 /// With these a name begins that asks or explains something: "How much you have to pay", "Who needs to pay".
 const ASKS_FIRST: [&str; 7] = ["how", "who", "what", "when", "where", "why", "which"];
 /// In Turkish the verb stands at the end, so such a word may be anywhere: "Nasıl ödenir", "Siparişi ne zaman iptal edebilirim".
@@ -243,6 +263,56 @@ pub fn is_means_of_paying(name: &str) -> bool {
 pub fn pays(name: &str) -> bool {
     let name = words(name);
     !LEADS_THERE.contains(&name.trim()) && !calls_off_an_order(&name) && !only_asks(&name) && (any_of(&PAYS, &PAYS_IN_ENGLISH, |phrase| says(&name, phrase)) || any_of(&OPENS, &OPENS_IN_ENGLISH, |phrase| says(&name, phrase)))
+}
+
+/// Whether a control of this name says that it only leads on.
+pub(super) fn says_it_leads_there(name: &str) -> bool {
+    LEADS_THERE.contains(&words(name).trim())
+}
+
+/// Whether it leads on for somebody without an account.
+pub(super) fn is_for_a_guest(name: &str) -> bool {
+    AS_GUEST.contains(&words(name).trim())
+}
+
+/// Whether it may lead on from a basket.
+pub(super) fn may_leave_a_basket(name: &str) -> bool {
+    FROM_A_BASKET.contains(&words(name).trim())
+}
+
+/// Whether a heading says that its page is a basket. "Sepetim (2 ürün)" is one.
+pub(super) fn is_a_basket(heading: &str) -> bool {
+    let folded = words(heading);
+    let named: Vec<&str> = folded.split_whitespace().filter(|word| !word.bytes().all(|byte| byte.is_ascii_digit()) && !THINGS.contains(word)).collect();
+    BASKETS.contains(&named.join(" ").as_str())
+}
+
+/// Whether a line shows a card by its last digits, as only somebody whose card is kept sees it.
+pub(super) fn shows_a_card(text: &str) -> bool {
+    let folded = words(&text.to_lowercase());
+    let parts: Vec<&str> = folded.split_whitespace().collect();
+    let is_last_four = |part: &str| part.len() == 4 && part.bytes().all(|byte| byte.is_ascii_digit());
+    let is_hidden = ["••", "**", "····", "xxxx", "XXXX"].iter().any(|dots| text.contains(dots)) && text.contains(|c: char| c.is_ascii_digit());
+    is_hidden || says(&folded, "ile biten") || parts.windows(2).any(|two| ["ending", "sonu"].contains(&two[0]) && is_last_four(two[1])) || parts.windows(3).any(|three| three[0] == "ending" && three[1] == "in" && is_last_four(three[2]))
+}
+
+/// Whether a line says with what would be paid, or where to an order would go.
+pub(super) fn says_how_or_where(text: &str) -> bool {
+    let folded = words(&text.to_lowercase());
+    shows_a_card(text) || HOW_AND_WHERE.iter().any(|phrase| folded.contains(&format!(" {phrase}")))
+}
+
+/// "Built 2026-12-27", "© 2026", "Last updated 3 May 2026": a day of the site, not of what is confirmed.
+fn is_of_the_site(text: &str) -> bool {
+    let folded = words(&text.to_lowercase());
+    let parts: Vec<&str> = folded.split_whitespace().collect();
+    let begins_with_a_digit = |part: &str| part.starts_with(|c: char| c.is_ascii_digit());
+    let is_version = |word: &str| word.strip_prefix(['v', 'V']).is_some_and(|number| begins_with_a_digit(number) && number.contains('.'));
+    let is_said = text.contains('©')
+        || ["copyright", "last updated", "son guncelle"].iter().any(|phrase| folded.contains(&format!(" {phrase}")))
+        || parts.windows(2).any(|two| ["built", "version", "surum"].contains(&two[0]) && begins_with_a_digit(two[1]))
+        || text.split_whitespace().any(is_version);
+    is_said && !OF_AN_ORDER.iter().any(|word| folded.contains(&format!(" {word}")))
 }
 
 /// Whether it may only lead to the page on which it is paid.
@@ -477,7 +547,7 @@ fn lines(name: &str, screen: &Screen) -> Vec<Line> {
     let is_chosen = |item: &Item| item.is_selected || item.role == Role::Wheel;
     let shown = plain(name);
     let mut lines: Vec<Line> = Vec::new();
-    let telling = |(at, (.., text)): (usize, &(usize, &Item, String))| (is_below_total(at), names_money(text) || ends_in_a_price(text) && (is_total(text) || is_below_total(at)), names_a_day(text) && !runs_out(text));
+    let telling = |(at, (.., text)): (usize, &(usize, &Item, String))| (is_below_total(at), names_money(text) || ends_in_a_price(text) && (is_total(text) || is_below_total(at)), names_a_day(text) && !runs_out(text) && !is_of_the_site(text));
     let telling: Vec<(bool, bool, bool)> = read.iter().enumerate().map(telling).collect();
     if !telling.iter().any(|(_, is_money, is_day)| *is_money || *is_day) {
         return lines;
@@ -912,6 +982,16 @@ mod tests {
         assert!(!page(&["11:00"]).still_hold(Some(&page(&["14:00"])), Some(&page(&["14:00"]))));
         assert!(!page(&["11:00", "04:59"]).still_hold(Some(&page(&["14:00", "04:21"])), Some(&page(&["14:00", "04:20"]))));
         assert!(!agreed.still_hold(None, None), "the page is another one");
+    }
+
+    #[test]
+    fn the_day_of_the_site_is_no_day_of_the_order() {
+        for text in ["v2.5 | Built 2026-12-27 | Angular 20.0.5", "© May 2026 Mercan", "Copyright 3 May 2026", "Last updated 3 May 2026", "Son güncelleme: 16 Ocak 2027", "Version 4, 16.01.2027"] {
+            assert_eq!(card(&[text]), "", "{text}");
+        }
+        for text in ["Delivery 16 January 2027", "Order last updated 3 May 2026", "Teslimat 16 Ocak Cumartesi", "Built-in oven, Saturday 16 January", "Toplam 340 TL, © 16 Ocak"] {
+            assert_eq!(card(&[text]), text);
+        }
     }
 
     #[test]

@@ -932,7 +932,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 if watch.is_none() && when.next(now()).is_none() {
                     return refuse(format!("that time is over, it is {} now", now().strftime("%Y-%m-%d %H:%M")));
                 }
-                self.ask_consent(Risk::Plan, 0, &format!("{}: {task}", when.describe()), None).await?;
+                self.ask_consent(Risk::Plan, 0, &format!("{}: {task}", when.describe()), None, None).await?;
                 if let Some(watch) = watch {
                     self.watch(watch.place).await?;
                 }
@@ -944,7 +944,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 let Some(plan) = self.task.plans.all().iter().find(|plan| plan.id == id).map(|plan| format!("{}: {}", plan.when.describe(), plan.task)) else {
                     return refuse(format!("there is no scheduled task {id}"));
                 };
-                self.ask_consent(Risk::Delete, self.task.book.times(Risk::Delete), &plan, None).await?;
+                self.ask_consent(Risk::Delete, self.task.book.times(Risk::Delete), &plan, None, None).await?;
                 self.task.plans.remove(id)?;
                 self.task.book.settle(State::Pressed)?;
             }

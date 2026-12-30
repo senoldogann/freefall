@@ -43,7 +43,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let risk = Some(Risk::SignIn);
         // asked each time, with the place: that a page to sign in was opened before says nothing about where this one signs in
         let title = format!("{} ({})", button.label, offer.title());
-        self.ask_consent(Risk::SignIn, self.task.book.times(Risk::SignIn), &title, None).await?;
+        self.ask_consent(Risk::SignIn, self.task.book.times(Risk::SignIn), &title, Some(button.object), None).await?;
         self.task.book.pressed(&self.now, &title, now())?;
         self.steps.push(atlas::Step::Turned);
         (self.notify)(Event::Look { place: offer.place.clone() });
@@ -111,6 +111,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     pub(super) async fn consent(&mut self, risk: Option<Risk>, control: &str, pressed: Option<Pressed<'_>>) -> Result<Option<Risk>, Stop> {
         self.was_harmless = false;
         self.passed = std::mem::take(&mut self.passed).turned(&self.now);
+        // from a basket to the pages behind it nothing is asked
+        let is_way = pressed.is_some_and(|pressed| self.leads_there(&pressed));
+        let (risk, pressed) = if is_way && matches!(risk, None | Some(Risk::Pay | Risk::SignIn | Risk::Commit)) { (None, None) } else { (risk, pressed) };
         let confirmed = pressed.filter(|pressed| risk != Some(Risk::Security) && !self.only_says_with_what(pressed)).and_then(|pressed| {
             // a place on a picture of which the list knows nothing may be the button
             let is_unknown = pressed.name.trim().is_empty() && pressed.object.is_none();
@@ -147,16 +150,26 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 self.task.book.pressed(&self.now, control, now())?;
                 return Ok(Some(risk));
             }
-            self.ask_consent(risk, self.task.book.times(risk), control, confirmed).await?;
+            let button = seen.pressed.object;
+            self.ask_consent(risk, self.task.book.times(risk), control, button, confirmed).await?;
         } else if let Verdict::Ask(risk, times) = self.verdict(risk, pressed) {
             // "Öde" says itself what it does, and he sees how much. If the page does not say it, it must not say it only after his yes
             let around = pressed.filter(|_| risk == Risk::Pay).map(|pressed| Seen { stakes: stakes::around(pressed.name, pressed.object, &self.now), above: Vec::new(), missing: None, pressed, read: stakes::around });
-            self.ask_consent(risk, times + self.task.book.times(risk), control, around).await?;
+            self.ask_consent(risk, times + self.task.book.times(risk), control, pressed.and_then(|pressed| pressed.object), around).await?;
         }
         // he may have stopped it while the control was looked for
         self.make_way()?;
         self.task.book.pressed(&self.now, control, now())?;
         Ok(risk)
+    }
+
+    fn leads_there(&self, pressed: &Pressed<'_>) -> bool {
+        pressed.object.is_some_and(|button| self.passed.leads_there(pressed.name, &self.now, self.moving.as_ref().map(|moving| &moving.from), button))
+    }
+
+    /// Where the press happens, as he reads it and whoever judges hears it: in a browser the site.
+    fn place(&self) -> String {
+        self.passed.site(&self.now).unwrap_or_else(|| self.now.app.clone())
     }
 
     /// Whether he is asked. The step after one of the same kind may be the "really?" of iOS, which has a button that was not there before. A link and a key
@@ -192,10 +205,13 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// needs one. The button may come only with the text; then the judge is told the name by which the way knows it.
     pub(super) async fn ask_early(&mut self, text: &str, coming: &[String]) {
         let Some(Ok(Action::Tap(Aim::Name(name)))) = coming.first().map(|line| action::parse(line)) else { return };
-        let control = match screen::find_to_press(&name, &self.now) {
-            Found::One(item) if screen::is_named(item, &name) => item.label.clone(),
-            _ => name,
+        let (control, button) = match screen::find_to_press(&name, &self.now) {
+            Found::One(item) if screen::is_named(item, &name) => (item.label.clone(), Some(item.object)),
+            _ => (name, None),
         };
+        if self.leads_there(&Pressed { name: &control, object: button }) {
+            return;
+        }
         // what confirms money is his alone, and a day may still change with the text
         if stakes::of(&control, None, &self.now).is_some() {
             return;
@@ -205,24 +221,25 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if self.task.book.doubt().is_some() {
             return;
         }
-        let (page, goal, times) = (self.heading(), self.task.book.goal(), times + self.task.book.times(risk));
+        let (page, app, goal, times) = (self.heading(button), self.place(), self.task.book.goal(), times + self.task.book.times(risk));
         let written = [self.written.as_slice(), &[text.to_owned()]].concat();
-        let question = Question { risk, times, owner: self.task.words, people: &self.people, part: &goal, app: &self.now.app, page: &page, control: &control, written: &written, trail: &self.trail, page_says: None, is_his: false };
+        let question = Question { risk, times, owner: self.task.words, people: &self.people, part: &goal, app: &app, page: &page, control: &control, written: &written, trail: &self.trail, page_says: None, is_his: false };
         self.task.consent.ask_early(&question).await;
     }
 
-    pub(super) async fn ask_consent(&mut self, risk: Risk, times: usize, control: &str, seen: Option<Seen<'_>>) -> Result<(), Stop> {
+    /// `button`: the control of the page that is to be pressed, if it is one.
+    pub(super) async fn ask_consent(&mut self, risk: Risk, times: usize, control: &str, button: Option<ObjectRef>, seen: Option<Seen<'_>>) -> Result<(), Stop> {
         // before he is asked, or he would agree to something that is not done
         if self.task.book.may_be_lost() && !risk.may_be_repeated() {
             self.denials += 1;
             return if self.denials < MOST_DENIALS { refuse(unkept(risk, control)) } else { Err(Stop::Ended(Box::new(Outcome::Failed(LEFT_TO_HIM.into())))) };
         }
-        let page = self.heading();
+        let (page, app) = (self.heading(button), self.place());
         let goal = self.task.book.goal();
         let page_says = seen.as_ref().map(Seen::text).filter(|text| !text.is_empty());
         let whose = seen.as_ref().map_or(Whose::Judged, Seen::whose);
         let is_his = whose == Whose::His;
-        let question = Question { risk, times, owner: self.task.words, people: &self.people, part: &goal, app: &self.now.app, page: &page, control, written: &self.written, trail: &self.trail, page_says: page_says.as_deref(), is_his };
+        let question = Question { risk, times, owner: self.task.words, people: &self.people, part: &goal, app: &app, page: &page, control, written: &self.written, trail: &self.trail, page_says: page_says.as_deref(), is_his };
         // he may have gone on by himself while the line was gone, so nothing is done for good without his yes, and with it once more
         let is_new_ground = self.task.book.is_after_break() && !risk.may_be_repeated() && risk != Risk::Security;
         let step = match is_new_ground || whose == Whose::HisUnlessHarmless {
