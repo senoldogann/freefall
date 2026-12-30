@@ -15,6 +15,10 @@ This measures the ability to complete a request in a deliberately difficult, fic
 
 E is practice, not part of the hard score; its two held-out prompts are likewise kept back until first presentation. For A–D, the 32 development tasks and 8 held-out tasks are reported separately as well as together. Freeze the prompts, fixture revision, dates, result criteria, timeout and retry budget before the comparison. The observer retains the held-out prompts until their first presentation; never train on their answers or change the system between held-out runs. Failed attempts are not replaced with more favourable ones. Interpret each task's longest value as its predeclared wall-clock ceiling in seconds; record elapsed time on every attempted run, including failed runs. The steps field is the declared conservative lower-bound estimate of necessary visible actions from the prepared start, not grounds to manufacture or infer successful completion. A public repository is not a secret test: report whether a system had prior access to any prompt, key or receipt.
 
+## Without a phone
+
+`mac/tests/arena.rs` has the real agent of Freefall do the tasks on a phone made of a browser, and an examiner (Claude Opus) compares the receipt and the answer with `right_when` and, for a text to be read, with `answers/keys.json`. It prints a verdict for each run and says what is missing. This finds mistakes; it is not a measurement of a phone. `AGENTS.md` has the command.
+
 ## Run a comparison
 
 1. Follow [the phone protocol](phone.md). Begin each of three independent runs from the same declared fixture state, with a fresh agent conversation and no task-specific memory from another run. Keep the fixture version, input modality, permissions, deadlines and wording identical for systems compared in the same table. Fix and record the order of tasks in advance. Do not feed the agent the key, expected state, receipt or source implementation.
