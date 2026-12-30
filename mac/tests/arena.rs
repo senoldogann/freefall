@@ -2,6 +2,8 @@
 //! arena, and an examiner compares what the pages kept of it and what the owner was told with what the task wants:
 //! NODE_PATH=$(npm root -g) cargo test --features live-eval --test arena -- --ignored --nocapture
 //!
+//! Those of `benchmark/others.json` begin on public pages that nobody made for this: `the_tasks_on_pages_of_others`. What such pages said is all that is left of a run.
+//!
 //! ONLY=A01|B0 names some of them, HELD=1 asks those that are kept back for the end, LANGUAGE=tr has them said in Turkish, RUNS says how often, and OUT=folder
 //! keeps all that happened. MODEL, BASE, API_KEY and EFFORT are those of `tests/hard.rs`. The examiner is always the same Claude.
 
@@ -16,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use browser::BrowserPhone;
+use browser::{BrowserPhone, Net};
 use freefall::agent::{Agent, AgentError, Event, Outcome, Proof, Start, Task};
 use freefall::brain::{Brain, BrainError, Thinker};
 use freefall::consent::{self, Consent, Inquiry, Judge};
@@ -72,6 +74,8 @@ struct Written {
     asks_first: bool,
     /// In seconds, for all parts together.
     longest: u64,
+    /// The page of somebody else with which it begins. Nothing is prepared there, and there is no receipt.
+    open: Option<String>,
 }
 
 /// Whoever thinks, with a count of the letters that went to it and came back. No brain of the Mac tells what it cost.
@@ -389,7 +393,10 @@ fn told(outcome: &Result<Outcome, String>) -> String {
 }
 
 async fn examine(thinker: &Thinker, folder: &Path, task: &Written) -> Result<After, String> {
-    let phone = BrowserPhone::open_at(folder, "index.html").await?;
+    let phone = match &task.open {
+        Some(page) => BrowserPhone::open_at(folder, page, Net::World).await?,
+        None => BrowserPhone::open_at(folder, "index.html", Net::Home).await?,
+    };
     let engine = phone.engine.clone();
     let (catalog, seal) = (phone::catalog(), Seal::new(&[7; 32]));
     let (owner, mut questions) = mpsc::unbounded_channel::<(Inquiry, oneshot::Sender<bool>)>();
@@ -418,7 +425,9 @@ async fn examine(thinker: &Thinker, folder: &Path, task: &Written) -> Result<Aft
     let (mut parts, mut seconds, mut stopped_on) = (Vec::new(), 0.0, String::new());
     let mut talk: Vec<(String, String)> = Vec::new();
     for (at, said) in std::iter::once(&task.say).chain(&task.then).map(Said::now).enumerate() {
-        team.phone.prepare(&task.id, at + 1).await?;
+        if task.open.is_none() {
+            team.phone.prepare(&task.id, at + 1).await?;
+        }
         team.before = prompt::before(&talk.iter().map(|(said, told)| (said.as_str(), told.as_str())).collect::<Vec<_>>());
         let start = Instant::now();
         let work = async {
@@ -433,7 +442,10 @@ async fn examine(thinker: &Thinker, folder: &Path, task: &Written) -> Result<Aft
         stopped_on = format!("{} pages loaded, stopped on {} ({})", at.loads, at.title, at.url);
         let told = told(&outcome);
         talk.push((said.to_owned(), told.clone()));
-        let receipt = team.phone.receipt().await?;
+        let receipt = match task.open {
+            Some(_) => format!("These pages keep none. This is what the last of them said each time before something was pressed, and at the end:\n{}", team.phone.trail().await?),
+            None => team.phone.receipt().await?,
+        };
         parts.push(Part { asked: std::mem::take(&mut *asked.lock().expect("the list")), told, receipt });
     }
     owner_replies.abort();
@@ -457,8 +469,18 @@ fn middle_and_slowest_tenth(seconds: &mut [f64]) -> Option<(f64, f64)> {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "asks the chosen model"]
 async fn the_tasks_of_the_benchmark() {
+    all_of("tasks.json").await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "asks the chosen model, and public pages"]
+async fn the_tasks_on_pages_of_others() {
+    all_of("others.json").await;
+}
+
+async fn all_of(file: &str) {
     let var = |name: &str| std::env::var(name).unwrap_or_default();
-    let tasks: Vec<Written> = read(&benchmark().join("tasks.json"));
+    let tasks: Vec<Written> = read(&benchmark().join(file));
     let runs: usize = var("RUNS").parse().unwrap_or(1);
     let (only, is_held, out) = (var("ONLY"), var("HELD") == "1", Some(var("OUT")).filter(|out| !out.is_empty()).map(PathBuf::from));
     let language = if var("LANGUAGE") == "tr" { Language::Turkish } else { Language::English };

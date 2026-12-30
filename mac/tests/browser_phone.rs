@@ -9,7 +9,7 @@ mod phone;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use browser::BrowserPhone;
+use browser::{BrowserPhone, Net};
 use freefall::agent::{Agent, Outcome, Start, Task};
 use freefall::brain::BrainError;
 use freefall::consent::{Consent, Judge};
@@ -63,7 +63,7 @@ fn pages() -> PathBuf {
 
 /// `None` where there is no browser.
 async fn open(folder: &Path, start: &str) -> Option<BrowserPhone> {
-    match BrowserPhone::open_at(folder, start).await {
+    match BrowserPhone::open_at(folder, start, Net::Home).await {
         Ok(phone) => Some(phone),
         Err(why) => {
             println!("skipped, there is no browser: {why}");
@@ -318,6 +318,41 @@ async fn lists_questions_the_way_back_and_other_apps_work() {
     assert!(matches!(went.outcome, Outcome::Done(_)), "{:?}\n{}", went.outcome, went.asked.join("\n---\n"));
     assert_eq!(went.asked.len(), 1, "every line fits: {}", went.asked.join("\n---\n"));
     assert!(went.receipt.contains("Colour: Green") && went.receipt.contains("Colour: Red") && went.receipt.contains("Sent"), "{}", went.receipt);
+}
+
+/// The checkout of a shop that nobody made for this (2026-12-30): one list says nothing of what is chosen, the other has 250 countries and opens near its end, and the
+/// heading "Search" can be seen when its field cannot.
+const CHECKOUT: &str = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Checkout</title>
+<label>Sort <select id="sort" onchange="note('Sort: ' + this.value)"><option></option><option>Price</option></select></label>
+<label>Country <select id="country" onchange="note('Country: ' + this.value)"></select></label>
+<main></main><h4 id="heading">Search</h4><div style="height: 120px"></div><input aria-label="Search" oninput="note('Search: ' + this.value)"><p id="last"></p><input aria-label="Name"><div style="height: 900px"></div>
+<script>
+function note(line) { localStorage.setItem("done", JSON.stringify([...JSON.parse(localStorage.getItem("done") ?? "[]"), line])); last.textContent = line }
+country.innerHTML = Array.from({ length: 250 }, (_, at) => `<option ${at === 232 ? "selected" : ""}>${at === 74 ? "Finland" : "Country " + at}</option>`).join("");
+document.querySelector("main").style.height = `${790 - heading.getBoundingClientRect().bottom}px`;
+</script>"#;
+
+#[tokio::test]
+async fn the_lists_and_the_search_of_a_checkout_are_filled_in_with_a_line_each() {
+    let script: Script = |_| &[r#"set "Sort" "Price""#, r#"set "Country" "Finland""#, r#"type "Search" "gloves""#, r#"expect "Search: gloves""#, r#"done "Done.""#];
+    let Some(went) = run_on("checkout.html", CHECKOUT, "Sort by price, choose Finland and search for gloves.", script).await else { return };
+    assert_eq!(went.asked.len(), 1, "every line fits: {}", went.asked.join("\n---\n"));
+    for done in ["Sort: Price", "Country: Finland", "Search: gloves"] {
+        assert!(went.receipt.contains(done), "{done}: {}", went.receipt);
+    }
+}
+
+/// A book of a library that was never made for phones is laid out 980 points wide, and Safari shows it smaller. All of its text is on the screen all the same.
+#[tokio::test]
+async fn a_page_that_was_not_made_for_phones_is_read_and_pressed() {
+    let lines: String = (1..=120).map(|number| format!("<p>Line {number} of a page that is wider than the phone, with its middle far to the right of it.</p>")).collect();
+    let page = r#"<!doctype html><meta charset="utf-8"><title>Old page</title><body style="margin: 0 180px">LINES<button onclick="localStorage.setItem('done', JSON.stringify(['Pressed at the end'])); this.after(' It is done.')">The end</button>"#;
+    let script: Script = |message| if message.contains("Line 120 of") { &[r#"tap "The end""#, r#"expect "It is done.""#, r#"done "Done.""#] } else { &["read down 5"] };
+    let Some(went) = run_on("old.html", &page.replace("LINES", &lines), "Read this page and press what stands at its end.", script).await else { return };
+    let told = went.asked.join("\n");
+    let unseen: Vec<usize> = (1..=120).filter(|line| !told.contains(&format!("Line {line} of"))).collect();
+    assert!(unseen.is_empty(), "never shown: {unseen:?}");
+    assert!(went.receipt.contains("Pressed at the end"), "{}", went.receipt);
 }
 
 /// With its own field out of sight, an answer was written into the field with the address, four times in 45 runs of the benchmark (2026-12-30). From there it goes to

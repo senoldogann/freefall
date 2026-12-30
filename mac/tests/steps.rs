@@ -64,6 +64,23 @@ async fn another_choice_of_a_list_is_taken_without_a_look_in_between() {
     assert_eq!((report.outcome, there.facts()), (Outcome::Done("Oldu.".into()), vec!["seçildi".to_owned()]));
 }
 
+/// In the checkout of a shop nobody made for this, "Finland" stood far up in a list of 250 countries, and the order was left to him (2026-12-30).
+#[tokio::test(start_paused = true)]
+async fn a_list_that_is_longer_than_the_screen_is_gone_through() {
+    let others = |from: usize, to: usize| (from..to).map(|number| format!("[liste] button Ülke {number} -> -liste\n")).collect::<String>();
+    let form = format!("title Adres\nbutton Ülke = Ülke 7 -> +liste\n{}[liste] button Finlandiya -> set Ülke = Finlandiya; !seçildi; -liste\n{}", others(0, 60), others(60, 90));
+    let world = || World::staged(Scene::read(&format!("== com.apple.mobiletimer Saat\n# adres\n{form}")), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let here = world();
+    let mut team = Team::new(&["open \"Saat\"", "set \"Ülke\" \"Finlandiya\"", "done \"Oldu.\""], &["harmless"]);
+    let report = carry_out(&here, "Ülkeyi Finlandiya yap", Vec::new(), &mut team).await;
+    assert_eq!((report.outcome, report.thoughts, here.facts()), (Outcome::Done("Oldu.".into()), 1, vec!["seçildi".to_owned()]), "{:?}", team.claude.asked);
+    // of so many only what is like it is told
+    let mut team = Team::new(&["open \"Saat\"", "set \"Ülke\" \"Finland\""], &["harmless"]);
+    team.claude.then(&["done \"Oldu.\""]);
+    carry_out(&world(), "Ülkeyi Finlandiya yap", Vec::new(), &mut team).await;
+    assert!(team.claude.asked[1].contains("only: \"Finlandiya\". Tap"), "{}", team.claude.asked[1]);
+}
+
 /// "a field has no value to set; tap it instead" cost a thought, and what was meant is plain.
 #[tokio::test(start_paused = true)]
 async fn a_field_that_is_set_is_written_into() {

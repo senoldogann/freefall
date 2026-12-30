@@ -877,6 +877,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                     Some(item) => item,
                     None => self.locate(&aim, seen, was_just_opened).await?,
                 };
+                let item = self.field_under(item).await?;
                 self.write(&item, &text, coming).await?;
             }
             Action::Fill(aim, entry, part) => self.fill(&aim, &entry, &part, seen, was_just_opened).await?,
