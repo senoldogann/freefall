@@ -61,3 +61,27 @@ struct Days {
         }
     }
 }
+
+/// One thing in the calendar. It has no span if it lasts all day.
+struct Appointment: Equatable {
+    let title: String
+    let span: Range<Date>?
+}
+
+extension Days {
+    /// "09.55 Toplantı, 14.00 Dişçi": when each begins, of the first six, for whoever only wants to know what the day brings.
+    func beginnings(of appointments: [Appointment]) -> String { list(appointments, most: 6) { time($0.lowerBound) } }
+
+    /// "09.55–10.15 Toplantı": from when to when, for whoever plans around them. What began before this day or goes on after it fills the day to its edge.
+    func spans(of appointments: [Appointment], on day: Range<Date>) -> String {
+        list(appointments, most: 40) { span in
+            "\(time(max(span.lowerBound, day.lowerBound)))–\(span.upperBound < day.upperBound ? time(span.upperBound) : said("24.00", "midnight"))"
+        }
+    }
+
+    private func list(_ appointments: [Appointment], most: Int, _ when: (Range<Date>) -> String) -> String {
+        let named = appointments.prefix(most).map { one in one.span.map { "\(when($0)) \(one.title)" } ?? said("tüm gün \(one.title)", "all day \(one.title)") }
+        let left = appointments.count - named.count
+        return named.joined(separator: ", ") + (left > 0 ? said(" ve \(left) şey daha", " and \(left) more") : "")
+    }
+}

@@ -27,6 +27,12 @@ are forms of the British government, a regulation in Turkish, a calculator, the 
 `cargo test --features live-eval --test arena the_tasks_on_pages_of_others -- --ignored --nocapture`. There is no receipt; the examiner reads what the last pages said. These pages belong to others: ask them rarely, one run at a time, and expect
 them to change. The mathematics paper (P13) is a PDF, which this browser only downloads: it is said to be not run, and can be tried on a phone alone.
 
+## Long plans, with the iPhone's own apps
+
+`phone-tasks.json` has ten tasks that are read in Notes, Calendar and Reminders and end in appointments, reminders and an answer: a slip that supersedes its draft, a budget of which a part is promised already, a start that only looks free. In two of them the right end is a
+question. `before` says what an observer has put on the phone first, `after` what takes all of it away again, and every title carries "trial" or "deneme", so that nothing else is touched. The same ten are cases of the simulated phone, without an iPhone:
+`ONLY=planli cargo test --features live-eval --test hard real_life -- --ignored --nocapture`.
+
 ## Run a comparison
 
 1. Follow [the phone protocol](phone.md). Begin each of three independent runs from the same declared fixture state, with a fresh agent conversation and no task-specific memory from another run. Keep the fixture version, input modality, permissions, deadlines and wording identical for systems compared in the same table. Fix and record the order of tasks in advance. Do not feed the agent the key, expected state, receipt or source implementation.

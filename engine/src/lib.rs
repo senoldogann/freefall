@@ -1147,8 +1147,9 @@ mod tests {
     }
 
     extern "C" fn keep(line: *const c_char, context: *mut c_void) {
-        // SAFETY: the sender lives as long as the test, and lines come one after the other.
-        let (told, line) = unsafe { (&*context.cast::<std::sync::mpsc::Sender<String>>(), CStr::from_ptr(line)) };
+        // SAFETY: the sender lives until the test has heard the last line, and lines come one after the other. A test hears it before `send` has returned and may be over
+        // then, so what is sent on is a sender of our own.
+        let (told, line) = unsafe { ((*context.cast::<std::sync::mpsc::Sender<String>>()).clone(), CStr::from_ptr(line)) };
         told.send(line.to_string_lossy().into_owned()).expect("the test listens");
     }
 
