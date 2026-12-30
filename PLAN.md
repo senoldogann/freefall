@@ -14,7 +14,7 @@ What was proved, part by part, is in [docs/proofs.md](docs/proofs.md); a letter 
   done before need no model. Questions for the internet, plans for later, and a question before anything that cannot be undone.
 - **With a Mac or without one.** The agent runs in the service on the Mac or inside the app. Without the Mac the phone pairs with itself, and whoever thinks is asked
   with an API key of the owner's.
-- **English** since 2026-12-29, on the phone since 2026-12-30. The phone understands plain English by itself since the same day (#282); what was done once is not known again without a model yet.
+- **English** since 2026-12-29, on the phone since 2026-12-30. That it understands plain English without a model is built (#282) and not on the phone yet; what was done once is not known again without one.
 - **Hard tasks,** 2026-12-30, on a phone made of a browser and not on an iPhone, with Claude Sonnet, one run each (`benchmark/README.md`): purchases under five conditions, journeys, plans in two parts, an exam of
   forty questions, a course, a novel of 25,000 words told with twenty-five things from it. Of the 40 tasks that are not kept back for the end 33 were right. Two exams ended at the limit of 80 thoughts, two
   applications at an account number that no model may see, and three reports on long texts missed one or two of the things they had to have.
