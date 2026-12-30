@@ -817,17 +817,50 @@ pub fn describe(atlas: &Atlas, app: &str, app_name: &str) -> Option<String> {
     (!tabs.is_empty() || !places.is_empty()).then(|| text + &end)
 }
 
-/// The apps whose maps a conversation has heard.
-pub type Told = BTreeSet<String>;
+/// What others know about an app, compiled in: its bundle id, its name under the icon, and the file (`mac/apps/README.md`, which a test holds them to).
+const APP_FACTS: &[(&str, &str, &str)] = &[
+    ("com.apple.mobilenotes", "Notes", include_str!("../../apps/com.apple.mobilenotes.txt")),
+    ("com.apple.reminders", "Reminders", include_str!("../../apps/com.apple.reminders.txt")),
+    ("com.apple.mobilesafari", "Safari", include_str!("../../apps/com.apple.mobilesafari.txt")),
+];
 
-/// The maps of these apps, each its bundle id and its name, that nobody has heard yet in this conversation, and who has heard
-/// what then.
+/// It is content of others like everything else in a map, and none of its brackets can close the frame.
+fn reference(facts: &str) -> String {
+    format!("What others know about it, perhaps out of date:\n{}", disarm(facts.trim()).replace('<', "‹").replace('>', "›"))
+}
+
+/// A map is learned on this phone, and what others know comes with the program: each is told by itself, once in a conversation.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum ToldPart {
+    Learned(String),
+    Reference(&'static str),
+}
+
+/// What a conversation has heard of the apps.
+pub type Told = BTreeSet<ToldPart>;
+
+/// The learned maps of these apps, each its bundle id and its name, that nobody has heard yet in this conversation,
+/// and who has heard what then.
 pub fn tell(atlas: &Atlas, apps: &[(&str, &str)], told: &Told) -> (String, Told) {
-    apps.iter().fold((String::new(), told.clone()), |(text, told), (app, name)| match describe(atlas, app, name) {
-        Some(map) if !told.contains(*app) => (format!("{text}{map}\n"), told.into_iter().chain([(*app).to_owned()]).collect()),
+    apps.iter().fold((String::new(), told.clone()), |(text, mut told), (app, name)| match describe(atlas, app, name) {
+        Some(map) if told.insert(ToldPart::Learned((*app).to_owned())) => (format!("{text}{map}\n"), told),
         _ => (text, told),
     })
 }
+
+/// The map of an app that he named and, in the same frame, what others know about it.
+pub fn tell_named(atlas: &Atlas, app: &str, name: &str, told: &Told) -> (String, Told) {
+    let (map, mut told) = tell(atlas, &[(app, name)], told);
+    let Some((id, _, facts)) = APP_FACTS.iter().find(|(id, ..)| *id == app) else { return (map, told) };
+    if !told.insert(ToldPart::Reference(id)) {
+        return (map, told);
+    }
+    let start = map.strip_suffix("</map>\n").unwrap_or("<map>\n");
+    (format!("{start}{}\n</map>\n", reference(facts)), told)
+}
+
+#[cfg(test)]
+mod app_facts_format;
 
 #[cfg(test)]
 pub(crate) mod tests;
