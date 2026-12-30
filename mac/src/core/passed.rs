@@ -202,8 +202,10 @@ impl Passed {
             // a guest has no card that is kept
             return !page.shows_a_card;
         }
+        // an app knows its owner's card and address, may take the order at this very button, and its basket need not say so
+        let is_on_the_web = guard::is_browser(&screen.bundle_id);
         let is_whole = !screen.is_loading && !turned.is_hurried && !page.has_gap;
-        stakes::may_leave_a_basket(name) && is_whole && !page.says_how_or_where && page.is_a_basket(screen, before, button)
+        stakes::may_leave_a_basket(name) && is_on_the_web && is_whole && !page.says_how_or_where && page.is_a_basket(screen, before, button)
     }
 
     /// Those that a control may take, beside what stands on the page at hand. `is_payment`: its name alone says that it pays.
@@ -342,6 +344,9 @@ mod tests {
         // a card further down
         asks(&[("h1", "Shopping cart"), ("button", "Checkout"), ("text", "Visa ending 4412")], "Checkout");
         asks(&[("h1", "Sepetim"), ("button", "Alışverişi tamamla"), ("text", "4412 ile biten kartın")], "Alışverişi tamamla");
+        // an app of a shop, whose basket says nothing of the card it keeps
+        let app = Screen { bundle_id: "com.example.shop".to_owned(), app: "Mercan".to_owned(), ..web(&[("h1", "Sepetim"), ("text", "Toplam 340 TL"), ("button", "Sepeti onayla")]) };
+        assert!(!leads(&Passed::default(), &app, "Sepeti onayla"));
         // a shop that keeps card and address
         asks(&[("h1", "Sepetim"), ("text", "Kayıtlı kartım •••• 4412"), ("button", "Alışverişi tamamla")], "Alışverişi tamamla");
         asks(&[("h1", "Cart"), ("text", "Deliver to Home"), ("button", "Checkout")], "Checkout");
