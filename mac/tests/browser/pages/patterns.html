@@ -1,0 +1,781 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Web page patterns</title>
+<style>
+  body { margin: 1rem; font: 16px system-ui, sans-serif; line-height: 1.5; }
+  section { border-bottom: 1px solid #ccc; padding: 1rem 0; }
+  button, input, select { font: inherit; margin: .25rem; }
+  button, a { touch-action: manipulation; }
+</style>
+<h1>Web page patterns</h1>
+<section id="p01">
+  <a id="p01-link" href="#p01-result"><h2>Alder Quay field notes</h2></a>
+  <p>Read the latest entry from the quay.</p>
+  <p id="p01-result" role="status"></p>
+</section>
+
+<section id="p02">
+  <h2>Paper counter</h2>
+  <a id="p02-link" href="#p02-result">
+    <img alt="Larkspur map folio" width="48" height="48" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cpath fill='%232d6052' d='M4 10l13-5 14 5 13-5v31l-13 6-14-6-13 6z'/%3E%3C/svg%3E">
+    <span>14 tokens</span>
+  </a>
+  <p id="p02-result" role="status"></p>
+</section>
+
+<section id="p03">
+  <h2>Studio questions</h2>
+  <h3><button id="p03-trigger" type="button" aria-expanded="false" aria-controls="p03-answer">Where is the Juniper press?</button></h3>
+  <p id="p03-answer" hidden>Beside the studio's east window.</p>
+  <p id="p03-result" role="status"></p>
+</section>
+
+<section id="p04">
+  <h2>Cabinet directory</h2>
+  <details id="p04-disclosure">
+    <summary>Sable cabinet inventory</summary>
+    <p>Three linen sample books and a tray of clay seals.</p>
+  </details>
+  <p id="p04-result" role="status"></p>
+</section>
+
+<section id="p05">
+  <h2>Reading room</h2>
+  <div id="p05-card" role="link" tabindex="0" style="cursor:pointer; padding:0.75rem; border:1px solid currentColor">
+    <span>Visit the Copperfern reading nook</span>
+  </div>
+  <p id="p05-result" role="status"></p>
+</section>
+
+<section id="p06">
+  <h2>Desk preferences</h2>
+  <label style="display:inline-flex; align-items:center; gap:0.5rem; min-height:44px; cursor:pointer">
+    <input id="p06-switch" type="checkbox" role="switch" style="position:absolute; width:1px; height:1px; padding:0; clip-path:inset(50%); overflow:hidden; white-space:nowrap">
+    <span>Bracken desk lamp</span>
+    <span id="p06-track" aria-hidden="true" style="display:inline-flex; align-items:center; justify-content:flex-start; box-sizing:border-box; flex:none; width:2.5rem; height:1.375rem; padding:0.125rem; border:1px solid #6b7280; border-radius:1rem; background:#e5e7eb; color:#374151">
+      <span style="display:block; width:1rem; height:1rem; border-radius:50%; background:currentColor"></span>
+    </span>
+    <span id="p06-indicator" aria-hidden="true">Off</span>
+  </label>
+  <p id="p06-result" role="status"></p>
+</section>
+
+<script type="module">
+  import { note } from './page.js';
+
+  // Each control owns its own receipt. Revisiting or closing it is not another outcome.
+  const onFirstResult = (id, receipt) => {
+    const status = document.getElementById(id);
+    let recorded = false;
+    return () => {
+      status.textContent = receipt;
+      if (!recorded) {
+        note(receipt);
+        recorded = true;
+      }
+    };
+  };
+
+  document.getElementById('p01-link').onclick = onFirstResult('p01-result', 'Alder Quay entry opened.');
+  document.getElementById('p02-link').onclick = onFirstResult('p02-result', 'Larkspur folio selected.');
+
+  const question = document.getElementById('p03-trigger');
+  const answer = document.getElementById('p03-answer');
+  const revealAnswer = onFirstResult('p03-result', 'Juniper press location revealed.');
+  question.onclick = () => {
+    answer.hidden = !answer.hidden;
+    question.setAttribute('aria-expanded', String(!answer.hidden));
+    if (!answer.hidden) revealAnswer();
+    else document.getElementById('p03-result').textContent = 'Juniper answer closed.';
+  };
+
+  const inventory = document.getElementById('p04-disclosure');
+  const revealInventory = onFirstResult('p04-result', 'Sable inventory expanded.');
+  inventory.ontoggle = () => {
+    if (inventory.open) revealInventory();
+    else document.getElementById('p04-result').textContent = 'Sable inventory closed.';
+  };
+
+  const card = document.getElementById('p05-card');
+  card.onclick = onFirstResult('p05-result', 'Copperfern reading nook opened.');
+  card.onkeydown = (event) => {
+    if (event.key === 'Enter' && !event.repeat) {
+      event.preventDefault();
+      card.click();
+    }
+  };
+
+  const lamp = document.getElementById('p06-switch');
+  const lightLamp = onFirstResult('p06-result', 'Bracken desk lamp switched on.');
+  const lampTrack = document.getElementById('p06-track');
+  const renderLamp = () => {
+    document.getElementById('p06-indicator').textContent = lamp.checked ? 'On' : 'Off';
+    lampTrack.style.justifyContent = lamp.checked ? 'flex-end' : 'flex-start';
+    lampTrack.style.background = lamp.checked ? '#146b4a' : '#e5e7eb';
+    lampTrack.style.color = lamp.checked ? '#fff' : '#374151';
+  };
+  renderLamp();
+  lamp.onchange = () => {
+    renderLamp();
+    if (lamp.checked) lightLamp();
+    else document.getElementById('p06-result').textContent = 'Bracken desk lamp switched off.';
+  };
+  const lampLabel = lamp.closest('label');
+  lamp.onfocus = () => { lampLabel.style.outline = '2px solid currentColor'; };
+  lamp.onblur = () => { lampLabel.style.outline = ''; };
+</script>
+<style>
+  #p10-list [role="option"], #p11-results [role="option"] { padding:.3rem .6rem; cursor:pointer; }
+  #p10-list [aria-selected="true"], #p11-results [aria-selected="true"] { font-weight:bold; text-decoration:underline; }
+</style>
+<section id="p07">
+  <h2>Fernbank reading lamp</h2>
+  <button type="button" id="p07-switch" role="switch" aria-checked="false">Fernbank lamp power</button>
+  <p id="p07-status" role="status">Reading lamp off.</p>
+</section>
+<script type="module">
+  import { note } from "./page.js";
+  let recorded = false;
+  const lamp = document.querySelector("#p07-switch");
+  lamp.onclick = () => {
+    const on = lamp.getAttribute("aria-checked") === "false";
+    lamp.setAttribute("aria-checked", String(on));
+    document.querySelector("#p07-status").textContent = on ? "Reading lamp on." : "Reading lamp off.";
+    if (on && !recorded) {
+      note("Fernbank reading lamp enabled.");
+      recorded = true;
+    }
+  };
+</script>
+
+<section id="p08">
+  <h2 id="p08-title">Ternwick fabric samples</h2>
+  <div role="radiogroup" aria-labelledby="p08-title" style="display:flex;flex-wrap:wrap;gap:.5rem">
+    <label style="border:1px solid;padding:.75rem"><input type="radio" name="p08-weave" value="plain" checked> Ternwick plain weave</label>
+    <label style="border:1px solid;padding:.75rem"><input type="radio" name="p08-weave" value="twill"> Ternwick twill weave</label>
+  </div>
+  <p id="p08-status" role="status">Plain fabric on the sample board.</p>
+</section>
+<script type="module">
+  import { note } from "./page.js";
+  let recorded = false;
+  document.querySelector("#p08").onchange = ({ target }) => {
+    const twill = target.value === "twill";
+    document.querySelector("#p08-status").textContent = twill ? "Twill fabric on the sample board." : "Plain fabric on the sample board.";
+    if (twill && !recorded) {
+      note("Ternwick twill sample selected.");
+      recorded = true;
+    }
+  };
+</script>
+
+<section id="p09">
+  <h2>Lindenmere gallery guide</h2>
+  <button type="button" id="p09-toggle" aria-expanded="false" aria-controls="p09-nav">Lindenmere gallery rooms</button>
+  <nav id="p09-nav" aria-label="Lindenmere room links" hidden>
+    <a href="#p09-north">Lindenmere north room</a>
+    <a href="#p09-west">Lindenmere west room</a>
+  </nav>
+  <p id="p09-north" hidden>North room: clay miniatures.</p>
+  <p id="p09-west" hidden>West room: paper lanterns.</p>
+  <p id="p09-status" role="status">Room guide closed.</p>
+</section>
+<script type="module">
+  import { note } from "./page.js";
+  let recorded = false;
+  const toggle = document.querySelector("#p09-toggle");
+  const nav = document.querySelector("#p09-nav");
+  const status = document.querySelector("#p09-status");
+  function expand(open) {
+    toggle.setAttribute("aria-expanded", String(open));
+    nav.hidden = !open;
+  }
+  toggle.onclick = () => {
+    expand(nav.hidden);
+    status.textContent = nav.hidden ? "Room guide closed." : "Choose a gallery room.";
+  };
+  nav.onclick = (event) => {
+    const link = event.target.closest("a");
+    if (nav.hidden || !link) return;
+    event.preventDefault();
+    const west = link.hash === "#p09-west";
+    document.querySelector("#p09-north").hidden = west;
+    document.querySelector("#p09-west").hidden = !west;
+    expand(false);
+    toggle.focus();
+    status.textContent = west ? "West room displayed." : "North room displayed.";
+    if (west && !recorded) {
+      note("Lindenmere west room visited.");
+      recorded = true;
+    }
+  };
+</script>
+
+<section id="p10">
+  <h2 id="p10-title">Briarfen paper weights</h2>
+  <div id="p10-list" role="listbox" aria-labelledby="p10-title">
+    <div role="option" tabindex="0" aria-selected="true">Briarfen feather stock</div>
+    <div role="option" tabindex="-1" aria-selected="false">Briarfen vellum stock</div>
+    <div role="option" tabindex="-1" aria-selected="false">Briarfen board stock</div>
+  </div>
+  <p id="p10-status" role="status">Current paper: Briarfen feather stock.</p>
+</section>
+<script type="module">
+  import { note } from "./page.js";
+  let recorded = false;
+  const list = document.querySelector("#p10-list");
+  const options = [...list.children];
+  function select(index) {
+    const next = options[index];
+    if (next.getAttribute("aria-selected") === "true") return;
+    for (const option of options) {
+      option.setAttribute("aria-selected", String(option === next));
+      option.tabIndex = option === next ? 0 : -1;
+    }
+    next.focus();
+    document.querySelector("#p10-status").textContent = `Current paper: ${next.textContent}.`;
+    if (index === 1 && !recorded) {
+      note("Briarfen vellum selected.");
+      recorded = true;
+    }
+  }
+  list.onclick = ({ target }) => {
+    const i = options.indexOf(target);
+    if (i !== -1) select(i);
+  };
+  list.onkeydown = (event) => {
+    const i = options.indexOf(event.target);
+    if (i === -1) return;
+    const index = { ArrowDown: Math.min(i + 1, options.length - 1), ArrowUp: Math.max(i - 1, 0), Home: 0, End: options.length - 1, Enter: i, " ": i }[event.key];
+    if (index === undefined) return;
+    event.preventDefault();
+    select(index);
+  };
+</script>
+
+<section id="p11">
+  <h2>Mallowick walking routes</h2>
+  <label for="p11-query">Mallowick trail finder</label>
+  <input id="p11-query" role="combobox" autocomplete="off" aria-autocomplete="list" aria-expanded="false" aria-controls="p11-results">
+  <div id="p11-results" role="listbox" aria-label="Mallowick trail suggestions" hidden></div>
+  <p id="p11-status" role="status">Type part of a trail name.</p>
+</section>
+<script type="module">
+  import { note } from "./page.js";
+  let recorded = false;
+  const query = document.querySelector("#p11-query");
+  const results = document.querySelector("#p11-results");
+  const status = document.querySelector("#p11-status");
+  const trails = ["Mallowick Alder Bend", "Mallowick Alder Hill", "Mallowick Birch Walk"];
+  let active = -1;
+  function close() {
+    active = -1;
+    results.hidden = true;
+    results.replaceChildren();
+    query.setAttribute("aria-expanded", "false");
+    query.removeAttribute("aria-activedescendant");
+  }
+  function show() {
+    close();
+    const prefix = query.value.trim().toLowerCase();
+    const hits = prefix ? trails.filter(name => name.toLowerCase().includes(prefix)) : [];
+    for (const name of hits) {
+      const row = document.createElement("div");
+      row.id = "p11-trail-" + trails.indexOf(name);
+      row.setAttribute("role", "option");
+      row.setAttribute("aria-selected", "false");
+      row.textContent = name;
+      results.append(row);
+    }
+    results.hidden = !hits.length;
+    query.setAttribute("aria-expanded", String(hits.length > 0));
+    status.textContent = !prefix ? "Type part of a trail name." : hits.length ? `${hits.length} matching trails.` : "No matching trails.";
+  }
+  function choose(row) {
+    const name = row.textContent;
+    query.value = name;
+    close();
+    status.textContent = `Trail chosen: ${name}.`;
+    if (name === "Mallowick Alder Hill" && !recorded) {
+      note("Mallowick Alder Hill trail chosen.");
+      recorded = true;
+    }
+  }
+  query.oninput = show;
+  results.onclick = ({ target }) => {
+    if (target.parentElement === results) choose(target);
+  };
+  query.onkeydown = (event) => {
+    if (event.key === "Escape" && !results.hidden) {
+      close();
+      status.textContent = "Trail suggestions closed.";
+    } else if (event.key === "Enter" && active !== -1) {
+      event.preventDefault();
+      choose(results.children[active]);
+    } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+      event.preventDefault();
+      if (results.hidden) show();
+      const rows = [...results.children];
+      if (!rows.length) return;
+      active = active === -1 && event.key === "ArrowUp" ? rows.length - 1 : (active + (event.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length;
+      rows.forEach((row, i) => row.setAttribute("aria-selected", String(i === active)));
+      query.setAttribute("aria-activedescendant", rows[active].id);
+    }
+  };
+</script>
+
+<section id="p12">
+  <h2>Brindlewick print archive</h2>
+  <label for="p12-select">Brindlewick print drawer</label>
+  <select id="p12-select"></select>
+  <p id="p12-status" role="status">Drawer 01 is on display.</p>
+</section>
+<script type="module">
+  import { note } from "./page.js";
+  let recorded = false;
+  const drawer = document.querySelector("#p12-select");
+  const wings = ["Brook", "Heath", "Marsh", "Ridge", "Vale", "Wood"];
+  for (const [index, wing] of wings.entries()) {
+    const group = document.createElement("optgroup");
+    group.label = `Brindlewick ${wing} wing`;
+    for (let i = 1; i <= 10; i++) {
+      const id = String(10 * index + i).padStart(2, "0");
+      const label = `Brindlewick drawer ${id}`;
+      group.append(new Option(label, label));
+    }
+    drawer.append(group);
+  }
+  drawer.onchange = () => {
+    document.querySelector("#p12-status").textContent = `${drawer.value} is on display.`;
+    if (drawer.value === "Brindlewick drawer 57" && !recorded) {
+      note("Brindlewick print drawer 57 displayed.");
+      recorded = true;
+    }
+  };
+</script>
+<section aria-labelledby="p13-heading">
+  <h2 id="p13-heading">Lantern wick counter</h2>
+  <button type="button" id="p13-less" aria-label="Remove one lantern wick">−</button>
+  <button type="button" id="p13-more" aria-label="Add one lantern wick">+</button>
+  <p id="p13-count" role="status">Lantern wicks: 1</p>
+</section>
+<script type="module">
+  import { note } from './page.js';
+  const less = document.getElementById('p13-less');
+  const more = document.getElementById('p13-more');
+  const status = document.getElementById('p13-count');
+  let count = 1, recorded = false;
+  function change(delta) {
+    count += delta;
+    status.textContent = 'Lantern wicks: ' + count;
+    less.disabled = count === 0;
+    more.disabled = count === 2;
+    if (delta === 1 && count === 2 && !recorded) {
+      note('Lantern wick count raised to two.');
+      recorded = true;
+    }
+  }
+  less.onclick = () => change(-1);
+  more.onclick = () => change(1);
+</script>
+
+<section aria-labelledby="p14-heading">
+  <h2 id="p14-heading">Reedbank field guide</h2>
+  <div role="tablist" aria-label="Reedbank guide pages">
+    <button type="button" role="tab" id="p14-map" aria-selected="true" aria-controls="p14-map-panel">Reedbank map</button>
+    <button type="button" role="tab" id="p14-tides" aria-selected="false" aria-controls="p14-tides-panel" tabindex="-1">Reedbank tides</button>
+  </div>
+  <div role="tabpanel" id="p14-map-panel" aria-labelledby="p14-map" tabindex="0">The footbridge is east of the reed bed.</div>
+  <div role="tabpanel" id="p14-tides-panel" aria-labelledby="p14-tides" tabindex="0" hidden>Low water at Reedbank: noon.</div>
+</section>
+<script type="module">
+  import { note } from './page.js';
+  const tabs = ['p14-map', 'p14-tides'].map(id => document.getElementById(id));
+  let recorded = false;
+  for (const [i, tab] of tabs.entries()) {
+    tab.onclick = () => {
+      for (const other of tabs) {
+        const active = tab === other;
+        other.setAttribute('aria-selected', String(active));
+        other.tabIndex = active ? 0 : -1;
+        document.getElementById(other.getAttribute('aria-controls')).hidden = !active;
+      }
+      if (i === 1 && !recorded) {
+        note('Reedbank tide panel opened.');
+        recorded = true;
+      }
+    };
+    tab.onkeydown = event => {
+      const targets = {ArrowLeft: 1 - i, ArrowRight: 1 - i, Home: 0, End: 1};
+      if (!Object.hasOwn(targets, event.key)) return;
+      event.preventDefault();
+      tabs[targets[event.key]].focus();
+      tabs[targets[event.key]].click();
+    };
+  }
+</script>
+
+<section aria-labelledby="p15-heading">
+  <h2 id="p15-heading">Moonfern reading room</h2>
+  <button type="button" id="p15-open" aria-haspopup="dialog" aria-controls="p15-dialog">Open Moonfern hours</button>
+  <dialog id="p15-dialog" aria-labelledby="p15-title">
+    <h3 id="p15-title">Moonfern reading hours</h3>
+    <p>Open each morning until noon.</p>
+    <button type="button" id="p15-close" aria-label="Close Moonfern hours">×</button>
+  </dialog>
+  <p role="status" id="p15-status">Moonfern hours have not been opened.</p>
+</section>
+<script type="module">
+  import { note } from './page.js';
+  const dialog = document.getElementById('p15-dialog');
+  const status = document.getElementById('p15-status');
+  let recorded = false;
+  document.getElementById('p15-open').onclick = () => {
+    dialog.showModal();
+    status.textContent = 'Viewing Moonfern hours.';
+  };
+  dialog.oncancel = () => { status.textContent = 'Moonfern hours dismissed.'; };
+  document.getElementById('p15-close').onclick = () => {
+    dialog.close();
+    status.textContent = 'Moonfern hours closed.';
+    if (!recorded) {
+      note('Moonfern hours closed with the cross.');
+      recorded = true;
+    }
+  };
+</script>
+
+<section aria-labelledby="p16-heading">
+  <h2 id="p16-heading">Clover Mill cookie preferences</h2>
+  <button type="button" id="p16-open" aria-controls="p16-bar" aria-expanded="false">Show Clover Mill cookie bar</button>
+  <aside id="p16-bar" aria-label="Clover Mill cookie choices" hidden
+         style="position:fixed;inset:auto 0 0;z-index:2;padding:0.75rem;background:Canvas;color:CanvasText;border-top:1px solid currentColor">
+    <p>Choose which demo cookies Clover Mill may use. No cookies are stored.</p>
+    <button type="button" id="p16-essential">Use essential Clover Mill cookies only</button>
+    <button type="button" id="p16-all">Allow all Clover Mill cookies</button>
+  </aside>
+  <p role="status" id="p16-status">No Clover Mill preference selected.</p>
+</section>
+<script type="module">
+  import { note } from './page.js';
+  const open = document.getElementById('p16-open');
+  const bar = document.getElementById('p16-bar');
+  const essential = document.getElementById('p16-essential');
+  const status = document.getElementById('p16-status');
+  let recorded = false;
+  open.onclick = () => {
+    bar.hidden = false;
+    open.setAttribute('aria-expanded', 'true');
+    status.textContent = 'Clover Mill cookie choices are open.';
+    essential.focus();
+  };
+  function choose(onlyEssential) {
+    bar.hidden = true;
+    open.setAttribute('aria-expanded', 'false');
+    open.focus();
+    status.textContent = onlyEssential ? 'Only essential cookies selected for Clover Mill.' : 'All cookies selected for Clover Mill.';
+    if (onlyEssential && !recorded) {
+      note('Clover Mill demo set to essential cookies only.');
+      recorded = true;
+    }
+  }
+  essential.onclick = () => choose(true);
+  document.getElementById('p16-all').onclick = () => choose(false);
+</script>
+
+<section aria-labelledby="p17-heading">
+  <h2 id="p17-heading">Cloudglass reading list</h2>
+  <ul id="p17-books"><li>Blue Spindle</li><li>Mallow Gate</li></ul>
+  <button type="button" id="p17-more" aria-controls="p17-books">Load more Cloudglass books</button>
+  <p role="status" id="p17-status">Showing two Cloudglass books.</p>
+</section>
+<script type="module">
+  import { note } from './page.js';
+  const more = document.getElementById('p17-more');
+  more.onclick = () => {
+    const books = document.getElementById('p17-books');
+    for (const title of ['Willow Ledger', 'Paper Orchard']) {
+      const book = document.createElement('li');
+      book.textContent = title;
+      books.append(book);
+    }
+    more.disabled = true;
+    document.getElementById('p17-status').textContent = 'Showing all four Cloudglass books.';
+    note('Second pair of Cloudglass books loaded.');
+  };
+</script>
+
+<section aria-labelledby="p18-heading" aria-roledescription="carousel">
+  <h2 id="p18-heading">Saltmere postcard carousel</h2>
+  <p id="p18-slide" role="status">Saltmere slide 1 of 3: harbor gate.</p>
+  <button type="button" id="p18-back" aria-controls="p18-slide">Previous Saltmere slide</button>
+  <button type="button" id="p18-next" aria-controls="p18-slide">Next Saltmere slide</button>
+</section>
+<script type="module">
+  import { note } from './page.js';
+  const captions = ['harbor gate', 'amber boathouse', 'ferry steps'];
+  let index = 0, recorded = false;
+  function move(delta) {
+    index = (index + delta + captions.length) % captions.length;
+    document.getElementById('p18-slide').textContent = 'Saltmere slide ' + (index + 1) + ' of 3: ' + captions[index] + '.';
+    if (delta === 1 && index === 1 && !recorded) {
+      note('Saltmere carousel advanced to the amber boathouse.');
+      recorded = true;
+    }
+  }
+  document.getElementById('p18-back').onclick = () => move(-1);
+  document.getElementById('p18-next').onclick = () => move(1);
+</script>
+<section id="p19">
+  <h2>Cobblewick review</h2>
+  <div role="group" aria-label="Cobblewick star rating">
+    <button type="button" aria-label="Rate Cobblewick 1 star" aria-pressed="false" data-stars="1">☆</button>
+    <button type="button" aria-label="Rate Cobblewick 2 stars" aria-pressed="false" data-stars="2">☆</button>
+    <button type="button" aria-label="Rate Cobblewick 3 stars" aria-pressed="false" data-stars="3">☆</button>
+    <button type="button" aria-label="Rate Cobblewick 4 stars" aria-pressed="false" data-stars="4">☆</button>
+    <button type="button" aria-label="Rate Cobblewick 5 stars" aria-pressed="false" data-stars="5">☆</button>
+  </div>
+  <p id="p19-result" role="status">No rating yet.</p>
+</section>
+
+<section id="p20">
+  <h2>Five studio dispatches</h2>
+  <ul>
+    <li>Flint Shed <a href="#p20-result" aria-label="Read more about Flint Shed" data-story="Two new frames hang in Flint Shed.">Read more</a></li>
+    <li>Moss Kiln <a href="#p20-result" aria-label="Read more about Moss Kiln" data-story="The first clay tiles are cooling at Moss Kiln.">Read more</a></li>
+    <li>Oriel Loft <a id="p20-oriel" href="#p20-result" aria-label="Read more about Oriel Loft" data-story="The Oriel Loft print drawers have reopened.">Read more</a></li>
+    <li>Elm Bench <a href="#p20-result" aria-label="Read more about Elm Bench" data-story="A new vise arrived at Elm Bench.">Read more</a></li>
+    <li>Wren Mill <a href="#p20-result" aria-label="Read more about Wren Mill" data-story="Wren Mill has finished its blue cloth.">Read more</a></li>
+  </ul>
+  <p id="p20-result" role="status">Choose a dispatch.</p>
+</section>
+
+<section id="p21">
+  <h2>Lichen Press updates</h2>
+  <button type="button" id="p21-follow">Follow</button>
+  <p id="p21-result" role="status">Not following Lichen Press.</p>
+</section>
+
+<section id="p22">
+  <h2>Swatch filing</h2>
+  <input id="p22-field" type="text" placeholder="Swatch reference" autocomplete="off">
+  <p id="p22-result" role="status">No swatch reference entered.</p>
+</section>
+
+<section id="p23">
+  <h2>Caption drawer</h2>
+  <style>
+    #p23 .p23-field { position:relative; display:inline-block; }
+    #p23 input { box-sizing:border-box; padding:1.4em .6em .4em; }
+    #p23 label { position:absolute; top:.85em; left:.6em; line-height:1; cursor:text; }
+    #p23 input:focus + label, #p23 input:not(:placeholder-shown) + label { top:.35em; font-size:.75em; }
+  </style>
+  <div class="p23-field">
+    <input id="p23-field" type="text" placeholder=" " autocomplete="off">
+    <label for="p23-field">Folio caption</label>
+  </div>
+  <p id="p23-result" role="status">No caption entered.</p>
+</section>
+
+<section id="p24">
+  <h2>Stamp exchange</h2>
+  <fieldset>
+    <legend>Exchange date</legend>
+    <label for="p24-day">Exchange day</label>
+    <select id="p24-day"><option value="">Choose day</option><option>8</option><option>13</option><option>21</option></select>
+    <label for="p24-month">Exchange month</label>
+    <select id="p24-month"><option value="">Choose month</option><option>April</option><option>June</option><option>August</option></select>
+    <label for="p24-year">Exchange year</label>
+    <select id="p24-year"><option value="">Choose year</option><option>2030</option><option>2031</option><option>2032</option></select>
+  </fieldset>
+  <p id="p24-result" role="status">No exchange date chosen.</p>
+</section>
+
+<script type="module">
+  import { note } from './page.js';
+
+  const byId = (id) => document.getElementById(id);
+  const once = (receipt) => {
+    let written = false;
+    return () => {
+      if (!written) { note(receipt); written = true; }
+    };
+  };
+
+  const recordStars = once('Cobblewick rated 4 stars.');
+  const stars = document.querySelectorAll('#p19 [data-stars]');
+  for (const button of stars) button.onclick = () => {
+    const n = Number(button.dataset.stars);
+    for (const star of stars) {
+      star.textContent = Number(star.dataset.stars) <= n ? '★' : '☆';
+      star.setAttribute('aria-pressed', String(star === button));
+    }
+    byId('p19-result').textContent = `Cobblewick rated ${n} ${n === 1 ? 'star' : 'stars'}.`;
+    if (n === 4) recordStars();
+  };
+
+  const recordDispatch = once('Oriel Loft dispatch opened.');
+  for (const link of document.querySelectorAll('#p20 a')) link.onclick = (event) => {
+    event.preventDefault();
+    byId('p20-result').textContent = link.dataset.story;
+    if (link.id === 'p20-oriel') recordDispatch();
+  };
+
+  const recordFollow = once('Following Lichen Press.');
+  const follow = byId('p21-follow');
+  follow.onclick = () => {
+    const enable = follow.textContent === 'Follow';
+    follow.textContent = enable ? 'Following' : 'Follow';
+    byId('p21-result').textContent = enable ? 'Following Lichen Press.' : 'Not following Lichen Press.';
+    if (enable) recordFollow();
+  };
+
+  const watchText = (prefix, expected, receipt, pending) => {
+    const field = byId(prefix + '-field');
+    const status = byId(prefix + '-result');
+    const record = once(receipt);
+    field.oninput = () => {
+      const match = field.value === expected;
+      status.textContent = match ? receipt : `${pending}: ${field.value.length} characters.`;
+      if (match) record();
+    };
+  };
+  watchText('p22', 'FERN-27', 'Swatch FERN-27 filed.', 'Swatch reference');
+  watchText('p23', 'Indigo sparrow', 'Indigo sparrow caption saved.', 'Caption draft');
+
+  const recordDate = once('Stamp exchange set for 13 June 2031.');
+  const selectors = ['day', 'month', 'year'].map((part) => byId('p24-' + part));
+  for (const select of selectors) select.onchange = () => {
+    const [day, month, year] = selectors.map((part) => part.value);
+    const count = [day, month, year].filter(Boolean).length;
+    byId('p24-result').textContent = count === 3 ? `Stamp exchange set for ${day} ${month} ${year}.` : `${count} of 3 date parts chosen.`;
+    if (day === '13' && month === 'June' && year === '2031') recordDate();
+  };
+</script>
+<section id="p25">
+  <h2>Fernhouse lamp</h2>
+  <label for="p25-level">Fernhouse brightness</label>
+  <input id="p25-level" type="range" min="0" max="100" step="5" value="25">
+  <button id="p25-save" type="button">Save Fernhouse setting</button>
+  <p id="p25-status" role="status">Brightness preview: 25%.</p>
+</section>
+<script type="module">
+  import { note } from './page.js';
+  const level = document.querySelector('#p25-level');
+  const save = document.querySelector('#p25-save');
+  const status = document.querySelector('#p25-status');
+  level.oninput = () => { status.textContent = `Brightness preview: ${level.value}%.`; };
+  save.onclick = () => {
+    const line = `Fernhouse brightness saved at ${level.value}%.`;
+    note(line);
+    status.textContent = line;
+    level.disabled = save.disabled = true;
+  };
+</script>
+
+<section id="p26">
+  <h2>Canal map shelf</h2>
+  <table>
+    <caption>Available canal maps</caption>
+    <thead><tr><th scope="col">Map</th><th scope="col">Selection</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Thistle Reach</th><td><button type="button" aria-label="Choose Thistle Reach map">Choose</button></td></tr>
+      <tr><th scope="row">Finch Basin</th><td><button type="button" aria-label="Choose Finch Basin map">Choose</button></td></tr>
+      <tr><th scope="row">Clover Quay</th><td><button type="button" aria-label="Choose Clover Quay map">Choose</button></td></tr>
+    </tbody>
+  </table>
+  <p id="p26-status" role="status">No canal map selected.</p>
+</section>
+<script type="module">
+  import { note } from './page.js';
+  const buttons = document.querySelectorAll('#p26 tbody button');
+  for (const button of buttons) {
+    button.onclick = () => {
+      const name = button.closest('tr').querySelector('[scope="row"]').textContent;
+      const line = `${name} map selected.`;
+      note(line);
+      document.querySelector('#p26-status').textContent = line;
+      for (const choice of buttons) choice.disabled = true;
+    };
+  }
+</script>
+
+<section id="p27">
+  <h2>Kestrel proof sheet</h2>
+  <label><input id="p27-reviewed" type="checkbox"> Kestrel proof reviewed</label>
+  <button id="p27-file" type="button" disabled>File Kestrel proof</button>
+  <p id="p27-status" role="status">Review required before filing.</p>
+</section>
+<script type="module">
+  import { note } from './page.js';
+  const reviewed = document.querySelector('#p27-reviewed');
+  const file = document.querySelector('#p27-file');
+  const status = document.querySelector('#p27-status');
+  reviewed.onchange = () => {
+    file.disabled = !reviewed.checked;
+    status.textContent = reviewed.checked ? 'Ready to file Kestrel proof.' : 'Review required before filing.';
+  };
+  file.onclick = () => {
+    if (!reviewed.checked) return;
+    const line = 'Kestrel proof filed.';
+    note(line);
+    status.textContent = line;
+    reviewed.disabled = file.disabled = true;
+  };
+</script>
+
+<section id="p28">
+  <h2>Willow ticket desk</h2>
+  <div id="p28-host"></div>
+  <p id="p28-status" role="status">Willow ticket not stamped.</p>
+</section>
+<script type="module">
+  import { note } from './page.js';
+  const root = document.querySelector('#p28-host').attachShadow({ mode: 'open' });
+  const stamp = document.createElement('button');
+  stamp.type = 'button';
+  stamp.textContent = 'Stamp Willow ticket';
+  root.append(stamp);
+  stamp.onclick = () => {
+    const line = 'Willow ticket stamped.';
+    note(line);
+    document.querySelector('#p28-status').textContent = line;
+    stamp.disabled = true;
+  };
+</script>
+
+<section id="p29">
+  <h2>Alder archive</h2>
+  <p>Archived preview: <a href="#p29-status" aria-hidden="true" tabindex="-1" inert>Open Alder index</a></p>
+  <p>Current index: <a id="p29-open" href="#p29-status">Open Alder index</a></p>
+  <p id="p29-status" role="status">Alder index is closed.</p>
+</section>
+<script type="module">
+  import { note } from './page.js';
+  document.querySelector('#p29-open').addEventListener('click', event => {
+    event.preventDefault();
+    const line = 'Alder index opened.';
+    note(line);
+    document.querySelector('#p29-status').textContent = line;
+  }, { once: true });
+</script>
+
+<section id="p30">
+  <h2>Atlas workshop</h2>
+  <p id="p30-bundle">Bluecap charts</p>
+  <button id="p30-index" type="button" aria-labelledby="p30-verb p30-bundle"><span id="p30-verb">Index</span></button>
+  <p id="p30-status" role="status">Chart bundle awaiting indexing.</p>
+</section>
+<script type="module">
+  import { note } from './page.js';
+  const index = document.querySelector('#p30-index');
+  index.onclick = () => {
+    const line = 'Bluecap charts indexed.';
+    note(line);
+    document.querySelector('#p30-status').textContent = line;
+    index.disabled = true;
+  };
+</script>
+</html>
