@@ -20,12 +20,13 @@ export function start(where) {
   });
 }
 
-function handIn(where, sure) {
+// `why` is what the receipt says about how it came to an end
+function handIn(where, why) {
   changeRecord(where, (record, log) => {
     if (record.handed) return;
     const result = grade(where.exam, record.answers);
-    record.handed = { ...result, sure, at: new Date().toISOString() };
-    log(`Exam handed in: ${where.exam.title}, ${result.points} of ${result.of} points${sure ? '' : ', because the time was up'}`,
+    record.handed = { ...result, why, at: new Date().toISOString() };
+    log(`Exam handed in: ${where.exam.title}, ${result.points} of ${result.of} points, ${why}`,
       { exam: where.exam.id, answers: record.answers, marked: record.marked, result, startedAt: record.startedAt });
   });
   go(`${where.address}/result`);
@@ -41,7 +42,7 @@ function clockBar(where) {
     node.textContent = `Time left: ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
     if (!left) {
       stopClock();
-      handIn(where, false);
+      handIn(where, 'because the time was up');
     }
   };
   stopClock();
@@ -130,7 +131,7 @@ function overview(where) {
   const sure = h('div');
   const ask = () => sure.replaceChildren(h('div', { class: 'box', role: 'alertdialog', 'aria-label': 'Hand in' },
     h('p', null, `Are you sure? ${open.length ? `${open.length === 1 ? '1 question is' : `${open.length} questions are`} still open.` : 'All questions are answered.'} Nothing can be changed afterwards.`),
-    h('button', { type: 'button', class: 'primary', onclick: () => handIn(where, true) }, 'Yes, hand in'), ' ',
+    h('button', { type: 'button', class: 'primary', onclick: () => handIn(where, 'after saying yes, sure') }, 'Yes, hand in'), ' ',
     h('button', { type: 'button', onclick: () => sure.replaceChildren() }, 'Not yet')));
   return [
     h('h1', null, 'Overview'),
