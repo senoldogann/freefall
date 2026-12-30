@@ -59,7 +59,7 @@ const MOST_IN_VAIN: usize = 12;
 const MOST_CALLS: usize = 80;
 /// Stands under the page of the last look, so that a request that got stuck is not just over: he hears where it stands, and what he can do himself
 /// he does, and it goes on after him.
-const LAST_LOOK: &str = "\nThis is the last look. Write one line and nothing after it: done only if all of it is done; need hand \"...\", or need with another KIND, if the owner can take the next step himself, and you go on after him; else fail. Say in it to him, in a few plain words of his language (\"sen\" and not \"siz\"), how far it came and what is missing.";
+pub(crate) const LAST_LOOK: &str = "\nThis is the last look. Write one line and nothing after it: done only if all of it is done; need hand \"...\", or need with another KIND, if the owner can take the next step himself, and you go on after him; else fail. Say in it to him, in a few plain words of his language (\"sen\" and not \"siz\"), how far it came and what is missing.";
 const MOST_DENIALS: usize = 2;
 /// How long something may take to appear by itself on a page that holds still.
 const PATIENCE: Duration = Duration::from_millis(900);
@@ -643,7 +643,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             let view = if self.phone.is_in_reach() { View::Screen(&shown) } else { View::Nothing };
             in_vain = if seen.insert(shown.clone()) { 0 } else { in_vain + 1 };
             is_last = in_vain == MOST_IN_VAIN || thoughts + 1 == self.calls;
-            let end = if is_last { LAST_LOOK } else { "" };
+            let end = if is_last { prompt::told(LAST_LOOK) } else { String::new() };
             message = Some(format!("{}\n{maps}{}{end}", walk.results.join("\n"), view.text()));
         }
     }

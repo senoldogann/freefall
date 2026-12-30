@@ -6,13 +6,28 @@ struct PosterWord: Hashable, Sendable {
 
     /// What the poster says in this phase.
     static func of(_ phase: Phase) -> PosterWord {
+        PosterWord(letters: Language.now == .turkish ? inTurkish(phase) : inEnglish(phase))
+    }
+
+    private static func inTurkish(_ phase: Phase) -> [PosterLetter] {
         switch phase {
-        case .idle: PosterWord(letters: [.s, .dottedO, .y, .l, .e])
-        case .listening: PosterWord(letters: [.d, .dottedI, .n, .l, .dottedI, .y, .o, .r, .u, .m])
-        case .working: PosterWord(letters: [.y, .a, .p, .i, .y, .o, .r, .u, .m])
-        case .asking: PosterWord(letters: [.o, .n, .a, .y, .question])
-        case .landed: PosterWord(letters: [.o, .l, .d, .u])
-        case .failed: PosterWord(letters: [.o, .l, .m, .a, .d, .i])
+        case .idle: [.s, .dottedO, .y, .l, .e]
+        case .listening: [.d, .dottedI, .n, .l, .dottedI, .y, .o, .r, .u, .m]
+        case .working: [.y, .a, .p, .i, .y, .o, .r, .u, .m]
+        case .asking: [.o, .n, .a, .y, .question]
+        case .landed: [.o, .l, .d, .u]
+        case .failed: [.o, .l, .m, .a, .d, .i]
+        }
+    }
+
+    private static func inEnglish(_ phase: Phase) -> [PosterLetter] {
+        switch phase {
+        case .idle: [.s, .a, .y, .space, .i, .t]
+        case .listening: [.y, .e, .s, .question]
+        case .working: [.o, .n, .space, .i, .t]
+        case .asking: [.m, .a, .y, .space, .i, .question]
+        case .landed: [.d, .o, .n, .e]
+        case .failed: [.s, .o, .r, .r, .y]
         }
     }
 

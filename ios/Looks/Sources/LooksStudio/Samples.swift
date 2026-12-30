@@ -53,6 +53,28 @@ public enum Samples {
         return state
     }
 
+    /// Four moments for the README: a request, its parts, a question before paying, and what is said at the end. The request and the answer are those of a real try
+    /// on the phone (2026-12-30), with a note that was made up for it.
+    public static var story: [(name: String, state: HomeState)] {
+        let request = said("Sunum notuma bak. Taksim'den yürüyeceğim ve on dakika erken varmak istiyorum. Ne zaman çıkacağımı ve ne alacağımı hatırlat.", "Check my talk note. I'm walking there from Taksim and want to be ten minutes early. Remind me when to leave and what to bring.")
+        let moment = { (phase: Phase, altitude: Double, heard: String, status: String, inquiry: Inquiry?) in
+            HomeState(flight: Flight(phase: phase, altitude: altitude, heard: heard, status: status, inquiry: inquiry), notices: [], needsPermission: false, hasPast: true)
+        }
+        var working = moment(.working, 0.6, request, said("2/3 · Harita", "2/3 · Maps"), nil)
+        working.steps = [
+            JobStep(title: said("Sunum notunu oku", "Read the talk note"), state: .done),
+            JobStep(title: said("Taksim'den Galata Kulesi'ne yürüyüş süresini bul", "Find the walking time from Taksim to Galata Tower"), state: .running),
+            JobStep(title: said("Ne zaman çıkacağını ve ne alacağını hatırlat", "Set a reminder when to leave and what to bring"), state: .waiting),
+        ]
+        let paying = Inquiry(question: said("Ödeme yapayım mı?", "Should I pay?"), place: said("Ödeme, Safari", "Checkout, Safari"), content: said("249,90 TL öde", "Pay €12.90"), yes: said("Öde", "Pay"), no: said("Vazgeç", "Cancel"))
+        return [
+            ("listening", moment(.listening, 1, request, "", nil)),
+            ("working", working),
+            ("asking", moment(.asking, 0.2, said("Yedek bir HDMI kablosu sipariş et", "Order a spare HDMI cable"), paying.question, paying)),
+            ("landed", moment(.landed, 0, request, said("Sunumun 14.00'te Galata Kulesi kuzey kapısında, Taksim'den 24 dakika yürüyüş. 31 Aralık Perşembe 13.26'da çıkmanı ve HDMI kablosunu almanı hatırlatacağım.", "Your talk is at 14:00 at Galata Tower, north door, a 24-minute walk from Taksim. You'll be reminded on Thursday, December 31 at 13:26 to leave and bring the HDMI cable."), nil)),
+        ]
+    }
+
     /// As the Mac says it (mac/src/core/account.rs).
     public static var ending: String { said("Mac'indeki Claude oturumunun son günü 1 Ocak. Yenilemek için Mac'te Terminal'i açıp claude auth login yaz.", "Claude on your Mac is signed in until January 1. To renew it, type claude auth login in Terminal on your Mac.") }
 

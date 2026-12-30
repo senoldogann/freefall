@@ -10,6 +10,7 @@ import SwiftUI
 //        swift run LooksShots english ...  any of these in English, into `shots-english`
 //        swift run LooksShots attachments
 //        swift run LooksShots emblems     the thing of every 2027 look alone, for tools/looks/icons.py
+//        swift run LooksShots english story   the four screens of the README, into `story-english`
 //
 // The second one takes pictures of the pages of the settings only, which the first one takes along, too: `pages/<page>-light.png`,
 // `-dark.png` and, on the smaller phone, `-largest.png`, each as long as the page is. What is on them is in LooksStudio/Pages.
@@ -41,6 +42,26 @@ if arguments.first == "attachments" {
             if name == "menu" { state.tray.mode = .choosing }
             for scheme in [ColorScheme.light, .dark] {
                 album.add(try screen(state, taste, .large, scheme, .usual, camera), folder.appending(path: "\(name)-\(scheme).png"))
+            }
+        }
+        return album
+    }
+    try await album.write()
+    exit(0)
+}
+if arguments.first == "story" {
+    try Fonts.register()
+    let camera = try Camera()
+    let folder = URL.homeDirectory.appending(path: "Library/Caches/freefall/looks-work/story\(isEnglish ? "-english" : "")")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let taste = Taste(look: Look.altimeter.id, family: nil, size: .system)
+    let album = try Language.$rehearsed.withValue(language) {
+        var album = Album()
+        for (name, state) in Samples.story {
+            for scheme in [ColorScheme.light, .dark] {
+                // so loud that the needle leaves the sign below it free
+                let home = HomeScreen(state: state, level: { 0.76 }, actions: .none)
+                album.add(try photograph(home, taste, .large, scheme, .large, camera), folder.appending(path: "\(name)-\(scheme).png"))
             }
         }
         return album

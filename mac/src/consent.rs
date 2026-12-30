@@ -130,11 +130,17 @@ pub fn for_owner(question: &Question) -> Inquiry {
     let written = question.written.last().map(String::as_str).filter(|_| question.risk == Risk::Send);
     let is_there = |text: &&str| !text.trim().is_empty();
     let content = match (written.into_iter().chain([question.control]).find(is_there), question.page_says.filter(is_there)) {
-        (Some(name), Some(given)) => format!("{name} · {given}"),
+        (Some(name), Some(given)) => std::iter::once(name).chain(given.split(" · ").filter(|part| !says(name, part))).collect::<Vec<_>>().join(" · "),
         (Some(text), None) | (None, Some(text)) => text.to_owned(),
         (None, None) => both("Adını okuyamadığım bir düğme", "A button whose name I can't read").into(),
     };
     Inquiry { question: what.into(), place, content, yes: yes.into(), vault: None }
+}
+
+/// Whether this stands in the name already, word for word, as the sum does on "Pay €12.90".
+fn says(name: &str, part: &str) -> bool {
+    let (name, part): (Vec<&str>, Vec<&str>) = (name.split_whitespace().collect(), part.split_whitespace().collect());
+    !part.is_empty() && name.windows(part.len()).any(|run| run == part)
 }
 
 fn read(answer: &str) -> Opinion {
@@ -373,6 +379,16 @@ mod tests {
             let card = language.within(|| for_owner(&Question { page_says: Some("Sample detail"), ..question.clone() }));
             assert_eq!(card, Inquiry { question: title.into(), place: "Sample, Safari".into(), content: "Example · Sample detail".into(), yes: yes.into(), vault: None });
         }
+    }
+
+    /// A page says the sum beside the total and once more on the button. He reads it once, and any other one beside it.
+    #[test]
+    fn a_sum_that_stands_on_the_button_is_not_said_again() {
+        let pay = Question { risk: Risk::Pay, times: 0, owner: "order it", people: &[], part: "", app: "Safari", page: "Checkout", control: "Pay €12.90", written: &[], trail: &[], page_says: None, is_his: true };
+        let content = |page_says: &str| for_owner(&Question { page_says: Some(page_says), ..pay.clone() }).content;
+        assert_eq!(content("€12.90 · Pay €12.90"), "Pay €12.90");
+        assert_eq!(content("Total €15.90 · Pay €12.90"), "Pay €12.90 · Total €15.90");
+        assert_eq!(content("€2 · 12.90"), "Pay €12.90 · €2 · 12.90");
     }
 
     #[test]

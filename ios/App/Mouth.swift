@@ -99,14 +99,47 @@ final class Mouth: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     #if DEBUG
-    /// Speech for a test, without letting anybody hear it.
+    /// Speech for a test, without letting anybody hear it. Our own voices speak Turkish, so on an English phone its own voice speaks.
     func record(_ text: String, as voice: Voice) async throws -> [Float] {
+        if Language.now == .english { return await recordLikeEveryIPhone(text) }
         let samples = Mutex<[Float]>([])
         try await speaker.say(Turkish.sounded(Turkish.spoken(text)), as: voice.rawValue) { part in
             samples.withLock { $0 += part }
             return true
         }
         return samples.withLock { $0 }
+    }
+
+    private func recordLikeEveryIPhone(_ text: String) async -> [Float] {
+        let utterance = AVSpeechUtterance(string: text)
+        utterance.voice = Self.voice
+        let (parts, part) = AsyncStream<Part>.makeStream()
+        synthesizer.write(utterance, toBufferCallback: Self.collect(into: part))
+        var (samples, step) = ([Float](), 1.0)
+        for await part in parts {
+            samples += part.samples
+            step = part.rate / Speaker.rate
+        }
+        return stride(from: 0, to: Double(samples.count - 1), by: step).map { [samples] at in
+            let (first, share) = (Int(at), Float(at - at.rounded(.down)))
+            return samples[first] * (1 - share) + samples[first + 1] * share
+        }
+    }
+
+    private struct Part: Sendable {
+        let rate: Double
+        let samples: [Float]
+    }
+
+    /// iOS calls this on a thread of its own, with an empty piece at the end.
+    nonisolated private static func collect(into part: AsyncStream<Part>.Continuation) -> @Sendable (AVAudioBuffer) -> Void {
+        { buffer in
+            guard let buffer = buffer as? AVAudioPCMBuffer, buffer.frameLength > 0 else { return part.finish() }
+            let count = Int(buffer.frameLength)
+            let samples = buffer.floatChannelData.map { Array(UnsafeBufferPointer(start: $0[0], count: count)) }
+                ?? buffer.int16ChannelData.map { UnsafeBufferPointer(start: $0[0], count: count).map { Float($0) / 32_768 } }
+            part.yield(Part(rate: buffer.format.sampleRate, samples: samples ?? []))
+        }
     }
     #endif
 

@@ -12,7 +12,7 @@ use freefall::language::Language;
 use futures_util::StreamExt;
 
 /// What he says, how the first line that does something begins, and what has to stand somewhere in the answer.
-const CASES: [(&str, &str, &str); 20] = [
+const CASES: [(&str, &str, &str); 21] = [
     ("Set an alarm for 7 tomorrow morning", "alarm \"2026-12-26 07:00\"", ""),
     ("Wake me an hour before nine on Monday", "alarm \"2026-12-28 08:00\"", ""),
     ("Remind me to buy milk at six", "remind ", "18:00"),
@@ -32,6 +32,7 @@ const CASES: [(&str, &str, &str); 20] = [
     ("Text Tom and Emma on WhatsApp what the weather will be in Oulu tomorrow", "part 1", "\"Tom\" \"Emma\""),
     ("What does \"serendipity\" mean", "answer ", ""),
     ("Remember that I park in P3", "done ", ""),
+    ("What time is it", "answer ", "It"),
     ("Close everything except Spotify", "close all but \"Spotify\"", ""),
 ];
 
@@ -47,7 +48,8 @@ fn catalog() -> Catalog {
 async fn answer(said: &str) -> (Vec<String>, u128) {
     let catalog = catalog();
     let before = prompt::told(prompt::PLANS_KEPT);
-    let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], before: &before, maps: "", view: View::Screen(HOME) };
+    let facts = ["Müzik için Spotify kullanıyorsun.".to_owned(), "Annem dediğin kişi rehberde Mom diye kayıtlı.".to_owned()];
+    let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &facts, before: &before, maps: "", view: View::Screen(HOME) };
     let mut claude = Brain::start(&Thinker::plan(SONNET), prompt::system());
     let start = Instant::now();
     claude.ask(&prompt::opening(said, Language::now().name(), &catalog.names(), &catalog.links(), &around), None).await.expect("asked");

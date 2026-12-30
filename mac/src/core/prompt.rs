@@ -56,7 +56,11 @@ fn in_english(text: &str) -> String {
 
 /// Every place where a text for a model speaks Turkish, and what stands there on an English phone. What holds another one comes before it.
 const EXAMPLES: &[(&str, &str)] = &[
-    // the frame
+    // the frame. What is remembered of him may be in the other language, and a model that is only told of "his" goes by that
+    ("a complete request in the owner's language", "a complete request in English"),
+    ("the answer itself, short, in the owner's language", "the answer itself, short, in English"),
+    ("a few words in the owner's language", "a few words in English"),
+    (r#"in a few plain words of his language ("sen" and not "siz")"#, "in a few plain words of English"),
     (r#"need login "Trendyol'a giriş yap""#, r#"need login "Sign in to Amazon""#),
     (r#"near "eczane"               tell"#, r#"near "pharmacy"             tell"#),
     ("the bare Turkish word for a kind of place", "the bare English word for a kind of place"),
@@ -90,6 +94,7 @@ const EXAMPLES: &[(&str, &str)] = &[
     ),
     (r#"page "Pil Sağlığı"   "#, r#"page "Battery Health""#),
     ("any page of Ayarlar", "any page of Settings"),
+    ("folders with short names in his language", "folders with short names in English"),
     (r#""Ekran Resimleri", "Son Fotoğraf", "Ön Kamera", "Son Aramalar", "Güncellemeler", "Adım Sayısı""#, r#""Screenshots", "Last Photo", "Front Camera", "Recent Calls", "App Updates", "Step Count""#),
     ("in Fotoğraflar for", "in Photos for"),
     // what stands around a request
@@ -349,14 +354,14 @@ mod tests {
     use super::*;
 
     /// All that a model is told besides what is his. Whoever writes one more says here how it speaks English.
-    const TOLD: [&str; 8] = [ATTACHED, KNOWN, OUT_OF_REACH, NOT_KEPT, PLANS_KEPT, NOT_CALLED, BY_PHRASE, crate::handover::LISTENER];
+    const TOLD: [&str; 9] = [crate::agent::LAST_LOOK, ATTACHED, KNOWN, OUT_OF_REACH, NOT_KEPT, PLANS_KEPT, NOT_CALLED, BY_PHRASE, crate::handover::LISTENER];
 
     #[test]
     fn a_model_is_told_nothing_in_turkish_on_an_english_phone() {
         let texts = || [system().to_owned(), told(crate::memory::KEEPER), told(&crate::web::instructions())].into_iter().chain(TOLD.map(told)).collect::<Vec<_>>();
         let (turkish, english) = (texts(), Language::English.within(texts));
         for text in &english {
-            let left = text.lines().find(|line| line.contains(|letter| "çğıöşüÇĞİÖŞÜ".contains(letter)) || ["Turkish", "Ayarlar", "Harita", "Saat", "Deniz", "Annem"].iter().any(|word| line.contains(word)));
+            let left = text.lines().find(|line| line.contains(|letter| "çğıöşüÇĞİÖŞÜ".contains(letter)) || ["Turkish", "Ayarlar", "Harita", "Saat", "Deniz", "Annem", "his language", "owner's language"].iter().any(|word| line.contains(word)));
             assert_eq!(left, None);
         }
         for (example, _) in EXAMPLES {

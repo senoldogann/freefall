@@ -1,7 +1,7 @@
 import notify
 
 /// Whether the phone is locked, as iOS tells its own services at once. An app hears of it only when its files are locked, ten seconds later
-/// and more. Whether iOS tells an app the truth here is being tried (PLAN.md, N1): until then it is only written down, and nobody relies on it.
+/// and more. Whether iOS tells an app the truth here is being tried (docs/proofs.md, N1): until then it is only written down, and nobody relies on it.
 @MainActor
 enum LockState {
     private static let token: Int32? = {
