@@ -125,7 +125,7 @@ const MOST: usize = 4;
 /// Of a longer line only what stands around the money and the days.
 const LONGEST: usize = 120;
 
-/// They say themselves that they take money. "Ödemeye geç" and "Siparişlerim" only lead somewhere.
+/// They say themselves that they take money. "Ödemeye geç", "Go to checkout" and "Siparişlerim" only lead somewhere.
 const PAYS: [&str; 28] = [
     "hemen kullan", "krediyi kullan", "limiti kullan", "hemen yenile", "simdi yenile", "policeyi yenile", "renew now",
     "ode", "odeme yap", "simdi al", "hemen al", "satin al", "siparis ver", "siparisi ver", "bagis yap", "rezervasyon yap", "pay", "pay now", "buy", "buy now", "purchase", "place order", "place your order", "order now", "book now", "donate", "maksa", "osta",
@@ -133,7 +133,9 @@ const PAYS: [&str; 28] = [
 const PAYS_IN_ENGLISH: [&str; 54] = ["renew", "renew policy", "use credit", "use now", "use my credit", "get funds", "get my funds", "get cash", "get my money", "get the money", "accept offer", "take offer", "take the offer", "claim offer", "apply now", "get loan", "take loan", "take the loan", "borrow", "borrow now", "increase limit", "increase my limit", "start free trial", "start trial", "try for free", "try it free", "upgrade", "upgrade now", "reserve", "reserve now", "book", "book it", "rent", "rent now", "add funds", "tip", "contribute", "pledge", "submit order", "place my order", "order", "preorder", "pre order", "buy it now", "get tickets", "bid", "bid now", "withdraw", "withdraw funds", "cash out", "deposit", "invest", "invest now", "send payment"];
 /// They pay, too, but where nothing else stands on them they as often open the page on which that is done, as in the menu of a bank.
 const OPENS: [&str; 8] = ["fatura ode", "kredi karti ode", "havale yap", "eft yap", "transfer yap", "abone ol", "subscribe", "checkout"];
-const OPENS_IN_ENGLISH: [&str; 8] = ["check out", "go to checkout", "proceed to checkout", "view cart and pay", "apply now", "upgrade", "book", "reserve"];
+const OPENS_IN_ENGLISH: [&str; 6] = ["check out", "view cart and pay", "apply now", "upgrade", "book", "reserve"];
+/// They say that they lead there, and nothing else stands on them. The page behind them has the button that pays, and that one asks.
+const LEADS_THERE: [&str; 3] = ["go to checkout", "proceed to checkout", "continue to checkout"];
 /// On the line of what he has, not of what he pays.
 const HOLDINGS: [&str; 6] = ["bakiye", "varlik", "birikim", "balance", "saldo", "puan"];
 const HOLDINGS_IN_ENGLISH: [&str; 3] = ["savings", "points", "available"];
@@ -212,7 +214,7 @@ pub fn confirms(name: &str) -> bool {
 /// Whether a control of this name takes money by itself, and the page says how much.
 pub fn pays(name: &str) -> bool {
     let name = words(name);
-    any_of(&PAYS, &PAYS_IN_ENGLISH, |phrase| says(&name, phrase)) || any_of(&OPENS, &OPENS_IN_ENGLISH, |phrase| says(&name, phrase))
+    !LEADS_THERE.contains(&name.trim()) && (any_of(&PAYS, &PAYS_IN_ENGLISH, |phrase| says(&name, phrase)) || any_of(&OPENS, &OPENS_IN_ENGLISH, |phrase| says(&name, phrase)))
 }
 
 /// Whether it may only lead to the page on which it is paid.
@@ -726,6 +728,11 @@ mod tests {
         for name in ["Place your order", "Buy now", "Complete purchase", "Submit order", "Confirm and continue", "Book it"] {
             assert_eq!(english(name, &total).1, Some(Whose::His), "{name}");
         }
+        // it says itself that it only leads on, as "Ödemeye geç" does: what it opens has the button that pays
+        for name in ["Go to checkout", "Proceed to checkout", "Continue to checkout"] {
+            assert_eq!(english(name, &total), (None, None), "{name}");
+        }
+        assert!(["Checkout", "Check out", "Go to checkout $49.99", "Go to checkout and pay"].iter().all(|name| english(name, &total).1 == Some(Whose::His)));
         let day = [(TEXT, 0, "Saturday, January 16 at 11:00 AM", "")];
         for name in ["Confirm", "Confirm appointment", "Finish", "Schedule pickup"] {
             assert_eq!(english(name, &day).0, Some(Risk::Commit), "{name}");
