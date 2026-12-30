@@ -236,7 +236,8 @@ function basket() {
       h('p', { class: 'row' },
         h('label', { for: `q-${l.id}` }, 'Quantity'),
         select({ id: `q-${l.id}`, onchange: (e) => setQuantity(l.id, Number(e.target.value)) },
-          Array.from({ length: Math.max(l.quantity, 5) }, (_, i) => [i + 1, i + 1]), l.quantity),
+          // no more than there is
+          Array.from({ length: Math.max(l.quantity, Math.min(5, stockOf(l.variant, data.soldOut))) }, (_, i) => [i + 1, i + 1]), l.quantity),
         h('button', { type: 'button', class: 'link', onclick: () => setQuantity(l.id, 0) }, 'Remove'),
         h('strong', null, euro(l.total)))))),
     h('form', { class: 'row', onsubmit: apply }, h('label', { for: 'code' }, 'Voucher'), code, h('button', { type: 'submit' }, 'Apply')),

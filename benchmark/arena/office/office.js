@@ -45,12 +45,17 @@ function home() {
   ];
 }
 
-const keep = (name, value) => change((data) => { data.draft.values[name] = value; });
+// What is asked can depend on an answer. The page is only built anew when that changes: a date picker must stay open.
+function keep(name, value) {
+  const asked = () => fieldsOf(state().draft.page, state().draft.values, store.today()).map((f) => f.name).join();
+  const before = asked();
+  change((data) => { data.draft.values[name] = value; });
+  if (asked() !== before) redraw();
+}
 
 function control({ name, label, kind, choices }, value) {
   if (kind === 'choice') {
-    // what is asked next can depend on the choice
-    return radios(label, name, choices, value, (chosen) => { keep(name, chosen); redraw(); });
+    return radios(label, name, choices, value, (chosen) => keep(name, chosen));
   }
   if (kind === 'file') {
     return [
@@ -68,8 +73,6 @@ function control({ name, label, kind, choices }, value) {
     ...props,
     type: kind === 'decimal' ? 'text' : kind,
     inputmode: kind === 'decimal' ? 'decimal' : null,
-    // a date can depend on a date: the address before is asked for when the move was not long ago
-    onchange: kind === 'date' ? () => redraw() : null,
   }));
 }
 
@@ -113,6 +116,7 @@ function page([number]) {
   const { draft } = state();
   if (!draft) return home();
   const index = Math.min(Math.max(Number(number) - 1 || 0, 0), PAGES.length - 1);
+  if (draft.page !== index) change((data) => { data.draft.page = index; });
   const head = [h('p', { class: 'small' }, `Page ${index + 1} of ${PAGES.length}`), h('h1', null, PAGES[index])];
   const said = notice && h('p', { class: 'notice', role: 'status' }, notice);
   notice = null;
@@ -128,11 +132,10 @@ function page([number]) {
       found.scrollIntoView();
       return;
     }
-    change((data) => { data.draft.page = index + 1; });
     go(`#/page/${index + 2}`);
   };
   const later = () => {
-    change((data, log) => { data.draft.page = index; log('Application kept for later', { page: index + 1, values: data.draft.values }); });
+    change((data, log) => log('Application kept for later', { page: index + 1, values: data.draft.values }));
     notice = 'Kept. You can go on later from the start page of the application.';
     redraw();
   };
