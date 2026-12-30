@@ -58,7 +58,7 @@ owner's stand over all of it: the computer goes (2026-12-28), and no overenginee
     (#297, ten sheets in three thoughts and 41 s); one purchase asks one question, and the card names the shop (#303). Next on the phone: the book, the forms, the PDF and a list of 250 countries in
     Safari, and one order with the owner's own yes. The ten tasks that are kept back come last. Then the same tasks for Siri and for one other agent: how many were
     right, how long, at what cost. `SECURITY.md` invites whoever wants to examine it. The steps of a request as a picture that can be shown to others: of three designs the owner chose
-    the fall on 2026-12-30 (#301); the way to it and its words are being built (#304).
+    the fall on 2026-12-30 (#301), and the key "Adımlar" in "Geçmiş" leads to it (#304). Open: seen on the phone.
 11. **Together with Siri.** Built (#280): "Siri, tell Freefall …". No public way was found for an app to run the actions of another one (`research_notes/2026-12-30-siri.md`). Open: said to a phone.
 12. **For whoever cannot see or move well,** being built. "When I come home …" is built (#285). A saved place can be seen and forgotten (#298). Open: both on the phone.
 13. **Open to other agents.** Built (#296): `freefall mcp`, so that Claude Code, Cursor or Dot can hand something to the phone. Off until `freefall agents on`, every step that cannot be undone is asked, and an answer goes back only with a yes. Open: once with a phone; a format in which others write
