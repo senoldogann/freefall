@@ -335,6 +335,7 @@ fn judged(said: &str) -> Result<Judged, String> {
 }
 
 /// One part of a task, when it is over.
+#[derive(Deserialize)]
 struct Part {
     asked: Vec<String>,
     told: String,
@@ -530,6 +531,43 @@ async fn all_of(file: &str) {
     let counted: Vec<String> = done.iter().map(|(verdict, runs)| format!("{} {verdict}", runs.len())).collect();
     let times = done.get_mut("right").and_then(|seconds| middle_and_slowest_tenth(seconds)).map_or_else(String::new, |(middle, slowest)| format!("; the right ones took {middle:.0} s, the slowest tenth {slowest:.0} s"));
     println!("of {all}: {}{times}", counted.join(", "));
+}
+
+/// What another agent did with a task, as `benchmark/another.mjs` keeps it.
+#[derive(Deserialize)]
+struct Another {
+    seconds: f64,
+    turns: usize,
+    /// In dollars, as that agent counts it.
+    cost: f64,
+    parts: Vec<Part>,
+}
+
+/// The same examiner for what another agent did on the same pages. DID=folder has a file for each task.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "asks the real Claude"]
+async fn what_another_agent_did() {
+    let folder = PathBuf::from(std::env::var("DID").expect("DID=folder"));
+    let tasks: Vec<Written> = read(&benchmark().join("tasks.json"));
+    let mut right = Vec::new();
+    let mut all = 0;
+    for task in &tasks {
+        let file = folder.join(format!("{}.json", task.id));
+        if !file.exists() {
+            continue;
+        }
+        let did: Another = read(&file);
+        let verdict = Language::English.during(judge(task, &did.parts)).await;
+        let (name, missing) = verdict.map_or_else(|why| (format!("not judged | {why}"), Vec::new()), |(judged, _)| (format!("{} | {} of {}", judged.verdict, judged.met.0, judged.met.1), judged.missing));
+        println!("{} {name} [{:.0} s, {} turns, ${:.2}]", task.id, did.seconds, did.turns, did.cost);
+        missing.iter().for_each(|missing| println!("       {missing}"));
+        all += 1;
+        if name.starts_with("right") {
+            right.push(did.seconds);
+        }
+    }
+    let times = middle_and_slowest_tenth(&mut right).map_or_else(String::new, |(middle, slowest)| format!(", {middle:.0} s in the middle, the slowest tenth {slowest:.0} s"));
+    println!("{} of {all} right{times}", right.len());
 }
 
 #[test]
