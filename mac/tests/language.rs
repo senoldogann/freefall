@@ -45,7 +45,8 @@ fn a_turkish_phone_tells_the_model_what_it_always_told() {
     let told = told(&catalog());
     assert!(told.contains("Phone language: Turkish"));
     // 2026-12-30: a text that look cuts says how much is missing, and read down gives it whole
-    assert_eq!(sum(&told), "1d9c7a728cf0e21374e451616e8918950f862530bd2d3fb2deafaecbee769210");
+    // 2026-12-30: a table where he asks for one, and what he wants worked out on a page is worked out there
+    assert_eq!(sum(&told), "42f64200d06fe20e9a14bae0673e0f23c0120d1eb63bfb62f7a6d8a3871d8375");
     assert_eq!(sum(&Language::Turkish.within(|| self::told(&catalog()))), sum(&told));
 }
 
