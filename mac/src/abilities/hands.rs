@@ -3,7 +3,7 @@
 
 use std::sync::LazyLock;
 
-use super::{Saying, habits_for};
+use super::{Lines, Saying, Spoken, habits_for, spoken};
 use crate::core::action;
 use crate::core::guard::{self, Risk};
 use crate::core::habit::{self, Habit};
@@ -11,23 +11,26 @@ use crate::core::screen::{Item, Role, Screen, begins_with, is_named};
 
 /// He sees what they do, so there is nothing to tell him.
 pub(super) const SAYINGS: &[Saying] = &[
-    Saying { said: &["Geri", "Geri dön", "Geri git", "Geri gel", "Geri çık", "Önceki sayfaya dön", "Önceki ekrana dön"], lines: &["back", "done \"\""] },
-    Saying { said: &["Aşağı kaydır", "Aşağı in", "Aşağı git", "Aşağı", "Aşağıya kaydır", "Aşağıya in", "Sayfayı kaydır", "Kaydır"], lines: &["scroll down", "done \"\""] },
-    Saying { said: &["Yukarı kaydır", "Yukarı çık", "Yukarı git", "Yukarı", "Yukarıya kaydır", "Yukarıya çık"], lines: &["scroll up", "done \"\""] },
-    Saying { said: &["En başa dön", "En başa git", "En başa çık", "En üste çık", "En üste git", "En üste dön", "En yukarı çık", "Sayfanın başına dön", "Sayfanın başına git", "Sayfanın başına çık"], lines: &["scroll top", "done \"\""] },
+    Saying { said: spoken(&["Geri", "Geri dön", "Geri git", "Geri gel", "Geri çık", "Önceki sayfaya dön", "Önceki ekrana dön"], &["back", "go back"]), lines: Lines::Same(&["back", "done \"\""]) },
+    Saying { said: spoken(&["Aşağı kaydır", "Aşağı in", "Aşağı git", "Aşağı", "Aşağıya kaydır", "Aşağıya in", "Sayfayı kaydır", "Kaydır"], &["scroll down", "scroll", "go down"]), lines: Lines::Same(&["scroll down", "done \"\""]) },
+    Saying { said: spoken(&["Yukarı kaydır", "Yukarı çık", "Yukarı git", "Yukarı", "Yukarıya kaydır", "Yukarıya çık"], &["scroll up", "go up"]), lines: Lines::Same(&["scroll up", "done \"\""]) },
+    Saying { said: spoken(&["En başa dön", "En başa git", "En başa çık", "En üste çık", "En üste git", "En üste dön", "En yukarı çık", "Sayfanın başına dön", "Sayfanın başına git", "Sayfanın başına çık"], &["scroll to top", "go to top", "go back to top"]), lines: Lines::Same(&["scroll top", "done \"\""]) },
 ];
 
-pub(super) const FILLERS: &[&str] = &["biraz", "daha", "bir", "ekrani", "ekranda", "sayfada", "simdi"];
+pub(super) const FILLERS: Spoken = spoken(&["biraz", "daha", "bir", "ekrani", "ekranda", "sayfada", "simdi"], &["the", "a", "little", "bit", "more", "page"]);
 
 /// How he asks for something that has a name on the page.
-const PRESSING: &[&str] = &[
+const PRESSING: Spoken = spoken(
+    &[
     "*'a bas", "*'a dokun", "*'a tıkla", "* düğmesine bas", "* tuşuna bas", "* butonuna bas", "* düğmesine dokun", "* tuşuna dokun", "* butonuna dokun", "* düğmesine tıkla", "* butonuna tıkla", "* yazısına bas", "* yazısına dokun",
     "*'ı seç", "* seçeneğini seç", "*'a gir", "*'a geç", "* sekmesine geç", "* sekmesine git", "* sekmesini aç", "* bölümüne git", "* bölümünü aç", "* sayfasını aç",
-];
-const OPENING: &[&str] = &["*'ı aç"];
-const CLOSING: &[&str] = &["*'ı kapat"];
+    ],
+    &["tap *", "tap on *", "tap the *", "press *", "press on *", "press the *", "click *", "click on *", "select *", "tap * button", "tap the * button", "press * button", "press the * button", "open the * tab", "go to the * tab"],
+);
+const OPENING: Spoken = spoken(&["*'ı aç"], &["turn on *", "switch on *", "turn * on", "open *"]);
+const CLOSING: Spoken = spoken(&["*'ı kapat"], &["turn off *", "switch off *", "turn * off"]);
 
-static WAYS: LazyLock<[Vec<Habit>; 3]> = LazyLock::new(|| [PRESSING, OPENING, CLOSING].map(|said| habits_for(said, &["tap \"*1\""])));
+static WAYS: LazyLock<[Vec<Habit>; 3]> = LazyLock::new(|| [PRESSING, OPENING, CLOSING].map(|said| habits_for(said, &Lines::Same(&["tap \"*1\""]))));
 
 /// The lines for a request that names one thing on this page and nothing else. A name that fits several things is left to somebody
 /// who thinks.

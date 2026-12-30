@@ -1,7 +1,7 @@
 //! What iOS shows in the place of whatever is open or lays over it: the home screen, Control Center, the notifications and the app
 //! switcher.
 
-use super::{Ability, Deed, Saying, tell};
+use super::{Ability, Deed, Lines, Saying, spoken, tell};
 use crate::core::command::{Command, Place};
 use crate::language::both;
 
@@ -13,12 +13,12 @@ pub const SHOW: Ability = Ability {
     ],
     read,
     sayings: &[
-        Saying { said: &["Ana ekrana dön", "Ana ekrana git", "Ana ekranı aç", "Ana ekranı göster", "Ana ekranını aç", "Ana ekranını göster", "Ana ekrana geç", "Ana sayfaya dön"], lines: &["show home", "done \"Ana ekrandasın.\""] },
-        Saying { said: &["Denetim Merkezi'ni aç", "Denetim Merkezi'ni göster", "Kontrol merkezini aç", "Kontrol merkezini göster"], lines: &["show controls", "done \"Denetim Merkezi açık.\""] },
-        Saying { said: &["Bildirimleri aç", "Bildirimleri göster", "Bildirimlerimi aç", "Bildirimlerimi göster", "Bildirim Merkezi'ni aç", "Bildirim Merkezi'ni göster"], lines: &["show notifications", "done \"Bildirimlerin açık.\""] },
-        Saying { said: &["Açık uygulamaları göster", "Uygulama değiştiriciyi aç", "Uygulama geçişini aç"], lines: &["show apps", "done \"Açık uygulamaların burada.\""] },
+        Saying { said: spoken(&["Ana ekrana dön", "Ana ekrana git", "Ana ekranı aç", "Ana ekranı göster", "Ana ekranını aç", "Ana ekranını göster", "Ana ekrana geç", "Ana sayfaya dön"], &["go home", "go to home screen", "show home screen", "open home screen", "back to home screen", "go back to home screen"]), lines: Lines::Each(spoken(&["show home", "done \"Ana ekrandasın.\""], &["show home", "done \"You are on your Home Screen.\""])) },
+        Saying { said: spoken(&["Denetim Merkezi'ni aç", "Denetim Merkezi'ni göster", "Kontrol merkezini aç", "Kontrol merkezini göster"], &["open control center", "show control center"]), lines: Lines::Each(spoken(&["show controls", "done \"Denetim Merkezi açık.\""], &["show controls", "done \"Control Center is open.\""])) },
+        Saying { said: spoken(&["Bildirimleri aç", "Bildirimleri göster", "Bildirimlerimi aç", "Bildirimlerimi göster", "Bildirim Merkezi'ni aç", "Bildirim Merkezi'ni göster"], &["open notifications", "show notifications", "open notification center", "show notification center"]), lines: Lines::Each(spoken(&["show notifications", "done \"Bildirimlerin açık.\""], &["show notifications", "done \"Your notifications are open.\""])) },
+        Saying { said: spoken(&["Açık uygulamaları göster", "Uygulama değiştiriciyi aç", "Uygulama geçişini aç"], &["show open apps", "show app switcher", "open app switcher"]), lines: Lines::Each(spoken(&["show apps", "done \"Açık uygulamaların burada.\""], &["show apps", "done \"Here are your open apps.\""])) },
     ],
-    fillers: &["telefondaki", "telefonun", "telefonumun", "tum", "butun"],
+    fillers: spoken(&["telefondaki", "telefonun", "telefonumun", "tum", "butun"], &["the", "my"]),
 };
 
 fn read(rest: &str) -> Option<Deed> {

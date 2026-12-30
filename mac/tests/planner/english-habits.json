@@ -1,0 +1,1589 @@
+{
+  "about": "Sentences for the English habits. Written by somebody who did not read the code, so a test can be written from words people really say and not from what the code happens to do. Every sentence is speech as it comes out of a phone, so there are no quotation marks and few commas. at_once is what the phone must do by itself; only_sounds_like_it is what it must leave to whoever thinks; learned is a sentence that was done once, five that mean the same with another name in it or none, and five that must not be taken for it.",
+  "at_once": [
+    {
+      "said": "could you kill all my apps",
+      "does": "closes all apps"
+    },
+    {
+      "said": "close everything that's open",
+      "does": "closes all apps"
+    },
+    {
+      "said": "get spotify open",
+      "does": "opens Spotify"
+    },
+    {
+      "said": "spotify",
+      "does": "opens Spotify"
+    },
+    {
+      "said": "turn on flight mode please",
+      "does": "airplane mode on"
+    },
+    {
+      "said": "airplane mode now please",
+      "does": "airplane mode on"
+    },
+    {
+      "said": "make my text a bit bigger",
+      "does": "larger text"
+    },
+    {
+      "said": "show me the battery page in settings",
+      "does": "opens the battery page of Settings"
+    },
+    {
+      "said": "switch bluetooth off please",
+      "does": "bluetooth off"
+    },
+    {
+      "said": "turn my brightness down a little",
+      "does": "dimmer screen"
+    },
+    {
+      "said": "take a screenshot for me",
+      "does": "takes a screenshot"
+    },
+    {
+      "said": "flashlight on please",
+      "does": "flashlight on"
+    },
+    {
+      "said": "set a ten minute timer",
+      "does": "a ten minute timer"
+    },
+    {
+      "said": "turn on do not disturb",
+      "does": "do not disturb on"
+    },
+    {
+      "said": "open the camera",
+      "does": "opens the camera"
+    },
+    {
+      "said": "turn the volume up",
+      "does": "louder sound"
+    },
+    {
+      "said": "lock the phone",
+      "does": "locks the phone"
+    },
+    {
+      "said": "switch off my wifi",
+      "does": "wifi off"
+    },
+    {
+      "said": "go home",
+      "does": "goes to the home screen"
+    },
+    {
+      "said": "open whatsapp",
+      "does": "opens WhatsApp"
+    },
+    {
+      "said": "open the last photo",
+      "does": "opens the newest photo"
+    },
+    {
+      "said": "play some jazz music",
+      "does": "plays jazz"
+    },
+    {
+      "said": "pause the music",
+      "does": "pauses playback"
+    },
+    {
+      "said": "skip this song",
+      "does": "plays the next track"
+    },
+    {
+      "said": "set my alarm for seven",
+      "does": "a seven o'clock alarm"
+    },
+    {
+      "said": "turn night shift on",
+      "does": "night shift on"
+    },
+    {
+      "said": "low power mode on",
+      "does": "low power mode on"
+    },
+    {
+      "said": "turn on the hotspot",
+      "does": "personal hotspot on"
+    },
+    {
+      "said": "make everything bold",
+      "does": "bold text on"
+    },
+    {
+      "said": "open settings",
+      "does": "opens Settings"
+    },
+    {
+      "said": "open the storage page",
+      "does": "opens iPhone Storage"
+    },
+    {
+      "said": "open the app store",
+      "does": "opens the App Store"
+    },
+    {
+      "said": "update all my apps",
+      "does": "starts the app updates"
+    },
+    {
+      "said": "open the software update page",
+      "does": "opens Software Update"
+    },
+    {
+      "said": "stop instagram notifications",
+      "does": "Instagram notifications off"
+    },
+    {
+      "said": "dark mode on please",
+      "does": "dark mode on"
+    },
+    {
+      "said": "switch to light mode",
+      "does": "light mode on"
+    },
+    {
+      "said": "lock the rotation",
+      "does": "rotation lock on"
+    },
+    {
+      "said": "record the screen",
+      "does": "screen recording starts"
+    },
+    {
+      "said": "turn the flashlight off",
+      "does": "flashlight off"
+    },
+    {
+      "said": "navigate me to the airport",
+      "does": "directions to the airport"
+    },
+    {
+      "said": "call my sister",
+      "does": "calls the contact saved as sister"
+    },
+    {
+      "said": "add milk to my shopping list",
+      "does": "adds milk to the shopping list"
+    },
+    {
+      "said": "play the next podcast episode",
+      "does": "next podcast episode"
+    },
+    {
+      "said": "switch bluetooth on",
+      "does": "bluetooth on"
+    },
+    {
+      "said": "open my mail",
+      "does": "opens Mail"
+    },
+    {
+      "said": "show me tomorrow in the calendar",
+      "does": "opens tomorrow in Calendar"
+    },
+    {
+      "said": "set an alarm for half past six",
+      "does": "a half past six alarm"
+    },
+    {
+      "said": "open the clock app",
+      "does": "opens Clock"
+    },
+    {
+      "said": "open the calculator",
+      "does": "opens Calculator"
+    },
+    {
+      "said": "open notes",
+      "does": "opens Notes"
+    },
+    {
+      "said": "start a new note",
+      "does": "a new empty note"
+    },
+    {
+      "said": "open reminders",
+      "does": "opens Reminders"
+    },
+    {
+      "said": "open the weather app",
+      "does": "opens Weather"
+    },
+    {
+      "said": "open google maps",
+      "does": "opens Google Maps"
+    },
+    {
+      "said": "open instagram's settings",
+      "does": "opens Instagram's page in Settings"
+    },
+    {
+      "said": "turn off cellular data",
+      "does": "cellular data off"
+    },
+    {
+      "said": "show the battery percentage",
+      "does": "battery percentage shown"
+    },
+    {
+      "said": "put my phone on silent",
+      "does": "silent mode on"
+    },
+    {
+      "said": "close this app",
+      "does": "closes the app on the screen"
+    },
+    {"said": "open Netflix real quick", "does": "open Netflix"},
+    {"said": "can you open up Instagram for me", "does": "open Instagram"},
+    {"said": "Calculator", "does": "open Calculator"},
+    {"said": "YouTube please", "does": "open YouTube"},
+    {"said": "go to Settings", "does": "open Settings"},
+    {"said": "open WhatsApp now please", "does": "open WhatsApp"},
+    {"said": "I want to open Safari", "does": "open Safari"},
+    {"said": "pull up Maps", "does": "open Maps"},
+    {"said": "bring up my calendar", "does": "open Calendar"},
+    {"said": "close Instagram", "does": "close Instagram"},
+    {"said": "force quit TikTok", "does": "close TikTok"},
+    {"said": "close all my apps", "does": "close all"},
+    {"said": "close everything but Spotify", "does": "close all but Spotify"},
+    {"said": "kill all background apps", "does": "close all"},
+    {"said": "turn the flashlight on", "does": "flashlight on"},
+    {"said": "flashlight", "does": "flashlight on"},
+    {"said": "torch on", "does": "flashlight on"},
+    {"said": "turn off the torch", "does": "flashlight off"},
+    {"said": "turn airplane mode off again", "does": "airplane off"},
+    {"said": "enable dark mode", "does": "dark on"},
+    {"said": "switch to dark mode", "does": "dark on"},
+    {"said": "turn on low power mode please", "does": "low power on"},
+    {"said": "battery saver on", "does": "low power on"},
+    {"said": "disable cellular data", "does": "cellular off"},
+    {"said": "lock my phone", "does": "lock"},
+    {"said": "lock the screen", "does": "lock"},
+    {"said": "take a screenshot please", "does": "screenshot"},
+    {"said": "screenshot", "does": "screenshot"},
+    {"said": "volume up", "does": "volume up"},
+    {"said": "turn it up", "does": "volume up"},
+    {"said": "make it louder", "does": "volume up"},
+    {"said": "set the volume to 30 percent", "does": "volume 30"},
+    {"said": "brightness all the way up", "does": "brightness 100"},
+    {"said": "dim the screen", "does": "brightness down"},
+    {"said": "next song", "does": "next"},
+    {"said": "go to the home screen", "does": "home"},
+    {"said": "scroll up", "does": "scroll up"},
+    {"said": "open control center", "does": "control center"},
+    {"said": "show my notifications", "does": "notifications"},
+    {"said": "open wifi settings", "does": "wifi page"},
+    {"said": "take me to the bluetooth settings", "does": "bluetooth page"},
+    {"said": "open the display and brightness settings", "does": "display page"},
+    {"said": "new note", "does": "new note"}
+  ],
+  "only_sounds_like_it": [
+    {
+      "said": "open the door for my mother",
+      "sounds_like": "open spotify",
+      "why": "the door is a thing in the world and the phone cannot open it"
+    },
+    {
+      "said": "how do I close all apps",
+      "sounds_like": "close all my apps",
+      "why": "a question about the method, so somebody has to answer it"
+    },
+    {
+      "said": "don't turn on airplane mode",
+      "sounds_like": "airplane mode on",
+      "why": "there is a no in it, and doing it would be the opposite of what was said"
+    },
+    {
+      "said": "remind me to turn off the light",
+      "sounds_like": "turn the flashlight off",
+      "why": "the wish is a reminder for later, and the light is in the room"
+    },
+    {
+      "said": "open the second one",
+      "sounds_like": "open spotify",
+      "why": "it names nothing, so what it points at is only known from the talk before"
+    },
+    {
+      "said": "is dark mode on",
+      "sounds_like": "dark mode on",
+      "why": "a question that asks how things are, and answering it changes nothing"
+    },
+    {
+      "said": "what does airplane mode do",
+      "sounds_like": "airplane mode on",
+      "why": "a question about what a thing is for"
+    },
+    {
+      "said": "my battery dies so fast",
+      "sounds_like": "low power mode on",
+      "why": "a complaint about the phone, and nothing is asked for"
+    },
+    {
+      "said": "turn off the light in the kitchen",
+      "sounds_like": "turn the flashlight off",
+      "why": "the kitchen light is a light in a room, not the lamp on the phone"
+    },
+    {
+      "said": "close the window it's cold",
+      "sounds_like": "close this app",
+      "why": "the window is a window, and it is the weather that matters"
+    },
+    {
+      "said": "should I turn off bluetooth to save battery",
+      "sounds_like": "switch bluetooth off please",
+      "why": "a question that asks for advice"
+    },
+    {
+      "said": "did I take a screenshot",
+      "sounds_like": "take a screenshot",
+      "why": "a question about something that may already have happened"
+    },
+    {
+      "said": "spotify keeps pausing by itself",
+      "sounds_like": "pause the music",
+      "why": "a report about a fault, so somebody has to think about it"
+    },
+    {
+      "said": "who is playing this song",
+      "sounds_like": "play some jazz",
+      "why": "a question about the song that is already playing"
+    },
+    {
+      "said": "book a table for two at seven",
+      "sounds_like": "set a timer for ten minutes",
+      "why": "a table at a restaurant is not something the phone can hold"
+    },
+    {
+      "said": "why is my text so small",
+      "sounds_like": "make text bigger",
+      "why": "a question about a state of the phone"
+    },
+    {
+      "said": "can I make the text bigger",
+      "sounds_like": "make text bigger",
+      "why": "a question about what is possible"
+    },
+    {
+      "said": "the screen is too bright at night",
+      "sounds_like": "turn the brightness down",
+      "why": "a remark about the screen, with no wish in it"
+    },
+    {
+      "said": "if you turn on airplane mode I can't call you",
+      "sounds_like": "airplane mode on",
+      "why": "a sentence about somebody else's phone and what would follow"
+    },
+    {
+      "said": "she said turn off the wifi",
+      "sounds_like": "turn wifi off",
+      "why": "it repeats what another person said, and the wish is theirs"
+    },
+    {
+      "said": "open the garage door",
+      "sounds_like": "open the camera",
+      "why": "the garage door is a door in the world"
+    },
+    {
+      "said": "put the kettle on",
+      "sounds_like": "airplane mode on",
+      "why": "a kettle is in the kitchen and the phone has none"
+    },
+    {
+      "said": "open my email from the bank",
+      "sounds_like": "open my mail",
+      "why": "which mail it means needs a search through them, so somebody has to think"
+    },
+    {
+      "said": "count to ten",
+      "sounds_like": "set a timer for ten minutes",
+      "why": "counting is talk, not a thing the phone does"
+    },
+    {
+      "said": "say that again",
+      "sounds_like": "play the next episode",
+      "why": "it points back at what was just said"
+    },
+    {
+      "said": "open it",
+      "sounds_like": "open spotify",
+      "why": "no name in it at all"
+    },
+    {
+      "said": "do it again",
+      "sounds_like": "take a screenshot",
+      "why": "it names no wish, only a repeat of the one before"
+    },
+    {
+      "said": "turn it off",
+      "sounds_like": "turn the flashlight off",
+      "why": "it does not say what off means"
+    },
+    {
+      "said": "make it bigger",
+      "sounds_like": "make text bigger",
+      "why": "it does not say what is too small"
+    },
+    {
+      "said": "delete facebook",
+      "sounds_like": "turn off notifications for instagram",
+      "why": "closing an account is not something the phone does in one step"
+    },
+    {
+      "said": "turn off the news",
+      "sounds_like": "turn the volume up",
+      "why": "the news is not a thing with a switch"
+    },
+    {
+      "said": "find my keys",
+      "sounds_like": "open the storage page",
+      "why": "the keys are in the world, and a search would have to be about them"
+    },
+    {
+      "said": "turn off the alarm on my watch",
+      "sounds_like": "set an alarm for seven",
+      "why": "the alarm is on another device"
+    },
+    {
+      "said": "wake me at seven",
+      "sounds_like": "set an alarm for seven",
+      "why": "it asks to be woken, which is a promise about the morning, not a switch"
+    },
+    {
+      "said": "is my alarm set for tomorrow",
+      "sounds_like": "set an alarm for seven",
+      "why": "a question about what is already set"
+    },
+    {
+      "said": "the flashlight is too strong in her eyes",
+      "sounds_like": "turn on the flashlight",
+      "why": "it is about somebody else and asks for nothing"
+    },
+    {
+      "said": "turn down the music my neighbour is asleep",
+      "sounds_like": "turn the volume up",
+      "why": "the music may come from the room, and the sentence says why, not what"
+    },
+    {
+      "said": "can you close all my apps without losing anything",
+      "sounds_like": "close all my apps",
+      "why": "a question about what closing them would cost"
+    },
+    {
+      "said": "I closed all my apps and it's still slow",
+      "sounds_like": "close all my apps",
+      "why": "it reports something already done and a fault that remains"
+    },
+    {
+      "said": "open the window a little",
+      "sounds_like": "open whatsapp",
+      "why": "a window in the room"
+    },
+    {
+      "said": "open spotify on the tv",
+      "sounds_like": "open spotify",
+      "why": "the wish is for another screen"
+    },
+    {
+      "said": "what's playing on spotify",
+      "sounds_like": "open spotify",
+      "why": "a question about what is already there"
+    },
+    {
+      "said": "install spotify on my laptop",
+      "sounds_like": "open spotify",
+      "why": "another machine is named"
+    },
+    {
+      "said": "my spotify won't open",
+      "sounds_like": "open spotify",
+      "why": "a report about a fault"
+    },
+    {
+      "said": "open the tab I closed by mistake",
+      "sounds_like": "close this app",
+      "why": "it points at something gone and named only by description"
+    },
+    {
+      "said": "why is the wifi so slow",
+      "sounds_like": "turn wifi off",
+      "why": "a question about speed"
+    },
+    {
+      "said": "turn on the light in the hall",
+      "sounds_like": "turn on the flashlight",
+      "why": "a lamp in the hall"
+    },
+    {
+      "said": "open the door to the balcony",
+      "sounds_like": "open the camera",
+      "why": "a door in the flat"
+    },
+    {
+      "said": "take a photo of the receipt",
+      "sounds_like": "take a screenshot",
+      "why": "a photo of a thing in front of you needs the camera and a hand"
+    },
+    {
+      "said": "screenshot the chat and send it to Ana",
+      "sounds_like": "take a screenshot",
+      "why": "a second wish comes after it"
+    },
+    {
+      "said": "open the browser page I had yesterday",
+      "sounds_like": "open google maps",
+      "why": "the page is described and not named"
+    },
+    {
+      "said": "close all the doors before you leave",
+      "sounds_like": "close all my apps",
+      "why": "doors in a house"
+    },
+    {
+      "said": "make the phone louder for my father",
+      "sounds_like": "turn the volume up",
+      "why": "a reason is given and it is about somebody else"
+    },
+    {
+      "said": "is the flashlight still on",
+      "sounds_like": "flashlight on please",
+      "why": "a question about a state"
+    },
+    {
+      "said": "the flashlight came on by itself",
+      "sounds_like": "turn on the flashlight",
+      "why": "a fault already happening"
+    },
+    {
+      "said": "turn on airplane mode when we take off",
+      "sounds_like": "airplane mode on",
+      "why": "a rule for a later moment, not a wish now"
+    },
+    {
+      "said": "which apps are using my battery",
+      "sounds_like": "open the battery page in settings",
+      "why": "a question that needs a look and an answer"
+    },
+    {
+      "said": "explain what low power mode does",
+      "sounds_like": "low power mode on",
+      "why": "a request for an explanation"
+    },
+    {
+      "said": "text my sister that I'm late",
+      "sounds_like": "call my sister",
+      "why": "another verb, and words have to be chosen first"
+    },
+    {
+      "said": "make the text smaller it takes too much room",
+      "sounds_like": "make text bigger",
+      "why": "the wish is the other way round and it is about somebody else"
+    },
+    {"said": "kill the music", "why": "silence, whatever plays, not close the app Music"},
+    {"said": "kill the lights", "why": "lamps"},
+    {"said": "close the phone", "why": "lock or hang up, not the app Phone"},
+    {"said": "turn off the phone", "why": "power off"},
+    {"said": "kill the phone", "why": "power off"},
+    {"said": "shut the camera off", "why": "unclear"},
+    {"said": "kill my alarm", "why": "an alarm"},
+    {"said": "quit the call", "why": "hang up"},
+    {"said": "close my account", "why": "an account"},
+    {"said": "kill it", "why": "what"},
+    {"said": "shut it", "why": "rude or what"},
+    {"said": "shut up", "why": "be silent"},
+    {"said": "quit smoking app", "why": "another app"},
+    {"said": "messages from Anna", "why": "read them"},
+    {"said": "photos of my dog", "why": "a search"},
+    {"said": "weather tomorrow", "why": "a question"},
+    {"said": "calendar for Friday", "why": "a question"},
+    {"said": "music by Queen", "why": "play it"},
+    {"said": "notes about the meeting", "why": "a search"},
+    {"said": "open Friday", "why": "a day"},
+    {"said": "open Maps to the airport", "why": "a way"},
+    {"said": "open YouTube and search for jazz", "why": "two things"},
+    {"said": "open the calendar on Friday", "why": "a day"},
+    {"said": "open my messages with Anna", "why": "a chat"},
+    {"said": "close the tab", "why": "a tab"},
+    {"said": "open my last note", "why": "a note"},
+    {"said": "start a new note about the meeting", "why": "with a text"},
+    {"said": "write a new note to Anna", "why": "with a text"},
+    {"said": "turn off the alarm", "why": "an alarm"},
+    {"said": "turn my alarm off", "why": "an alarm"},
+    {"said": "turn off my computer", "why": "another thing"},
+    {"said": "turn on the TV", "why": "another thing"},
+    {"said": "turn off the wifi at ten", "why": "later"},
+    {"said": "turn off wifi for an hour", "why": "for a time"},
+    {"said": "turn off notifications for me from Instagram", "why": "one app"},
+    {"said": "what's on now", "why": "a question"},
+    {"said": "why is my flashlight on", "why": "a question"},
+    {"said": "is flight mode off", "why": "a question"},
+    {"said": "did you turn my flashlight on", "why": "a question"},
+    {"said": "the photo now", "why": "nothing"},
+    {"said": "send it for me now", "why": "what is open"},
+    {"said": "take a screenshot and send it to Anna", "why": "two things"},
+    {"said": "take me to the airport", "why": "a way"},
+    {"said": "take me to work", "why": "a way"},
+    {"said": "take me to accessibility services", "why": "unclear"},
+    {"said": "show me the way home", "why": "a way"},
+    {"said": "go home at six", "why": "a plan"},
+    {"said": "home", "why": "the home screen or the app; not certain"},
+    {"said": "get my mail open the first one", "why": "two things"},
+    {"said": "open health insurance", "why": "not the app Health"},
+    {"said": "open camera settings for Instagram", "why": "one app's"},
+    {"said": "lock the door", "why": "a door"},
+    {"said": "close Notes and open Maps", "why": "two things"},
+    {"said": "don't close Spotify", "why": "no"},
+    {"said": "never mind Spotify", "why": "no"},
+    {"said": "not Maps", "why": "no"},
+    {"said": "Maps not Safari", "why": "unclear"}
+  ],
+  "learned": [
+    {
+      "said": "open spotify",
+      "same": [
+        {
+          "said": "launch spotify",
+          "name": "spotify"
+        },
+        {
+          "said": "start spotify",
+          "name": "spotify"
+        },
+        {
+          "said": "open the spotify app",
+          "name": "spotify"
+        },
+        {
+          "said": "could you open spotify for me",
+          "name": "spotify"
+        },
+        {
+          "said": "spotify please",
+          "name": "spotify"
+        }
+      ],
+      "other": [
+        {
+          "said": "close spotify",
+          "why": "another verb"
+        },
+        {
+          "said": "open spotify and play some jazz",
+          "why": "a second wish at the end"
+        },
+        {
+          "said": "open the app I used yesterday",
+          "why": "a name described instead of named"
+        },
+        {
+          "said": "don't open spotify",
+          "why": "a no in it"
+        },
+        {
+          "said": "open spotify on the tablet",
+          "why": "another place"
+        }
+      ]
+    },
+    {
+      "said": "close all my apps",
+      "same": [
+        {
+          "said": "kill all my apps",
+          "name": null
+        },
+        {
+          "said": "close everything I have open",
+          "name": null
+        },
+        {
+          "said": "shut all the apps",
+          "name": null
+        },
+        {
+          "said": "could you close all my apps",
+          "name": null
+        },
+        {
+          "said": "close all the apps please",
+          "name": null
+        }
+      ],
+      "other": [
+        {
+          "said": "close my email",
+          "why": "another verb, and it names one app"
+        },
+        {
+          "said": "close all my apps and turn on airplane mode",
+          "why": "a second wish at the end"
+        },
+        {
+          "said": "close the app I opened last",
+          "why": "a name described instead of named"
+        },
+        {
+          "said": "don't close my apps",
+          "why": "a no in it"
+        },
+        {
+          "said": "close all my apps on the ipad",
+          "why": "another place"
+        }
+      ]
+    },
+    {
+      "said": "airplane mode on",
+      "same": [
+        {
+          "said": "turn on airplane mode",
+          "name": "airplane mode"
+        },
+        {
+          "said": "airplane mode please",
+          "name": "airplane mode"
+        },
+        {
+          "said": "put it in airplane mode",
+          "name": "airplane mode"
+        },
+        {
+          "said": "could you switch airplane mode on",
+          "name": "airplane mode"
+        },
+        {
+          "said": "switch on flight mode",
+          "name": "flight mode"
+        }
+      ],
+      "other": [
+        {
+          "said": "turn off airplane mode",
+          "why": "another verb, the opposite one"
+        },
+        {
+          "said": "airplane mode on and wifi on too",
+          "why": "a second wish at the end"
+        },
+        {
+          "said": "turn on the mode I showed you",
+          "why": "a name described instead of named"
+        },
+        {
+          "said": "don't put it in airplane mode",
+          "why": "a no in it"
+        },
+        {
+          "said": "airplane mode on the old phone",
+          "why": "another place"
+        }
+      ]
+    },
+    {
+      "said": "dark mode on",
+      "same": [
+        {
+          "said": "turn on dark mode",
+          "name": "dark mode"
+        },
+        {
+          "said": "switch to dark mode",
+          "name": "dark mode"
+        },
+        {
+          "said": "dark mode please",
+          "name": "dark mode"
+        },
+        {
+          "said": "could you make it dark mode",
+          "name": "dark mode"
+        },
+        {
+          "said": "turn on night mode",
+          "name": "night mode"
+        }
+      ],
+      "other": [
+        {
+          "said": "turn off dark mode",
+          "why": "another verb, the opposite one"
+        },
+        {
+          "said": "dark mode on and brightness down",
+          "why": "a second wish at the end"
+        },
+        {
+          "said": "turn on the mode my friend uses",
+          "why": "a name described instead of named"
+        },
+        {
+          "said": "don't use dark mode",
+          "why": "a no in it"
+        },
+        {
+          "said": "dark mode on my ipad",
+          "why": "another place"
+        }
+      ]
+    },
+    {
+      "said": "turn the brightness down",
+      "same": [
+        {
+          "said": "lower the brightness",
+          "name": "brightness"
+        },
+        {
+          "said": "make the screen dimmer",
+          "name": "brightness"
+        },
+        {
+          "said": "brightness down",
+          "name": "brightness"
+        },
+        {
+          "said": "could you turn the brightness down a bit",
+          "name": "brightness"
+        },
+        {
+          "said": "drop the brightness",
+          "name": "brightness"
+        }
+      ],
+      "other": [
+        {
+          "said": "turn the brightness up",
+          "why": "another verb, the opposite one"
+        },
+        {
+          "said": "turn the brightness down and open spotify",
+          "why": "a second wish at the end"
+        },
+        {
+          "said": "turn down the thing that makes the screen bright",
+          "why": "a name described instead of named"
+        },
+        {
+          "said": "don't turn the brightness down",
+          "why": "a no in it"
+        },
+        {
+          "said": "turn the brightness down on the tv",
+          "why": "another place"
+        }
+      ]
+    },
+    {
+      "said": "make text bigger",
+      "same": [
+        {
+          "said": "make the text larger",
+          "name": "text"
+        },
+        {
+          "said": "increase the text size",
+          "name": "text"
+        },
+        {
+          "said": "text bigger please",
+          "name": "text"
+        },
+        {
+          "said": "could you make the writing bigger",
+          "name": "writing"
+        },
+        {
+          "said": "bigger text",
+          "name": "text"
+        }
+      ],
+      "other": [
+        {
+          "said": "make text smaller",
+          "why": "another verb, the opposite one"
+        },
+        {
+          "said": "make text bigger and bold",
+          "why": "a second wish at the end"
+        },
+        {
+          "said": "make the text I read last night bigger",
+          "why": "a name described instead of named"
+        },
+        {
+          "said": "don't make text bigger",
+          "why": "a no in it"
+        },
+        {
+          "said": "make text bigger on the ipad",
+          "why": "another place"
+        }
+      ]
+    },
+    {
+      "said": "turn on the flashlight",
+      "same": [
+        {
+          "said": "flashlight on",
+          "name": "flashlight"
+        },
+        {
+          "said": "switch the flashlight on",
+          "name": "flashlight"
+        },
+        {
+          "said": "turn the torch on",
+          "name": "torch"
+        },
+        {
+          "said": "could you put the flashlight on",
+          "name": "flashlight"
+        },
+        {
+          "said": "give me the flashlight",
+          "name": "flashlight"
+        }
+      ],
+      "other": [
+        {
+          "said": "turn off the flashlight",
+          "why": "another verb, the opposite one"
+        },
+        {
+          "said": "turn on the flashlight and take a screenshot",
+          "why": "a second wish at the end"
+        },
+        {
+          "said": "turn on the light I used in the tent",
+          "why": "a name described instead of named"
+        },
+        {
+          "said": "don't turn on the flashlight",
+          "why": "a no in it"
+        },
+        {
+          "said": "turn on the flashlight on the other phone",
+          "why": "another place"
+        }
+      ]
+    },
+    {
+      "said": "set a timer for ten minutes",
+      "same": [
+        {
+          "said": "timer for ten minutes",
+          "name": "ten minutes"
+        },
+        {
+          "said": "ten minute timer",
+          "name": "ten minutes"
+        },
+        {
+          "said": "start a ten minute timer",
+          "name": "ten minutes"
+        },
+        {
+          "said": "could you set a timer for ten minutes",
+          "name": "ten minutes"
+        },
+        {
+          "said": "put a timer on for ten minutes",
+          "name": "ten minutes"
+        }
+      ],
+      "other": [
+        {
+          "said": "cancel the timer",
+          "why": "another verb"
+        },
+        {
+          "said": "set a timer for ten minutes and turn on airplane mode",
+          "why": "a second wish at the end"
+        },
+        {
+          "said": "set a timer for as long as the pasta needs",
+          "why": "a name described instead of named"
+        },
+        {
+          "said": "don't set a timer",
+          "why": "a no in it"
+        },
+        {
+          "said": "set a timer on the watch",
+          "why": "another place"
+        }
+      ]
+    },
+    {
+      "said": "set an alarm for seven",
+      "same": [
+        {
+          "said": "alarm for seven",
+          "name": "seven"
+        },
+        {
+          "said": "set an alarm at seven",
+          "name": "seven"
+        },
+        {
+          "said": "seven o'clock alarm",
+          "name": "seven"
+        },
+        {
+          "said": "could you set an alarm for seven",
+          "name": "seven"
+        },
+        {
+          "said": "put an alarm for seven",
+          "name": "seven"
+        }
+      ],
+      "other": [
+        {
+          "said": "turn off the alarm",
+          "why": "another verb"
+        },
+        {
+          "said": "set an alarm for seven and text Tom",
+          "why": "a second wish at the end"
+        },
+        {
+          "said": "set an alarm for when the bread is ready",
+          "why": "a name described instead of named"
+        },
+        {
+          "said": "don't set an alarm",
+          "why": "a no in it"
+        },
+        {
+          "said": "set an alarm on the watch",
+          "why": "another place"
+        }
+      ]
+    },
+    {
+      "said": "take a screenshot",
+      "same": [
+        {
+          "said": "screenshot",
+          "name": "screenshot"
+        },
+        {
+          "said": "grab a screenshot",
+          "name": "screenshot"
+        },
+        {
+          "said": "take a screen shot",
+          "name": "screenshot"
+        },
+        {
+          "said": "could you take a screenshot",
+          "name": "screenshot"
+        },
+        {
+          "said": "make a screenshot",
+          "name": "screenshot"
+        }
+      ],
+      "other": [
+        {
+          "said": "delete the screenshot",
+          "why": "another verb"
+        },
+        {
+          "said": "take a screenshot and send it to Tom",
+          "why": "a second wish at the end"
+        },
+        {
+          "said": "take a screenshot of what I just saw",
+          "why": "a name described instead of named"
+        },
+        {
+          "said": "don't take a screenshot",
+          "why": "a no in it"
+        },
+        {
+          "said": "take a screenshot on the ipad",
+          "why": "another place"
+        }
+      ]
+    },
+    {
+      "said": "turn wifi off",
+      "same": [
+        {
+          "said": "turn off wifi",
+          "name": "wifi"
+        },
+        {
+          "said": "wifi off please",
+          "name": "wifi"
+        },
+        {
+          "said": "switch wifi off",
+          "name": "wifi"
+        },
+        {
+          "said": "could you turn the wifi off",
+          "name": "wifi"
+        },
+        {
+          "said": "kill the wifi",
+          "name": "wifi"
+        }
+      ],
+      "other": [
+        {
+          "said": "turn wifi on",
+          "why": "another verb, the opposite one"
+        },
+        {
+          "said": "turn wifi off and turn bluetooth on",
+          "why": "a second wish at the end"
+        },
+        {
+          "said": "turn off the connection I used yesterday",
+          "why": "a name described instead of named"
+        },
+        {
+          "said": "don't turn wifi off",
+          "why": "a no in it"
+        },
+        {
+          "said": "turn wifi off on the ipad",
+          "why": "another place"
+        }
+      ]
+    },
+    {
+      "said": "turn bluetooth on",
+      "same": [
+        {
+          "said": "bluetooth on",
+          "name": "bluetooth"
+        },
+        {
+          "said": "switch on bluetooth",
+          "name": "bluetooth"
+        },
+        {
+          "said": "enable bluetooth",
+          "name": "bluetooth"
+        },
+        {
+          "said": "could you turn bluetooth on",
+          "name": "bluetooth"
+        },
+        {
+          "said": "put bluetooth on",
+          "name": "bluetooth"
+        }
+      ],
+      "other": [
+        {
+          "said": "turn bluetooth off",
+          "why": "another verb, the opposite one"
+        },
+        {
+          "said": "turn bluetooth on and play some jazz",
+          "why": "a second wish at the end"
+        },
+        {
+          "said": "turn on the short range thing",
+          "why": "a name described instead of named"
+        },
+        {
+          "said": "don't turn bluetooth on",
+          "why": "a no in it"
+        },
+        {
+          "said": "turn bluetooth on on the old phone",
+          "why": "another place"
+        }
+      ]
+    },
+    {
+      "said": "play some jazz",
+      "same": [
+        {
+          "said": "play jazz",
+          "name": "jazz"
+        },
+        {
+          "said": "put on some jazz",
+          "name": "jazz"
+        },
+        {
+          "said": "jazz please",
+          "name": "jazz"
+        },
+        {
+          "said": "could you play some jazz",
+          "name": "jazz"
+        },
+        {
+          "said": "play me some jazz",
+          "name": "jazz"
+        }
+      ],
+      "other": [
+        {
+          "said": "stop the music",
+          "why": "another verb"
+        },
+        {
+          "said": "play some jazz and turn the volume up",
+          "why": "a second wish at the end"
+        },
+        {
+          "said": "play that thing we heard at dinner",
+          "why": "a name described instead of named"
+        },
+        {
+          "said": "don't play jazz",
+          "why": "a no in it"
+        },
+        {
+          "said": "play some jazz in the kitchen",
+          "why": "another place"
+        }
+      ]
+    },
+    {
+      "said": "play the next episode",
+      "same": [
+        {
+          "said": "next episode",
+          "name": "the episode"
+        },
+        {
+          "said": "skip to the next episode",
+          "name": "the episode"
+        },
+        {
+          "said": "play the next one",
+          "name": "the episode"
+        },
+        {
+          "said": "could you play the next episode",
+          "name": "the episode"
+        },
+        {
+          "said": "go to the next episode",
+          "name": "the episode"
+        }
+      ],
+      "other": [
+        {
+          "said": "pause the episode",
+          "why": "another verb"
+        },
+        {
+          "said": "play the next episode and turn the volume up",
+          "why": "a second wish at the end"
+        },
+        {
+          "said": "play the episode I stopped yesterday",
+          "why": "a name described instead of named"
+        },
+        {
+          "said": "don't play the next episode",
+          "why": "a no in it"
+        },
+        {
+          "said": "play the next episode on the ipad",
+          "why": "another place"
+        }
+      ]
+    },
+    {
+      "said": "call Sarah",
+      "same": [
+        {
+          "said": "call Sarah please",
+          "name": "Sarah"
+        },
+        {
+          "said": "phone Sarah",
+          "name": "Sarah"
+        },
+        {
+          "said": "could you call Sarah",
+          "name": "Sarah"
+        },
+        {
+          "said": "ring Sarah",
+          "name": "Sarah"
+        },
+        {
+          "said": "give Sarah a call",
+          "name": "Sarah"
+        }
+      ],
+      "other": [
+        {
+          "said": "text Sarah",
+          "why": "another verb"
+        },
+        {
+          "said": "call Sarah and tell her I'm late",
+          "why": "a second wish at the end"
+        },
+        {
+          "said": "call the woman from the dentist",
+          "why": "a name described instead of named"
+        },
+        {
+          "said": "don't call Sarah",
+          "why": "a no in it"
+        },
+        {
+          "said": "call Sarah on the work phone",
+          "why": "another place"
+        }
+      ]
+    },
+    {
+      "said": "text Tom",
+      "same": [
+        {
+          "said": "message Tom",
+          "name": "Tom"
+        },
+        {
+          "said": "send Tom a text",
+          "name": "Tom"
+        },
+        {
+          "said": "could you text Tom",
+          "name": "Tom"
+        },
+        {
+          "said": "write to Tom",
+          "name": "Tom"
+        },
+        {
+          "said": "drop Tom a text",
+          "name": "Tom"
+        }
+      ],
+      "other": [
+        {
+          "said": "call Tom",
+          "why": "another verb"
+        },
+        {
+          "said": "text Tom and say I'll be late",
+          "why": "a second wish at the end"
+        },
+        {
+          "said": "text the guy who called this morning",
+          "why": "a name described instead of named"
+        },
+        {
+          "said": "don't text Tom",
+          "why": "a no in it"
+        },
+        {
+          "said": "text Tom from the other phone",
+          "why": "another place"
+        }
+      ]
+    },
+    {
+      "said": "navigate to the airport",
+      "same": [
+        {
+          "said": "take me to the airport",
+          "name": "the airport"
+        },
+        {
+          "said": "directions to the airport",
+          "name": "the airport"
+        },
+        {
+          "said": "route to the airport",
+          "name": "the airport"
+        },
+        {
+          "said": "could you navigate to the airport",
+          "name": "the airport"
+        },
+        {
+          "said": "get me to the airport",
+          "name": "the airport"
+        }
+      ],
+      "other": [
+        {
+          "said": "stop the navigation",
+          "why": "another verb"
+        },
+        {
+          "said": "navigate to the airport and play some jazz",
+          "why": "a second wish at the end"
+        },
+        {
+          "said": "navigate to the airport I flew from last year",
+          "why": "a name described instead of named"
+        },
+        {
+          "said": "don't navigate to the airport",
+          "why": "a no in it"
+        },
+        {
+          "said": "navigate to the station",
+          "why": "another place"
+        }
+      ]
+    },
+    {
+      "said": "turn off notifications for instagram",
+      "same": [
+        {
+          "said": "turn instagram notifications off",
+          "name": "instagram"
+        },
+        {
+          "said": "stop notifications from instagram",
+          "name": "instagram"
+        },
+        {
+          "said": "silence instagram",
+          "name": "instagram"
+        },
+        {
+          "said": "could you turn off notifications for instagram",
+          "name": "instagram"
+        },
+        {
+          "said": "no more notifications from instagram",
+          "name": "instagram"
+        }
+      ],
+      "other": [
+        {
+          "said": "turn notifications back on for instagram",
+          "why": "another verb, the opposite one"
+        },
+        {
+          "said": "turn off notifications for instagram and open it",
+          "why": "a second wish at the end"
+        },
+        {
+          "said": "turn off notifications from the app I bought the shoes on",
+          "why": "a name described instead of named"
+        },
+        {
+          "said": "don't turn off instagram notifications",
+          "why": "a no in it"
+        },
+        {
+          "said": "turn off notifications for instagram on the ipad",
+          "why": "another place"
+        }
+      ]
+    },
+    {
+      "said": "open the battery page in settings",
+      "same": [
+        {
+          "said": "show me the battery page",
+          "name": "the battery page"
+        },
+        {
+          "said": "open battery settings",
+          "name": "the battery page"
+        },
+        {
+          "said": "go to the battery page in settings",
+          "name": "the battery page"
+        },
+        {
+          "said": "could you open the battery page",
+          "name": "the battery page"
+        },
+        {
+          "said": "battery page please",
+          "name": "the battery page"
+        }
+      ],
+      "other": [
+        {
+          "said": "close the battery page",
+          "why": "another verb"
+        },
+        {
+          "said": "open the battery page and turn on low power mode",
+          "why": "a second wish at the end"
+        },
+        {
+          "said": "open the page where you see the battery",
+          "why": "a name described instead of named"
+        },
+        {
+          "said": "don't open the battery page",
+          "why": "a no in it"
+        },
+        {
+          "said": "open the battery page on the ipad",
+          "why": "another place"
+        }
+      ]
+    },
+    {
+      "said": "make the phone silent",
+      "same": [
+        {
+          "said": "silence the phone",
+          "name": "silent"
+        },
+        {
+          "said": "put the phone on silent",
+          "name": "silent"
+        },
+        {
+          "said": "turn silent on",
+          "name": "silent"
+        },
+        {
+          "said": "could you make the phone silent",
+          "name": "silent"
+        },
+        {
+          "said": "mute the phone",
+          "name": "silent"
+        }
+      ],
+      "other": [
+        {
+          "said": "make the phone loud",
+          "why": "another verb, the opposite one"
+        },
+        {
+          "said": "make the phone silent and turn the brightness down",
+          "why": "a second wish at the end"
+        },
+        {
+          "said": "make it as quiet as it was at the cinema",
+          "why": "a name described instead of named"
+        },
+        {
+          "said": "don't make the phone silent",
+          "why": "a no in it"
+        },
+        {
+          "said": "make the ipad silent",
+          "why": "another place"
+        }
+      ]
+    }
+  ]
+}

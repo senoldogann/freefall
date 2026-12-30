@@ -264,3 +264,53 @@ async fn a_person_stays_somebody_the_phone_looks_up() {
     }
     assert!(wrong.is_empty(), "{wrong:?}");
 }
+
+/// The same on an English phone, and whether what was learned is known again with another name in it.
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn in_english_habits_are_what_a_person_would_learn() {
+    struct Taught {
+        case: Case,
+        /// Another sentence, and the first line it has to lead to; none where somebody has to think.
+        again: &'static [(&'static str, Option<&'static str>)],
+    }
+    const TAUGHT: [Taught; 10] = [
+        Taught { case: Case { said: "show Helsinki Cathedral in Maps", way: &["find \"Maps\" \"Helsinki Cathedral\"", "done \"Helsinki Cathedral is on the map.\""], result: "Helsinki Cathedral is on the map.", pattern: Some("show * in Maps") }, again: &[("show Galata Tower in Maps", Some("find \"Maps\" \"Galata Tower\"")), ("show me how to get there in Maps", None)] },
+        Taught { case: Case { said: "open the Duolingo page in the App Store", way: &["find \"App Store\" \"Duolingo\"", "tap \"Duolingo\"", "done \"The Duolingo page is open.\""], result: "The Duolingo page is open.", pattern: Some("open the * page in the App Store") }, again: &[("open the Spotify page in the App Store", Some("find \"App Store\" \"Spotify\"")), ("open the Spotify page in the App Store and install it", None)] },
+        Taught { case: Case { said: "search for Miles Davis on YouTube", way: &["find \"YouTube\" \"Miles Davis\"", "done \"Here are videos of Miles Davis.\""], result: "Here are videos of Miles Davis.", pattern: Some("search for * on YouTube") }, again: &[("search for lo-fi beats on YouTube", Some("find \"YouTube\" \"lo-fi beats\"")), ("search for it on YouTube", None)] },
+        Taught { case: Case { said: "send Tom a WhatsApp message saying running late", way: &["find \"WhatsApp\" \"Tom\"", "tap \"Tom\"", "type \"Message\" \"running late\"", "tap \"Send\"", "expect \"running late\"", "done \"I wrote to Tom.\""], result: "I wrote to Tom.", pattern: Some("send * a WhatsApp message saying *") }, again: &[("send Anna a WhatsApp message saying on my way", Some("find \"WhatsApp\" \"Anna\"")), ("send Anna a WhatsApp message saying that I am on my way", None)] },
+        Taught { case: Case { said: "turn on dark mode", way: &["open \"Settings\" at \"prefs:root=DISPLAY\"", "tap \"Dark\"", "done \"Dark mode is on.\""], result: "Dark mode is on.", pattern: Some("turn on dark mode") }, again: &[("turn on dark mode please", Some("open \"Settings\" at \"prefs:root=DISPLAY\"")), ("turn off dark mode", None)] },
+        Taught { case: Case { said: "play Sezen Aksu on Spotify", way: &["find \"Spotify\" \"Sezen Aksu\"", "tap \"Play\"", "done \"Playing Sezen Aksu.\""], result: "Playing Sezen Aksu.", pattern: Some("play * on Spotify") }, again: &[("play Miles Davis on Spotify", Some("find \"Spotify\" \"Miles Davis\"")), ("play something nice on Spotify", None)] },
+        Taught { case: Case { said: "read my last message", way: &["open \"Messages\"", "look", "answer \"Your mom: come for dinner tonight.\""], result: "Your mom: come for dinner tonight.", pattern: Some("read my last message") }, again: &[("read my last message", Some("open \"Messages\"")), ("read my last email", None)] },
+        Taught { case: Case { said: "now close it", way: &["tap \"Dark\"", "done \"It is off.\""], result: "It is off.", pattern: None }, again: &[] },
+        Taught { case: Case { said: "show it on the map", way: &["open \"Maps\" at \"maps://?q=Yliopiston Apteekki, Mannerheimintie\"", "done \"Yliopiston Apteekki is on the map.\""], result: "Yliopiston Apteekki is on the map.", pattern: None }, again: &[] },
+        Taught { case: Case { said: "directions to the second one", way: &["open \"Maps\" at \"maps://?daddr=Apteekki CityCenter\"", "done \"The way there is open.\""], result: "The way there is open.", pattern: None }, again: &[] },
+    ];
+    let mut wrong = Vec::new();
+    for part in TAUGHT.chunks(5) {
+        let ask = |taught: &'static Taught| freefall::language::Language::English.during(async move {
+            let way = known_part(taught.case.way);
+            (taught, learn(&Thinker::plan(MODEL), &Finished { said: taught.case.said, way: &way, result: taught.case.result, page: "app \"X\"\n1 title \"X\"", names: &[], facts: &[] }).await)
+        });
+        for (taught, learned) in futures_util::future::join_all(part.iter().map(ask)).await {
+            let learned = learned.expect("the teacher answers");
+            println!("{} {} -> {learned:?}", if learned.as_ref().map(|(pattern, _)| pattern.as_str()).ok() == taught.case.pattern { "ok   " } else { "WRONG" }, taught.case.said);
+            if learned.as_ref().map(|(pattern, _)| pattern.as_str()).ok() != taught.case.pattern {
+                wrong.push(taught.case.said.to_owned());
+            }
+            let Ok((pattern, lines)) = learned else { continue };
+            freefall::language::Language::English.within(|| {
+                let habit = Habit::new(&pattern, lines, jiff::civil::DateTime::default());
+                for (said, expected) in taught.again {
+                    let first = habit::recall(std::slice::from_ref(&habit), said, &[]).map(|(_, lines)| lines[0].clone());
+                    if first.as_deref() != *expected {
+                        println!("      WRONG again: {said} -> {first:?} instead of {expected:?}");
+                        wrong.push((*said).to_owned());
+                    }
+                }
+            });
+        }
+    }
+    println!("{} of {} right", TAUGHT.len() + 14 - wrong.len(), TAUGHT.len() + 14);
+    assert!(wrong.len() <= 1, "{wrong:?}");
+}

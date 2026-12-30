@@ -351,16 +351,25 @@ pub fn unsaid(fact: &Fact, said: &str, pattern: &str) -> Option<Vec<String>> {
 }
 
 /// Writing to somebody and calling him, by the words that a fact begins them with and those of a request.
-static DEEDS: LazyLock<[(Vec<String>, Vec<String>); 2]> = LazyLock::new(|| {
-    [("yaz gönder ilet mesaj", "yaz gönder ilet yolla mesaj at"), ("aran aram arıyor telefon görüntülü", "ara telefon")].map(|(told, asked)| (endings::words(told), endings::words(asked)))
-});
+type Deeds = [(Vec<String>, Vec<String>); 2];
+
+fn deeds(texts: [(&str, &str); 2]) -> Deeds {
+    texts.map(|(told, asked)| (endings::words(told), endings::words(asked)))
+}
+
+static DEEDS: LazyLock<Deeds> = LazyLock::new(|| deeds([("yaz gönder ilet mesaj", "yaz gönder ilet yolla mesaj at"), ("aran aram arıyor telefon görüntülü", "ara telefon")]));
+static DEEDS_IN_ENGLISH: LazyLock<Deeds> = LazyLock::new(|| deeds([("write written text message email send sent", "write text message email send tell"), ("call phone facetime", "call phone facetime ring")]));
 
 /// Whether a fact says how to do what is asked for: both are about writing to somebody, or both about calling.
 pub fn is_same_deed(fact: &Fact, said: &str) -> bool {
     let known = endings::words(&fact.text);
     let is_told = |verbs: &[String]| known.iter().any(|word| verbs.iter().any(|verb| word.starts_with(verb.as_str())));
     let is_asked = |orders: &[String]| endings::words(said).iter().any(|word| orders.iter().any(|order| endings::is_order(word, order)));
-    DEEDS.iter().any(|(told, asked)| is_told(told) && is_asked(asked))
+    let deeds = match Language::now() {
+        Language::Turkish => &DEEDS,
+        Language::English => &DEEDS_IN_ENGLISH,
+    };
+    deeds.iter().any(|(told, asked)| is_told(told) && is_asked(asked))
 }
 
 /// Whether a habit goes by this fact: it says or does all names in it, or if there are none, one of its words.

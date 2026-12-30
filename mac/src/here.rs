@@ -39,7 +39,7 @@ use crate::core::screen::Screen;
 use crate::core::vault::{self, Entry};
 use crate::core::words::fold;
 use crate::handover::{self, Reply, Verdict};
-use crate::language::{Both, Language, both};
+use crate::language::{Both, both};
 use crate::jobs::{self, Book, Broken, Crew, Lasting, Runner};
 use crate::keeper;
 use crate::memory::{self, Turn};
@@ -180,10 +180,6 @@ pub fn known(words: &str, mode: Mode, catalog: &Catalog) -> Option<Vec<String>> 
 
 /// What the phone knows at once, then what was learned before, then what an app opens by itself.
 pub fn known_with(habits: &[Habit], words: &str, mode: Mode, catalog: &Catalog, before: Option<(&str, &str)>) -> Option<Known> {
-    // all of it goes by Turkish endings, so in English every request is thought about
-    if Language::now() == Language::English {
-        return None;
-    }
     if let Some(lines) = abilities::known(words, &[], catalog) {
         if lines.iter().all(|line| is_free(line, mode)) {
             return Some(Known { lines, pattern: None });
@@ -193,7 +189,7 @@ pub fn known_with(habits: &[Habit], words: &str, mode: Mode, catalog: &Catalog, 
     if let Some((pattern, lines)) = habit::recall_after(habits, words, &[], before) {
         return Some(Known { lines, pattern: Some(pattern) });
     }
-    let lines = abilities::opening(words, &[], catalog)?;
+    let lines = abilities::opening(words, &[], catalog).filter(|_| !abilities::may_be_an_answer(words, before))?;
     lines.iter().all(|line| is_free(line, mode)).then_some(Known { lines, pattern: None })
 }
 

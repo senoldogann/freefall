@@ -56,6 +56,21 @@ fn in_english(text: &str) -> String {
 
 /// Every place where a text for a model speaks Turkish, and what stands there on an English phone. What holds another one comes before it.
 const EXAMPLES: &[(&str, &str)] = &[
+    // whoever makes habits (`teacher`). Turkish tells the parts apart by endings, English by the words around them
+    (
+        r#"*1 in a line is what the first star stood for, *2 the second, without its ending. The ending of a star stands in the pattern after an apostrophe, whether it was written with one or not: "Spotify'ı aç" and "istasyonunu göster" are "*'yi aç" and "*'yi göster", with *1 = Spotify and *1 = istasyonu. The endings are 'yi, 'ye, 'de, 'den, 'nin; a star without one stands before a word it has no ending for, as in "* sayfasını aç" or "* ara"."#,
+        r#"*1 in a line is what the first star stood for, *2 the second. A star is a whole word or several, never a part of one. Nothing marks where it ends, so there is at least one of the owner's words between two stars. The words of a message are a star only right after "saying", as in "send * a message saying *"; if he did not say it that way, answer no. Keep every other word of his as he said it, "the" too."#,
+    ),
+    (r#""Depolama sayfasını aç" has no star"#, r#""open the storage page" has no star"#),
+    ("a few words in Turkish, with stars where names were", "a few words in English, with stars where names were"),
+    (
+        r#""App Store'da Duolingo sayfasını aç" becomes
+when "App Store'da * sayfasını aç""#,
+        r#""open the Duolingo page in the App Store" becomes
+when "open the * page in the App Store""#,
+    ),
+    (r#"done "*1 sayfası açık.""#, r#"done "The *1 page is open.""#),
+    (r#"as in "Elif'e * yaz""#, r#"as in "send Anna a message saying *""#),
     (r#""TR…1326""#, r#""GB…4268""#),
     // the frame. What is remembered of him may be in the other language, and a model that is only told of "his" goes by that
     (r#"set "Ülke" "Finlandiya""#, r#"set "Country" "Finland""#),
@@ -367,7 +382,7 @@ mod tests {
     use super::*;
 
     /// All that a model is told besides what is his. Whoever writes one more says here how it speaks English.
-    const TOLD: [&str; 10] = [FROM_PROGRAM, crate::agent::LAST_LOOK, ATTACHED, KNOWN, OUT_OF_REACH, NOT_KEPT, PLANS_KEPT, NOT_CALLED, BY_PHRASE, crate::handover::LISTENER];
+    const TOLD: [&str; 12] = [FROM_PROGRAM, crate::agent::LAST_LOOK, ATTACHED, KNOWN, OUT_OF_REACH, NOT_KEPT, PLANS_KEPT, NOT_CALLED, BY_PHRASE, crate::handover::LISTENER, crate::teacher::TEACHER, crate::teacher::FOR_ONE];
 
     #[test]
     fn a_model_is_told_nothing_in_turkish_on_an_english_phone() {

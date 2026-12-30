@@ -44,6 +44,9 @@ const REPHRASER: &str = r#"A phone does what its owner says in spoken Turkish. Y
 - It must not fit anything else he could want. What asks for another action, for more or for less, does not belong here.
 - Where a star is a message to somebody, use diye right after it: "*'ye * diye mesaj at"."#;
 
+/// How a pattern for one of them looks.
+pub(crate) const FOR_ONE: &str = r#"as in "Elif'e * yaz""#;
+
 /// Asks how else the owner may ask for what a habit does. Only what is the same for certain is given back.
 pub async fn rephrase(thinker: &Thinker, pattern: &str, lines: &[String]) -> Result<Vec<String>, BrainError> {
     let mut teacher = Brain::start(&thinker.with_claude(MODEL), REPHRASER);
@@ -121,12 +124,12 @@ pub struct Finished<'a> {
 
 /// Asks for a habit: its pattern and its lines, or why there is none to be had.
 pub async fn learn(thinker: &Thinker, task: &Finished<'_>) -> Result<Result<(String, Vec<String>), Nothing>, BrainError> {
-    let mut teacher = Brain::start(&thinker.with_claude(MODEL), TEACHER);
+    let mut teacher = Brain::start(&thinker.with_claude(MODEL), &prompt::told(TEACHER));
     let way = task.way.join("\n");
     let names: String = task.names.iter().filter(|name| fact::says(task.said, &name.said)).map(|name| format!("\nBy \"{}\" he means \"{}\"; a star stands for that name in the lines.", name.said, name.means)).collect();
     // only what can have been the reason, or he becomes too careful
     let is_reason = |fact: &&Fact| habit::is_for_one(std::slice::from_ref(*fact), task.said, "", task.way);
-    let known: String = task.facts.iter().filter(is_reason).map(|fact| format!("\nRemembered, and why it went this way: {} For others the way is another one, so whoever that is about is no star and stays in the pattern as the owner said him, as in \"Elif'e * yaz\".", fact.text)).collect();
+    let known: String = task.facts.iter().filter(is_reason).map(|fact| format!("\nRemembered, and why it went this way: {} For others the way is another one, so whoever that is about is no star and stays in the pattern as the owner said him, {}.", fact.text, prompt::told(FOR_ONE))).collect();
     let rest = if lesson::ends_open(task.way) { UNTIL_A_LOOK } else { "" };
     let message = format!("The owner said: {}{names}{known}\nThese lines worked:\n{way}{rest}\nIt ended with: {}\nThe last page:\n<screen>\n{}\n</screen>", task.said, task.result, prompt::disarm(task.page));
     teacher.ask(&message, None).await?;
@@ -243,6 +246,7 @@ fn does_the_same(pattern: &str, lines: &[String], task: &Finished) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::language::Language;
 
     #[test]
     fn a_way_helped_if_little_had_to_be_thought() {
@@ -286,6 +290,23 @@ mod tests {
         let task = Finished { said: "Haritalar'da Helsinki katedralini göster", way: &way, result: "Açık.", page: "", names: &[], facts: &[] };
         let learned = read(&list(&["when \"Haritalar'da * göster\"", "find \"Harita\" \"*1\"", "done \"*1 açık.\""]), &task);
         assert_eq!(learned.map(|(pattern, _)| pattern).as_deref(), Ok("Haritalar'da *'yi göster"));
+    }
+
+    #[test]
+    fn an_english_habit_is_taken_only_if_it_does_what_was_done() {
+        let list = |lines: &[&str]| lines.iter().map(|line| (*line).to_owned()).collect::<Vec<_>>();
+        let way = list(&["find \"App Store\" \"Duolingo\"", "tap \"Duolingo\"", "done \"The page is open.\""]);
+        Language::English.within(|| {
+            let taken = |pattern: &str, lines: &[&str]| {
+                let answer: Vec<String> = [format!("when \"{pattern}\"")].into_iter().chain(list(lines)).collect();
+                read(&answer, &Finished { said: "open the Duolingo page in the App Store", way: &way, result: "Open.", page: "app \"App Store\"", names: &[], facts: &[] }).map(|(pattern, _)| pattern)
+            };
+            let lines = ["find \"App Store\" \"*1\"", "tap \"*1\"", "done \"The *1 page is open.\""];
+            assert_eq!(taken("open the * page in the App Store", &lines).as_deref(), Ok("open the * page in the App Store"));
+            // "the" would be searched for, too
+            assert_eq!(taken("open * page in the App Store", &lines), Err(Nothing::Unproven));
+            assert_eq!(taken("show the * page in the App Store", &lines), Err(Nothing::Unproven));
+        });
     }
 
     #[test]

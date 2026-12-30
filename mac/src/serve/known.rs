@@ -20,7 +20,8 @@ use crate::{memory, teacher};
 
 /// What somebody learned while nobody waited for it.
 pub(super) enum Lesson {
-    Habit { pattern: String, stretch: Stretch },
+    /// In the language of the request it came from, whatever the app says by then.
+    Habit { pattern: String, stretch: Stretch, language: Language },
     /// Other ways to say what this pattern does.
     Others { pattern: String, others: Vec<String> },
 }
@@ -57,10 +58,6 @@ impl Service {
         if self.keeper.command(words, now().date()).is_some() {
             return Some(Known { from: From::Memory, pattern: None, lines: Vec::new() });
         }
-        // the rest goes by Turkish endings, so in English every other request is thought about (`here::known_with`)
-        if Language::now() == Language::English {
-            return None;
-        }
         let names = self.keeper.names(now().date());
         // no way that was learned is faster than what the phone does at once
         if let Some(lines) = abilities::known(words, &names, catalog) {
@@ -71,7 +68,7 @@ impl Service {
         {
             return Some(Known { from: From::Habit, pattern: Some(pattern), lines });
         }
-        abilities::opening(words, &names, catalog).map(|lines| Known { from: From::App, pattern: None, lines })
+        abilities::opening(words, &names, catalog).filter(|_| !abilities::may_be_an_answer(words, before)).map(|lines| Known { from: From::App, pattern: None, lines })
     }
 
     /// The same for a part of a job.
@@ -89,8 +86,8 @@ impl Service {
         }
         // what is known already and still right needs no other lesson
         let is_new = pattern.is_none() || report.is_out_of_date || (is_cut && report.gap.is_none());
-        // where nobody had to think there is none, and only by Turkish endings it is known again
-        if is_new && is_in_reach && report.thoughts > 0 && Language::now() == Language::Turkish {
+        // where nobody had to think there is none
+        if is_new && is_in_reach && report.thoughts > 0 {
             let broken = pattern.and_then(|pattern| self.habits.all().iter().find(|habit| habit.pattern == pattern)).cloned();
             if let Err(why) = self.teach(said, report, broken) {
                 info!(why = why.kind(), "nothing learned");
@@ -106,7 +103,8 @@ impl Service {
         let ready = teacher::ready(said, report, memory::is_telling(said), elsewhere)?;
         let (said, tell) = (said.to_owned(), self.lessons.0.clone());
         let (thinker, names, facts) = (self.talk.thinker.clone(), self.keeper.names(now().date()), self.keeper.about(&said, now().date()));
-        tokio::spawn(async move {
+        let language = Language::now();
+        tokio::spawn(language.during(async move {
             let learned = match teacher::lesson(&thinker, &said, &names, &facts, &ready, broken.as_ref()).await {
                 Ok(learned) => learned,
                 Err(error) => return warn!(%error, "the teacher failed"),
@@ -114,25 +112,28 @@ impl Service {
             match learned {
                 Ok((pattern, stretch)) => {
                     let lines = stretch.lines.clone();
-                    drop(tell.send(Lesson::Habit { pattern: pattern.clone(), stretch }));
-                    rephrase(&thinker, pattern, &lines, &tell).await;
+                    drop(tell.send(Lesson::Habit { pattern: pattern.clone(), stretch, language }));
+                    // other ways of saying it are made of Turkish endings; in English the exact words are known, with other names in them
+                    if language == Language::Turkish {
+                        rephrase(&thinker, pattern, &lines, &tell).await;
+                    }
                 }
                 Err(why) => info!(why = why.kind(), "nothing learned"),
             }
-        });
+        }));
         Ok(())
     }
 
     /// Has somebody think, one after the other, how else he may ask for what was learned before anybody thought about that.
     pub(super) fn find_other_words(&mut self) -> Result<(), StoreError> {
         self.habits.keep(others::checked(self.habits.all()))?;
-        let habits: Vec<_> = self.habits.all().iter().filter(|habit| habit.of.is_none() && !habit.is_rephrased).cloned().collect();
+        let habits: Vec<_> = self.habits.all().iter().filter(|habit| habit.of.is_none() && !habit.is_rephrased && habit.language == Language::Turkish).cloned().collect();
         let (thinker, tell) = (self.talk.thinker.clone(), self.lessons.0.clone());
-        tokio::spawn(async move {
+        tokio::spawn(Language::Turkish.during(async move {
             for habit in habits {
                 rephrase(&thinker, habit.pattern, &habit.lines, &tell).await;
             }
-        });
+        }));
         Ok(())
     }
 }

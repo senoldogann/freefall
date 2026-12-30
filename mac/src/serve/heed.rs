@@ -45,9 +45,9 @@ impl Service {
                 info!(others = others.len(), "other ways to say it learned");
                 self.habits.rephrase(&pattern, &others)?;
             }
-            Within::Lesson(Lesson::Habit { pattern, stretch: Stretch { lines, is_cut } }) => {
+            Within::Lesson(Lesson::Habit { pattern, stretch: Stretch { lines, is_cut }, language }) => {
                 info!(lines = lines.len(), is_cut, "habit learned");
-                if is_cut { self.habits.learn_so_far(&pattern, lines, now())? } else { self.habits.learn(&pattern, lines, now())? }
+                language.within(|| if is_cut { self.habits.learn_so_far(&pattern, lines, now()) } else { self.habits.learn(&pattern, lines, now()) })?;
                 self.last_habit = Some((pattern, Instant::now()));
                 self.show_memory(app);
             }

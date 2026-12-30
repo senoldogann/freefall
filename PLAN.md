@@ -14,7 +14,7 @@ What was proved, part by part, is in [docs/proofs.md](docs/proofs.md); a letter 
   done before need no model. Questions for the internet, plans for later, and a question before anything that cannot be undone.
 - **With a Mac or without one.** The agent runs in the service on the Mac or inside the app. Without the Mac the phone pairs with itself, and whoever thinks is asked
   with an API key of the owner's.
-- **English** since 2026-12-29, on the phone since 2026-12-30. That it understands plain English without a model is built (#282) and not on the phone yet; what was done once is not known again without one.
+- **English** since 2026-12-29, on the phone since 2026-12-30. Plain requests (#282) and what was done once, also with another name in it (#306), need no model there either.
 - **Hard tasks,** 2026-12-30, on a phone made of a browser and not on an iPhone, with Claude Sonnet, one run each (`benchmark/README.md`): purchases under five conditions, journeys, plans in two parts, three exams of
   forty questions each, a course, a novel of 25,000 words told with twenty-five things from it. All 40 tasks that are not kept back for the end were right by the evening, the last two once an account
   number that no model may see could be put where it belongs (#302). On public pages that nobody made for it (`benchmark/others.json`, #299) 15 of 15 were right once what they showed was mended: two orders in shops for practising, a book of 82,000 words, two
@@ -51,8 +51,9 @@ owner's stand over all of it: the computer goes (2026-12-28), and no overenginee
 
 8. **Set up with one command, and without a paid account.** Built (#279): `tools/setup.sh` finds the phone and the team by itself, and a free account gets the app without the tunnel, for use at home with the
    Mac. Done when somebody has set it up with a free account.
-9. **English as fast as Turkish.** The parser is built (#282): of four sets of 90 sentences by others it knew 58, 58, 58 and, of the one nobody had looked at, 38 of 60, and took none for something else. Open: what was
-   done once is done again without a model, and "what time is it" on the phone as fast as "saat kaç".
+9. **English as fast as Turkish.** The parser is built (#282): of four sets of 90 sentences by others it knew 58, 58, 58 and, of the one nobody had looked at, 38 of 60, and took none for something else. What the
+   phone does at once and what was done once is built, too (#306): of 103 sentences, half of them by somebody who had not seen the code, 73 need no model, none of 117 that only sound like one was taken for one, and the
+   real Claude made the right habits of ten requests, 24 of 24 checks. Open: on the phone, and "what time is it" there as fast as "saat kaç".
 10. **Hard tasks, measured so that others believe it.** What counts for the owner is what others cannot do: purchases, long planned work, a whole test exam from the first page to the last, a long book
     read and summed up. 40 such tasks and 10 everyday ones (`benchmark/tasks.json`, #289, #290), on pages of our own (`benchmark/arena`, #283), where a purchase costs nothing and the page says afterwards what was
     done. What Freefall failed at there was built the same day: an account number that no model may see is put where it belongs (#302); a document without text is read in one go

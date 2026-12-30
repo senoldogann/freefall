@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use super::{Ability, Deed, Saying, Told, Tools, Trouble, Work};
+use super::{Ability, Deed, Lines, Saying, Told, Tools, Trouble, Work, spoken};
 use crate::core::action::{all_quoted, quoted};
 use crate::core::layout::{Layout, Wanted};
 use crate::core::screen::HOME_SCREEN;
@@ -22,19 +22,21 @@ pub const ICONS: Ability = Ability {
     read: |rest| Wish::read(rest).map(|wish| Deed { doing: wish.doing(), work: Work::Icons(wish), done: String::new(), risk: None }),
     sayings: &[
         Saying {
-            said: &[
+            said: spoken(
+                &[
                 "Ana ekrandaki uygulamaları kategorilere ayır", "Ana ekrandaki uygulamaları kategorilere göre ayır", "Ana ekrandaki uygulamaları kategorilere göre ayır ve paketle", "Ana ekranımdaki uygulamaları kategorilere ayır",
                 "Ana ekranımdaki uygulamaları kategorilere göre ayır", "Ana ekranımdaki uygulamaları kategorilere göre ayır ve paketle", "Ana ekranımdaki uygulamaları kategorilere göre grupla", "Ana ekranımdaki uygulamaları klasörlere ayır", "Ana ekranımdaki uygulamaları klasörle",
                 "Uygulamaları kategorilere ayır", "Uygulamaları kategorilere göre ayır", "Uygulamaları kategorilere göre ayır ve paketle", "Uygulamaları kategorilere göre ayırıp paketle", "Uygulamaları kategorilere göre paketle",
                 "Uygulamaları kategorilere göre grupla", "Uygulamaları kategorilere göre düzenle", "Uygulamaları kategorilere göre klasörle", "Uygulamaları kategorilere göre klasörlere ayır", "Uygulamaları klasörlere ayır", "Uygulamaları klasörle",
                 "Uygulamalarımı kategorilere ayır", "Uygulamalarımı kategorilere göre ayır", "Uygulamalarımı klasörlere ayır", "Uygulamalarımı grupla", "Uygulamaları grupla", "Ana ekranı kategorilere göre düzenle", "Ana ekranımı kategorilere göre düzenle",
-                "Ana ekranımı düzenle", "Ana ekranı düzenle", "Ana ekranımı topla",
-            ],
-            lines: &["icons"],
+                "Ana ekranımı düzenle", "Ana ekranı düzenle", "Ana ekranımı topla"],
+                &["sort home screen", "organize home screen", "sort apps into folders", "organize apps into folders", "group apps into folders", "sort apps by category", "organize apps by category", "tidy up home screen", "clean up home screen"],
+            ),
+            lines: Lines::Same(&["icons"]),
         },
-        Saying { said: &["Ana ekranı geri al", "Ana ekranımı geri al", "Ana ekranı eski haline getir", "Ana ekranımı eski haline getir", "Ana ekranı eski haline döndür", "Klasörleri geri al", "Ana ekran eski haline dönsün"], lines: &["icons back"] },
+        Saying { said: spoken(&["Ana ekranı geri al", "Ana ekranımı geri al", "Ana ekranı eski haline getir", "Ana ekranımı eski haline getir", "Ana ekranı eski haline döndür", "Klasörleri geri al", "Ana ekran eski haline dönsün"], &["put home screen back", "put home screen back how it was", "restore home screen", "undo home screen"]), lines: Lines::Same(&["icons back"]) },
     ],
-    fillers: &["tum", "butun", "hepsini", "telefondaki", "telefonumdaki"],
+    fillers: spoken(&["tum", "butun", "hepsini", "telefondaki", "telefonumdaki"], &["all", "my", "the"]),
 };
 
 /// What is to become of the home screen. Apps go by the names that stand below them.

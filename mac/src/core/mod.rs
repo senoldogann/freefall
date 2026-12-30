@@ -9,6 +9,7 @@ pub mod catalog;
 pub mod command;
 pub mod conceal;
 pub mod endings;
+pub mod english;
 pub mod fact;
 pub mod forget;
 pub mod guard;

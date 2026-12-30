@@ -130,7 +130,8 @@ pub fn sound(pattern: &str, lines: &[String], proposals: &[String]) -> Vec<Strin
 
 /// The habits without other ways of saying them that would not be taken any more. What decides about them has changed since then.
 pub fn checked(habits: &[Habit]) -> Vec<Habit> {
-    let is_sound = |habit: &Habit| habit.of.as_ref().is_none_or(|of| is_another_way(of, &habit.pattern, &habit.lines));
+    // each is read in its own language, whatever the phone speaks by now
+    let is_sound = |habit: &Habit| habit.of.as_ref().is_none_or(|of| habit.language.within(|| is_another_way(of, &habit.pattern, &habit.lines)));
     habits.iter().filter(|habit| is_sound(habit)).cloned().collect()
 }
 

@@ -10,6 +10,7 @@ use freefall::core::catalog::{App, Catalog};
 use freefall::core::command::{Command, Place};
 use freefall::core::guard::OWN;
 use freefall::core::layout::Layout;
+use freefall::language::Language;
 use freefall::ports::Device;
 use phone::request::{Team, carry_out, carry_out_on};
 use phone::{Fate, HOME, Moment, Pace, World};
@@ -23,7 +24,7 @@ const CHATS: &str = "net.whatsapp.WhatsApp";
 
 fn installed() -> Catalog {
     let app = |bundle_id: &str, name: &str| App { bundle_id: bundle_id.into(), name: name.into(), schemes: Vec::new() };
-    Catalog::new(vec![app(CHATS, "WhatsApp"), app("com.spotify.client", "Spotify"), app(NOTES, "Notes"), app("com.apple.mobiletimer", "Clock"), app("com.apple.mobilephone", "Phone"), app("com.apple.Music", "Music"), app(MAPS, "Maps"), app("com.apple.mobileslideshow", "Photos"), app("com.apple.camera", "Camera"), app("com.apple.AppStore", "App Store"), app("com.apple.Health", "Health"), app("com.apple.Fitness", "Fitness")])
+    Catalog::new(vec![app(CHATS, "WhatsApp"), app("com.spotify.client", "Spotify"), app(NOTES, "Notes"), app("com.apple.mobiletimer", "Clock"), app("com.apple.mobilephone", "Phone"), app("com.apple.Music", "Music"), app(MAPS, "Maps"), app("com.apple.mobileslideshow", "Photos"), app("com.apple.camera", "Camera"), app("com.apple.AppStore", "App Store"), app("com.apple.Health", "Health"), app("com.apple.Fitness", "Fitness"), app("com.burbn.instagram", "Instagram")])
 }
 
 const ASKED: [(&str, &[&str]); 149] = [
@@ -192,6 +193,232 @@ const OTHERS: [&str; 83] = [
     // what stands on the page decides about these
     "Devam'a bas", "Sepetim'i aç", "Beğen", "Geri al", "Aşağıdaki linki aç", "Yukarıdaki numarayı ara", "Eve geri dönüş yolunu göster",
 ];
+
+/// The same on an English phone. It knows these, and nothing of the Turkish ones.
+const ASKED_IN_ENGLISH: [(&str, &[&str]); 115] = [
+    ("close all apps", &["close all"]),
+    ("Close all the apps.", &["close all"]),
+    ("can you close all apps please", &["close all"]),
+    ("close my open apps", &["close all"]),
+    ("close everything", &["close all"]),
+    ("quit all apps", &["close all"]),
+    ("close all background apps", &["close all"]),
+    ("close everything except Spotify", &["close all but \"Spotify\""]),
+    ("close all apps but WhatsApp", &["close all but \"WhatsApp\""]),
+    ("close everything other than Spotify", &["close all but \"Spotify\""]),
+    ("close WhatsApp", &["close \"WhatsApp\""]),
+    ("close the Spotify app", &["close \"Spotify\""]),
+    ("quit Spotify", &["close \"Spotify\""]),
+    ("lock the phone", &["lock"]),
+    ("lock my iPhone", &["lock"]),
+    ("turn off the screen", &["lock"]),
+    ("take a screenshot", &["screenshot"]),
+    ("screenshot this", &["screenshot"]),
+    ("turn up the volume", &["sound up"]),
+    ("turn the volume down a bit", &["sound down"]),
+    ("mute the phone", &["sound 0"]),
+    ("set the volume to 40 percent", &["sound 40"]),
+    ("set volume to 70", &["sound 70"]),
+    ("set the volume to half", &["sound 50"]),
+    ("increase the brightness", &["light up"]),
+    ("make the screen a little brighter", &["light up"]),
+    ("dim the screen", &["light down"]),
+    ("set brightness to 20 percent", &["light 20"]),
+    ("pause the music", &["media pause"]),
+    ("stop the video", &["media pause"]),
+    ("resume the music", &["media play"]),
+    ("next song", &["media next"]),
+    ("skip this song", &["media next"]),
+    ("previous song", &["media previous"]),
+    ("dark mode on", &["dark on"]),
+    ("turn on dark mode", &["dark on"]),
+    ("switch to dark mode", &["dark on"]),
+    ("turn off dark mode", &["dark off"]),
+    ("switch to light mode", &["dark off"]),
+    ("make the text bigger", &["text bigger"]),
+    ("increase the font size", &["text bigger"]),
+    ("make the text smaller", &["text smaller"]),
+    ("reset the text size", &["text usual"]),
+    ("make the screen black and white", &["display gray on"]),
+    ("turn off grayscale", &["display gray off"]),
+    ("reduce motion", &["display calm on"]),
+    ("reduce transparency", &["display solid on"]),
+    ("increase contrast", &["display contrast on"]),
+    ("go home", &["show home", "done \"You are on your Home Screen.\""]),
+    ("open Control Center", &["show controls", "done \"Control Center is open.\""]),
+    ("show my notifications", &["show notifications", "done \"Your notifications are open.\""]),
+    ("show open apps", &["show apps", "done \"Here are your open apps.\""]),
+    ("restart my phone", &["power restart"]),
+    ("shut down the phone", &["power off"]),
+    ("delete the Spotify app", &["uninstall \"Spotify\""]),
+    ("uninstall Spotify", &["uninstall \"Spotify\""]),
+    ("organize my home screen", &["icons"]),
+    ("sort my apps into folders", &["icons"]),
+    ("put my home screen back", &["icons back"]),
+    ("turn on airplane mode", &["switch \"airplane mode\" on"]),
+    ("turn airplane mode off", &["switch \"airplane mode\" off"]),
+    ("turn on the flashlight", &["switch \"flashlight\" on"]),
+    ("turn the flashlight off", &["switch \"flashlight\" off"]),
+    ("turn wifi off", &["switch \"wifi\" off"]),
+    ("turn off Wi-Fi", &["switch \"Wi-Fi\" off"]),
+    ("Bluetooth on", &["switch \"Bluetooth\" on"]),
+    ("enable low power mode", &["switch \"low power mode\" on"]),
+    ("turn on Always On Display", &["switch \"Always On Display\" on"]),
+    ("put my phone on silent", &["switch \"Silent Mode\" on"]),
+    ("lock screen rotation", &["switch \"Lock Rotation\" on"]),
+    ("stop notifications from Instagram", &["notifications \"Instagram\" off"]),
+    ("turn off WhatsApp notifications", &["notifications \"WhatsApp\" off"]),
+    ("turn on notifications for Spotify", &["notifications \"Spotify\" on"]),
+    ("mute Instagram notifications", &["notifications \"Instagram\" off"]),
+    ("open battery settings", &["page \"battery settings\""]),
+    ("open Bluetooth settings", &["page \"Bluetooth settings\""]),
+    ("open camera settings", &["page \"camera settings\""]),
+    ("show battery health", &["page \"battery health\""]),
+    ("go to accessibility", &["page \"accessibility\""]),
+    ("open software update", &["page \"software update\""]),
+    ("show storage", &["page \"storage\""]),
+    ("open the front camera", &["page \"front camera\""]),
+    ("open the latest photo", &["page \"Last Photo\""]),
+    ("show my recent calls", &["page \"Recent Calls\""]),
+    ("show my steps", &["page \"My Steps\""]),
+    ("show my screenshots", &["page \"My Screenshots\""]),
+    ("who called me", &["page \"Recent Calls\"", "look"]),
+    ("how many steps have I taken today", &["page \"Step Count\"", "look"]),
+    ("what's my battery health", &["page \"Battery Health\"", "answer value of \"Maximum Capacity\""]),
+    ("create a new note", &["open \"Notes\"", "tap \"New Note\"", "done \"A new note is open.\""]),
+    ("go back", &["back", "done \"\""]),
+    ("scroll down", &["scroll down", "done \"\""]),
+    ("scroll to the top", &["scroll top", "done \"\""]),
+    ("close all apps for me", &["close all"]),
+    ("take a screenshot now", &["screenshot"]),
+    ("turn off Wi-Fi for me please", &["switch \"Wi-Fi\" off"]),
+    ("scroll down now please", &["scroll down", "done \"\""]),
+    ("kill all apps", &["close all"]),
+    ("shut everything", &["close all"]),
+    ("kill Spotify", &["close \"Spotify\""]),
+    ("shut the Spotify app", &["close \"Spotify\""]),
+    ("kill everything except WhatsApp", &["close all but \"WhatsApp\""]),
+    ("close everything that's open", &["close all"]),
+    ("close all the apps I have open", &["close all"]),
+    ("quit everything that I have open", &["close all"]),
+    ("turn on flight mode", &["switch \"flight mode\" on"]),
+    ("flight mode off", &["switch \"flight mode\" off"]),
+    ("turn my flashlight on", &["switch \"flashlight\" on"]),
+    ("switch off my Bluetooth", &["switch \"Bluetooth\" off"]),
+    ("enable my hotspot", &["switch \"hotspot\" on"]),
+    ("start a new note", &["open \"Notes\"", "tap \"New Note\"", "done \"A new note is open.\""]),
+    ("write a new note", &["open \"Notes\"", "tap \"New Note\"", "done \"A new note is open.\""]),
+    ("show me the battery page in settings", &["page \"battery page\""]),
+    ("take me to the battery page in settings", &["page \"battery page\""]),
+    ("take me to accessibility", &["page \"accessibility\""]),
+];
+
+/// Somebody has to think about these.
+const OTHERS_IN_ENGLISH: [&str; 97] = ["open the door", "how do I close all apps", "did you close all apps", "don't close all apps", "don't turn on airplane mode", "do not turn off Wi-Fi", "remind me to turn off the light", "turn off the light", "turn off the lights in the kitchen", "open the second one", "close it", "open it", "turn it on", "open that", "close the other one", "close all apps and lock the phone", "turn on airplane mode and close Spotify", "turn on airplane mode at 8", "turn off Wi-Fi when I leave home", "turn off bluetooth tomorrow", "close WhatsApp and Spotify", "close all apps except the one I'm using", "close the door", "close this tab", "close the window", "delete Spotify from my list", "delete all my photos", "delete the note", "uninstall it", "mute Anna", "mute this chat", "turn off notifications", "turn off all notifications", "stop notifications from my mom", "turn off notifications from Anna", "is airplane mode on", "is the Wi-Fi on", "what is the Wi-Fi password", "why is Bluetooth off", "connect to the Bluetooth headphones", "turn on Do Not Disturb", "turn off the VPN", "turn off the phone", "turn the volume up and pause the music", "is the volume up", "set the volume to a hundred and fifty", "lower the alarm volume", "pause the download", "play music", "play the next episode", "skip the ad", "take a screenshot and send it to Tom", "delete the screenshot", "record the screen", "make the photo black and white", "make the text bigger in this note", "increase my steps", "open my bank", "open a tab", "open the second tab", "open the page I saw yesterday", "show me the last message", "show Anna's photos", "show the photos from Friday", "delete the last photo", "cancel my subscription", "restart the video", "reset my phone settings", "go to the next page", "tap Continue", "like it", "undo that", "open the link below", "call the number above", "open a restaurant near me", "order a pizza", "text Tom I'm late", "not now", "close all apps for now", "turn off Wi-Fi in an hour", "kill time", "kill the lights", "shut the door", "shut the window now", "kill the music", "close everything that's wrong", "delete everything I have", "start a new chat", "write a note to Anna", "write a new message", "turn on my TV", "turn on do not disturb", "turn off flight mode when we land", "take me to the airport", "show me the battery page in Spotify", "start the car", "open the flight app store"];
+
+#[test]
+fn plain_english_requests_need_no_thought() {
+    Language::English.within(|| {
+        let catalog = installed();
+        let wrong: Vec<_> = ASKED_IN_ENGLISH.iter().map(|(said, lines)| (said, abilities::known(said, &[], &catalog), lines)).filter(|(_, known, lines)| known.as_ref().is_none_or(|known| known != *lines)).collect();
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    });
+}
+
+#[test]
+fn what_only_sounds_like_it_in_english_is_thought_about() {
+    Language::English.within(|| {
+        let catalog = installed();
+        let wrong: Vec<_> = OTHERS_IN_ENGLISH.iter().filter_map(|said| abilities::known(said, &[], &catalog).or_else(|| abilities::opening(said, &[], &catalog)).map(|lines| (said, lines))).collect();
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    });
+}
+
+#[test]
+fn a_phone_knows_the_sentences_of_its_own_language_only() {
+    let catalog = installed();
+    for (said, _) in ASKED_IN_ENGLISH {
+        assert_eq!(abilities::known(said, &[], &catalog), None, "{said}");
+    }
+    Language::English.within(|| {
+        for (said, _) in ASKED {
+            assert_eq!(abilities::known(said, &[], &installed()), None, "{said}");
+        }
+    });
+}
+
+#[test]
+fn an_app_is_opened_in_english() {
+    Language::English.within(|| {
+        let opened = |said: &str| abilities::opening(said, &[], &installed()).map(|lines| lines.join(" | "));
+        for (said, app, name) in [("open Spotify", "Spotify", "Spotify"), ("Open the camera.", "Camera", "camera"), ("can you open the WhatsApp app", "WhatsApp", "WhatsApp"), ("launch App Store", "App Store", "App Store")] {
+            assert_eq!(opened(said), Some(format!("open \"{app}\" | done \"{name} is open.\"")), "{said}");
+        }
+        for said in ["open the door", "open Spotify and play", "open Spotify on my laptop", "how do I open Spotify", "don't open Spotify", "open it"] {
+            assert_eq!(opened(said), None, "{said}");
+        }
+    });
+}
+
+/// Half of them by somebody who had not seen the code. What only sounds like one of these is left to whoever thinks, and at least so many need nobody.
+#[test]
+fn english_sentences_of_others_are_taken_for_nothing_else() {
+    #[derive(serde::Deserialize)]
+    struct Sentence {
+        said: String,
+    }
+    #[derive(serde::Deserialize)]
+    struct Exam {
+        at_once: Vec<Sentence>,
+        only_sounds_like_it: Vec<Sentence>,
+    }
+    let exam: Exam = serde_json::from_str(include_str!("planner/english-habits.json")).expect("the sentences can be read");
+    let app = |(bundle_id, name): (&str, &str)| App { bundle_id: bundle_id.into(), name: name.into(), schemes: Vec::new() };
+    let phone = Catalog::new([
+        (CHATS, "WhatsApp"), ("com.spotify.client", "Spotify"), (NOTES, "Notes"), ("com.apple.mobiletimer", "Clock"), ("com.apple.mobilephone", "Phone"), ("com.apple.Music", "Music"), ("com.apple.Maps", "Maps"),
+        ("com.apple.mobileslideshow", "Photos"), ("com.apple.camera", "Camera"), ("com.apple.AppStore", "App Store"), ("com.apple.Health", "Health"), ("com.apple.Fitness", "Fitness"), ("com.burbn.instagram", "Instagram"),
+        ("com.apple.mobilesafari", "Safari"), ("com.apple.Preferences", "Settings"), ("com.apple.mobilemail", "Mail"), ("com.apple.MobileSMS", "Messages"), ("com.apple.mobilecal", "Calendar"), ("com.apple.reminders", "Reminders"),
+        ("com.google.ios.youtube", "YouTube"), ("com.netflix.Netflix", "Netflix"), ("com.zhiliaoapp.musically", "TikTok"), ("com.apple.calculator", "Calculator"), ("com.apple.weather", "Weather"),
+    ].map(app).to_vec());
+    Language::English.within(|| {
+        let is_known = |one: &&Sentence| abilities::known(&one.said, &[], &phone).or_else(|| abilities::opening(&one.said, &[], &phone)).is_some();
+        let taken: Vec<&str> = exam.only_sounds_like_it.iter().filter(is_known).map(|one| one.said.as_str()).collect();
+        assert!(taken.is_empty(), "{taken:?}");
+        let known = exam.at_once.iter().filter(is_known).count();
+        assert!(known >= 73, "{known} of {}", exam.at_once.len());
+    });
+}
+
+#[test]
+fn an_app_is_opened_by_its_name_or_as_an_app() {
+    Language::English.within(|| {
+        let opened = |said: &str| abilities::opening(said, &[], &installed()).map(|lines| lines[0].clone());
+        for (said, app) in [
+            ("Spotify", "Spotify"), ("Spotify please", "Spotify"), ("App Store now", "App Store"), ("get Spotify open", "Spotify"), ("get the Spotify app open for me", "Spotify"), ("open my Photos", "Photos"),
+            ("open up Spotify", "Spotify"), ("open the Clock app", "Clock"), ("open the Notes app", "Notes"), ("launch my Music app now", "Music"), ("open the Phone app", "Phone"),
+        ] {
+            assert_eq!(opened(said), Some(format!("open \"{app}\"")), "{said}");
+        }
+        for said in ["Clock", "Notes", "music", "mail", "my bank", "the app", "open the app", "Spotify and Maps", "not Spotify", "get the door open", "get Spotify", "open my bank app", "open the Clock app and set an alarm", "don't open the Notes app", "Spotify tomorrow"] {
+            assert_eq!(opened(said), None, "{said}");
+        }
+        let asked = Some(("play something", "Where should I play it?"));
+        assert!(abilities::may_be_an_answer("Spotify", asked) && !abilities::may_be_an_answer("open Spotify", asked));
+        assert!(!abilities::may_be_an_answer("Spotify", Some(("what time is it", "It is noon."))) && !abilities::may_be_an_answer("Spotify", None));
+    });
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_english_request_is_done_on_the_phone_without_a_thought() {
+    Language::English
+        .during(async {
+            let world = World::new();
+            world.open(&[NOTES, MAPS]);
+            assert_eq!(done(&world, "close all apps").await, (told("I closed 2 apps."), 0));
+            assert_eq!(done(&world, "take a screenshot").await, (told("I took a screenshot."), 0));
+        })
+        .await;
+}
 
 #[test]
 fn plain_requests_need_no_thought() {
