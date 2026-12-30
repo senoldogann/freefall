@@ -6,6 +6,8 @@ struct VoicePage: View {
     let assistant: Assistant
     @AppStorage(Voice.key) private var chosen = Voice.chosen
     @AppStorage(Mouth.isLoudKey) private var isLoud = true
+    /// Nil until he has turned it: then VoiceOver decides.
+    @AppStorage(Mouth.saysStepsKey) private var saysSteps: Bool?
     @AppStorage(Assistant.listensOnKey) private var listensOn = true
     @AppStorage(Assistant.hearsPhraseKey) private var hearsPhrase = true
     /// The one that is saying who it is.
@@ -13,9 +15,9 @@ struct VoicePage: View {
 
     var body: some View {
         VoiceScreen(
-            state: VoiceState(isLoud: isLoud, listensOn: listensOn, hearsPhrase: hearsPhrase, voices: Voice.all.map(\.entry), chosen: chosen.entry, speaking: speaking?.rawValue, isBusy: assistant.phase.isBusy),
+            state: VoiceState(isLoud: isLoud, saysSteps: saysSteps ?? Mouth.saysSteps, listensOn: listensOn, hearsPhrase: hearsPhrase, voices: Voice.all.map(\.entry), chosen: chosen.entry, speaking: speaking?.rawValue, isBusy: assistant.phase.isBusy),
             actions: VoiceActions(
-                setLoud: { isLoud = $0 }, setListensOn: { listensOn = $0 }, setHearsPhrase: { hearsPhrase = $0 }, choose: choose, listen: { speaking = Voice(rawValue: $0.id) }, hush: hush
+                setLoud: { isLoud = $0 }, setSaysSteps: { saysSteps = $0 }, setListensOn: { listensOn = $0 }, setHearsPhrase: { hearsPhrase = $0 }, choose: choose, listen: { speaking = Voice(rawValue: $0.id) }, hush: hush
             )
         )
         // begins anew with another voice

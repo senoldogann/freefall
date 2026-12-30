@@ -5057,6 +5057,22 @@
         }
       }
     },
+    "Her adımı söyle" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Say every step"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Her adımı söyle"
+          }
+        }
+      }
+    },
     "Her sabah 8'de hava durumunu söyle" : {
       "localizations" : {
         "en" : {

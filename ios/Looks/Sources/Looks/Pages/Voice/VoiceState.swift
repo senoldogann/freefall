@@ -2,6 +2,8 @@
 public struct VoiceState: Equatable, Sendable {
     /// Whether anything is said aloud.
     public var isLoud: Bool
+    /// Whether what stands in the island while it works is said, too.
+    public var saysSteps: Bool
     /// Whether he can go on speaking after an answer without calling again.
     public var listensOn: Bool
     /// Whether the phrase that iOS listens for starts Freefall.
@@ -15,8 +17,9 @@ public struct VoiceState: Equatable, Sendable {
     /// While Freefall works or listens, no voice can introduce itself.
     public var isBusy: Bool
 
-    public init(isLoud: Bool, listensOn: Bool, hearsPhrase: Bool, voices: [VoiceEntry], chosen: VoiceEntry, speaking: VoiceEntry.ID?, isBusy: Bool) {
+    public init(isLoud: Bool, saysSteps: Bool, listensOn: Bool, hearsPhrase: Bool, voices: [VoiceEntry], chosen: VoiceEntry, speaking: VoiceEntry.ID?, isBusy: Bool) {
         self.isLoud = isLoud
+        self.saysSteps = saysSteps
         self.listensOn = listensOn
         self.hearsPhrase = hearsPhrase
         self.voices = voices
@@ -64,6 +67,7 @@ public struct VoiceEntry: Identifiable, Hashable, Sendable {
 @MainActor
 public struct VoiceActions {
     let setLoud: (Bool) -> Void
+    let setSaysSteps: (Bool) -> Void
     let setListensOn: (Bool) -> Void
     let setHearsPhrase: (Bool) -> Void
     let choose: (VoiceEntry) -> Void
@@ -72,10 +76,11 @@ public struct VoiceActions {
     let hush: () -> Void
 
     public init(
-        setLoud: @escaping (Bool) -> Void, setListensOn: @escaping (Bool) -> Void, setHearsPhrase: @escaping (Bool) -> Void,
+        setLoud: @escaping (Bool) -> Void, setSaysSteps: @escaping (Bool) -> Void, setListensOn: @escaping (Bool) -> Void, setHearsPhrase: @escaping (Bool) -> Void,
         choose: @escaping (VoiceEntry) -> Void, listen: @escaping (VoiceEntry) -> Void, hush: @escaping () -> Void
     ) {
         self.setLoud = setLoud
+        self.setSaysSteps = setSaysSteps
         self.setListensOn = setListensOn
         self.setHearsPhrase = setHearsPhrase
         self.choose = choose
@@ -84,5 +89,5 @@ public struct VoiceActions {
     }
 
     /// For a picture, which nobody can press.
-    public static let none = VoiceActions(setLoud: { _ in }, setListensOn: { _ in }, setHearsPhrase: { _ in }, choose: { _ in }, listen: { _ in }, hush: {})
+    public static let none = VoiceActions(setLoud: { _ in }, setSaysSteps: { _ in }, setListensOn: { _ in }, setHearsPhrase: { _ in }, choose: { _ in }, listen: { _ in }, hush: {})
 }
