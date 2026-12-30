@@ -4,7 +4,7 @@ Requests and phones written by others who knew neither the prompt nor the code o
 
     cargo test --features live-eval --test hard real_life -- --ignored --nocapture
 
-`ONLY="alisveris|name"`, `RUNS=3` and `OUT=folder` as in `hard.rs`; `LIFE=folder` reads another folder. Without Claude, `cargo test --features live-eval --test hard what_others_wrote`
+`ONLY="alisveris|name"`, `RUNS=3` and `OUT=folder` as in `hard.rs`; `LIFE=folder` reads another folder. `LANGUAGE=en` asks the requests of `tests/life-english` on a phone that speaks English. Without Claude, `cargo test --features live-eval --test hard what_others_wrote`
 finds pages that are missing. Every person, place, shop, number and site is invented.
 
 Two files for each topic: `topic.txt`, the apps and their pages, and `topic.json`, what is said and what has to be so afterwards.
@@ -61,5 +61,5 @@ Names of pages and flags are the same for the whole file, so begin them with the
   - `page`: the page he has before him then, only where that is what he asked for.
 
 What the phone does by itself, without pages, leaves these facts: `alarm 2026-12-28 07:00 [] name`, `timer 600`, `remind 2026-12-28 15:45 [] text`, `event 2026-12-28 16:00 [] title until17:00`
-(days that repeat stand in the brackets, Monday is 1; an appointment without an end has no `until`). What was put into the calendar is told by `agenda`, too. To `weather`, `agenda`, `near`, `phone`, `alarms` it answers what stands in `tells`, and without that "not possible here". The internet
-is not there. Nobody is in the contacts. Installed besides the apps of the file, and empty: Telefon, Mesajlar, Saat, Takvim, Hava Durumu, App Store, Hesap Makinesi, Spotify, YouTube.
+(days that repeat stand in the brackets, Monday is 1; an appointment without an end has no `until`). What was put into the calendar is told by `agenda`, too. To `weather`, `agenda`, `near`, `phone`, `alarms` it answers what stands in `tells`, and without that "not possible here". Whom its contacts know by a name stands there as `person`; without that nobody is known, and he is looked for as he was heard. The internet
+is not there. Installed besides the apps of the file, and empty: Telefon, Mesajlar, Saat, Takvim, Hava Durumu, App Store, Hesap Makinesi, Spotify, YouTube.

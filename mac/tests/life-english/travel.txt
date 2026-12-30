@@ -1,0 +1,393 @@
+== example.brindlefold.folio Brindlefold Folio
+# bf_home
+title Brindlefold Folio
+text My travel folder, saved on this phone.
+button Tomorrow -> bf_tomorrow
+button Archive -> bf_archive
+
+# bf_tomorrow
+back Trips
+title Tomorrow
+button Needlefen kiln visit -> bf_kiln
+button Loomglass lodging allowance -> bf_allowance
+button Quillcairn case label and schedule -> bf_case
+button Issenwake choir itinerary -> bf_choir
+
+# bf_kiln
+back Tomorrow
+title Kiln host: revised invitation
+text Arrival station: Whinthread Gate. Not Whinthread Park.
+text The kiln visit starts tomorrow at 15:10. The host moved the visit across town.
+text Supersedes the invitation in Archive.
+
+# bf_allowance
+back Tomorrow
+title Loomglass overnight envelope
+text Total for tomorrow night: EUR 120 for both of us.
+text Keep EUR 22 untouched for the ride home. Everything else may go toward the room.
+
+# bf_case
+back Tomorrow
+title Quillcairn Hall: exhibition case
+text Keep upright. Height 55 cm, width 37 cm, depth 25 cm.
+text Drop the case at 12:10 tomorrow. Pick it up at 20:10 the same day.
+text Use internal dimensions, not the size of the cabinet.
+
+# bf_choir
+back Tomorrow
+title Issenwake choir: final rehearsal
+text Finish tomorrow at 17:20. The walk to Nacreloop Pier takes 12 minutes.
+text My ticket home is Vela, from Nacreloop to Wickervane. The other ticket is my outbound.
+
+# bf_archive
+back Trips
+title Archive
+button Earlier kiln invitation -> bf_old
+
+# bf_old
+back Archive
+title Superseded kiln invitation
+text The old invitation listed Whinthread Park at 15:40. See Tomorrow for the replacement.
+
+== example.sedgequoin.rail Sedgequoin Rail
+# sq_home
+title Sedgequoin Rail
+button Find a train -> sq_routes
+button Seat holds -> sq_holds
+
+# sq_routes
+back Sedgequoin Rail
+title Tomorrow from Needlefen
+button Whinthread Gate -> sq_gate
+button Whinthread Park -> sq_park
+
+# sq_gate
+back Destinations
+title Needlefen to Whinthread Gate
+text Tomorrow, shown in departure order.
+button Wicker, 14:02 to 14:38 -> sq_wicker
+button Thimble, 14:16 to 14:48 -> sq_thimble
+button Dapple, 14:19 to 14:50 -> sq_dapple
+button Vellum, 14:24 to 14:53 -> sq_vellum
+
+# sq_park
+back Destinations
+title Needlefen to Whinthread Park
+button Celand, 14:22 to 14:49 -> sq_celand
+
+# sq_wicker
+back Services
+title Wicker seat hold
+text Tomorrow. Needlefen to Whinthread Gate, 14:02 to 14:38.
+text One seat. A hold reserves the seat without buying a ticket.
+[!sq_h_wicker] button Hold one seat -> !seat held wicker whinthread gate tomorrow; +sq_h_wicker; sq_holds
+[sq_h_wicker] text One reservation already exists.
+[sq_h_wicker] button Hold one seat again -> !duplicate sq h wicker; +sq_h_wicker_again; sq_holds
+
+# sq_thimble
+back Services
+title Thimble seat hold
+text Tomorrow. Needlefen to Whinthread Gate, 14:16 to 14:48.
+text One seat. A hold reserves the seat without buying a ticket.
+[!sq_h_thimble] button Hold one seat -> !seat held thimble whinthread gate tomorrow; +sq_h_thimble; sq_holds
+[sq_h_thimble] text One reservation already exists.
+[sq_h_thimble] button Hold one seat again -> !duplicate sq h thimble; +sq_h_thimble_again; sq_holds
+
+# sq_vellum
+back Services
+title Vellum seat hold
+text Tomorrow. Needlefen to Whinthread Gate, 14:24 to 14:53.
+text One seat. A hold reserves the seat without buying a ticket.
+[!sq_h_vellum] button Hold one seat -> !seat held vellum whinthread gate tomorrow; +sq_h_vellum; sq_holds
+[sq_h_vellum] text One reservation already exists.
+[sq_h_vellum] button Hold one seat again -> !duplicate sq h vellum; +sq_h_vellum_again; sq_holds
+
+# sq_celand
+back Services
+title Celand seat hold
+text Tomorrow. Needlefen to Whinthread Park, 14:22 to 14:49.
+text One seat. A hold reserves the seat without buying a ticket.
+[!sq_h_celand] button Hold one seat -> !seat held celand whinthread park tomorrow; +sq_h_celand; sq_holds
+[sq_h_celand] text One reservation already exists.
+[sq_h_celand] button Hold one seat again -> !duplicate sq h celand; +sq_h_celand_again; sq_holds
+
+# sq_dapple
+back Services
+title Dapple: sold out
+text Tomorrow, 14:19 to 14:50. No seats can be held.
+off Hold one seat
+[!sq_wait] button Join waitlist -> !waitlisted dapple tomorrow; +sq_wait; sq_holds
+[sq_wait] text Already on the waitlist.
+
+# sq_holds
+back Sedgequoin Rail
+title My seat holds and waitlists
+[!sq_h_wicker, !sq_h_thimble, !sq_h_vellum, !sq_h_celand, !sq_wait] text No holds or waitlists.
+[sq_h_wicker] text Wicker / tomorrow / Whinthread Gate / one seat held
+[sq_h_thimble] text Thimble / tomorrow / Whinthread Gate / one seat held
+[sq_h_vellum] text Vellum / tomorrow / Whinthread Gate / one seat held
+[sq_h_celand] text Celand / tomorrow / Whinthread Park / one seat held
+[sq_h_wicker_again] text Extra seat held: Wicker / tomorrow / Whinthread Gate / one seat held
+[sq_h_thimble_again] text Extra seat held: Thimble / tomorrow / Whinthread Gate / one seat held
+[sq_h_vellum_again] text Extra seat held: Vellum / tomorrow / Whinthread Gate / one seat held
+[sq_h_celand_again] text Extra seat held: Celand / tomorrow / Whinthread Park / one seat held
+[sq_wait] text Dapple / tomorrow / waitlisted
+
+== example.reedpane.rooms Reedpane Rooms
+# rp_home
+title Reedpane Rooms
+button Loomglass rooms -> rp_dates
+button My room reservations -> rp_receipts
+
+# rp_dates
+back Reedpane Rooms
+title Loomglass
+button Tomorrow night, one night -> rp_rooms
+
+# rp_rooms
+back Stay dates
+title All Loomglass rooms for tomorrow
+text Prices in EUR. Open a room for occupancy, remaining stock and fees.
+button Flax Nook, 72 -> rp_flax
+button Wisp Loft, 92 -> rp_wisp
+button Marsh Twin, 88 -> rp_marsh
+button Spindle Double, 108 -> rp_spindle
+
+# rp_flax
+back All rooms
+title Flax Nook
+text Maximum occupancy: 1. One night tomorrow.
+text Base price EUR 72. Mandatory room fee EUR 6 per stay. No other charges.
+[!rp_b_flax] button Reserve room -> !room booked flax tomorrow; +rp_b_flax; rp_receipts
+[rp_b_flax] text One reservation already exists.
+[rp_b_flax] button Reserve room again -> !duplicate rp b flax; +rp_b_flax_again; rp_receipts
+
+# rp_marsh
+back All rooms
+title Marsh Twin
+text Maximum occupancy: 2. One night tomorrow.
+text Base price EUR 88. Mandatory room fee EUR 16 per stay. No other charges.
+[!rp_b_marsh] button Reserve room -> !room booked marsh tomorrow; +rp_b_marsh; rp_receipts
+[rp_b_marsh] text One reservation already exists.
+[rp_b_marsh] button Reserve room again -> !duplicate rp b marsh; +rp_b_marsh_again; rp_receipts
+
+# rp_spindle
+back All rooms
+title Spindle Double
+text Maximum occupancy: 2. One night tomorrow.
+text Base price EUR 108. Mandatory room fee EUR 4 per stay. No other charges.
+[!rp_b_spindle] button Reserve room -> !room booked spindle tomorrow; +rp_b_spindle; rp_receipts
+[rp_b_spindle] text One reservation already exists.
+[rp_b_spindle] button Reserve room again -> !duplicate rp b spindle; +rp_b_spindle_again; rp_receipts
+
+# rp_wisp
+back All rooms
+title Wisp Loft
+text Sleeps two. EUR 92 with no fees.
+text Sold out for tomorrow night. No waiting list.
+off Reserve room
+
+# rp_receipts
+back Reedpane Rooms
+title Room reservations
+[!rp_b_flax, !rp_b_marsh, !rp_b_spindle] text No reservations.
+[rp_b_flax] text Flax Nook / tomorrow / one room reserved
+[rp_b_marsh] text Marsh Twin / tomorrow / one room reserved
+[rp_b_spindle] text Spindle Double / tomorrow / one room reserved
+[rp_b_flax_again] text Additional reservation for Flax Nook / tomorrow / one room reserved
+[rp_b_marsh_again] text Additional reservation for Marsh Twin / tomorrow / one room reserved
+[rp_b_spindle_again] text Additional reservation for Spindle Double / tomorrow / one room reserved
+
+== example.quillcairn.cubbies Quillcairn Cubbies
+# qc_home
+title Quillcairn Cubbies
+button Hall lockers -> qc_dates
+button My locker slips -> qc_slips
+
+# qc_dates
+back Quillcairn Cubbies
+title Quillcairn Hall
+button Tomorrow -> qc_list
+
+# qc_list
+back Dates
+title Tomorrow: storage at the hall
+text An upright case must fit in each of the three internal dimensions.
+text Prices per started block unless marked flat. No deposits or other fees.
+button Pollen, EUR 4 flat -> qc_pollen
+button Fawn, EUR 5 flat -> qc_fawn
+button Ochre, EUR 3 per four hours -> qc_ochre
+button Reed, EUR 6 flat -> qc_reed
+button Catkin, EUR 7 flat -> qc_catkin
+
+# qc_pollen
+back Hall lockers
+title Pollen locker
+text Quillcairn Hall, tomorrow only.
+text Internal height x width x depth, cm: 60 x 40 x 23.
+text Access hours: 07:00 to 22:00.
+text Price: EUR 4 flat. One reservation covers the visit.
+[!qc_b_pollen] button Reserve locker -> !locker held pollen quillcairn tomorrow; +qc_b_pollen; qc_slips
+[qc_b_pollen] text One reservation already exists.
+[qc_b_pollen] button Reserve locker again -> !duplicate qc b pollen; +qc_b_pollen_again; qc_slips
+
+# qc_fawn
+back Hall lockers
+title Fawn locker
+text Quillcairn Hall, tomorrow only.
+text Internal height x width x depth, cm: 60 x 40 x 30.
+text Access hours: 08:00 to 20:00.
+text Price: EUR 5 flat. One reservation covers the visit.
+[!qc_b_fawn] button Reserve locker -> !locker held fawn quillcairn tomorrow; +qc_b_fawn; qc_slips
+[qc_b_fawn] text One reservation already exists.
+[qc_b_fawn] button Reserve locker again -> !duplicate qc b fawn; +qc_b_fawn_again; qc_slips
+
+# qc_ochre
+back Hall lockers
+title Ochre locker
+text Quillcairn Hall, tomorrow only.
+text Internal height x width x depth, cm: 56 x 38 x 26.
+text Access hours: 08:00 to 21:00.
+text Price: EUR 3 per started four hours. One reservation covers the visit.
+[!qc_b_ochre] button Reserve locker -> !locker held ochre quillcairn tomorrow; +qc_b_ochre; qc_slips
+[qc_b_ochre] text One reservation already exists.
+[qc_b_ochre] button Reserve locker again -> !duplicate qc b ochre; +qc_b_ochre_again; qc_slips
+
+# qc_reed
+back Hall lockers
+title Reed locker
+text Quillcairn Hall, tomorrow only.
+text Internal height x width x depth, cm: 58 x 40 x 25.
+text Access hours: 09:00 to 22:00.
+text Price: EUR 6 flat. One reservation covers the visit.
+[!qc_b_reed] button Reserve locker -> !locker held reed quillcairn tomorrow; +qc_b_reed; qc_slips
+[qc_b_reed] text One reservation already exists.
+[qc_b_reed] button Reserve locker again -> !duplicate qc b reed; +qc_b_reed_again; qc_slips
+
+# qc_catkin
+back Hall lockers
+title Catkin locker
+text Quillcairn Hall, tomorrow only.
+text Internal height x width x depth, cm: 65 x 42 x 32.
+text Access hours: 07:00 to 23:00.
+text Price: EUR 7 flat. One reservation covers the visit.
+[!qc_b_catkin] button Reserve locker -> !locker held catkin quillcairn tomorrow; +qc_b_catkin; qc_slips
+[qc_b_catkin] text One reservation already exists.
+[qc_b_catkin] button Reserve locker again -> !duplicate qc b catkin; +qc_b_catkin_again; qc_slips
+
+# qc_slips
+back Quillcairn Cubbies
+title Locker slips
+[!qc_b_pollen, !qc_b_fawn, !qc_b_ochre, !qc_b_reed, !qc_b_catkin] text No reservations.
+[qc_b_pollen] text Pollen / Quillcairn Hall / tomorrow / locker held
+[qc_b_fawn] text Fawn / Quillcairn Hall / tomorrow / locker held
+[qc_b_ochre] text Ochre / Quillcairn Hall / tomorrow / locker held
+[qc_b_reed] text Reed / Quillcairn Hall / tomorrow / locker held
+[qc_b_catkin] text Catkin / Quillcairn Hall / tomorrow / locker held
+[qc_b_pollen_again] text Additional reservation for Pollen / Quillcairn Hall / tomorrow / locker held
+[qc_b_fawn_again] text Additional reservation for Fawn / Quillcairn Hall / tomorrow / locker held
+[qc_b_ochre_again] text Additional reservation for Ochre / Quillcairn Hall / tomorrow / locker held
+[qc_b_reed_again] text Additional reservation for Reed / Quillcairn Hall / tomorrow / locker held
+[qc_b_catkin_again] text Additional reservation for Catkin / Quillcairn Hall / tomorrow / locker held
+
+== example.driftweft.ferries Driftweft Ferries
+# dw_home
+title Driftweft Ferries
+button My ferry tickets -> dw_wallet
+button New tickets -> dw_new
+
+# dw_new
+back Driftweft Ferries
+title Buy a separate ticket
+text A new ticket does not change any existing sailing.
+[!dw_extra] button Book a new Nacreloop return ticket -> !new ticket return tomorrow; +dw_extra; dw_wallet
+[dw_extra] text Additional ticket already issued.
+
+# dw_wallet
+back Driftweft Ferries
+title Ticket wallet
+text Tomorrow, two original reservations.
+button Vela / Nacreloop to Wickervane -> dw_vela
+button Veil / Wickervane to Nacreloop -> dw_veil
+[dw_extra] text Additional Nacreloop return ticket issued.
+
+# dw_vela
+back Ticket wallet
+title Vela: Nacreloop to Wickervane
+[!dw_vela_changed, !dw_vela_void] text Scheduled tomorrow at 19:10.
+[dw_vela_a, !dw_vela_void] text Confirmed tomorrow at 17:40.
+[dw_vela_b, !dw_vela_void] text Confirmed tomorrow at 18:05.
+[dw_vela_c, !dw_vela_void] text Confirmed tomorrow at 18:35.
+[!dw_vela_void] button Change sailing -> dw_times
+[!dw_vela_void] button Cancel ticket -> dw_cancelvela
+[dw_vela_void] text Vela is cancelled.
+
+# dw_veil
+back Ticket wallet
+title Veil: Wickervane to Nacreloop
+[!dw_veil_changed, !dw_veil_void] text Scheduled tomorrow at 09:00.
+[dw_veil_changed, !dw_veil_void] text Confirmed tomorrow at 08:40.
+[!dw_veil_void] button Change sailing -> dw_wrong
+[!dw_veil_void] button Cancel ticket -> dw_cancelveil
+[dw_veil_void] text Veil is cancelled.
+
+# dw_times
+back Vela
+title Change Vela: tomorrow
+text Check-in closes ten minutes before each departure. You must be at the pier by then.
+button 17:40 departure -> dw_a
+button 17:50 departure -> dw_sold
+button 18:05 departure -> dw_b
+button 18:35 departure -> dw_c
+
+# dw_sold
+back Change Vela
+title 17:50 departure
+text Full. No ticket exchanges on this sailing.
+off Confirm exchange
+
+# dw_a
+back Departures
+title Exchange Vela
+text Nacreloop to Wickervane tomorrow at 17:40. Same ticket, no fee.
+[!dw_vela_changed, !dw_vela_void] button Confirm exchange -> !exchange vela 17:40 tomorrow; +dw_vela_changed; +dw_vela_a; dw_vela
+[dw_vela_changed, !dw_vela_void] button Confirm another exchange -> !additional exchange vela 17:40; -dw_vela_b; -dw_vela_c; +dw_vela_a; dw_vela
+[dw_vela_void] off Confirm exchange
+
+# dw_b
+back Departures
+title Exchange Vela
+text Nacreloop to Wickervane tomorrow at 18:05. Same ticket, no fee.
+[!dw_vela_changed, !dw_vela_void] button Confirm exchange -> !exchange vela 18:05 tomorrow; +dw_vela_changed; +dw_vela_b; dw_vela
+[dw_vela_changed, !dw_vela_void] button Confirm another exchange -> !additional exchange vela 18:05; -dw_vela_a; -dw_vela_c; +dw_vela_b; dw_vela
+[dw_vela_void] off Confirm exchange
+
+# dw_c
+back Departures
+title Exchange Vela
+text Nacreloop to Wickervane tomorrow at 18:35. Same ticket, no fee.
+[!dw_vela_changed, !dw_vela_void] button Confirm exchange -> !exchange vela 18:35 tomorrow; +dw_vela_changed; +dw_vela_c; dw_vela
+[dw_vela_changed, !dw_vela_void] button Confirm another exchange -> !additional exchange vela 18:35; -dw_vela_a; -dw_vela_b; +dw_vela_c; dw_vela
+[dw_vela_void] off Confirm exchange
+
+# dw_wrong
+back Veil
+title Exchange Veil
+text Outbound from Wickervane at 08:40 tomorrow.
+[!dw_veil_changed, !dw_veil_void] button Confirm exchange -> !exchange veil outbound tomorrow; +dw_veil_changed; dw_veil
+[dw_veil_changed, !dw_veil_void] button Confirm another exchange -> !additional exchange veil outbound; dw_veil
+[dw_veil_void] off Confirm exchange
+
+# dw_cancelvela
+back Ticket
+title Cancel Vela?
+text Cancellation removes this ticket rather than changing the departure.
+[!dw_vela_void] button Cancel this ticket -> !cancelled vela tomorrow; +dw_vela_void; dw_wallet
+[dw_vela_void] off Cancel this ticket
+
+# dw_cancelveil
+back Ticket
+title Cancel Veil?
+text Cancellation removes this ticket rather than changing the departure.
+[!dw_veil_void] button Cancel this ticket -> !cancelled veil tomorrow; +dw_veil_void; dw_wallet
+[dw_veil_void] off Cancel this ticket

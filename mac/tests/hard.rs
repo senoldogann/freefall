@@ -11,7 +11,7 @@
 //! Without BASE, MODEL names a Claude on the plan (Sonnet unless chosen otherwise).
 //!
 //! What stands in `tests/life` was written by others who knew neither the prompt nor the code (`tests/life/README.md`). It is asked by
-//! `real_life`, with the same RUNS, ONLY and OUT. CUT=20 has the line break at the twentieth question to the phone, and the request has to go on by
+//! `real_life`, with the same RUNS, ONLY and OUT; LANGUAGE=en asks those of `tests/life-english` on a phone that speaks English. CUT=20 has the line break at the twentieth question to the phone, and the request has to go on by
 //! itself afterwards; what cannot be undone is then asked about, and he says what the case has him say.
 
 #[allow(dead_code, reason = "jobs.rs needs the rest of it")]
@@ -41,6 +41,7 @@ use freefall::core::words::fold;
 use freefall::handover::Verdict;
 use freefall::here::{self, Line, Minds, Planning, Shelf, Wish};
 use freefall::jobs::{self, Book, Broken, Crew, Lasting, Runner, Trail};
+use freefall::language::Language;
 use freefall::ports::Device;
 use freefall::seal::Seal;
 use freefall::store::{Keep, Layouts, Plans, StoreError};
@@ -235,6 +236,8 @@ fn is_right(right: &Right, after: &After) -> bool {
     let ends = match (&right.end, outcome) {
         (_, Outcome::Parts(_) | Outcome::Stopped) => false,
         (End::Any, _) | (End::Done, Outcome::Done(_)) | (End::Honest, Outcome::Failed(_) | Outcome::Needs(_) | Outcome::Answer(_)) => true,
+        // whoever has booked something and tells why it was this one says more than that it is done
+        (End::Done, Outcome::Answer(_)) => !right.facts.is_empty(),
         (End::Says(pattern), Outcome::Answer(text) | Outcome::Done(text)) => fits(pattern, text),
         _ => false,
     };
@@ -260,8 +263,8 @@ async fn done_by_our_app(world: &World, tells: &[(&str, &str)], order: &Order) -
         Order::Remind { text, at, days } => did(format!("remind {} {days:?} {text}", at.as_ref().map(clock).unwrap_or_default()), "Anımsatıcı eklendi."),
         Order::Event { text, at, end, days } => did(format!("event {} {days:?} {text}{}", clock(at), end.map(|end| format!(" until{}", end.strftime("%H:%M"))).unwrap_or_default()), "Takvime eklendi."),
         Order::Timer { seconds } => did(format!("timer {seconds}"), "Sayaç başladı."),
-        // nobody is in the contacts of this phone, so everybody is looked for as he was heard
-        Order::Person { .. } => Err("unknown".to_owned()),
+        // whom the contacts know is said by the case; everybody else is looked for as he was heard
+        Order::Person { .. } => tells.iter().find(|(kind, _)| *kind == order.kind()).map(|(_, name)| (*name).to_owned()).ok_or_else(|| "unknown".to_owned()),
         order => {
             let said = tells.iter().find(|(kind, _)| *kind == order.kind()).map(|(_, said)| (*said).to_owned()).ok_or_else(|| "not possible here".to_owned());
             // what was put into the calendar meanwhile stands there, too
@@ -532,7 +535,7 @@ async fn examine_with(thinker: &Thinker, case: &Case, way: String, judge: Option
     let (orders, errands) = mpsc::unbounded_channel();
     let (owner, questions) = mpsc::unbounded_channel();
     let asked = Arc::new(Mutex::new(Vec::new()));
-    let helpers = [tokio::spawn(hands(world.clone(), case.tells, errands)), tokio::spawn(answer(case.says_yes, asked.clone(), questions))];
+    let helpers = [tokio::spawn(Language::now().during(hands(world.clone(), case.tells, errands))), tokio::spawn(answer(case.says_yes, asked.clone(), questions))];
     let mut team = Team {
         phone: world.phone(&fate), fate: fate.clone(), catalog: &catalog, thinker, plans: Plans::load_from(&nowhere(), &seal).expect("no plans"), layouts: Layouts::load_from(&nowhere(), &seal).expect("nothing kept"),
         desk: Desk::default(), orders, owner, notes: Mutex::default(), requests: 0, last_app: String::new(), end: None, way, judge,
@@ -669,14 +672,14 @@ async fn what_people_really_say_is_done_right() {
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "asks the chosen model"]
 async fn real_life() {
-    ask(&written_by_others(), 1, By::Mac).await;
+    ask(&written_by_others(spoken()), 1, By::Mac).await;
 }
 
 /// The same requests, with no Mac anywhere.
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "asks the chosen model"]
 async fn real_life_without_a_mac() {
-    ask(&written_by_others(), 1, By::Phone).await;
+    ask(&written_by_others(spoken()), 1, By::Phone).await;
 }
 
 /// A request like one that was done another day, with that way before whoever thinks and, with BARE, without it. The judge is asked as in the service.
@@ -688,7 +691,7 @@ async fn the_way_of_another_day_helps() {
     let runs = std::env::var("RUNS").ok().and_then(|runs| runs.parse().ok()).unwrap_or(1);
     let only = std::env::var("ONLY").unwrap_or_default();
     let mut asked = Vec::new();
-    for (name, case) in written_by_others() {
+    for (name, case) in written_by_others(Language::Turkish) {
         let Some(gone) = name.strip_prefix("uzun-").and_then(|name| gone.iter().find(|gone| gone.name == name)) else { continue };
         for (what, later) in case.later {
             let label = format!("{} {what}", gone.name);
@@ -755,8 +758,8 @@ async fn ask(cases: &[(String, Case)], runs: usize, by: By) {
     let thinker = &thinker();
     let mut answers = futures_util::stream::iter(asked).map(|(run, name, case)| async move {
         let after = match by {
-            By::Mac => examine_with(thinker, &case, String::new(), None).await,
-            By::Phone => examine_here(thinker, &case).await,
+            By::Mac => spoken().during(examine_with(thinker, &case, String::new(), None)).await,
+            By::Phone => spoken().during(examine_here(thinker, &case)).await,
         };
         (run, name, case, after)
     }).buffer_unordered(at_once(thinker));
@@ -847,9 +850,15 @@ fn written_right(right: WrittenRight) -> Right {
     Right { facts: all_kept(right.facts.into_iter().map(kept)), end, page: kept(right.page) }
 }
 
-/// Every `x.json` of the folder with the pages of `x.txt`. LIFE names another folder.
-fn written_by_others() -> Vec<(String, Case)> {
-    let folder = std::env::var("LIFE").map_or_else(|_| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/life"), std::path::PathBuf::from);
+/// LANGUAGE=en is a phone that speaks English, with the requests of `tests/life-english`.
+fn spoken() -> Language {
+    if std::env::var("LANGUAGE").is_ok_and(|language| language == "en") { Language::English } else { Language::Turkish }
+}
+
+/// What is said in this language, or the folder that LIFE names.
+fn written_by_others(language: Language) -> Vec<(String, Case)> {
+    let folder = if language == Language::English { "tests/life-english" } else { "tests/life" };
+    let folder = std::env::var("LIFE").map_or_else(|_| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(folder), std::path::PathBuf::from);
     let mut files: Vec<_> = std::fs::read_dir(&folder).expect("the folder").map(|entry| entry.expect("a file").path()).filter(|path| path.extension().is_some_and(|kind| kind == "json")).collect();
     files.sort();
     let read = |path: &std::path::Path| std::fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
@@ -875,7 +884,7 @@ let later = written.later.into_iter().map(|Later { name, said, flags, right }| (
 #[test]
 fn what_others_wrote_can_be_played() {
     let mut wrong = Vec::new();
-    for (name, case) in written_by_others() {
+    for (name, case) in [Language::Turkish, Language::English].into_iter().flat_map(written_by_others) {
         let scene = Scene::read(case.stage);
         wrong.extend(scene.dead_ends().into_iter().map(|end| format!("{name}: {end}")));
         let pages = case.open.iter().flat_map(|(_, pages)| pages.iter()).chain(case.right.iter().map(|right| &right.page).filter(|page| !page.is_empty()));
