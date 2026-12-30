@@ -753,6 +753,22 @@
         }
       }
     },
+    "Bu yeri unutayım mı?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Should I forget this place?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bu yeri unutayım mı?"
+          }
+        }
+      }
+    },
     "Evet dedin" : {
       "localizations" : {
         "en" : {
@@ -781,6 +797,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Freefall'a iş ver"
+          }
+        }
+      }
+    },
+    "Hakkında bildiklerim, öğrendiğim işler, hangi uygulamayı ne zaman kullandığın, kayıtlı yerlerin ve geçmişteki isteklerin silinir. Geri alınamaz." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This deletes what I know about you, what I've learned to do, when you used which app, your saved places, and your past requests. It can't be undone."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hakkında bildiklerim, öğrendiğim işler, hangi uygulamayı ne zaman kullandığın, kayıtlı yerlerin ve geçmişteki isteklerin silinir. Geri alınamaz."
           }
         }
       }
@@ -1805,22 +1837,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hafızada ara"
-          }
-        }
-      }
-    },
-    "Hakkında bildiklerim, öğrendiğim işler, hangi uygulamayı ne zaman kullandığın ve geçmişteki isteklerin silinir. Geri alınamaz." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "This deletes what I know about you, what I've learned to do, when you used which app, and your past requests. It can't be undone."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hakkında bildiklerim, öğrendiğim işler, hangi uygulamayı ne zaman kullandığın ve geçmişteki isteklerin silinir. Geri alınamaz."
           }
         }
       }
@@ -3069,6 +3085,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Unut"
+          }
+        }
+      }
+    },
+    "Unutamadım" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I couldn't forget it"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unutamadım"
           }
         }
       }

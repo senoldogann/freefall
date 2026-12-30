@@ -15,6 +15,7 @@ use freefall::brain::BrainError;
 use freefall::consent::{Consent, Judge};
 use freefall::core::atlas::{Atlas, Told};
 use freefall::core::guard::{Limits, Mode};
+use freefall::core::inquiry::Inquiry;
 use freefall::jobs::Book;
 use freefall::ports::{Device, Mind};
 use freefall::seal::Seal;
@@ -54,6 +55,8 @@ struct Went {
     outcome: Outcome,
     asked: Vec<String>,
     pictures: Vec<Vec<u8>>,
+    /// What the owner was asked. He says yes to all of it.
+    cards: Vec<Inquiry>,
     receipt: String,
 }
 
@@ -88,18 +91,22 @@ async fn run_in(folder: &Path, start: &str, words: &str, script: Script) -> Opti
         limits: Limits { may_change: true, apps: None }, consent: Consent { mode: Mode::Smart, judge: None::<&mut Judge<Scripted>>, owner: Some(owner) }, book: Book::new(&mut jobs, "a1", words, None), hands: None, web: None, vault: &[], stopped,
     };
     let yes = tokio::spawn(async move {
-        while let Some((_, reply)) = questions.recv().await {
+        let mut cards = Vec::new();
+        while let Some((card, reply)) = questions.recv().await {
+            cards.push(card);
             let _ = reply.send(true);
         }
+        cards
     });
     let work = Agent::run(&mut phone, &mut mind, &catalog, task, Start::Blank, &|_| ());
     let report = tokio::time::timeout(Duration::from_secs(240), work).await.expect("it ends").expect("a report");
-    yes.abort();
+    // the sender went with the task, so he has been asked everything
+    let cards = yes.await.expect("every card");
     let at = phone.whereabouts();
     println!("--- what the agent is told of {start} at first:\n{}\n", mind.asked.first().map_or("", String::as_str));
     println!("--- in {}, ended on {} ({}) after {} pages\n", phone.engine, at.title, at.url, at.loads);
     let receipt = phone.receipt().await.expect("a receipt");
-    Some(Went { outcome: report.outcome, asked: mind.asked, pictures: mind.pictures, receipt })
+    Some(Went { outcome: report.outcome, asked: mind.asked, pictures: mind.pictures, cards, receipt })
 }
 
 #[tokio::test]
@@ -163,6 +170,67 @@ async fn run_on(name: &str, html: &str, words: &str, script: Script) -> Option<W
     let went = run_in(&folder, name, words, script).await;
     std::fs::remove_dir_all(&folder).expect("removed");
     went
+}
+
+/// Pages of the test's own that lead to each other, beside what every page needs. The first one is opened.
+async fn run_through(files: &[(&str, &str)], words: &str, script: Script) -> Option<Went> {
+    const HEAD: &str = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><script>function note(line) { localStorage.setItem("done", JSON.stringify([...JSON.parse(localStorage.getItem("done") ?? "[]"), line])) }</script>"#;
+    let folder = phone::nowhere();
+    std::fs::create_dir_all(&folder).expect("a folder");
+    for needed in ["page.js", "receipt.html", "style.css"] {
+        std::fs::copy(pages().join(needed), folder.join(needed)).expect("copied");
+    }
+    for (name, body) in files {
+        std::fs::write(folder.join(name), format!("{HEAD}{body}")).expect("written");
+    }
+    let went = run_in(&folder, files[0].0, words, script).await;
+    std::fs::remove_dir_all(&folder).expect("removed");
+    went
+}
+
+/// What a shop for practising showed on 2026-12-30: the heading is out of sight at the button, and below it stands the footer with a heading of its own.
+const BASKET: &str = r#"<title>Basket</title>
+<h1>Shopping cart</h1>
+<p style="height: 900px">Fiction, 2 x 24.00</p>
+<p>Smartphone, 1 x 100.00</p>
+<h3>Estimate shipping</h3><p>Enter your destination to get a shipping estimate.</p>
+<p>Sub-Total: 148.00</p><p>Tax: 0.00</p>
+<button onclick="location.href = 'guest.html'">Checkout</button>
+<h3>Information</h3><p><a href="basket.html">Shipping &amp; Returns</a></p>"#;
+const AS_GUEST: &str = r#"<title>Sign in</title>
+<h1>Welcome, Please Sign In!</h1>
+<button onclick="location.href = 'confirm.html'">Checkout as Guest</button>
+<label>Email <input></label><button>Log in</button>"#;
+const LAST_STEP: &str = r#"<title>Checkout</title>
+<h1>Confirm order</h1>
+<p>Cash On Delivery</p><p>Order total: 148.00</p>
+<button onclick="note('Order placed'); this.after('Your order has been successfully processed!')">Confirm</button>"#;
+
+#[tokio::test]
+async fn one_order_is_one_question() {
+    let script: Script = |_| &[r#"scroll down"#, r#"tap "Checkout""#, r#"tap "Checkout as Guest""#, r#"tap "Confirm""#, r#"expect "successfully processed""#, r#"done "Ordered.""#];
+    let files = [("basket.html", BASKET), ("guest.html", AS_GUEST), ("confirm.html", LAST_STEP)];
+    let Some(went) = run_through(&files, "Order what is in my basket as a guest, cash on delivery.", script).await else { return };
+    assert!(matches!(went.outcome, Outcome::Done(_)), "{:?}\n{}", went.outcome, went.asked.join("\n---\n"));
+    assert!(went.receipt.contains("Order placed"), "{}", went.receipt);
+    let asked: Vec<&str> = went.cards.iter().map(|card| card.content.as_str()).collect();
+    assert!(matches!(asked[..], [last] if last.starts_with("Confirm") && last.contains("148.00")), "{asked:?}");
+}
+
+/// The other card of that day: under the button stands what the site says of itself.
+const PAYMENT: &str = r#"<title>Payment</title>
+<h1>Payment</h1>
+<p>Cash on Delivery</p>
+<button onclick="note('Checked'); this.after(' Payment was successful')">Check payment</button>
+<p>This is a shop for practising. v2.5 | Built 2026-12-27 | Angular 20.0.5</p>"#;
+
+#[tokio::test]
+async fn the_day_a_site_was_built_is_not_on_the_card() {
+    let script: Script = |_| &[r#"tap "Check payment""#, r#"expect "successful""#, r#"done "Checked.""#];
+    let Some(went) = run_through(&[("payment.html", PAYMENT)], "Check the payment.", script).await else { return };
+    let asked: Vec<(&str, &str)> = went.cards.iter().map(|card| (card.place.as_str(), card.content.as_str())).collect();
+    // the browser of this test shows "localhost", which is no name of a site
+    assert_eq!(asked, [("Payment, Safari", "Check payment")]);
 }
 
 /// Six paragraphs of a contract, each some 1,000 letters long, with something that matters at the very end of each, and a field for one of those words.
