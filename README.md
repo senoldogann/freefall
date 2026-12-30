@@ -183,6 +183,6 @@ If you want to change the code, start with [AGENTS.md](AGENTS.md).
 
 [MIT](LICENSE). Whose work is used, and under which licence, is in [NOTICE.md](NOTICE.md).
 
-If you find a security hole, please report it privately with “Report a vulnerability” under Security, not in an issue.
+If you find a security hole, or want to examine Freefall from outside, start with [SECURITY.md](SECURITY.md).
 
 <sub>Freefall is not affiliated with or endorsed by Apple, Anthropic, OpenAI, Google or xAI, and not related to other projects of the same name.</sub>
