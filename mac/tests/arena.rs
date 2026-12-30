@@ -98,8 +98,8 @@ impl Mind for Counted {
     }
 }
 
-#[derive(Default)]
 struct Notes {
+    begun: Instant,
     thoughts: usize,
     steps: usize,
     refused: Option<String>,
@@ -107,16 +107,25 @@ struct Notes {
 }
 
 impl Notes {
+    fn new() -> Self {
+        Self { begun: Instant::now(), thoughts: 0, steps: 0, refused: None, log: String::new() }
+    }
+
+    /// Each line begins with the seconds since the start, so that it can be seen where the time went.
     fn hear(&mut self, event: Event) {
+        let at = self.begun.elapsed().as_secs_f64();
         match event {
             Event::Shown { screen } => {
                 let _ = writeln!(self.log, "<screen>\n{screen}\n</screen>");
             }
-            Event::Step { line, problem, .. } => {
+            Event::Thought { ms } => {
+                let _ = writeln!(self.log, "{at:.1} thought, {ms:.0} ms");
+            }
+            Event::Step { named, ms, problem, .. } => {
                 self.steps += 1;
-                let _ = writeln!(self.log, "{line}: {}", problem.as_deref().unwrap_or("ok"));
+                let _ = writeln!(self.log, "{at:.1} {named}: {}, {ms:.0} ms", problem.as_deref().unwrap_or("ok"));
                 if let Some(problem) = problem {
-                    self.refused = Some(format!("{line}: {problem}"));
+                    self.refused = Some(format!("{named}: {problem}"));
                 }
             }
             _ => {}
@@ -393,7 +402,7 @@ async fn examine(thinker: &Thinker, folder: &Path, task: &Written) -> Result<Aft
     });
     let mut team = Team {
         phone, catalog: &catalog, thinker, plans: Plans::load_from(&phone::nowhere(), &seal).expect("no plans"), layouts: Layouts::load_from(&phone::nowhere(), &seal).expect("nothing kept"), desk: Passing::default(), owner,
-        judge: thinker.is_claude().then(|| Judge::new(Counted { brain: Brain::start(&thinker.with_claude(consent::JUDGE_MODEL), consent::JUDGE), sent: 0, got: 0 })), stopped, notes: Mutex::default(), sent: 0, got: 0, last_app: String::new(), end: None, before: String::new(),
+        judge: thinker.is_claude().then(|| Judge::new(Counted { brain: Brain::start(&thinker.with_claude(consent::JUDGE_MODEL), consent::JUDGE), sent: 0, got: 0 })), stopped, notes: Mutex::new(Notes::new()), sent: 0, got: 0, last_app: String::new(), end: None, before: String::new(),
     };
     let (mut parts, mut seconds, mut stopped_on) = (Vec::new(), 0.0, String::new());
     let mut talk: Vec<(String, String)> = Vec::new();
