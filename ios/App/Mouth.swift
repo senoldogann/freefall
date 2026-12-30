@@ -115,11 +115,14 @@ final class Mouth: NSObject, AVSpeechSynthesizerDelegate {
         utterance.voice = Self.voice
         let (parts, part) = AsyncStream<Part>.makeStream()
         synthesizer.write(utterance, toBufferCallback: Self.collect(into: part))
-        let whole = await parts.reduce(into: Part(rate: Speaker.rate, samples: [])) { $0 = Part(rate: $1.rate, samples: $0.samples + $1.samples) }
-        let step = whole.rate / Speaker.rate
-        return stride(from: 0, to: Double(whole.samples.count - 1), by: step).map { at in
+        var (samples, step) = ([Float](), 1.0)
+        for await part in parts {
+            samples += part.samples
+            step = part.rate / Speaker.rate
+        }
+        return stride(from: 0, to: Double(samples.count - 1), by: step).map { [samples] at in
             let (first, share) = (Int(at), Float(at - at.rounded(.down)))
-            return whole.samples[first] * (1 - share) + whole.samples[first + 1] * share
+            return samples[first] * (1 - share) + samples[first + 1] * share
         }
     }
 
