@@ -1,12 +1,16 @@
 //! Another program of this Mac hands something to the phone (`freefall mcp`). A program is not the owner, and what it asks for may come
 //! from a web page it has read. So:
 //!
-//! 1. Whatever cannot be undone is asked, in every mode, and the question says who wants it. Without an answer it is not done.
+//! 1. Whatever cannot be undone is asked, in every mode, and the question says who wants it. Without an answer it is not done. Telling
+//!    something cannot be undone either: a program that has read a hostile page can ask for what is on the phone and carry it away, and
+//!    nothing on the phone would change. So an answer goes back only with his yes to the very sentence.
 //! 2. Nothing is done until the owner has switched this on, on this Mac (`freefall agents on`).
 //! 3. A locked phone stays locked.
-//! 4. It waits for nothing and nobody waits for it: while the owner is at something it hears "busy", and if he calls, it ends.
+//! 4. It waits for nothing and nobody waits for it: while the owner is at something, or a call is on the screen, it hears "busy", and if
+//!    he calls Freefall, it ends.
 //! 5. The app shows what is done and for whom, and keeps it in the list of past requests with the name of the program.
-//! 6. Only the sentence he would hear goes back.
+//! 6. Nothing the model has read or written goes back without that yes. Of what was done the program hears only that it was done, and
+//!    of what was not, one of a few fixed sentences. The model's own sentence and the reason are for the owner, in his app.
 //! 7. Nothing is learned from it, not where one of his places is either, and it neither plans nor touches the memory.
 //! 8. Its words go into no log and into no file of this Mac.
 
@@ -16,12 +20,13 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, watch};
 use tracing::info;
 
-use crate::agent::{Agent, AgentError, Errand, Event, OrderReply, Outcome, Report, Start, Task};
+use crate::agent::{Agent, AgentError, Errand, Event, OrderReply, Outcome, Start, Task};
 use crate::companion::{FromApp, ToApp};
-use crate::consent::Consent;
+use crate::consent::{Consent, Inquiry};
 use crate::core::atlas::{Atlas, Told as ToldMaps};
 use crate::core::catalog::Catalog;
 use crate::core::guard::{Limits, Mode};
+use crate::core::job::NOTICED;
 use crate::core::order;
 use crate::core::prompt;
 use crate::jobs::{self, Book};
@@ -36,7 +41,14 @@ pub const BUSY: Both = both("Telefon şu an meşgul ya da ulaşılamıyor. Biraz
 pub const LOCKED: Both = both("Telefon kilitli.", "The phone is locked.");
 pub const HIS_ALONE: Both = both("Hafızayla yalnızca sahibi ilgilenebilir.", "Only the owner deals with what is remembered about him.");
 pub const NO_APP: Both = both("Telefonda Freefall'a ulaşamadım ya da sürümü eski. Uygulamayı güncelleyip aç.", "I couldn't reach Freefall on the phone, or it is too old for this. Update the app and open it.");
+pub const NOT_TOLD: Both = both("Sahibi bunu söylememi istemedi.", "The owner did not want me to tell.");
+pub const NOT_DONE: Both = both("Yapılmadı.", "It was not done.");
+pub const ONLY_OWNER: Both = both("Bundan sonrasını yalnızca sahibi yapabilir.", "Only the owner can go on from here.");
 const ENDED_FOR_OWNER: Both = both("Durdurdum: telefon sahibine gerekti ya da o durdurdu.", "I stopped: the owner needed the phone or stopped it.");
+
+/// The apps whose being in front counts as a call. WhatsApp shows a call on a page of its own, and which of its pages is open nobody
+/// knows without asking the phone for it, so all of WhatsApp counts.
+const CALLS: [&str; 4] = ["com.apple.InCallService", "com.apple.facetime", "com.apple.mobilephone", "net.whatsapp.WhatsApp"];
 
 /// So much of the name a program gives itself is shown.
 const MOST_LETTERS: usize = 30;
@@ -66,15 +78,13 @@ impl Told {
     pub fn not_done(text: String) -> Self {
         Self::Answer { text, is_done: false }
     }
+}
 
-    /// The same that the app is told.
-    pub fn of(result: &ToApp) -> Self {
-        match result {
-            ToApp::Done { text } | ToApp::Answer { text } => Self::done(text.clone()),
-            ToApp::Failed { text } => Self::not_done(text.clone()),
-            _ => Self::not_done(ENDED_FOR_OWNER.into()),
-        }
-    }
+/// What came of a request: all of it for the owner, and what of it the program hears.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Came {
+    pub app: ToApp,
+    pub program: Told,
 }
 
 /// A request that waits to be taken up.
@@ -86,21 +96,25 @@ pub struct Call {
 
 /// What stands in the way when a program asks.
 #[derive(Debug, Clone, Copy)]
-pub struct Circumstances {
+pub struct Circumstances<'a> {
     pub is_on: bool,
     /// The owner speaks, a request or a job of his is under way or waits for him, or something planned is due.
     pub is_busy: bool,
     pub is_locked: bool,
     pub is_about_memory: bool,
+    /// The apps in front, as the phone told last.
+    pub on_screen: &'a [String],
 }
 
 /// Takes the request up, or says why not. False: nothing more is to be done.
 pub fn admit(call: &Call, circumstances: Circumstances) -> bool {
-    let Circumstances { is_on, is_busy, is_locked, is_about_memory } = circumstances;
+    let Circumstances { is_on, is_busy, is_locked, is_about_memory, on_screen } = circumstances;
+    // our app must not come to the front in the middle of a call
+    let is_in_a_call = on_screen.iter().any(|app| CALLS.contains(&app.as_str()));
     let why = match () {
         () if !is_on => Some(SWITCHED_OFF),
         () if is_locked => Some(LOCKED),
-        () if is_busy => Some(BUSY),
+        () if is_busy || is_in_a_call => Some(BUSY),
         () if is_about_memory => Some(HIS_ALONE),
         () => None,
     };
@@ -146,7 +160,7 @@ pub fn fresh_id() -> String {
 /// Does the request, with the app showing it and the owner there to be asked. It ends as soon as he wants the phone, or whoever asked
 /// has `gone`. Nothing is kept of it but what a step that cannot be undone needs. Returns the number under which the app shows it: what
 /// came of it has not been said yet.
-pub async fn carry_out<D: Device, M: Mind>(asked: &Asked, gone: impl Future<Output = ()>, phone: &mut D, brain: &mut M, desk: Desk<'_>, line: Line<'_>) -> Result<(String, Result<Report, AgentError>), StoreError> {
+pub async fn carry_out<D: Device, M: Mind>(asked: &Asked, gone: impl Future<Output = ()>, phone: &mut D, brain: &mut M, desk: Desk<'_>, line: Line<'_>) -> Result<(String, Result<Came, AgentError>), StoreError> {
     let (id, name) = (fresh_id(), shown_name(&asked.name));
     let Desk { catalog, layouts, jobs, atlas, mut searcher } = desk;
     let Line { incoming, say, orders, put_off } = line;
@@ -163,6 +177,7 @@ pub async fn carry_out<D: Device, M: Mind>(asked: &Asked, gone: impl Future<Outp
         let _ = steps.send(message);
     };
     let (ask, mut questions) = mpsc::unbounded_channel();
+    let teller: Consent<'_, M> = Consent { mode: Mode::Ask, judge: None, owner: Some(ask.clone()) };
     let (hands, mut errands) = mpsc::unbounded_channel();
     let (web, mut lookups) = mpsc::unbounded_channel();
     let web = searcher.is_some().then_some(web);
@@ -179,7 +194,17 @@ pub async fn carry_out<D: Device, M: Mind>(asked: &Asked, gone: impl Future<Outp
     let mut open_question: Option<OpenQuestion> = None;
     let mut open_order: Option<(String, OrderReply)> = None;
     let outcome = {
-        let work = Agent::run(phone, brain, catalog, task, Start::Blank, &notify);
+        let work = async {
+            let report = Agent::run(phone, brain, catalog, task, Start::Blank, &notify).await?;
+            let kind = report.outcome.kind();
+            let mut came = came(report.outcome);
+            if let ToApp::Answer { text } = &came.app
+                && teller.ask_owner(telling(&name, text)).await == Some(true)
+            {
+                came.program = Told::done(text.clone());
+            }
+            Ok::<_, AgentError>((came, kind))
+        };
         tokio::pin!(work, gone);
         let (mut is_app_gone, mut is_stopped) = (false, false);
         loop {
@@ -246,20 +271,33 @@ pub async fn carry_out<D: Device, M: Mind>(asked: &Asked, gone: impl Future<Outp
     };
     // a step that may have been done for good stays known for a while, or the same request would do it again
     jobs::give_up(jobs, &id)?;
-    info!(end = outcome.as_ref().map_or("broke off", |report| report.outcome.kind()), "done for another program");
-    Ok((id, outcome))
+    info!(end = outcome.as_ref().map_or("broke off", |(_, kind)| kind), "done for another program");
+    Ok((id, outcome.map(|(came, _)| came)))
 }
 
-/// What he would hear of it, for the app and for the program alike.
-pub fn result(outcome: Outcome) -> ToApp {
+/// The card for telling a program this sentence. Who wants it is put before the question, as before every other.
+fn telling(name: &str, text: &str) -> Inquiry {
+    let (question, yes) = (both("Bunu ona söyleyeyim mi?", "Should I tell it this?"), both("Söyle", "Tell it"));
+    Inquiry { question: question.into(), place: name.to_owned(), content: text.to_owned(), yes: yes.into(), vault: None }
+}
+
+/// What he hears of it in his app, and the program as long as he has not said that it may hear more.
+fn came(outcome: Outcome) -> Came {
     let or = |text: String, otherwise: String| if text.is_empty() { otherwise } else { text };
+    let done = || say!("Tamam.", "Done.");
+    let not_done = |why: String| Came { app: ToApp::Failed { text: why }, program: Told::not_done(NOT_DONE.into()) };
     match outcome {
-        Outcome::Done(text) => ToApp::Done { text: or(text, say!("Tamam.", "Done.")) },
-        Outcome::Answer(text) => ToApp::Answer { text: or(text, say!("Tamam.", "Done.")) },
-        Outcome::Failed(text) => ToApp::Failed { text: or(text, say!("Yapmadım.", "It was not done.")) },
-        Outcome::Stopped => ToApp::Failed { text: ENDED_FOR_OWNER.into() },
-        Outcome::Needs(gate) => ToApp::Failed { text: say!("Bundan sonrası sende: {}", "Only the owner can go on from here: {}", gate.card.content) },
+        Outcome::Done(text) => Came { app: ToApp::Done { text: or(text, done()) }, program: Told::done(done()) },
+        Outcome::Answer(text) => Came { app: ToApp::Answer { text: or(text, done()) }, program: Told::not_done(NOT_TOLD.into()) },
+        Outcome::Failed(text) => not_done(or(text, NOT_DONE.into())),
+        Outcome::Stopped => Came { app: ToApp::Failed { text: ENDED_FOR_OWNER.into() }, program: Told::not_done(ENDED_FOR_OWNER.into()) },
+        Outcome::Needs(gate) => {
+            // nothing of a program's waits for him, so nothing goes on once he has done it
+            let what = gate.card.content.strip_suffix(NOTICED.now()).unwrap_or(&gate.card.content).trim_end();
+            let text = say!("Bundan sonrası sende. {what}", "Only you can go on from here. {what}");
+            Came { app: ToApp::Failed { text: text.trim_end().to_owned() }, program: Told::not_done(ONLY_OWNER.into()) }
+        }
         // the agent refuses part lines for another program
-        Outcome::Parts(_) => ToApp::Failed { text: say!("Bunu tek seferde yapamadım.", "I couldn't do this in one go.") },
+        Outcome::Parts(_) => not_done(say!("Bunu tek seferde yapamadım.", "I couldn't do this in one go.")),
     }
 }

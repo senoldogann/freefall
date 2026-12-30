@@ -170,7 +170,7 @@ pub struct Gate {
 }
 
 /// What stands under what he has to do, as long as it is noticed that he is done, and when only he can say so.
-const NOTICED: Both = both("Bitince devam ederim.", "I'll go on when you're done.");
+pub(crate) const NOTICED: Both = both("Bitince devam ederim.", "I'll go on when you're done.");
 const ON_HIS_WORD: Both = both("Bitince “devam” de.", "Say “continue” when you're done.");
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

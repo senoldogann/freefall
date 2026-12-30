@@ -417,6 +417,8 @@ impl Service {
         let mut last_word: Option<Instant> = None;
         let mut guess: Option<Guess> = None;
         let mut ahead = Ahead::default();
+        // the apps in front, as the phone told last
+        let mut on_screen: Vec<String> = Vec::new();
         // what the app said while the screen was read for a guess or while something was being done
         let mut came: Option<Option<FromApp>> = None;
         let mut ticks = tokio::time::interval(TICK);
@@ -513,6 +515,7 @@ impl Service {
                     continue;
                 }
                 shown = front.next() => {
+                    on_screen.clone_from(&shown.apps);
                     self.keeper.saw(&shown, now())?;
                     self.behind.saw(self.keeper.in_front());
                     continue;
@@ -553,7 +556,7 @@ impl Service {
                     continue;
                 }
                 Some(call) = self.calls.recv() => {
-                    let mut circumstances = Circumstances { is_locked: phone.is_locked().await?, ..self.circumstances(&call)? };
+                    let mut circumstances = Circumstances { is_locked: phone.is_locked().await?, on_screen: &on_screen, ..self.circumstances(&call)? };
                     circumstances.is_busy |= is_speaking || hearing.is_some() || guess.is_some() || came.is_some();
                     if programs::admit(&call, circumstances) {
                         ahead.forget();

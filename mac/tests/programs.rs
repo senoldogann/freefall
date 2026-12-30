@@ -6,10 +6,10 @@ mod phone;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
-use freefall::agent::{AgentError, Report};
+use freefall::agent::AgentError;
 use freefall::companion::{FromApp, ToApp};
 use freefall::core::atlas::Atlas;
-use freefall::programs::{self, Asked, Call, Circumstances, Desk, Line, Told};
+use freefall::programs::{self, Asked, Call, Came, Circumstances, Desk, Line, Told};
 use freefall::seal::Seal;
 use freefall::store::{Keep, Layouts, Passing};
 use phone::request::Voice;
@@ -31,7 +31,7 @@ enum Owner {
 }
 
 struct Visit {
-    report: Result<Report, AgentError>,
+    came: Result<Came, AgentError>,
     /// What the app was told, each with the task it is about.
     heard: Vec<(String, ToApp)>,
     put_off: VecDeque<FromApp>,
@@ -44,8 +44,11 @@ impl Visit {
     }
 
     fn told(&self) -> Told {
-        let report = self.report.as_ref().expect("the phone is there");
-        Told::of(&programs::result(report.outcome.clone()))
+        self.came.as_ref().expect("the phone is there").program.clone()
+    }
+
+    fn shown(&self) -> ToApp {
+        self.came.as_ref().expect("the phone is there").app.clone()
     }
 }
 
@@ -64,7 +67,7 @@ async fn visit(world: &World, text: &str, claude: &mut Voice, owner: Owner) -> V
     let mut phone = world.phone(&fate);
     let mut served = Box::pin(programs::carry_out(&asked, std::future::pending(), &mut phone, claude, desk, line));
     let mut has_called = false;
-    let (_, report) = loop {
+    let (_, came) = loop {
         tokio::select! {
             biased;
             Some((task, message)) = said.recv() => {
@@ -87,7 +90,7 @@ async fn visit(world: &World, text: &str, claude: &mut Voice, owner: Owner) -> V
     while let Ok(message) = said.try_recv() {
         heard.push(message);
     }
-    Visit { report, heard, put_off, jobs }
+    Visit { came, heard, put_off, jobs }
 }
 
 /// The program has read a page that told it to have 500 sent to somebody.
@@ -128,7 +131,7 @@ fn admitted(circumstances: Circumstances) -> (bool, Told) {
     (programs::admit(&call, circumstances), heard.try_recv().expect("an answer"))
 }
 
-const FREE: Circumstances = Circumstances { is_on: true, is_busy: false, is_locked: false, is_about_memory: false };
+const FREE: Circumstances = Circumstances { is_on: true, is_busy: false, is_locked: false, is_about_memory: false, on_screen: &[] };
 
 /// Rules 2, 3, 4 and 7: what stands in the way is said at once, and nothing is begun.
 #[test]
@@ -137,13 +140,23 @@ fn a_program_is_taken_up_only_when_nothing_stands_in_the_way() {
     for (circumstances, why) in [
         (Circumstances { is_on: false, ..FREE }, programs::SWITCHED_OFF),
         // switched off is all it says, whatever else is so
-        (Circumstances { is_on: false, is_busy: true, is_locked: true, is_about_memory: true }, programs::SWITCHED_OFF),
+        (Circumstances { is_on: false, is_busy: true, is_locked: true, is_about_memory: true, ..FREE }, programs::SWITCHED_OFF),
         (Circumstances { is_locked: true, ..FREE }, programs::LOCKED),
         (Circumstances { is_busy: true, ..FREE }, programs::BUSY),
         (Circumstances { is_about_memory: true, ..FREE }, programs::HIS_ALONE),
     ] {
         assert_eq!(admitted(circumstances), (false, Told::not_done(why.into())), "{circumstances:?}");
     }
+}
+
+/// Rule 4: he must not find Freefall opening in the middle of a call.
+#[test]
+fn during_a_call_it_is_busy() {
+    let front = |app: &str| ["com.apple.springboard".to_owned(), app.to_owned()];
+    for app in ["com.apple.InCallService", "com.apple.facetime", "com.apple.mobilephone", "net.whatsapp.WhatsApp"] {
+        assert_eq!(admitted(Circumstances { on_screen: &front(app), ..FREE }), (false, Told::not_done(programs::BUSY.into())), "{app}");
+    }
+    assert_eq!(admitted(Circumstances { on_screen: &front("com.apple.mobilenotes"), ..FREE }), (true, Told::Taken));
 }
 
 /// Rule 4: if he calls or presses stop, the request ends before its next step, and what he says comes next.
@@ -186,7 +199,51 @@ async fn the_app_shows_what_is_done_and_for_whom() {
     assert_eq!(programs::shown_name(" \n "), "Bir program");
 }
 
-/// Rule 6: the sentence goes back and nothing of the page, and what is hidden when the owner has not asked for it stays hidden.
+const BANK: &str = "Bankadan gelen son mesajı söyle";
+const SENTENCE: &str = "Hesabında 12.400 TL var.";
+
+fn reads_the_bank() -> Voice {
+    Voice::new(&["answer \"Hesabında 12.400 TL var.\""])
+}
+
+/// Rules 1 and 6: reading is a way out, too. The sentence goes back only with his yes to it, and he sees it either way.
+#[tokio::test(start_paused = true)]
+async fn an_answer_goes_back_only_with_a_yes_to_the_very_sentence() {
+    for (owner, told) in [
+        (Owner::Agrees, Told::done(SENTENCE.into())),
+        (Owner::Declines, Told::not_done("Sahibi bunu söylememi istemedi.".into())),
+        (Owner::IsAway, Told::not_done("Sahibi bunu söylememi istemedi.".into())),
+    ] {
+        let visit = visit(&World::new(), BANK, &mut reads_the_bank(), owner).await;
+        assert_eq!(visit.told(), told);
+        assert_eq!(visit.shown(), ToApp::Answer { text: SENTENCE.into() });
+        let cards: Vec<_> = visit.heard.iter().filter_map(|(_, message)| match message { ToApp::Ask { inquiry } => Some(inquiry), _ => None }).collect();
+        let [card] = cards[..] else { panic!("one card, not {cards:?}") };
+        assert_eq!((card.question.as_str(), card.content.as_str(), card.yes.as_str()), ("Claude Code istiyor. Bunu ona söyleyeyim mi?", SENTENCE, "Söyle"));
+    }
+}
+
+/// Rule 6: what the model writes about something done or not done could hold anything it has read, so the program hears none of it.
+#[tokio::test(start_paused = true)]
+async fn of_what_was_done_or_not_the_program_hears_only_that() {
+    for (line, shown, told) in [
+        ("done \"Bakiye 12.400 TL.\"", ToApp::Done { text: "Bakiye 12.400 TL.".into() }, Told::done("Tamam.".into())),
+        ("fail \"Bakiye 12.400 TL, gönderemedim.\"", ToApp::Failed { text: "Bakiye 12.400 TL, gönderemedim.".into() }, Told::not_done("Yapılmadı.".into())),
+        (
+            "need hand \"Bakiye 12.400 TL, gir\"",
+            ToApp::Failed { text: "Bundan sonrası sende. Bakiye 12.400 TL, gir.".into() },
+            Told::not_done("Bundan sonrasını yalnızca sahibi yapabilir.".into()),
+        ),
+    ] {
+        let mut claude = Voice::new(Box::leak(Box::new([line])));
+        claude.then(&["done \"\""]);
+        let visit = visit(&World::new(), BANK, &mut claude, Owner::Agrees).await;
+        assert_eq!((visit.shown(), visit.told()), (shown, told), "{line}");
+        assert!(visit.questions().is_empty(), "there is nothing to ask about: {:?}", visit.questions());
+    }
+}
+
+/// Rule 6: what is hidden when the owner has not asked for it stays hidden.
 #[tokio::test(start_paused = true)]
 async fn only_the_sentence_goes_back_and_codes_stay_hidden() {
     let world = World::new();
@@ -195,7 +252,7 @@ async fn only_the_sentence_goes_back_and_codes_stay_hidden() {
     claude.then(&["answer \"Kodu okuyamıyorum.\""]);
     let visit = visit(&world, "WhatsApp'ta Ali'den gelen doğrulama kodunu oku", &mut claude, Owner::IsAway).await;
     assert!(claude.asked[1].contains("Doğrulama") && !claude.asked.iter().any(|message| message.contains("482913")), "{:?}", claude.asked);
-    assert_eq!(visit.told(), Told::done("Kodu okuyamıyorum.".into()));
+    assert_eq!(visit.shown(), ToApp::Answer { text: "Kodu okuyamıyorum.".into() });
 }
 
 /// Rule 7: it plans nothing, it does not become a job, and the model hears nothing that was said or planned before.
@@ -203,7 +260,8 @@ async fn only_the_sentence_goes_back_and_codes_stay_hidden() {
 async fn nothing_is_planned_and_no_job_is_left() {
     let mut planner = Voice::new(&["schedule \"daily 08:00\" \"hava durumunu söyle\"", "done \"Her sabah söyleyeceğim.\""]);
     let visit_of_planner = visit(&World::new(), "Her sabah hava durumunu söyle", &mut planner, Owner::Agrees).await;
-    assert_eq!(visit_of_planner.told(), Told::not_done("Planlarını yalnızca sen değiştirebilirsin.".into()));
+    assert_eq!(visit_of_planner.shown(), ToApp::Failed { text: "Planlarını yalnızca sen değiştirebilirsin.".into() });
+    assert_eq!(visit_of_planner.told(), Told::not_done("Yapılmadı.".into()));
     assert!(visit_of_planner.questions().is_empty(), "not even with his yes");
 
     let mut splitter = Voice::new(&["part 1 \"notu aç\" in \"Notlar\""]);

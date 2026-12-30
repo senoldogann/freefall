@@ -141,13 +141,19 @@ to the running service over its socket, and the service does it like a request o
 
 - It is off until you say `freefall agents on` on this Mac, and off again after `freefall agents off`.
 - Whatever cannot be undone is asked on the phone, also under full trust, and the question names the program. No second Claude decides in your place. Without your yes it is not done.
+- Telling is one of those things. A program that has read a hostile page could ask for the last message from your bank and carry it away, and nothing on the phone would change. So an
+  answer goes back only with your yes to the very sentence, which the card shows. You see the answer in the app either way.
+- Of something that was done the program hears only "Done.", and of something that was not, one of a few fixed sentences. What the model wrote about it, which could hold anything it has read,
+  and the reason are for you alone.
 - Because you said nothing, codes stay hidden from the model, no alarm is taken away, and a web address is opened only if it is one of those that always may be.
-- A locked phone stays locked. While you speak, a request or job of yours is under way or something planned is due, it answers "busy". If you call Freefall, yours goes first and the other one ends.
+- A locked phone stays locked. While you speak, a request or job of yours is under way or something planned is due, it answers "busy". So it does while a call may be on the screen:
+  FaceTime, Phone or WhatsApp is in front, or the call page of iOS. All of WhatsApp counts, because which of its pages is open is not known without reading the screen. If you call
+  Freefall, yours goes first and the other one ends.
 - The island and the list of past requests show it with the name the program gave itself. That name is a claim; nothing is decided by it.
-- One sentence goes back, the one you would hear. Nothing is learned from it, it cannot plan or touch the memory, it does not become a job of several parts, and its words go into no log.
+- Nothing is learned from it, it cannot plan or touch the memory, it does not become a job of several parts, and its words go into no log.
 
-What it may: everything else you may ask for that needs no yes, such as alarms, reminders, appointments, opening apps and reading what is on a page into that one sentence. So switch it on
-only for programs you would hand your open phone to for that. It is no wall against a program that can already run commands on your Mac: that one could switch it on itself. An app on the
+What it may without your yes: what you may ask for that needs none, such as alarms, reminders, appointments and opening apps. So switch it on only for programs you would hand your open
+phone to for that. `freefall agents` says whether it is on. It is no wall against a program that can already run commands on your Mac: that one could switch it on itself. An app on the
 phone that is too old to show it is asked to be updated, and nothing is done.
 
 ## What it looks like

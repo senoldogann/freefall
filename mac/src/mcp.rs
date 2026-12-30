@@ -30,7 +30,7 @@ const INVALID_PARAMS: i32 = -32602;
 const BETWEEN_PROGRESS: Duration = Duration::from_secs(5);
 
 const TOOL: &str = "ask_iphone";
-const DESCRIPTION: &str = "Have the owner's iPhone do something, or find something out on it, as if he asked his assistant there: \"put milk on my shopping list\", \"open the way to this address in Maps\". Give one request in plain words, with everything it needs. It is done by pressing on the phone's screen and can take several minutes. The owner sees it, and is asked before anything that cannot be undone; without his yes it is not done. It answers with one sentence: what was done, or why not.";
+const DESCRIPTION: &str = "Have the owner's iPhone do something, or find something out on it, as if he asked his assistant there: \"put milk on my shopping list\", \"open the way to this address in Maps\". Give one request in plain words, with everything it needs. It is done by pressing on the phone's screen and can take several minutes. The owner sees it on his phone, and is asked there before anything that cannot be undone; without his yes it is not done. Of something to do you hear only whether it was done. What you ask to find out reaches you only if he says yes to the sentence on his phone; otherwise you hear that he did not want it told.";
 
 const NOT_RUNNING: Both = both("Freefall bu Mac'te çalışmıyor. “freefall install” ile başlat.", "Freefall is not running on this Mac. Start it with \"freefall install\".");
 const HUNG_UP: Both = both("Freefall yanıt vermeden kapattı. Eski bir sürüm çalışıyor olabilir: “freefall install” ile yenile.", "Freefall hung up without an answer. An older version may be running: \"freefall install\" replaces it.");
