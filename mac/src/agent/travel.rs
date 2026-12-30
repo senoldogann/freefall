@@ -18,8 +18,9 @@ use crate::phone::{PhoneError, Spot};
 use crate::ports::{Device, Mind};
 use crate::watch::{self, Pages};
 
-/// The model gets no more letters than this at once, or it would read for seconds.
-const MOST_READ: usize = 12_000;
+/// The model gets no more letters than this at once, or it would read for seconds. All it has read is sent to it again with every thought, so reading
+/// much in few thoughts costs less than the same in many.
+const MOST_READ: usize = 24_000;
 
 impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// Goes to a page of an app by its link. Where the phone does not follow that, whoever wrote it wants to go to this app all the same.
@@ -152,7 +153,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let is_seen = !self.is_unseen;
         let is_hurried = self.read_what_came().await?;
         self.rest().await?;
-        let here = if is_seen { Vec::new() } else { screen::lines(&self.now) };
+        // of a page that was seen, only what was cut is still to be given, and not again what the last reading gave whole
+        let here = if is_seen { screen::cut_lines(&self.now).into_iter().filter(|line| !self.read_last.contains(line)).collect() } else { screen::lines(&self.now) };
         let Pages { found, now, is_all, has_gap } = match self.phone.read_on(self.task.words, self.now.clone(), direction, pages, MOST_READ).await {
             Ok(pages) => pages,
             // a reader that is stuck is replaced, as wherever a page is read
@@ -166,11 +168,12 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.passed = std::mem::take(&mut self.passed).scrolled(&self.now, &found, is_hurried);
         self.is_unseen |= !screen::reads_the_same(&self.now, &now);
         self.now = now;
+        self.read_last = [here.as_slice(), found.as_slice()].concat();
         let found = if direction == Direction::Down { [here, found].concat() } else { [found, here].concat() };
         if found.is_empty() {
             return refuse("there is nothing more in that direction");
         }
-        let what = if is_seen { ", without what you saw before" } else { "" };
+        let what = if is_seen { ", without what you saw whole before" } else { "" };
         // told only that there may be more, one of five answers was that nothing is there
         let back = if direction == Direction::Down { "up" } else { "down" };
         let gap = if has_gap { format!(" The page went on by more than a screen at least once, so something between may be missing; if it matters, read {back} and then this way again.") } else { String::new() };
