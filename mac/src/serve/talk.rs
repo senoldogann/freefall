@@ -16,6 +16,7 @@ use crate::core::catalog::Catalog;
 use crate::core::prompt;
 use crate::core::public;
 use crate::core::screen::Screen;
+use crate::language::Language;
 use crate::web::{Ahead, Searcher};
 
 /// After this long a new request starts a new conversation.
@@ -46,11 +47,14 @@ pub(super) struct Conversation {
     pub(super) by_phrase: bool,
     /// The apps whose maps the current one has heard.
     pub(super) told: Told,
+    /// In which everybody in here was told to answer.
+    language: Language,
 }
 
 impl Conversation {
     pub(super) fn new(thinker: &Thinker) -> Self {
-        Self { thinker: thinker.clone(), current: Brain::start(thinker, &prompt::SYSTEM), spare: Brain::start(thinker, &prompt::SYSTEM), searcher: Searcher::new(thinker), last_used: None, before: None, by_phrase: false, told: Told::new() }
+        let (current, spare) = (Brain::start(thinker, prompt::system()), Brain::start(thinker, prompt::system()));
+        Self { thinker: thinker.clone(), current, spare, searcher: Searcher::new(thinker), last_used: None, before: None, by_phrase: false, told: Told::new(), language: Language::now() }
     }
 
     /// That, as long as he may still be speaking of it.
@@ -65,6 +69,10 @@ impl Conversation {
     /// Whether the next request belongs to what was just talked about. If not, or if nobody is left who heard it, a new
     /// conversation begins.
     pub(super) fn goes_on(&mut self) -> bool {
+        if self.language != Language::now() {
+            self.renew();
+            return false;
+        }
         let is_there = self.current.is_there();
         match self.last_used {
             Some(last) if is_there && last.elapsed() < MEMORY => return true,
@@ -74,19 +82,20 @@ impl Conversation {
         false
     }
 
-    /// With nobody who was there until now: the owner may have signed in with another account since they were started.
+    /// With nobody who was there until now: the owner may have signed in with another account since they were started, or speak another language.
     pub(super) fn renew(&mut self) {
-        self.spare = Brain::start(&self.thinker, &prompt::SYSTEM);
+        self.language = Language::now();
+        self.spare = Brain::start(&self.thinker, prompt::system());
         self.searcher = Searcher::new(&self.thinker);
         self.start_over();
     }
 
     pub(super) fn start_over(&mut self) {
         if !self.spare.is_there() {
-            self.spare = Brain::start(&self.thinker, &prompt::SYSTEM);
+            self.spare = Brain::start(&self.thinker, prompt::system());
         }
         let allowance = self.current.allowance();
-        self.current = std::mem::replace(&mut self.spare, Brain::start(&self.thinker, &prompt::SYSTEM));
+        self.current = std::mem::replace(&mut self.spare, Brain::start(&self.thinker, prompt::system()));
         self.current.keep_allowance(allowance);
         self.last_used = None;
         self.told.clear();

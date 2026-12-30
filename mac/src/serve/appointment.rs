@@ -11,6 +11,7 @@ use crate::companion::{Companion, ToApp};
 use crate::core::catalog::Catalog;
 use crate::core::schedule::{self, Plan, Said};
 use crate::jobs;
+use crate::language::{Both, both};
 use crate::phone::Phone;
 use crate::store::StoreError;
 
@@ -26,9 +27,9 @@ pub(super) const BEFORE_OWED: Duration = Duration::from_secs(5);
 const TIME_TO_APPEAR: Duration = Duration::from_secs(6);
 
 /// Begun, and it is not certain what became of it.
-const NOT_CERTAIN: &str = "Planladığın şeyi başlattım ama ne olduğunu bilmiyorum.";
+const NOT_CERTAIN: Both = both("Planladığın şeyi başlattım ama ne olduğunu bilmiyorum.", "I started what you had planned, but I don't know what came of it.");
 
-const MISSED: &str = "Planladığın şeyi zamanında yapamadım. Telefonuna ulaşamadım ya da Mac'in kapalıydı.";
+const MISSED: Both = both("Planladığın şeyi zamanında yapamadım. Telefonuna ulaşamadım ya da Mac'in kapalıydı.", "I couldn't do what you had planned in time. I didn't reach your phone, or your Mac was off.");
 
 /// What the owner hears of it.
 fn said(result: &ToApp) -> Said {
