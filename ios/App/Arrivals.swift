@@ -114,7 +114,7 @@ final class Arrivals {
     func start() {
         read()
         guard !kept.spots.isEmpty, manager.authorizationStatus == .authorizedAlways else { return }
-        _ = monitor()
+        _ = monitorTask()
     }
 
     /// Whoever keeps the plans has it now.
@@ -183,7 +183,7 @@ final class Arrivals {
         let previous = changing
         changing = Task {
             await previous?.value
-            let monitor = await monitor().value
+            let monitor = await monitorTask().value
             for name in await monitor.identifiers where !names.contains(name) { await monitor.remove(name) }
             let there = await monitor.identifiers
             for name in names where !there.contains(name) { await add(name, to: monitor) }
@@ -197,7 +197,7 @@ final class Arrivals {
     }
 
     /// iOS keeps what a monitor of this name watches, also while the app is not running.
-    private func monitor() -> Task<CLMonitor, Never> {
+    private func monitorTask() -> Task<CLMonitor, Never> {
         if let monitoring { return monitoring }
         // without it iOS does not wake the app for what was watched before
         if session == nil { session = CLServiceSession(authorization: .always) }
