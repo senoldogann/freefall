@@ -258,12 +258,17 @@ impl Brain {
     /// Sends a message, with a JPEG if there is one. The answer comes line by line from `next_line`. What was still coming
     /// of the last answer is dropped.
     pub async fn ask(&mut self, message: &str, picture: Option<&[u8]>) -> Result<(), BrainError> {
+        self.ask_with_pictures(message, picture.as_slice()).await
+    }
+
+    /// The same with JPEGs in the order in which they are to be looked at.
+    pub async fn ask_with_pictures(&mut self, message: &str, pictures: &[&[u8]]) -> Result<(), BrainError> {
         match self {
-            Self::Claude(claude) => claude.ask(message, picture).await,
+            Self::Claude(claude) => claude.ask_with_pictures(message, pictures).await,
             #[cfg(feature = "direct")]
-            Self::Direct(claude) => claude.ask(message, picture),
+            Self::Direct(claude) => claude.ask_with_pictures(message, pictures),
             Self::Other(chat) => {
-                chat.ask(message, picture);
+                chat.ask_with_pictures(message, pictures);
                 Ok(())
             }
             Self::Nobody { why } => Err(BrainError::Start(std::io::Error::other(why.clone()))),

@@ -151,7 +151,7 @@ impl Trail {
                 if let Ok(Action::Tap(Aim::Name(name)) | Action::Hold(Aim::Name(name))) = &parsed {
                     self.pressed.push(name.clone());
                 }
-                if !matches!(parsed, Ok(Action::Look | Action::Picture | Action::Wait | Action::Done(_) | Action::Answer(_) | Action::AnswerValue(_) | Action::Fail(_))) {
+                if !matches!(parsed, Ok(Action::Look | Action::Picture | Action::PictureOn(_) | Action::Wait | Action::Done(_) | Action::Answer(_) | Action::AnswerValue(_) | Action::Fail(_))) {
                     self.lines.push(named.clone());
                     self.is_open = true;
                 }

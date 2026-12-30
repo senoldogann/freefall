@@ -87,6 +87,11 @@ impl Mind for Counted {
         self.brain.ask(message, picture).await
     }
 
+    async fn ask_with_pictures(&mut self, message: &str, pictures: &[&[u8]]) -> Result<(), BrainError> {
+        self.sent += message.len();
+        self.brain.ask_with_pictures(message, pictures).await
+    }
+
     async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
         let line = self.brain.next_line().await?;
         self.got += line.as_ref().map_or(0, String::len);
