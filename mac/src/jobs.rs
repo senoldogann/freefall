@@ -498,6 +498,13 @@ impl<'a> Book<'a> {
         save(self.jobs, Job { ledger: ledger::settled(&job.ledger, &key, state), ..job })
     }
 
+    /// The app itself says that the step at hand did not work, so it was not taken: it may be tried again, and nobody has to look whether it is done.
+    pub fn refused(&mut self) -> Result<(), StoreError> {
+        let Some((job, key)) = self.job().cloned().zip(self.at_hand.clone()) else { return Ok(()) };
+        let is_pressed = job.ledger.iter().any(|entry| entry.key == key && entry.state == ledger::State::Pressed);
+        if is_pressed { save(self.jobs, Job { ledger: ledger::settled(&job.ledger, &key, ledger::State::Absent), ..job }) } else { Ok(()) }
+    }
+
     /// The phone knows whom the owner means by a name that was heard otherwise.
     pub fn call(&mut self, said: &str, meant: &str) -> Result<(), StoreError> {
         let Some(job) = self.job().filter(|_| said != meant).zip(self.part).map(|(job, part)| job.called(part, said, meant)) else { return Ok(()) };

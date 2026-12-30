@@ -250,12 +250,12 @@
    "tap \"Ev, Papatya Sokak 7, Çamlıova\" (chosen after looking at the page)",
    "tap \"Devam\"",
    "look",
-   "tap \"Bu akşam 19:00 - 21:00\" (chosen after looking at the page)",
+   "tap \"Bu akşam, gece yarısına kadar\" (chosen after looking at the page)",
    "tap \"Devam\"",
    "look",
    "tap \"Ödemeyi Tamamla\" (chosen after looking at the page)",
    "look",
-   "done \"Sipariş verildi: 2 L süt, somun ekmek, 10'lu yumurta, toplam 124 TL. Bu akşam 19:00-21:00 arası Ev adresine gelecek, kapıda kartla ödeyeceksin.\""
+   "done \"Sipariş verildi: 2 L süt, somun ekmek, 10'lu yumurta, toplam 124 TL. Bu akşam gece yarısına kadar Ev adresine gelecek, kapıda kartla ödeyeceksin.\""
   ]
  },
  {

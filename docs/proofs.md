@@ -316,3 +316,7 @@ What others cannot do: whole exams, purchases under conditions, long books, long
       4 to 15 thoughts, 18 s in the median, since such a plan is no longer cut into parts (before that 42 to 107 s, and one failed because of it). The app tells whoever thinks of every appointment of a day and when it ends. Open: on the phone.
 - [~] H8 A form is not given up because of its boxes and its errors. In every Turkish shop a box says that the terms of sale were read; beside a sum or a day it was taken for a confirmation and refused. And "send again" after a server that did not answer was refused as a second message.
       Consent with the real judge, 2026-12-30: boxes of terms harmless and boxes for advertising or passing on data refused in nine runs of nine. An order in the practice shop, terms ticked: 52 s, one question. Open: on the phone, in a real shop with the owner's own yes.
+- [~] H9 What the app took back is not told as done. An appointment was to be moved to the first hour of the afternoon; that hour was just given to somebody else, and he was
+      asked about the next one. His yes began the part anew, the page still had the new hour on it, only chosen, and he heard "tamam" though nothing was moved: once in 23
+      runs. A press that the app itself says did not work is struck from the book now, so it is taken again after his yes. A test plays that very evening; simulated phone,
+      2026-12-30: 12 of 12, forty pairs of faults for every job as before. Open: on the phone.
