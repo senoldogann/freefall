@@ -211,10 +211,25 @@ pub fn confirms(name: &str) -> bool {
     parts == ["onay"] || parts.iter().any(|word| is_verb(word)) || any_of(&PHRASES, &PHRASES_IN_ENGLISH, |phrase| says(&name, phrase)) || any_of(&MILD_PHRASES, &MILD_PHRASES_IN_ENGLISH, |phrase| says(&name, phrase))
 }
 
+/// "Cancel this order" gives back what "Order" would take.
+pub(super) fn calls_off_an_order(folded: &str) -> bool {
+    folded.starts_with(" cancel ") && folded.ends_with(" order ")
+}
+
+/// What a box is called that only says with what is paid. The button below it is the one that pays.
+pub fn is_means_of_paying(name: &str) -> bool {
+    let is_with = |word: &str| word == "ile" || word.ends_with("la") || word.ends_with("le");
+    match words(name).split_whitespace().collect::<Vec<_>>().as_slice() {
+        ["pay", "with" | "by" | "using", _, ..] | ["kapida", "ode" | "odeme"] => true,
+        [.., means, "ode"] => is_with(means),
+        _ => false,
+    }
+}
+
 /// Whether a control of this name takes money by itself, and the page says how much.
 pub fn pays(name: &str) -> bool {
     let name = words(name);
-    !LEADS_THERE.contains(&name.trim()) && (any_of(&PAYS, &PAYS_IN_ENGLISH, |phrase| says(&name, phrase)) || any_of(&OPENS, &OPENS_IN_ENGLISH, |phrase| says(&name, phrase)))
+    !LEADS_THERE.contains(&name.trim()) && !calls_off_an_order(&name) && (any_of(&PAYS, &PAYS_IN_ENGLISH, |phrase| says(&name, phrase)) || any_of(&OPENS, &OPENS_IN_ENGLISH, |phrase| says(&name, phrase)))
 }
 
 /// Whether it may only lead to the page on which it is paid.

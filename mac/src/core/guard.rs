@@ -155,7 +155,7 @@ impl Risk {
             ],
             Self::Delete => [
                 &[
-                    "cancel order", "cancel my", "cancel membership", "cancel appointment", "cancel trip", "cancel ride", "cancel event", "cancel meeting", "cancel flight", "cancel ticket", "cancel request", "cancel delivery", "cancel renewal", "end subscription", "end membership", "close my account",
+                    "cancel my", "cancel this", "cancel the", "cancel your", "cancel journey", "cancel membership", "cancel appointment", "cancel trip", "cancel ride", "cancel event", "cancel meeting", "cancel flight", "cancel ticket", "cancel request", "cancel delivery", "cancel renewal", "end subscription", "end membership", "close my account",
                     "leave group", "leave chat", "leave conversation", "leave channel", "exit group", "clear history", "clear chat", "clear data", "clear conversation", "decline invitation", "decline invite", "report junk", "report spam", "block contact", "block caller", "start over", "wipe", "unsend",
                     "undo send",
                 ],
@@ -301,7 +301,7 @@ fn risk_by_label(item: &Item, screen: &Screen) -> Option<Risk> {
             () if is_switch && speaks_of_connection() => Risk::Connection,
             () if is_switch && screen.bundle_id == SETTINGS => if speaks_of(&LOCKS) { Risk::Security } else { Risk::Setting },
             // "Otomatik ödeme" in the app of a shop is no setting
-            () if is_switch && is_means_of_paying(&name) => Risk::Setting,
+            () if is_switch && stakes::is_means_of_paying(label) => Risk::Setting,
             () if is_switch => SWITCHED.into_iter().find(|risk| risk.is_in(&name) && !is_only_a_name(&name, screen)).or_else(|| risk_of_stakes(label, Some(item.object), screen).filter(|_| stakes::is_grave(label))).unwrap_or(Risk::Setting),
             () => Risk::Setting,
         });
@@ -336,16 +336,6 @@ fn is_only_a_name(name: &str, screen: &Screen) -> bool {
     is_among(name.trim(), &LISTS, &ENGLISH_LISTS) || NAMED_BY_HIM.contains(&screen.bundle_id.as_str()) || name.split_whitespace().any(|word| NEWS.iter().any(|news| word.starts_with(news)))
 }
 
-/// Whether a box only says with what is paid. The button below it is the one that pays.
-fn is_means_of_paying(name: &str) -> bool {
-    let is_with = |word: &str| word == "ile" || word.ends_with("la") || word.ends_with("le");
-    match name.split_whitespace().collect::<Vec<_>>().as_slice() {
-        ["pay", "with" | "by" | "using", _, ..] | ["kapida", "ode" | "odeme"] => true,
-        [.., means, "ode"] => is_with(means),
-        _ => false,
-    }
-}
-
 /// A name that is longer is a text.
 const LONGEST_NAME: usize = 90;
 
@@ -364,6 +354,9 @@ pub fn risk_of_control(label: &str, screen: &Screen) -> Option<Risk> {
     }
     if is_among(name.trim(), &LISTS, &ENGLISH_LISTS) {
         return None;
+    }
+    if stakes::calls_off_an_order(&name) {
+        return Some(Risk::Delete);
     }
     if let Some(risk) = ALL.into_iter().find(|risk| risk.is_in(&name)) {
         // on YouTube to subscribe is to follow
@@ -704,6 +697,7 @@ mod tests {
             ("Post", Risk::Publish), ("Repost", Risk::Publish), ("Go Live", Risk::Publish), ("Share", Risk::Publish), ("Call", Risk::Call), ("Follow", Risk::React), ("Add Friend", Risk::React), ("Connect", Risk::React),
             // it speaks of money, too, and that is asked about in every mode
             ("Cancel subscription", Risk::Pay),
+            ("Cancel order", Risk::Delete), ("Cancel this order", Risk::Delete), ("Cancel this journey", Risk::Delete), ("Cancel the booking", Risk::Delete), ("Cancel your reservation", Risk::Delete),
             ("Create account", Risk::Account), ("Agree and continue", Risk::Account), ("Log Out", Risk::Account), ("Continue as Tom", Risk::SignIn), ("Use Passkey", Risk::SignIn), ("Allow While Using App", Risk::Grant), ("Turn Passcode Off", Risk::Security), ("Change password", Risk::Security),
         ] {
             assert_eq!(risk(label), Some(expected), "{label}");
