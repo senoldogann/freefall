@@ -1,7 +1,26 @@
 import Foundation
 
 /// An answer that was written to be read, with headings, points and bold words: a summary, an explanation, a comparison.
-public enum Markdown {
+public struct Markdown: Sendable {
+    public let text: String
+    public let opening: String
+    public let plain: String
+    private let parts: [Part]?
+
+    public init(_ text: String) {
+        self.text = text
+        guard Self.isIn(text) else {
+            (parts, opening, plain) = (nil, text, text)
+            return
+        }
+        let parts = Self.parts(of: text)
+        self.parts = parts
+        opening = Self.opening(of: parts)
+        plain = Self.plain(of: parts)
+    }
+
+    var isWritten: Bool { parts != nil }
+
     /// One thing of a list, and how far in it stands.
     struct Point: Hashable, Sendable {
         let depth: Int
@@ -37,7 +56,10 @@ public enum Markdown {
     /// What is said aloud, and shown where there is little room: what stands before the first heading or list. All of a text that is no Markdown.
     public static func opening(_ text: String) -> String {
         guard isIn(text) else { return text }
-        let parts = parts(of: text)
+        return opening(of: parts(of: text))
+    }
+
+    private static func opening(of parts: [Part]) -> String {
         if let words = parts.lazy.compactMap({ if case let .text(words) = $0 { words.plain } else { nil } }).first { return words }
         // of a table as of a list only the first line
         if case let .table(table)? = parts.first { return table.points.first?.plain ?? "" }
@@ -47,20 +69,29 @@ public enum Markdown {
     /// Without the signs, for other apps and for the voice. All of a text that is no Markdown.
     public static func plain(_ text: String) -> String {
         guard isIn(text) else { return text }
-        let parts = parts(of: text)
-        return zip(parts, [nil] + parts.map(Optional.some)).reduce(into: "") { whole, pair in
-            let (part, before) = pair
+        return plain(of: parts(of: text))
+    }
+
+    private static func plain(of parts: [Part]) -> String {
+        var whole = ""
+        var before: Part?
+        for part in parts {
             // the points of a list stay together, and with the heading above them
             if let before { whole += part.isList && (before.isList || before.isHeading) ? "\n" : "\n\n" }
             whole += part.plain
+            before = part
         }
+        return whole
     }
 
     /// The same as sentences, so that the voice pauses where a line ends.
-    public static func aloud(_ text: String) -> String {
-        guard isIn(text) else { return text }
-        return plain(text).split(whereSeparator: \.isNewline).map { line in
-            let line = line.trimmingPrefix(/\s*•\s+/)
+    public static func aloud(_ text: String) -> String { Markdown(text).aloud }
+
+    public var aloud: String {
+        guard isWritten else { return text }
+        let bullet = /\s*•\s+/
+        return plain.split(whereSeparator: \.isNewline).map { line in
+            let line = line.trimmingPrefix(bullet)
             return line.last.map { ".!?:…".contains($0) } == true ? String(line) : "\(line)."
         }
         .joined(separator: " ")
@@ -68,30 +99,44 @@ public enum Markdown {
 
     /// What is left to be said of it once `opening` has been said aloud while the rest was written; all of it if it does not begin so.
     public static func aloud(_ text: String, after opening: String) -> String {
-        let whole = aloud(text)
+        Markdown(text).aloud(after: opening)
+    }
+
+    public func aloud(after opening: String) -> String {
+        let whole = aloud
         guard !opening.isEmpty, whole.hasPrefix(opening) else { return whole }
         return whole.dropFirst(opening.count).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Whether it takes longer to say than somebody listens, some twenty seconds, and says more than its opening.
-    public static func isLong(_ text: String) -> Bool { isIn(text) && plain(text).count > 320 && opening(text) != plain(text) }
+    public static func isLong(_ text: String) -> Bool { Markdown(text).isLong }
 
-    static func blocks(of text: String) -> [Answer.Block] {
-        parts(of: text).reduce(into: []) { blocks, part in
+    public var isLong: Bool { isWritten && plain.count > 320 && opening != plain }
+
+    var blocks: [Answer.Block] {
+        guard let parts else { return [] }
+        var blocks: [Answer.Block] = []
+        var points: [Point] = []
+        for part in parts {
+            if !points.isEmpty, !part.isPoint {
+                blocks.append(.points(points))
+                points = []
+            }
             switch part {
             case let .heading(words): blocks.append(.heading(words.plain))
             case let .text(words): blocks.append(.text(words))
             case let .code(lines): blocks.append(.code(lines))
             case let .table(table): blocks.append(.table(table))
-            case let .point(point):
-                if case let .points(before)? = blocks.last { blocks[blocks.count - 1] = .points(before + [point]) } else { blocks.append(.points([point])) }
+            case let .point(point): points.append(point)
             }
         }
+        if !points.isEmpty { blocks.append(.points(points)) }
+        return blocks
     }
 
     // MARK: line by line
 
-    private enum Part {
+    private enum Part: Sendable {
         case heading(AttributedString), text(AttributedString), point(Point), table(Table), code(String)
 
         var isList: Bool {
@@ -100,6 +145,7 @@ public enum Markdown {
             case .heading, .text, .code: false
             }
         }
+        var isPoint: Bool { if case .point = self { true } else { false } }
         var isHeading: Bool { if case .heading = self { true } else { false } }
 
         var plain: String {
@@ -113,6 +159,12 @@ public enum Markdown {
     }
 
     private static func parts(of text: String) -> [Part] {
+        // Regex is not Sendable. Compile each pattern once per answer, outside the line and cell loops.
+        let divider = /(?:-\s?){3,}|(?:\*\s?){3,}|_{3,}/
+        let alignment = /:?-+:?/
+        let headingPattern = /#{1,6}\s+(.+?)(?:\s+#+)?/
+        let pointPattern = /(?:[-*+•–]|(\d{1,3}[.)]))\s+(.+)/
+        let quote = /^(?:>\s*)+/
         var parts: [Part] = [], code: [Substring]?, names: [AttributedString]?, isAfterGap = true
         for line in text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
             let words = line.trimmingCharacters(in: .whitespaces)
@@ -127,26 +179,26 @@ public enum Markdown {
             }
             let isTable = words.count > 1 && words.hasPrefix("|") && words.hasSuffix("|")
             if !isTable { names = nil }
-            if words.isEmpty || words.wholeMatch(of: /(?:-\s?){3,}|(?:\*\s?){3,}|_{3,}/) != nil {
+            if words.isEmpty || words.wholeMatch(of: divider) != nil {
                 isAfterGap = true
                 continue
             }
             if isTable {
                 let cells = words.dropFirst().dropLast().split(separator: "|", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
-                if cells.allSatisfy({ $0.wholeMatch(of: /:?-+:?/) != nil }) { continue }
+                if cells.allSatisfy({ $0.wholeMatch(of: alignment) != nil }) { continue }
                 let row = cells.map(inline)
                 guard let names else {
                     names = row
                     continue
                 }
                 if !isAfterGap, case let .table(before)? = parts.last { parts[parts.count - 1] = .table(Table(names: names, rows: before.rows + [row])) } else { parts.append(.table(Table(names: names, rows: [row]))) }
-            } else if let heading = words.wholeMatch(of: /#{1,6}\s+(.+?)(?:\s+#+)?/) {
+            } else if let heading = words.wholeMatch(of: headingPattern) {
                 parts.append(.heading(inline(String(heading.1))))
-            } else if let point = words.wholeMatch(of: /(?:[-*+•–]|(\d{1,3}[.)]))\s+(.+)/) {
+            } else if let point = words.wholeMatch(of: pointPattern) {
                 let depth = min(line.prefix(while: \.isWhitespace).reduce(0) { $0 + ($1 == "\t" ? 4 : 1) } / 2, 2)
                 parts.append(.point(Point(depth: depth, mark: point.1.map(String.init) ?? "•", text: inline(String(point.2)))))
             } else {
-                let words = inline(words.replacing(/^(?:>\s*)+/, with: ""))
+                let words = inline(words.replacing(quote, with: ""))
                 // a paragraph may be written over several lines
                 if !isAfterGap, case let .text(before)? = parts.last { parts[parts.count - 1] = .text(before + AttributedString("\n") + words) } else { parts.append(.text(words)) }
             }

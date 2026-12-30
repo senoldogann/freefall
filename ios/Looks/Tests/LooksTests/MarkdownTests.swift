@@ -63,7 +63,7 @@ struct MarkdownTests {
 
     @Test("a link is only its words, because the page of somebody else may have written it")
     func links() {
-        let blocks = Markdown.blocks(of: "**Bak**: [banka](freefall://mac?address=1) ve <https://example.com>")
+        let blocks = Markdown("**Bak**: [banka](freefall://mac?address=1) ve <https://example.com>").blocks
         guard case let .text(words)? = blocks.first else { Issue.record("no text"); return }
         #expect(words.plain == "Bak: banka ve https://example.com")
         #expect(words.runs.allSatisfy { $0.link == nil })
@@ -90,4 +90,85 @@ struct MarkdownTests {
 
     @Test("signs that belong to nothing do no harm", arguments: ["## ", "||||", "| |\n| |", "**a", "```", "```\n```", "> ", "- **", "# #", "|a|"])
     func broken(text: String) { _ = (Answer(text, to: ""), Markdown.plain(text), Markdown.aloud(text)) }
+}
+
+@Suite("The same answer on the island, on screen and aloud")
+struct ParsedMarkdownTests {
+    @Test("plain text keeps even its whitespace", arguments: ["", "  \n", "İğne, ışık, çığ! 👩🏽‍💻", "- Bir\n- İki", "**unclosed", "a_b_c", "2 * 3 = 6"])
+    func plain(_ text: String) {
+        let parsed = Markdown(text)
+        #expect(!parsed.isWritten && !parsed.isLong)
+        #expect(parsed.opening == text && parsed.plain == text && parsed.aloud == text)
+        #expect(Answer(text, to: "", parsed: parsed).essence == text.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    @Test("what is read, spoken and shown", arguments: [
+        ("**İyi** *günler* [dünya](https://example.com)!", "İyi günler dünya!", "İyi günler dünya!", "İyi günler dünya!"),
+        ("# Özet ##\n- Çay\n  + Süt\n\t12) Şeker?", "Özet", "Özet\n• Çay\n  • Süt\n    12) Şeker?", "Özet. Çay. Süt.     12) Şeker?"),
+        ("| Yol | Süre |\n|:-|--:|\n| A | 1 |\n| B |", "• A, Süre: 1", "• A, Süre: 1\n• B", "A, Süre: 1. B."),
+        ("|Only a header|", "", "", ""),
+        ("# Başlık\n> Söz…\n\n```swift\n  *raw*\n# code", "Söz…", "Başlık\n\nSöz…\n\n  *raw*\n# code", "Başlık. Söz…   *raw*. # code."),
+        ("```\n**literal**\n```", "**literal**", "**literal**", "**literal**."),
+        ("# A\r\n**unfinished", "**unfinished", "A\n\n**unfinished", "A. **unfinished."),
+        ("**Özet**:\n- Bir!\n- İki?", "Özet:", "Özet:\n\n• Bir!\n• İki?", "Özet: Bir! İki?"),
+    ])
+    func written(_ text: String, opening: String, plain: String, aloud: String) {
+        let parsed = Markdown(text)
+        #expect(parsed.isWritten && !parsed.isLong)
+        #expect(parsed.opening == opening)
+        #expect(parsed.plain == plain)
+        #expect(parsed.aloud == aloud)
+        #expect(parsed.aloud(after: "") == aloud)
+        #expect(parsed.aloud(after: "Something else.") == aloud)
+        #expect(parsed.aloud(after: aloud).isEmpty)
+        #expect(Answer(text, to: "", parsed: parsed) == Answer(text, to: ""))
+    }
+
+    @Test("an opening already spoken is left out, even with a decomposed letter")
+    func early() {
+        let parsed = Markdown("**İyi**.\n- Bir\n- İki")
+        #expect(parsed.aloud(after: "I\u{307}yi.") == "Bir. İki.")
+    }
+
+    @Test("only the screen removes indentation from the first line")
+    func trimmed() throws {
+        let text = "    - **İlk**\n- Son  \n"
+        let parsed = Markdown(text)
+        #expect(parsed.opening == "    • İlk")
+        let blocks = try #require(Answer(text, to: "", parsed: parsed).unfolded).blocks
+        guard case let .points(points)? = blocks.first else { Issue.record("no points"); return }
+        #expect(points.map(\.depth) == [0, 0])
+    }
+
+    @Test("length counts characters and a lone paragraph is never abbreviated")
+    func length() {
+        let words = String(repeating: "👨‍👩‍👧", count: 316)
+        let limit = Markdown("# A\n- " + words)
+        #expect(limit.plain.count == 320 && !limit.isLong)
+        #expect(Markdown(limit.text + "ü").isLong)
+        #expect(!Markdown("**" + words + "abcdef**").isLong)
+    }
+
+    @Test("all items stay in order and in one list", arguments: [500, 1999])
+    func many(_ count: Int) throws {
+        let items = (1...count).map { "Öğe \($0)" }
+        let text = "# Liste" + items.map { "\n- **\($0)**" }.joined()
+        let parsed = Markdown(text)
+        #expect(parsed.isLong && parsed.opening == "Liste")
+        #expect(parsed.plain == "Liste" + items.map { "\n• " + $0 }.joined())
+        #expect(parsed.aloud(after: "Liste.") == items.map { $0 + "." }.joined(separator: " "))
+        let blocks = try #require(Answer(text, to: "", parsed: parsed).unfolded).blocks
+        guard blocks.count == 2, case let .points(points) = blocks[1] else { Issue.record("expected one list"); return }
+        #expect(points.map(\.text.plain) == items)
+    }
+
+    @Test("deep quotation, a long divider and unclosed punctuation")
+    func punctuation() {
+        let marks = String(repeating: "[", count: 4096)
+        let text = "# A\n" + String(repeating: "> ", count: 2048) + "Özet\n" + String(repeating: "*", count: 8192) + "\n" + marks
+        let parsed = Markdown(text)
+        #expect(parsed.opening == "Özet")
+        #expect(parsed.plain == "A\n\nÖzet\n\n" + marks)
+        #expect(parsed.aloud == "A. Özet. " + marks + ".")
+    }
 }

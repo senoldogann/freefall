@@ -3,6 +3,7 @@ import SwiftUI
 /// The main screen in the look that is worn.
 public struct HomeScreen: View {
     private let state: HomeState
+    private let markdown: Markdown?
     private let level: @MainActor () -> Double
     private let actions: HomeActions
     @State private var parsed = ParsedAnswer()
@@ -11,13 +12,14 @@ public struct HomeScreen: View {
     @Environment(\.accessibilityReduceMotion) private var isStill
 
     /// `level` is how loud the owner speaks right now, 0...1. It is asked in every frame while listening.
-    public init(state: HomeState, level: @escaping @MainActor () -> Double, actions: HomeActions) { self.init(state: state, level: level, actions: actions, isUnfolded: false) }
+    public init(state: HomeState, markdown: Markdown? = nil, level: @escaping @MainActor () -> Double, actions: HomeActions) { self.init(state: state, markdown: markdown, level: level, actions: actions, isUnfolded: false) }
 
     /// For a picture of an answer that somebody has unfolded.
-    public init(unfolded state: HomeState) { self.init(state: state, level: { 0 }, actions: .none, isUnfolded: true) }
+    public init(unfolded state: HomeState) { self.init(state: state, markdown: nil, level: { 0 }, actions: .none, isUnfolded: true) }
 
-    private init(state: HomeState, level: @escaping @MainActor () -> Double, actions: HomeActions, isUnfolded: Bool) {
+    private init(state: HomeState, markdown: Markdown?, level: @escaping @MainActor () -> Double, actions: HomeActions, isUnfolded: Bool) {
         self.state = state
+        self.markdown = markdown
         self.level = level
         self.actions = actions
         self.isUnfolded = isUnfolded
@@ -47,7 +49,7 @@ public struct HomeScreen: View {
 
     private var answer: Answer? {
         switch state.flight.phase {
-        case .landed, .failed: parsed.answer(state.flight.status, to: state.flight.heard)
+        case .landed, .failed: parsed.answer(state.flight.status, to: state.flight.heard, parsed: markdown)
         case .idle, .listening, .working, .asking: nil
         }
     }
@@ -59,9 +61,9 @@ public struct HomeScreen: View {
 private final class ParsedAnswer {
     private var last: (text: String, question: String, answer: Answer)?
 
-    func answer(_ text: String, to question: String) -> Answer {
+    func answer(_ text: String, to question: String, parsed: Markdown?) -> Answer {
         if let last, last.text == text, last.question == question { return last.answer }
-        let answer = Answer(text, to: question)
+        let answer = Answer(text, to: question, parsed: parsed)
         last = (text, question, answer)
         return answer
     }
