@@ -85,7 +85,10 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 None => self.phone.look(self.task.words, &self.now, wait).await,
             };
             match screen {
-                Ok(looked) => return Ok(looked),
+                Ok(looked) => {
+                    self.task.numbers.note(&looked.screen.numbers);
+                    return Ok(looked);
+                }
                 // an app that is just starting has nothing to show yet
                 Err(AxError::Refused { .. }) if start.elapsed() < ARRIVAL => tokio::time::sleep(Duration::from_millis(30)).await,
                 // a reader that is stuck is ended only after a while, and one new reader is always worth a try
@@ -104,7 +107,10 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let (since, mut early) = self.early.take().map_or_else(|| (Instant::now(), None), |(since, looked)| (since, Some(looked)));
         loop {
             let (screen, is_over) = match early.take() {
-                Some(looked) => (looked.screen, true),
+                Some(looked) => {
+                    self.task.numbers.note(&looked.screen.numbers);
+                    (looked.screen, true)
+                }
                 None => (self.glance_on(quiet.saturating_sub(since.elapsed())).await?, false),
             };
             if !screen::reads_the_same(&screen, &self.now) {

@@ -8,6 +8,7 @@ use super::{Agent, QUIET, Stop, doubt, now, refuse};
 use crate::ax::{Act, ObjectRef};
 use crate::core::atlas::Step;
 use crate::core::guard;
+use crate::core::numbers;
 use crate::core::screen::{self, Item, Role};
 use crate::core::words::fold;
 use crate::phone::PhoneError;
@@ -27,6 +28,10 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         if !guard::may_name_account(text, &item.label, self.task.words) {
             return refuse("into this field goes only what the owner has said in this request, letter for letter; if he has not, leave the page open and end with need login");
+        }
+        let found = numbers::masks(text);
+        if !found.is_empty() {
+            return self.write_number(item, text, found).await;
         }
         if item.role != Role::Search {
             self.task.book.wrote(&self.now, text, now())?;

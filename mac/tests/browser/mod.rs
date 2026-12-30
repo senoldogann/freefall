@@ -629,6 +629,12 @@ impl Device for BrowserPhone {
         async { Ok(()) }
     }
 
+    async fn write_numbers(&mut self, field: ObjectRef, text: &str, ids: &[u64]) -> Result<(), PhoneError> {
+        let whole = lock(&self.secrets).whole(text, ids).ok_or(PhoneError::NotTyped)?;
+        self.prepare_typing(&whole).await?;
+        self.paste((), field, &whole).await
+    }
+
     async fn paste(&mut self, _typing: (), field: ObjectRef, text: &str) -> Result<(), PhoneError> {
         if self.eyes.is_elsewhere() {
             let typing = self.others.prepare_typing(text).await?;

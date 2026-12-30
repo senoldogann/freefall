@@ -1547,7 +1547,7 @@ mod tests {
                 assert!(ask(&task("b1", ALARM, Some(&silent)), &other));
                 assert!(!told_once_more(&silent, &told));
             }
-            assert_eq!(line()["moments"], serde_json::json!([]), "stopped at once, long before the eight seconds are over");
+            assert_eq!(line()["moments"], serde_json::json!([]), "stopped at once, long before anybody gives up waiting");
             if !stop {
                 assert!(hear(r#"{"type":"stop","id":"b1"}"#));
                 while !last.recv_timeout(Duration::from_secs(30)).expect("a line").starts_with(r#"{"type":"failed""#) {}

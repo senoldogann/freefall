@@ -21,6 +21,7 @@ use crate::bridge::{BridgeDevice, BridgeOp, BridgeReply, BridgeSender, Pump};
 use crate::clock;
 use crate::companion::{FromApp, JobLine, ToApp};
 use crate::consent::{Consent, Judge, TIME_TO_ANSWER};
+use crate::core::numbers::Numbers;
 use crate::core::action::{self, Action};
 use crate::core::atlas::{Atlas, Told};
 use crate::core::catalog::Catalog;
@@ -295,7 +296,7 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
         id: standing.clone().unwrap_or_else(|| wish.id.to_owned()), request_id: wish.id, words, earlier, attached: wish.attachment.map(prompt::attached).unwrap_or_default(), is_following: wish.is_following && task.is_none(), has_thought: false, mode, catalog, minds, page, jobs, lasting, plans,
         incoming, outgoing, clock, begun, sender, pump, stop, stopped,
         is_heard: true, mind: None, last_app: String::new(), was_told_locked: false, terminal: None, result: None, pending: VecDeque::new(),
-        facts, facts_are_kept, atlas, way: None, report: None, used_pattern: None, approved: Vec::new(),
+        facts, facts_are_kept, atlas, way: None, report: None, used_pattern: None, approved: Vec::new(), numbers: Numbers::default(),
     };
     if standing.is_some() {
         return Carried { last: app.run_job().await, finished: None };
@@ -641,6 +642,8 @@ struct App<'a, 'm, 'j, M: Mind> {
     used_pattern: Option<String>,
     /// Whom and what the owner agreed to write to or call in this request.
     approved: Vec<String>,
+    /// The account numbers read for this request, for all of its parts.
+    numbers: Numbers,
 }
 
 impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
@@ -717,7 +720,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
         };
         let is_shut = matches!(scope, Scope::Proof(_));
         let today = self.time().date();
-        let App { id, request_id, words, earlier, attached, is_following, has_thought, mode, catalog, jobs, lasting, plans, incoming, outgoing, clock, begun: _, sender, pump, stop, stopped, is_heard, mind, minds, page, pending, report: recorded, facts, facts_are_kept, atlas, way, approved, .. } = self;
+        let App { id, request_id, words, earlier, attached, is_following, has_thought, mode, catalog, jobs, lasting, plans, incoming, outgoing, clock, begun: _, sender, pump, stop, stopped, is_heard, mind, minds, page, pending, report: recorded, facts, facts_are_kept, atlas, way, approved, numbers, .. } = self;
         let (id, request_id, words) = (id.as_str(), *request_id, words.as_str());
         let effective = if is_called { *mode } else { Mode::Ask };
         let catalog: &Catalog = catalog;
@@ -757,7 +760,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
         // only Claude has shown that it can judge, so the owner decides himself; a part asks on the card of the job
         let owner = plain.then_some(ask);
         let task = Task {
-            request, words, plans: plans.as_deref_mut().unwrap_or(&mut nowhere), layouts: &mut layouts, facts: facts_told, is_called, before: before.to_owned(), way: way.filter(|_| plain).map(|way| prompt::way(&way.pattern, &way.lines)).unwrap_or_default(), atlas, told: &mut heard, his, is_following: plain && *is_following,
+            request, words, plans: plans.as_deref_mut().unwrap_or(&mut nowhere), layouts: &mut layouts, facts: facts_told, is_called, before: before.to_owned(), way: way.filter(|_| plain).map(|way| prompt::way(&way.pattern, &way.lines)).unwrap_or_default(), atlas, numbers, told: &mut heard, his, is_following: plain && *is_following,
             known,
             limits: Limits { may_change: proof.is_none(), apps: None },
             consent: Consent { mode: effective, judge, owner },

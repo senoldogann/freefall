@@ -7,6 +7,7 @@ mod fill;
 mod locate;
 mod lookup;
 mod map;
+mod number;
 mod page;
 mod parts;
 mod permit;
@@ -37,6 +38,7 @@ use crate::core::guard::{self, Limits, Record, Risk};
 use crate::core::job::{Gate, Part};
 use crate::core::ledger::State;
 use crate::core::links;
+use crate::core::numbers::{self, Noted, Numbers};
 use crate::core::passed::Passed;
 use crate::core::narrate::{Doing, doing, narrate};
 use crate::core::order::{self, Order};
@@ -142,6 +144,8 @@ pub struct Task<'a, M> {
     pub known: Vec<String>,
     pub limits: Limits,
     pub consent: Consent<'a, M>,
+    /// The account numbers read for this request, by mask only. It outlives a part of a job, and nothing of it is written down.
+    pub numbers: &'a mut Numbers,
     /// Where it writes down what cannot be undone, before it does it.
     pub book: Book<'a>,
     /// Our app on the phone, if it is there. It answers with what to tell the owner, or with why it cannot do it.
@@ -463,12 +467,18 @@ pub async fn read(phone: &impl Device, owner: &str, last: &Screen) -> Result<Scr
 /// The same for a page that was read already.
 pub fn shown(phone: &impl Device, page: ax::Page, owner: &str) -> Screen {
     let ax::Page { elements, bundle_id } = page;
-    let conceal::Concealed { elements, has_secret, has_masked_number } = phone.conceal(elements, conceal::asks_for_code(owner));
+    let conceal::Concealed { elements, has_secret, has_masked_number, accounts } = phone.conceal(elements, conceal::asks_for_code(owner));
     let name = elements.first().map(|root| root.label.clone()).unwrap_or_default();
     if bundle_id == guard::VAULT {
         return Screen { app: name, bundle_id, has_secret: true, ..Screen::default() };
     }
-    Screen { bundle_id, has_secret, has_masked_number, ..screen::encode(&name, &elements) }
+    placed(Screen { bundle_id, has_secret, has_masked_number, ..screen::encode(&name, &elements) }, accounts)
+}
+
+/// The page with the numbers that were cut out of it, each with the place where it stood there.
+fn placed(screen: Screen, accounts: Vec<Noted>) -> Screen {
+    let numbers = accounts.into_iter().map(|noted| Noted { from: numbers::place(&screen, noted.is_web), ..noted }).collect();
+    Screen { numbers, ..screen }
 }
 
 /// How many places are asked about in Control Center, which has four columns, and in a list.
@@ -491,8 +501,8 @@ pub async fn scan_panel(phone: &impl Device, owner: &str, panel: Place) -> Resul
         return Ok(None);
     }
     let elements = std::iter::once(below).chain(elements.iter().filter(is_of_ios).cloned()).collect();
-    let conceal::Concealed { elements, has_secret, has_masked_number } = phone.conceal(elements, conceal::asks_for_code(owner));
-    Ok(Some(Screen { bundle_id: HOME_SCREEN.into(), has_secret, has_masked_number, ..screen::encode(name.now(), &elements) }))
+    let conceal::Concealed { elements, has_secret, has_masked_number, accounts } = phone.conceal(elements, conceal::asks_for_code(owner));
+    Ok(Some(placed(Screen { bundle_id: HOME_SCREEN.into(), has_secret, has_masked_number, ..screen::encode(name.now(), &elements) }, accounts)))
 }
 
 /// The map of the app a request names, or else of the one on the screen, if this conversation has not heard it yet, and which it has
@@ -535,6 +545,10 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         notify: &'a (dyn Fn(Event) + Sync),
     ) -> Result<Report, AgentError> {
         let is_asked = matches!(start, Start::Asked(_));
+        task.numbers.begin(task.book.id(), |id| task.book.is_open(id));
+        if let Start::Seen(page) | Start::Asked(page) = &start {
+            task.numbers.note(&page.numbers);
+        }
         // where the phone is now does not matter to a known way that begins by going somewhere else, or needs no page at all
         let goes_elsewhere = task.known.first().is_some_and(|line| matches!(action::parse(line), Ok(Action::Open { .. } | Action::Find { .. } | Action::Deed(_))));
         let now = match start {
@@ -549,6 +563,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 screen => screen?,
             },
         };
+        task.numbers.note(&now.numbers);
         // he looks at what he names, so nobody is asked where it is; unless he has added something, which he speaks of then
         if !is_asked && task.is_called && !task.before.contains(prompt::ATTACHMENT) && task.known.is_empty() && task.request == task.words {
             task.known = abilities::at_hand(task.words, &now).unwrap_or_default();
@@ -844,6 +859,10 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         if touches && guard::is_closed(&self.now) {
             return refuse("this is Freefall itself or the owner's passwords; only he presses here");
         }
+        // every way to the phone but typing
+        if number::sends_on(&action).into_iter().any(|text| !numbers::masks(text).is_empty()) {
+            return refuse(number::NOT_THIS_WAY);
+        }
         let was_just_opened = std::mem::take(&mut self.is_just_opened);
         match action {
             Action::Deed(Deed { work: Work::Tell(Command::Copy(text)), .. }) if !self.phone.is_in_reach() => return self.hand_over(Order::Copy { text }).await,
@@ -883,7 +902,13 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             Action::Fill(aim, entry, part) => self.fill(&aim, &entry, &part, seen, was_just_opened).await?,
             Action::Set(aim, value) => {
                 let item = self.locate(&aim, seen, was_just_opened).await?;
-                if item.role.takes_text() { self.write(&item, &value, coming).await? } else { self.set(&item, &value).await? }
+                if item.role.takes_text() {
+                    self.write(&item, &value, coming).await?
+                } else if numbers::masks(&value).is_empty() {
+                    self.set(&item, &value).await?
+                } else {
+                    return refuse(number::NOT_THIS_WAY);
+                }
             }
             Action::Enter => self.enter().await?,
             Action::Scroll(direction) => {
