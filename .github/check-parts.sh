@@ -14,6 +14,7 @@ while IFS= read -r -d '' file; do
     tailnet/*) tailnet=true; app=true ;;
     voice/*|tools/env.sh) app=true ;;
     tools/*) ;; # no check runs them
+    benchmark/*) ;; # pages in a browser; nothing that runs on a Mac is built from them
     ios/Reflex/*) packages=true; mac=true; app=true ;; # shared Rust test fixture
     ios/Looks/*|ios/project.yml|ios/App/Icons/*) packages=true; app=true ;; # Looks reads project.yml and the app icons
     ios/*) app=true ;;

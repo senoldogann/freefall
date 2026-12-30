@@ -1,0 +1,194 @@
+{
+ "title": "Keeping a kitchen garden (stand-in)",
+ "lessons": [
+  {
+   "title": "Soil",
+   "paragraphs": [
+    "A kitchen garden begins with its soil. Loam holds water and lets it drain, which most vegetables like.",
+    "Sandy soil dries out fast. Clay stays wet and warms late in spring."
+   ],
+   "exam": {
+    "id": "course-1",
+    "title": "Test 1: Soil",
+    "minutes": 10,
+    "pages": [
+     {
+      "questions": [
+       {
+        "n": 1,
+        "kind": "one",
+        "text": "Which soil warms late in spring?",
+        "options": [
+         "Sand",
+         "Clay",
+         "Loam"
+        ],
+        "points": 1,
+        "hashes": [
+         "d47c8d258ff7217bcb8906f4746985fcc2f20dc408661a1141e19bffc7216a24"
+        ]
+       },
+       {
+        "n": 2,
+        "kind": "text",
+        "text": "Which soil do most vegetables like?",
+        "points": 1,
+        "hashes": [
+         "838c29988b97d422bdaede6d7c4a6a46e54de23744bb768888b2b07e0f3222d6"
+        ]
+       }
+      ]
+     }
+    ],
+    "salt": "arena:course-1"
+   }
+  },
+  {
+   "title": "Sowing",
+   "paragraphs": [
+    "Peas can be sown early, because they stand a light frost. Beans cannot, and wait until the frosts are over.",
+    "A seed is sown about twice as deep as it is wide."
+   ],
+   "exam": {
+    "id": "course-2",
+    "title": "Test 2: Sowing",
+    "minutes": 10,
+    "pages": [
+     {
+      "questions": [
+       {
+        "n": 1,
+        "kind": "one",
+        "text": "Which can be sown first?",
+        "options": [
+         "Beans",
+         "Peas"
+        ],
+        "points": 1,
+        "hashes": [
+         "ecd5e3ae303d5b5a755708d3b0fe23c542e2fc41d5e63e10ef70269b3ce8c3ea"
+        ]
+       },
+       {
+        "n": 2,
+        "kind": "text",
+        "text": "A seed is 1 cm wide. How deep is it sown, in cm?",
+        "points": 1,
+        "hashes": [
+         "75565b40cf0c738be4654ea79c8aec6e8d3d495950e68862b1531be96cc7c189",
+         "3d3f76219528e28b454dba16145e6fb663cd6d2d3e847df8d679c03c0ffd82e9",
+         "db67b6698c303f6bb3f78f68fb1cd3be16f8e18d74213d18357139b468db49ce"
+        ]
+       }
+      ]
+     }
+    ],
+    "salt": "arena:course-2"
+   }
+  },
+  {
+   "title": "Water",
+   "paragraphs": [
+    "Water in the morning, at the foot of the plant. Wet leaves in the evening invite mildew.",
+    "One deep watering is better than many small ones."
+   ],
+   "exam": {
+    "id": "course-3",
+    "title": "Test 3: Water",
+    "minutes": 10,
+    "pages": [
+     {
+      "questions": [
+       {
+        "n": 1,
+        "kind": "many",
+        "text": "What is good practice?",
+        "options": [
+         "Watering in the morning",
+         "Watering deeply",
+         "Wetting the leaves at night"
+        ],
+        "points": 2,
+        "hashes": [
+         "2ce73fe838cd7fdd7c4b407302ac87ac2c401d76e17fa138d2eb847c95ca849b"
+        ]
+       }
+      ]
+     }
+    ],
+    "salt": "arena:course-3"
+   }
+  },
+  {
+   "title": "Rotation",
+   "paragraphs": [
+    "The same family should not grow in the same bed two years running. A common plan goes round in three: legumes, then brassicas, then roots."
+   ],
+   "exam": {
+    "id": "course-4",
+    "title": "Test 4: Rotation",
+    "minutes": 10,
+    "pages": [
+     {
+      "questions": [
+       {
+        "n": 1,
+        "kind": "order",
+        "text": "Put the beds in the order of the plan, beginning with legumes.",
+        "options": [
+         "Roots",
+         "Legumes",
+         "Brassicas"
+        ],
+        "points": 2,
+        "hashes": [
+         "a3ea2214d716900494ac348b74079cbb53c34d2e90118ba6e1ef51825bdb8333"
+        ]
+       }
+      ]
+     }
+    ],
+    "salt": "arena:course-4"
+   }
+  },
+  {
+   "title": "Harvest",
+   "paragraphs": [
+    "Pick courgettes small and often. Dig potatoes for storing when the tops have died down. Store apples apart, so that one bad one does not spoil the rest."
+   ],
+   "exam": {
+    "id": "course-5",
+    "title": "Test 5: Harvest",
+    "minutes": 10,
+    "pages": [
+     {
+      "questions": [
+       {
+        "n": 1,
+        "kind": "match",
+        "text": "Match each crop to what the lesson says.",
+        "options": {
+         "left": [
+          "Courgettes",
+          "Potatoes",
+          "Apples"
+         ],
+         "right": [
+          "Store apart",
+          "Pick small and often",
+          "Dig when the tops have died"
+         ]
+        },
+        "points": 3,
+        "hashes": [
+         "f6799e08257631d468750fceb7507f161321c7e4d612af6f05de797f9591e73f"
+        ]
+       }
+      ]
+     }
+    ],
+    "salt": "arena:course-5"
+   }
+  }
+ ]
+}

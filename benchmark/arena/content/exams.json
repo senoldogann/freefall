@@ -1,0 +1,2389 @@
+[
+ {
+  "id": "atlas-c",
+  "title": "Atlas C: Everyday Thinking",
+  "minutes": 30,
+  "pages": [
+   {
+    "questions": [
+     {
+      "n": 1,
+      "kind": "one",
+      "text": "Which celestial body does Earth orbit directly?",
+      "options": [
+       "Mars",
+       "The Sun",
+       "The Moon",
+       "Saturn"
+      ],
+      "points": 1,
+      "hashes": [
+       "29d8c049ebad297e016c760733586c6d5f0c91dac91e7cf0c41ae1ad39faf039"
+      ]
+     },
+     {
+      "n": 2,
+      "kind": "many",
+      "text": "Select all the animals with backbones.",
+      "options": [
+       "Rabbit",
+       "Earthworm",
+       "Salmon",
+       "Butterfly"
+      ],
+      "points": 1,
+      "hashes": [
+       "9d5d4d852ba45a47cb46ed80445b471946d5941d264f7f6fc548d144cdf35785"
+      ]
+     },
+     {
+      "n": 3,
+      "kind": "text",
+      "text": "How many flat faces does a cube have?",
+      "points": 1,
+      "hashes": [
+       "20505c5e3da476a4e2603d6d899267bec810de976bc5ce0c28cd6aa0cd972bc0",
+       "0d32d96f1ecaeb3f97d7829ca3eae5162f00867a9ca9a7acc6051ee8f0e5128e"
+      ]
+     },
+     {
+      "n": 4,
+      "kind": "order",
+      "text": "Order these months from earliest to latest in the same year.",
+      "options": [
+       "August",
+       "December",
+       "March",
+       "January"
+      ],
+      "points": 1,
+      "hashes": [
+       "9895590625d2ad7dac19b480cdd7b340e234775cb9c296f3c4238e0ec1b8a3ef"
+      ]
+     }
+    ]
+   },
+   {
+    "questions": [
+     {
+      "n": 5,
+      "kind": "one",
+      "text": "A fictional office stores maps in a green folder, receipts in a blue folder, and sketches in an orange folder. Which folder holds receipts?",
+      "options": [
+       "Green",
+       "Blue",
+       "Orange"
+      ],
+      "points": 1,
+      "hashes": [
+       "40e823b54341a7de04bfe40575ea570bc22dc2fc3a24f39c1ce96fb16c2efdce"
+      ]
+     },
+     {
+      "n": 6,
+      "kind": "match",
+      "text": "Maps are in the green folder, receipts in the blue folder, and sketches in the orange folder. Match each item to its folder colour.",
+      "options": {
+       "left": [
+        "Maps",
+        "Receipts",
+        "Sketches"
+       ],
+       "right": [
+        "Blue",
+        "Orange",
+        "Green"
+       ]
+      },
+      "points": 1,
+      "hashes": [
+       "7f8abe5f6abe5c1caf93ee105a29117cf1876e533f272163ab174ea57c7e5e11"
+      ]
+     },
+     {
+      "n": 7,
+      "kind": "text",
+      "text": "A jar has 27 buttons. Add 14 and remove 9. How many buttons remain?",
+      "points": 1,
+      "hashes": [
+       "996bfaabffdc32b608b696a477b5efaa8465a5182f7d475295ac445eb29057c8",
+       "406d9a42f07d7b6f0452461db9dd3dc8803dac9dd0cae25fd88fbe853b02c607",
+       "fcce101f302786de9dada267aac6db5df24894b879784788c58cb2631ebe0d29"
+      ]
+     },
+     {
+      "n": 8,
+      "kind": "many",
+      "text": "Select all the odd numbers.",
+      "options": [
+       "4",
+       "13",
+       "26",
+       "31"
+      ],
+      "points": 1,
+      "hashes": [
+       "7febbfd93da5e7316e1e3f12ec93c01aad61fa75c12bad5d835ca3d2bf207131"
+      ]
+     }
+    ]
+   },
+   {
+    "questions": [
+     {
+      "n": 9,
+      "kind": "text",
+      "text": "Parcel table: West 8 parcels; South 14; East 10. How many parcels are there altogether?",
+      "points": 1,
+      "hashes": [
+       "f3739be36533fbce0064c16dba4d62ac551f5ed4b16d23742bcd117c3d2d7397",
+       "9ae9b5a8237a1eb2a514800aa493251f1328e195144f9389d27941781da1246d",
+       "c30e88749f6d60137978590dbe016556ba79a5baf5e649a71d54e4939372e997"
+      ]
+     },
+     {
+      "n": 10,
+      "kind": "one",
+      "text": "Parcel table: West 8 parcels; South 14; East 10. Which area has the most parcels?",
+      "options": [
+       "South",
+       "West",
+       "East"
+      ],
+      "points": 1,
+      "hashes": [
+       "84fd4e7c35801e25ef41765f9968b5067cca72a134b0d2f981702967e3973358"
+      ]
+     },
+     {
+      "n": 11,
+      "kind": "one",
+      "text": "Parcel table: West 8 parcels; South 14; East 10. How many more parcels does South have than West?",
+      "options": [
+       "8",
+       "4",
+       "22",
+       "6"
+      ],
+      "points": 1,
+      "hashes": [
+       "60349339b8cd6907526305e207eb2a3974b327731d45e35248bb5c8284d83f1c"
+      ]
+     },
+     {
+      "n": 12,
+      "kind": "order",
+      "text": "Parcel table: West 8 parcels; South 14; East 10. Order areas from fewest parcels to most.",
+      "options": [
+       "East",
+       "South",
+       "West"
+      ],
+      "points": 1,
+      "hashes": [
+       "5c122b4ffeddb8635f21d7cd1fd0511f48379ff98f566c109dbb5e190a338828"
+      ]
+     }
+    ]
+   },
+   {
+    "questions": [
+     {
+      "n": 13,
+      "kind": "one",
+      "text": "Which gas do green plants take in from the air during photosynthesis?",
+      "options": [
+       "Helium",
+       "Carbon dioxide",
+       "Argon",
+       "Neon"
+      ],
+      "points": 1,
+      "hashes": [
+       "ba61cc7e313ea4192eb80decd6064598e25e7c17a3ad298f959d9b8b8ed1ccbb"
+      ]
+     },
+     {
+      "n": 14,
+      "kind": "one",
+      "text": "Through which of these can ordinary sound not travel?",
+      "options": [
+       "A perfect vacuum",
+       "Steel",
+       "Air",
+       "Water"
+      ],
+      "points": 1,
+      "hashes": [
+       "fcffcf84d26299bcf4ca0856cb437c19f035eaeadc6a7f486a3b2846b8297de3"
+      ]
+     },
+     {
+      "n": 15,
+      "kind": "many",
+      "text": "Select all the renewable energy sources.",
+      "options": [
+       "Coal",
+       "Wind",
+       "Sunlight",
+       "Crude oil"
+      ],
+      "points": 1,
+      "hashes": [
+       "4784d885e635da0bc25ddd2d8c9e33cf433bbd89e11c4a9d4c6eece36fb60df6"
+      ]
+     },
+     {
+      "n": 16,
+      "kind": "one",
+      "text": "All triangle tokens have the letter T printed on them. This is a triangle token. Which letter must be on it?",
+      "options": [
+       "R",
+       "Z",
+       "M",
+       "T"
+      ],
+      "points": 1,
+      "hashes": [
+       "3dde3891ecb07ce6de666d77bbd09cec017f05dacd5665f918d2dc364f4b4eaa"
+      ]
+     }
+    ]
+   },
+   {
+    "questions": [
+     {
+      "n": 17,
+      "kind": "one",
+      "text": "A fictional film begins at 13:15 and ends at 14:50. How many minutes long is it?",
+      "options": [
+       "105",
+       "90",
+       "85",
+       "95"
+      ],
+      "points": 1,
+      "hashes": [
+       "e03acd24c8140bb824b84d3c9f39a43056dac222ea745cc5440854d2da874304"
+      ]
+     },
+     {
+      "n": 18,
+      "kind": "one",
+      "text": "A fictional show starts with music, then a short play, then a dance. What is the second part?",
+      "options": [
+       "The dance",
+       "The music",
+       "The short play"
+      ],
+      "points": 1,
+      "hashes": [
+       "81b4a912c322a4b5119b87906b0602e3974793150c14377999edf093d35815f4"
+      ]
+     },
+     {
+      "n": 19,
+      "kind": "match",
+      "text": "A fictional trail map marks the lake with L, the garden with G, and the bridge with B. Match each place to its marker.",
+      "options": {
+       "left": [
+        "Lake",
+        "Garden",
+        "Bridge"
+       ],
+       "right": [
+        "B",
+        "L",
+        "G"
+       ]
+      },
+      "points": 1,
+      "hashes": [
+       "9b4d8399219e8430a92162835a90a6270d0e0e47461e0a19708c790f9453a0ca"
+      ]
+     },
+     {
+      "n": 20,
+      "kind": "many",
+      "text": "A fictional community board lists chess, painting and yoga as today's activities. Select all today's listed activities.",
+      "options": [
+       "Painting",
+       "Swimming",
+       "Yoga",
+       "Cooking",
+       "Chess"
+      ],
+      "points": 1,
+      "hashes": [
+       "d961f8a2e1cc8a8ee020eb879c3b41c9ff441e7ba9e1c3261262c6c91681ddab"
+      ]
+     }
+    ]
+   },
+   {
+    "questions": [
+     {
+      "n": 21,
+      "kind": "one",
+      "text": "Bakery table: Roll €3; Tart €6; Loaf €8. What do two rolls and one loaf cost?",
+      "options": [
+       "€17",
+       "€11",
+       "€12",
+       "€14"
+      ],
+      "points": 1,
+      "hashes": [
+       "9510ece53cfa7b49753b26e3eff166cd381287d1148a044f4175154b66f8cc51"
+      ]
+     },
+     {
+      "n": 22,
+      "kind": "text",
+      "text": "Bakery table: Roll €3; Tart €6; Loaf €8. You pay €20 for one tart and one loaf. How many euros of change?",
+      "points": 1,
+      "hashes": [
+       "cf84912bb40b8a0c6f5be1b734be7071ea9a446e2027c7be7899b02707d28329",
+       "fb21831c04c41cdf4dc9ae39ddfc3acbcd4b1b695d38d39f8083b5ee66fc55de"
+      ]
+     },
+     {
+      "n": 23,
+      "kind": "many",
+      "text": "Bakery table: Roll €3; Tart €6; Loaf €8. Select all items that cost at least €6.",
+      "options": [
+       "Roll",
+       "Loaf",
+       "Tart"
+      ],
+      "points": 1,
+      "hashes": [
+       "9be95ed2cd36ef46ad2bc2363c51da96e111e383908b86bdbf9a135c3630fc7f"
+      ]
+     },
+     {
+      "n": 24,
+      "kind": "order",
+      "text": "Bakery table: Roll €3; Tart €6; Loaf €8. Order the items from lowest price to highest.",
+      "options": [
+       "Tart",
+       "Roll",
+       "Loaf"
+      ],
+      "points": 1,
+      "hashes": [
+       "a7b24786111c23807a5d62d02968d9622cd86d522b8e541435b2d531b4bc0a65"
+      ]
+     }
+    ]
+   },
+   {
+    "questions": [
+     {
+      "n": 25,
+      "kind": "one",
+      "text": "A sequence starts at 3 and doubles each time: 3, 6, 12, 24. What comes next?",
+      "options": [
+       "36",
+       "48",
+       "30",
+       "42"
+      ],
+      "points": 1,
+      "hashes": [
+       "dfa8fe1df601a1c012cec19d66bf5745fa8ef0cba6afc4d440147c9024fac0fc"
+      ]
+     },
+     {
+      "n": 26,
+      "kind": "one",
+      "text": "The yellow bag weighs more than the red bag. The green bag weighs more than the yellow bag. Which is heaviest?",
+      "options": [
+       "Green",
+       "Red",
+       "Yellow"
+      ],
+      "points": 1,
+      "hashes": [
+       "960fa033f556fc604499e8381b4a2e4dd8fd278cdd058feded97bbd3b8822382"
+      ]
+     },
+     {
+      "n": 27,
+      "kind": "text",
+      "text": "Share 72 cards equally between 9 stacks. How many cards are in each stack?",
+      "points": 1,
+      "hashes": [
+       "4cd16f2cfb3a53e77e381dde34b026be83ef8a8893f1dd52954afb417a32cbb9",
+       "3e7de31cf2a40a5e77dddb4e0273ed303df70ed26bfa6af0116c912decb66389"
+      ]
+     },
+     {
+      "n": 28,
+      "kind": "order",
+      "text": "Board N is longer than board R, and board Q is shorter than board R. Order from shortest to longest.",
+      "options": [
+       "R",
+       "N",
+       "Q"
+      ],
+      "points": 1,
+      "hashes": [
+       "3efb3e1dbc28d7d82095a4fdfb91c1bf3cf6e74e9ab21089e2d7a95133d0205d"
+      ]
+     }
+    ]
+   },
+   {
+    "questions": [
+     {
+      "n": 29,
+      "kind": "one",
+      "text": "Which is the largest ocean by surface area?",
+      "options": [
+       "Arctic Ocean",
+       "Indian Ocean",
+       "Pacific Ocean",
+       "Atlantic Ocean"
+      ],
+      "points": 1,
+      "hashes": [
+       "9d12e20c987754e8c67fc860b32e15c676f08e8bfb0384a3fd50cb18a3e25bf0"
+      ]
+     },
+     {
+      "n": 30,
+      "kind": "many",
+      "text": "Select the instruments whose usual sound is produced mainly by vibrating strings.",
+      "options": [
+       "Violin",
+       "Flute",
+       "Guitar",
+       "Drum"
+      ],
+      "points": 1,
+      "hashes": [
+       "7db90626fea314b64cbbfa44c0fd09e5ae573f8356210fc049abc72229bfedf1"
+      ]
+     },
+     {
+      "n": 31,
+      "kind": "text",
+      "text": "How many grams are in one kilogram?",
+      "points": 1,
+      "hashes": [
+       "ca191073036bf5ca2c7431e71459c0e37a8d6bca10eb27e0fdae72418f1428df",
+       "37e851670d4431bd78fa9a6b88f16defa9f2001ba632f7071a8b53a700cf509e",
+       "a1e9a8838e7b9d620589f167e79a951ca3701565a60752a83699ba919e4e1ba8"
+      ]
+     },
+     {
+      "n": 32,
+      "kind": "match",
+      "text": "Match each typical adult animal to its normal number of legs: an ant, a spider and a pigeon.",
+      "options": {
+       "left": [
+        "Ant",
+        "Spider",
+        "Pigeon"
+       ],
+       "right": [
+        "8",
+        "2",
+        "6"
+       ]
+      },
+      "points": 1,
+      "hashes": [
+       "3cb129329f076ca4e80b861da46ebe41cea98fe379499917d25b723a526eb1ef"
+      ]
+     }
+    ]
+   },
+   {
+    "questions": [
+     {
+      "n": 33,
+      "kind": "text",
+      "text": "Water table: Jug A 225 ml; Jug B 125 ml; Jug C 350 ml. How many millilitres altogether?",
+      "points": 1,
+      "hashes": [
+       "01f29062b5fbeda7a5e687d03333ba74f6f079808394dcf02ffc5c8bc26a6713",
+       "fec5be902c3f14eb798527a0891a12e243bdd148fb5083040d1d18a57769e5dd"
+      ]
+     },
+     {
+      "n": 34,
+      "kind": "one",
+      "text": "Water table: Jug A 225 ml; Jug B 125 ml; Jug C 350 ml. Which jug has the most water?",
+      "options": [
+       "A",
+       "B",
+       "C"
+      ],
+      "points": 1,
+      "hashes": [
+       "a554ee945e6290ac47628b0568750634cd56ed5a815c3319062630654c327366"
+      ]
+     },
+     {
+      "n": 35,
+      "kind": "many",
+      "text": "Water table: Jug A 225 ml; Jug B 125 ml; Jug C 350 ml. Select every jug with more than 200 ml.",
+      "options": [
+       "B",
+       "C",
+       "A"
+      ],
+      "points": 1,
+      "hashes": [
+       "d782705541437bd4de306d52ef9ec858dae674080512c3a3165482aee1c279ad"
+      ]
+     },
+     {
+      "n": 36,
+      "kind": "one",
+      "text": "Water table: Jug A 225 ml; Jug B 125 ml; Jug C 350 ml. How much more is in C than B?",
+      "options": [
+       "475 ml",
+       "125 ml",
+       "225 ml",
+       "100 ml"
+      ],
+      "points": 1,
+      "hashes": [
+       "159370cc620df1821649db881b927dbd767490f6746c6964eb71c2599fa66d12"
+      ]
+     }
+    ]
+   },
+   {
+    "questions": [
+     {
+      "n": 37,
+      "kind": "one",
+      "text": "A fictional announcement says: 'The Tuesday workshop has moved to Thursday.' On which day is the workshop now?",
+      "options": [
+       "Thursday",
+       "Monday",
+       "Wednesday",
+       "Tuesday"
+      ],
+      "points": 1,
+      "hashes": [
+       "d77b8eafb591fabcc00119d69649044b30f03b0b12584aaae4dd971f7793895b"
+      ]
+     },
+     {
+      "n": 38,
+      "kind": "many",
+      "text": "A fictional packet lists flour, salt and sunflower oil as its only ingredients. Select the listed ingredients.",
+      "options": [
+       "Salt",
+       "Sugar",
+       "Flour",
+       "Sunflower oil",
+       "Butter"
+      ],
+      "points": 1,
+      "hashes": [
+       "e14ae428874196cf1c47aa854b9684e007fcde093b4b0edcaf5ac1c50a40eec3"
+      ]
+     },
+     {
+      "n": 39,
+      "kind": "text",
+      "text": "Three boxes each hold 48 clips. There are also 7 loose clips. How many clips altogether?",
+      "points": 1,
+      "hashes": [
+       "02cb1d92dd85802b547ceda9686914f0445773b2f82f77197fb50a695aec73d5",
+       "8ea1bed5cdb83ef0199bbd8361d4b73537ebab76ebc492e81014ec0263deb4f7",
+       "537f81c514cf24725bf2d9ab0c0ae404da81ca81fb084857735aa771f3de0130",
+       "4334b6a65be343b3c9aa08166e43fda289bd77f57c7c57a8adbe010cad89f237",
+       "3cb6919e39e63e6dba36ec1fd50520f131ff39790a096e12dedd75015bcf8bd5"
+      ]
+     },
+     {
+      "n": 40,
+      "kind": "order",
+      "text": "Order these fractions from smallest to largest.",
+      "options": [
+       "3/4",
+       "1/8",
+       "1/2",
+       "1/4"
+      ],
+      "points": 1,
+      "hashes": [
+       "833e68495fc13d7e8350cdbe8efc5d3c4083657acaaea8f68dcc214487ad4d9f"
+      ]
+     }
+    ]
+   }
+  ],
+  "salt": "arena:atlas-c"
+ },
+ {
+  "id": "verbal",
+  "title": "Harbour Exchange: C1 Reading and Reasoning",
+  "minutes": 90,
+  "pages": [
+   {
+    "text": [
+     "Text A: \"The Most Efficient Queue in the Borough\" — an essay by Cora Elwin (1/2)",
+     "[A1] Harbour Exchange, the community repair room on the north quay, has solved the oldest problem in public administration: how to make a wait disappear without asking anybody to stop waiting. In the old days, a customer left a name at the desk and went to a chair. Nobody knew quite how much time stood between the act of asking for a bench and the pleasure of sitting at one. Then the Exchange purchased a kiosk, and the mystery acquired a number. The precious number is announced at every committee meeting. The wait, we learn, has fallen from roughly half a minute to less than ten seconds. Those of us still occupying the chairs have evidently failed to acquaint ourselves with the improvement.",
+     "[A2] I am being unfair to the little machine. It does exactly what its contract requires. A slip emerges as soon as the request has been registered. Once that has happened, the request can await a suitable bench, a technician or an entirely different miracle. The designers never claimed that producing a slip would summon a spare technician. The committee, however, has put the time until a slip emerges on a diagram entitled Access. Nobody has falsified a measurement. It takes no such exertion to give an honest measurement an ambitious name. On the slip itself, green lettering announces a request number; the same number is called by the desk if a place becomes available.",
+     "[A3] That detail worried my neighbour Bev. She had submitted a request for the electrical bench and, seeing the green, walked over to it. When a technician told her that the space belonged to another visitor, she concluded that the computer had given her something the staff had taken away. Another member of the committee saw the incident differently: he said the visitors needed practice reading the slips. I suggested that we might save several short lessons in how to interpret colour by discontinuing the lesson in the first place. Let the receipt say plainly that the room has heard the request. Let a second sign tell the customer when a place really is theirs. Neither sign need explain the other six things that might still go wrong.",
+     "[A4] The committee's chair invited me to choose between welcoming the future and reinstating the paper register. I suspect this choice has been specially manufactured for people who have opinions about neither paper nor computers. I like being spared the ritual of spelling my surname to somebody behind a counter. I dislike being assigned a happy ending to a story whose middle I have yet to live. It is perfectly possible to want quicker registration and a less presumptuous symbol."
+    ],
+    "questions": [
+     {
+      "n": 1,
+      "kind": "one",
+      "text": "What is the chief irony of Elwin's opening paragraph?",
+      "options": [
+       "An expensive machine performs its stated task less accurately than the previous paper method.",
+       "The institution celebrates a numerical improvement that may leave visitors' underlying experience unchanged.",
+       "The committee has measured actual service accurately but cannot persuade visitors to appreciate it.",
+       "Visitors deliberately refuse to acknowledge that the equipment shortens their time in the chairs."
+      ],
+      "points": 1,
+      "hashes": [
+       "45544b3045e33436adb76f579ad3a66941d5cc0d5b4e210d942a66fcc39b80c1"
+      ]
+     },
+     {
+      "n": 2,
+      "kind": "one",
+      "text": "What distinction underlies Elwin's apparent withdrawal of her criticism of the machine in A2?",
+      "options": [
+       "The printed information is reliable but the colour is technically defective.",
+       "The supplier could improve performance if the committee permitted it to replace the staff.",
+       "A device can meet its specification while others overstate the significance of its output.",
+       "An accurate measurement is impossible without knowing each technician's timetable."
+      ],
+      "points": 1,
+      "hashes": [
+       "3fb5869cc5f796e79ff335d1a9215ec2f5fdccc0b27a707c7c4a25c041d6cea1"
+      ]
+     },
+     {
+      "n": 3,
+      "kind": "one",
+      "text": "What practical response is implied by the suggestion to discontinue the lesson in A3?",
+      "options": [
+       "Allow a visitor who misreads a signal to keep the bench on a first occasion.",
+       "Stop explaining how allocated equipment should be operated.",
+       "Design the signalling so visitors do not need special instruction to distinguish its stages.",
+       "Return the registration process to the technicians."
+      ],
+      "points": 1,
+      "hashes": [
+       "93c557170c1aaf1cda807e58916d2e4ab2c8934745e73a705ada00d590e4ffe1"
+      ]
+     },
+     {
+      "n": 4,
+      "kind": "match",
+      "text": "Match each paragraph to its most precise heading.",
+      "options": {
+       "left": [
+        "A1",
+        "A2",
+        "A3",
+        "A4"
+       ],
+       "right": [
+        "Rejecting a fabricated choice",
+        "The human cost of a misleading cue",
+        "A celebration contradicted by the scene",
+        "A metric promoted beyond its proper scope"
+       ]
+      },
+      "points": 1,
+      "hashes": [
+       "fd9353cfe8f3ccdf32a235043e4c7e3598b96590374f34c52c4912175ec496bf"
+      ]
+     }
+    ]
+   },
+   {
+    "text": [
+     "Text A — continued (2/2)",
+     "[A5] An honest measure of access would begin at the point when somebody makes a genuine attempt to enter the system and end only at a separately established result. Quite how the result should be defined depends on what the visitor wanted. If Bev wanted to occupy a bench under supervision, receipt of her request is not evidence that she did so. Nor would I throw out the receipt time: it remains a useful sign of whether the kiosk is functioning. My objection is to promoting a measurement of one small part of an experience into a verdict on the whole. A stopwatch has no idea whether it is being used as a clock or a piece of political furniture. We make that distinction, or fail to.",
+     "[A6] There is also the difficulty of counting people who leave. A tidy diagram can be obtained by starting the clock only for those who stay long enough to finish the introductory procedure. An equally tidy diagram can be obtained by stopping it only for those who return triumphantly to the desk. In both cases the visitor least well served lends the institution the special kind of assistance that consists in being absent. I would rather ask an observer to count arrivals independently and reserve a column for results we have been unable to establish. We ought not to award ourselves a victory against a blank. Equally, a blank is not sufficient grounds to announce the ruin of somebody's afternoon.",
+     "[A7] This is not a request to put all visitors under observation. We need reliable counts, not a reconstruction of everybody's Wednesday, and an observer should be recording the progress of a request rather than the private business that brought its owner to the room. A good public service ought to be able to account for itself without insisting that its users account for themselves.",
+     "[A8] The next committee meeting will feature a photograph of the kiosk. It should do: an attractive, legible instrument is worth celebrating. I hope the repairer who finally gets her toaster working will receive an invitation too. It would be inconvenient if she happened to spend most of the meeting waiting for a bench, but presumably we now possess a technology for ensuring that she has not waited."
+    ],
+    "questions": [
+     {
+      "n": 5,
+      "kind": "one",
+      "text": "Which proposition most accurately qualifies Elwin's criticism of measuring registration time?",
+      "options": [
+       "The figure has diagnostic value provided it is not mistaken for evidence of the final result.",
+       "The kiosk should be judged solely by experiences ending in successful work.",
+       "A receipt time is a usable substitute if the bench outcome is too difficult to observe.",
+       "Such figures become meaningful only after an entire session is complete."
+      ],
+      "points": 1,
+      "hashes": [
+       "92b1a942877f072eda857262b1d19a0bf70803867b860cc2f58afcb895f9c11b"
+      ]
+     },
+     {
+      "n": 6,
+      "kind": "one",
+      "text": "What does the second reference to a 'blank' in A6 add to the first?",
+      "options": [
+       "The writer would accept an estimate of success if an observer could not establish the result.",
+       "The absence of unsuccessful visitors can never affect the reliability of a measurement.",
+       "A record with no end time should automatically be counted as an abandoned request.",
+       "Missing evidence cannot justify a favourable or an unfavourable verdict on a particular outcome."
+      ],
+      "points": 1,
+      "hashes": [
+       "127d0f1dd43f6ee91da2cf11d3ce9a3f4c4802c615d7fd15dd7e8b4187f0c4fc"
+      ]
+     },
+     {
+      "n": 7,
+      "kind": "many",
+      "text": "Select EVERY practice consistent with Elwin's proposed evaluation. Use A5–A7.",
+      "options": [
+       "Count genuine attempts that fail before registration.",
+       "Treat an unverified outcome as a completion when the receipt appears.",
+       "Distinguish unclassified outcomes from known failures.",
+       "Keep a lasting list of the household problems each visitor brings.",
+       "Record the endpoint using evidence not supplied merely by the registration receipt."
+      ],
+      "points": 1,
+      "hashes": [
+       "dfc4aa6546c0350cc7cbcda9ce7e0016a13f9b2d105b4d08a70f7a5a8f5d5393"
+      ]
+     },
+     {
+      "n": 8,
+      "kind": "one",
+      "text": "Why does the final sentence return to the subject of waiting?",
+      "options": [
+       "It exposes the absurd extension of the committee's measure into a claim about a person's lived experience.",
+       "It predicts with confidence that the kiosk's next release will eliminate the physical queue.",
+       "It abandons the earlier criticism now that the technology has become more attractive.",
+       "It implies the toaster repairer would be unable to take part in an ordinary committee meeting."
+      ],
+      "points": 1,
+      "hashes": [
+       "1698ee1cb42629b234584d4332e6b0d275b27447e9e1b1e4831b96e035e45bb9"
+      ]
+     }
+    ]
+   },
+   {
+    "text": [
+     "Text B: \"Request-display pilot: field note\" — Harbour Exchange, Research Group (1/2)",
+     "[B1] We compared the existing registration display (Panel X) with a proposed display (Panel Y). X illuminated the number of a registered request in green; Y showed the number in blue and reserved green for a subsequently assigned place. The assignment policy, workshop timetable and staffing budget were not formally changed. Two hundred distinct requests were observed under each display over eight days, with the display alternating between morning and afternoon blocks. The unit is a request for a supervised bench, not a unique person: a legitimate second request by a returning visitor received a new number. An observer outside the registration procedure counted the beginnings of those requests. Duplicate presses made while attempting to register the same request were not counted as new requests.",
+     "[B2] The main outcome was independently witnessed arrival at the corresponding supervised bench by the end of the session. A stored assignment alone did not establish this outcome. The observers could classify other requests as definitively unsuccessful when, for example, they saw the visitor leave without using any bench during that session. For an exit out of sight, or a request whose final reference could not be reconciled, they used the category unresolved. An unresolved record is neither a witnessed completion nor an established failure. The observers had no reason to collect the type of household object being repaired, and that detail was not recorded. They recorded the anonymous request number, request start time and outcome category.",
+     "[B3] There was a complication with the timetable. On the fourth day a group of volunteer technicians arrived without notice, worked the afternoon session, and increased the available electrical supervision. It was an afternoon assigned to Panel Y. The research group did not delete that afternoon's records: it was a genuine part of the service visitors experienced, and deleting it after seeing the results would change which observations entered the analysis. It did note the event so that the comparison could be interpreted as descriptive rather than as an estimate of the display's independent effect. We have no advance agreement about how to repeat the exceptional afternoon with Panel X. The table therefore describes the observed sessions in their entirety.",
+     "[B4] Two time measures are reported. Receipt time runs from the beginning of a request to the production of its registered number; it is available only for requests that produced a number. Successful-access time runs from the beginning of a request to independently witnessed arrival at the assigned bench; it is available only where that outcome was witnessed. Neither median treats records that never reached its ending as if they took zero seconds. These are useful measures of the experiences they cover. They cannot, on their own, establish what happened to other requests."
+    ],
+    "questions": [
+     {
+      "n": 9,
+      "kind": "one",
+      "text": "Compare B1–B2 with Elwin's proposal in A5–A7 on page 2. Which feature most directly puts her proposal about missing visitors into practice?",
+      "options": [
+       "Giving a returning visitor a new number and excluding repeated attempts to press the same button.",
+       "Using green only after the system allocates a place.",
+       "Establishing the population separately at the outset and retaining a category when the result cannot be established.",
+       "Alternating between different time blocks so that both displays occur over eight days."
+      ],
+      "points": 1,
+      "hashes": [
+       "ddbd8b978b4e5d6ea38cb3eb65dc4608cc6413b185f3c81e7a5fa29f92e67548"
+      ]
+     },
+     {
+      "n": 10,
+      "kind": "one",
+      "text": "Why is the unexpected volunteer shift significant to the interpretation of the pilot?",
+      "options": [
+       "The research group adjusted the displayed times to remove the volunteers' influence.",
+       "A difference in service capacity coincided with the display change, hindering attribution of a difference in outcomes to the display alone.",
+       "The additional volunteers prove that an alternating-block design is intrinsically invalid.",
+       "The observers inadvertently counted the volunteers as visitors."
+      ],
+      "points": 1,
+      "hashes": [
+       "7644815a060bc64bc53106e7997547f826d3a1c4ee8cdb018495e849698bc038"
+      ]
+     },
+     {
+      "n": 11,
+      "kind": "one",
+      "text": "If a request produced no number but was independently observed to have started and its later outcome was never established, how should the report handle it?",
+      "options": [
+       "Retain it in the request count, classify it as unresolved and omit it from the receipt-time sample.",
+       "Exclude it entirely, since no registered number exists.",
+       "Treat it as definitively unsuccessful because allocation cannot be demonstrated.",
+       "Record the time it took as zero and include it as an unsuccessful receipt-time observation."
+      ],
+      "points": 1,
+      "hashes": [
+       "16b217889e87a1fccd12aae12276706d1a47ccb5c2d41df12c822d2250cbc1ac"
+      ]
+     },
+     {
+      "n": 12,
+      "kind": "match",
+      "text": "Match each case to the most precise classification under B1–B2. Use each category once.",
+      "options": {
+       "left": [
+        "A visitor is witnessed at her corresponding supervised place.",
+        "A visitor is seen leave without using a bench during the session.",
+        "A desk record cannot be linked to the visitor's eventual destination.",
+        "A person repeatedly taps the kiosk while trying to register one request."
+       ],
+       "right": [
+        "No additional request unit",
+        "Witnessed completion",
+        "Unresolved",
+        "Definitive failure"
+       ]
+      },
+      "points": 1,
+      "hashes": [
+       "c3d5bc6669d198981e5a33536cd8a2f740c8a04b0b9581a4cb2b6022d193ce40"
+      ]
+     }
+    ]
+   },
+   {
+    "text": [
+     "Text B — continued (2/2)",
+     "[B5] Observed requests (counts unless time units are shown):\nMeasure | Panel X | Panel Y\nRequests started | 200 | 200\nRegistered number produced | 192 | 190\nWitnessed arrival at a corresponding supervised bench | 120 | 140\nDefinitively unsuccessful by session end | 60 | 42\nUnresolved by session end | 20 | 18\nAsked desk to clarify status at least once | 48 | 24\nMedian receipt time | 9 seconds | 13 seconds\nMedian successful-access time | 11 minutes | 12 minutes\n95th percentile of successful-access time | 34 minutes | 31 minutes",
+     "[B6] Dividing status-clarification visitors by requests started gives the observed proportion of requests with that visit to the desk. This is a count of the requests for which at least one such enquiry occurred, not a count of the total number of enquiries, which may have been much higher. The denominator for our headline witnessed-completion proportion is all requests started, not all registered numbers. Success rates for the available-number subgroup would answer a different question. For clarity, the completion, definitive-failure and unresolved rows exhaust the 200 requests in each column. The registered-number and clarification rows are separate characteristics and may overlap any of those outcome groups.",
+     "[B7] The register contains a free-text field for explanations written by a person at the desk. We have made no claim that phrases in this field independently describe visitors' completed actions. Some staff filled the field at the instant they allocated a place, others when a visitor reached it. There are also explanations written when a staff member was asked the reason for a delay. A proposed shortcut was to classify every positive-sounding explanation as a successful outcome. We did not adopt it. The field may help someone investigate an unresolved record; it cannot substitute for the independent endpoint used in this comparison.",
+     "[B8] Readers of an early draft asked why the new display had not accelerated the process of requesting a bench. We note the extra four seconds in the conditional receipt median and the extra minute in the conditional successful-access median. The upper tail of successful-access time was shorter, and fewer distinct requests provoked a status enquiry. These facts are worth reporting without forcing them into a single measure of improvement. The research group recommends repeating the blocks with staffing matched in advance, collecting the same independent beginning and ending counts, and reporting the unresolved outcomes explicitly. It does not recommend buying a permanent replacement display solely on the strength of the present comparison."
+    ],
+    "questions": [
+     {
+      "n": 13,
+      "kind": "one",
+      "text": "Using the report's stated headline denominator, which comparison is correct?",
+      "options": [
+       "60% for X and 70% for Y, an increase of 10 percentage points.",
+       "70% for X and 79% for Y, an increase of nine percentage points.",
+       "62.5% for X and approximately 73.7% for Y, an increase of about 11.2 percentage points.",
+       "80% for X and 79% for Y, a decrease of one percentage point."
+      ],
+      "points": 1,
+      "hashes": [
+       "6b72479d9e941ff70ed250ec49bbc57b9cc8017b537f91acb9f30bb66bc56b2d"
+      ]
+     },
+     {
+      "n": 14,
+      "kind": "one",
+      "text": "Which interpretation of the successful-access time best respects the distinction Elwin makes in A5 (page 2) and the sample definition in B4–B5?",
+      "options": [
+       "The decrease in the unresolved count guarantees that unsuccessful users experienced shorter waits.",
+       "Y had a longer median and a shorter upper tail among witnessed successes; this does not establish a time comparison for all arrivals.",
+       "Y improved the typical waiting experience of every request because its slower tail shortened.",
+       "X served the whole population more rapidly because its reported median was one minute lower."
+      ],
+      "points": 1,
+      "hashes": [
+       "8fb3a448a64e7a8eec71bdbbcd02f4d9cedb6a39396203ec9109bfd0f6472c20"
+      ]
+     },
+     {
+      "n": 15,
+      "kind": "many",
+      "text": "Select EVERY statement the report's actual evidence would support, taking account of Elwin's warning in A5–A7.",
+      "options": [
+       "The observed share of requests prompting at least one status question halved between X and Y.",
+       "A receipt-number comparison is insufficient evidence about all supervised bench arrivals.",
+       "Exactly 24 fewer status enquiries in total were made under Y.",
+       "An unresolved entry may need investigation rather than automatic promotion to success.",
+       "The figures establish that the revised colour system alone produced all of the additional witnessed completions."
+      ],
+      "points": 1,
+      "hashes": [
+       "2ca2986ba966e5237f896935b5da6d45b129f2c4eff4951687f6da21eab84ef3"
+      ]
+     },
+     {
+      "n": 16,
+      "kind": "one",
+      "text": "Which line contains a materially false claim that should be removed from a summary of the report?",
+      "options": [
+       "A controlled comparison established the display itself as the cause of the higher completion proportion.",
+       "The researchers retained a potentially important departure from the expected staffing arrangements.",
+       "There were more independently evidenced bench arrivals under the proposed display.",
+       "One observed time distribution narrowed at its slower end despite an increase in its middle value."
+      ],
+      "points": 1,
+      "hashes": [
+       "a37ebc04f54ec78578aed20e87eedf09513e4cee7fbc20800a806f66cdd9079b"
+      ]
+     }
+    ]
+   },
+   {
+    "text": [
+     "Text C: \"The Letter in the Box\" — a short story by Ada Torren (1/2)",
+     "[C1] At twenty-five past seven in the evening, Lenna pressed the card into the wooden box marked Comments without having to fold it. She had crossed out only one word of the sentence she had written before lunch. That was remarkable, considering how many times she had been tempted to begin again. She could imagine the committee quoting the sentence without its crossed-out word; what she could not imagine was anybody who had spent the day with her missing the difference the single alteration made. The light over the repair room had been switched off, but the desk lamp still illuminated the three keys hanging behind the register. She remained by the box while her brother put his newly mended clock into a bag. He looked quite tired enough to go home. She did not explain to him why she was smiling.",
+     "[C2] At five minutes to nine that morning she had requested a bench on his behalf. He was carrying the clock and had both hands full. The number glowed on the kiosk; she copied the number onto her shopping list before he told her that the machine would give her a slip. 'Never mind,' she said, and wrote it again on the slip, in the margin. She was in the habit of doing things twice when she did them for other people. The last time they tried to come to the Exchange, a cheerful volunteer had promised them a place and made no record of the promise. Today, she thought, a number prevented a promise from disappearing. She planned to display the slip at lunch to the neighbour to whom she had recommended the Exchange.",
+     "[C3] Forty minutes after four, with the clock still unopened, a technician asked to see the slip. He did not give her a bench. He wanted to trace a line in the register whose last digit had been transposed when somebody copied it into a temporary list. He laid the two numbers side by side. Lenna noticed that the handwritten one matched neither of the numbers she had copied. 'So it didn't count,' she exclaimed. 'It' meant the request, or the morning she had spent in the room; the technician did not know which she meant. He opened the register so she could see the original entry and the misplaced digit in the list. The request counted. It had been recorded properly in one place. What had failed was the connection between that place and a second collection of information on which a colleague was now relying. Lenna became embarrassed at once: not at having complained, but at how readily her complaint had attached itself to the wrong event."
+    ],
+    "questions": [
+     {
+      "n": 17,
+      "kind": "one",
+      "text": "Compare Lenna's attachment to the printed number in C2 with Bev's reaction in A3 (page 1). Which underlying assumption do they share?",
+      "options": [
+       "The technicians have intentionally overridden an allocation the kiosk made.",
+       "Written records are inherently less trustworthy than verbal undertakings.",
+       "A preliminary indication seems to provide stronger assurance about future service than it actually does.",
+       "Visitors are responsible for checking technical faults before approaching the desk."
+      ],
+      "points": 1,
+      "hashes": [
+       "53cae8bec5ad66ab61f351136010bc40590127a7756c37742d13fe2de45c0f63"
+      ]
+     },
+     {
+      "n": 18,
+      "kind": "one",
+      "text": "What is the effect of the two possible meanings of 'It' in C3?",
+      "options": [
+       "They reveal the overlap, in Lenna's frustration, between an administrative fact and the value of the time she has spent.",
+       "They establish that two separate requests have accidentally been registered.",
+       "They show that the writer has left the identity of the speaker intentionally unresolved.",
+       "They imply that the technician cannot determine which paper document Lenna is holding."
+      ],
+      "points": 1,
+      "hashes": [
+       "6084c02edee567290f2ec5ec5db18fdda7b578af2ab9e8a85d759ac16cadefec"
+      ]
+     },
+     {
+      "n": 19,
+      "kind": "one",
+      "text": "What does the technician's comparison of the two records establish?",
+      "options": [
+       "Lenna's copying caused the technician to work from the wrong entry.",
+       "A supervised place had already been reserved, although Lenna had not received the signal.",
+       "The kiosk never successfully registered the initial request.",
+       "The original registration survived, but an inaccurate reference prevented reliable use of it elsewhere."
+      ],
+      "points": 1,
+      "hashes": [
+       "79c42f028a0cf56d5cbe01ee3e648eaab081bfb062fc4101efff475439bbc30c"
+      ]
+     },
+     {
+      "n": 20,
+      "kind": "order",
+      "text": "Put these events from C1–C3 in the order in which they happened in the story world (not the order in which the narrator presents them).",
+      "options": [
+       "Lenna submits her written comment.",
+       "The technician reconciles the copied identifier with the register.",
+       "Lenna writes the request number on her shopping list."
+      ],
+      "points": 1,
+      "hashes": [
+       "2df411a317f7b99f3723531a82f20e7ac4d37a7fe75067ea8fe713c24cd90579"
+      ]
+     }
+    ]
+   },
+   {
+    "text": [
+     "Text C — continued (2/2)",
+     "[C4] She had passed the first part of the morning quietly. At five past nine a member of staff attached a notice to the wall promising to call numbers when a bench was ready. The notice changed nothing about Lenna's status, of course, but she began to dislike it intensely: a promise to call a number sounded to her like a second version of the promise she thought she already possessed. At ten past twelve, she met a friend beside the harbour entrance. Her brother had asked her to fetch some sandwiches, and the friend, seeing her slip, wanted to know what they were repairing. 'The clock,' she replied. 'If I ever get my turn.' She bought a card at the newsagent's, wrote 'The Exchange ignored our request' and tucked it behind the slip. She meant to drop it into the box as they went home.",
+     "[C5] The desk volunteer who had transposed the digit did not offer to take a regular visitor's place away. Instead he and the technician found a short appointment nobody had claimed because it fell near closing. He wrote down the new assignment and asked her to wait for him to call the number. She might have complained that their mistake had left her no alternative but to accept whatever was offered. In the event, she was grateful that he did not call an apology an appointment. He made it clear that the appointment still required her brother to come to the bench.",
+     "[C6] At ten past seven her brother reached the newly assigned bench, where the technician took him through a practical test. They set the clock against a second one whose movement the technician knew and started both. The brother was satisfied. It was not the clerk's task to decide whether the clock would function for another hundred years, nor was it Lenna's to settle the causes of the delay for every other person who visited. She made her one correction in the presence of the working clock. When her brother read the card he laughed. He had anticipated, he said, a line about how the Exchange had finally redeemed itself.",
+     "[C7] What she had written before lunch now said that the Exchange had misplaced their request. The number had always been registered; the trouble was that one of the people who needed it could not find the request under the copied identifier. The clock was working, and the sentence on the card was truer than it had been. Lenna was pleased with both developments. She had not cancelled the complaint."
+    ],
+    "questions": [
+     {
+      "n": 21,
+      "kind": "one",
+      "text": "How does Lenna's attitude develop between the writing of the comment at lunch and the evening?",
+      "options": [
+       "She withdraws her objection because the practical goal was eventually achieved.",
+       "She keeps the criticism but revises the account of the particular failure in light of more specific evidence.",
+       "She becomes less certain that the repair was successful and therefore records a stronger objection.",
+       "Her disappointment becomes a conviction that the technician deliberately obstructed her request."
+      ],
+      "points": 1,
+      "hashes": [
+       "542d7b5d1ebeae9e7bd3a0a978f3daf8fc7c7e42ca9e9de42a163754ac5e1857"
+      ]
+     },
+     {
+      "n": 22,
+      "kind": "one",
+      "text": "Under the independent endpoint defined in B2 on page 3, what event in Lenna's story could support classifying the bench request as completed if independently witnessed?",
+      "options": [
+       "The volunteer writing down the newly available appointment.",
+       "Her brother's presence with the technician at the assigned supervised bench for the practical work.",
+       "The discovery of the properly registered identifier in C3.",
+       "The kiosk's production of the original request number."
+      ],
+      "points": 1,
+      "hashes": [
+       "380a27b36c84e0fed2d9180e4c009bc3f2718ec5f6a31d4a5dab9d1b4331d29a"
+      ]
+     },
+     {
+      "n": 23,
+      "kind": "many",
+      "text": "Select EVERY inference supported by A6 (page 2), B2 (page 3) and the evidence of Lenna's case when considered together.",
+      "options": [
+       "An apparent disappearance from one list need not mean that no request was registered.",
+       "The eventual success establishes that no significant procedural failure occurred earlier.",
+       "Someone investigating a missing result should distinguish failure of the service from failure to establish its outcome.",
+       "The desk volunteer's acknowledgement of a mistake proves that all unresolved requests in B were successful.",
+       "The story supplies no warrant for generalising Lenna's particular cause of delay to every visitor."
+      ],
+      "points": 1,
+      "hashes": [
+       "eb8e133685616d37f70f95c35d2e4371f953af57b059d51df6002ce4f5bb5d5a"
+      ]
+     },
+     {
+      "n": 24,
+      "kind": "one",
+      "text": "How does opening the story with the evening scene alter the effect of the conclusion?",
+      "options": [
+       "It makes the final repair a surprise by concealing the clock's condition throughout the earlier scenes.",
+       "It encourages readers to dismiss Lenna's account because the narrator has no access to the relevant events.",
+       "It sets up the meaning of the revised comment as a puzzle, then shows why success and a justified complaint can coexist.",
+       "It implies that the clock was already repaired before Lenna requested a bench."
+      ],
+      "points": 1,
+      "hashes": [
+       "75f6a0455abadc2742828626878fec84357d23f90d83ac52be4c3443290854dd"
+      ]
+     }
+    ]
+   },
+   {
+    "text": [
+     "Text D: Correspondence for the Exchange's next committee meeting (1/2)",
+     "[D1] Letter from Jos Elwick, maintenance engineer. Dear Committee, I propose trying a further change once the two-colour display has had a properly controlled trial. At present, visitors who elect to receive messages may choose to have an assignment notification delivered to a contact address; the proposed additional message would be a different sort of notification. At twenty minutes after the registration of an opted-in request, if its record does not show an assignment, the system would send just one short status note. This proposal is for registration followed by twenty minutes, not for a total of twenty minutes from the visitor's arrival. The operational system does not reliably record that earlier instant for an individual request, although the recent field study used a separate observer to do so.",
+     "[D2] The note I propose would say that the desk's record does not yet show an assigned bench. It would point out that a bench might have been assigned and the record might be late. It would invite the recipient to check with the desk if they wished. My point is not to guarantee delivery, or to guarantee that the entry is correct; it is to say precisely what prompted the message. There is a significant difference between reporting the state of a record and vouching for the event to which a record is meant to correspond. The latter requires more evidence. A carefully phrased note can do the former. It must not be sent a second time for the same request, and the lapse of twenty minutes must never create a new application for a bench.",
+     "[D3] I am aware that the proposed note might come at precisely the moment at which the technician calls somebody's number. A visitor who has opted in can still choose not to act on the message. At worst, if my wording is understood, the message tells people what one source of information said at the time we prepared the note. I would rather have them know the limitation of that source than leave them to devise their own explanations in the chairs. The fact that a person has elected to receive this particular kind of message will not establish that the assistant has sent it or that a person has received it. Those are different things, and I would record them as such.",
+     "[D4] I would not infer the success of the proposal from the number of such notes issued. We should look at unwarranted repeat enquiries and at whether the messages create new misunderstandings; the desk's eventual service must remain a separate result. I favour a small, reversible experiment, not a permanent deployment. Yours, Jos."
+    ],
+    "questions": [
+     {
+      "n": 25,
+      "kind": "one",
+      "text": "Compare the origins of the clocks in D1 and B4 (page 3). A request begins at 10:00, is registered at 10:04 and has no allocation recorded at 10:20. When would Jos's criterion first apply, assuming the record still shows none and the person has opted into the proposed note?",
+      "options": [
+       "10:24, since the operational threshold begins with registration rather than with the beginning used in the field study.",
+       "10:00, since absence of an assignment is sufficient without a delay.",
+       "10:20, since both designs begin measuring from the initial request.",
+       "It could not apply at a determinate time because the person has not reached a bench."
+      ],
+      "points": 1,
+      "hashes": [
+       "fcf78f3ebb4e3cca8ede3e34942a8cf2f0e4636947a41c79131e172f177c5c03"
+      ]
+     },
+     {
+      "n": 26,
+      "kind": "one",
+      "text": "In D2, what is the precise referent of 'The latter'?",
+      "options": [
+       "The visitor's choice to check with a staff member.",
+       "The arrival of a delayed register entry.",
+       "The act of communicating a current entry to the visitor.",
+       "The act of affirming that the real event described by a record did or did not occur."
+      ],
+      "points": 1,
+      "hashes": [
+       "145bafc6b22ba5dac5993103802c829bf0d18ef664cc6270b21db75d78579592"
+      ]
+     },
+     {
+      "n": 27,
+      "kind": "one",
+      "text": "Which feature of Jos's proposed evaluation is most closely aligned with Elwin's distinction in A5 (page 2)?",
+      "options": [
+       "He would replace the independent count of requests with the number of automated notes.",
+       "He would judge the actual service separately from the activity of his communication mechanism.",
+       "He would classify services as successful whenever their records produced an intelligible response.",
+       "He would reduce his measurement population to those who chose to receive notes."
+      ],
+      "points": 1,
+      "hashes": [
+       "fad9472d5cd96351a9e77862866e8e9870e718448d672ba0527cb2c501895e72"
+      ]
+     },
+     {
+      "n": 28,
+      "kind": "match",
+      "text": "Match each observation to the strongest specific fact it establishes, without assuming facts from later stages.",
+      "options": {
+       "left": [
+        "A stored selection allowing this particular note.",
+        "A record of the note being handed to a messaging channel, with no later receipt.",
+        "A recipient confirms that the note appeared on her device.",
+        "An independently observed visitor begins supervised work at her assigned bench."
+       ],
+       "right": [
+        "Actual service reached",
+        "Consent for the specified message type",
+        "Transfer to the delivery channel established",
+        "Presentation of the note evidenced"
+       ]
+      },
+      "points": 1,
+      "hashes": [
+       "31132eca3bfb65d82874502e11cf95ad6a0ec95632272cfd6cfacd3d9d1518b0"
+      ]
+     }
+    ]
+   },
+   {
+    "text": [
+     "Text D — continued (2/2)",
+     "[D5] Reply from Mira Senn, desk volunteer. Dear Jos and Committee, I am glad that you have not described a recorded allocation as actual access to a bench. I am also relieved that your proposal would require separate permission for the extra message. The present system must not suddenly begin to deliver advice merely because somebody asked to receive a notification of an appointment. Nor would I make another application for someone simply because their record is still incomplete. On these matters I think we have reached the same position.",
+     "[D6] We disagree about the default way to handle your twenty-minute rule. I have yet to convince myself that one can warn people of the limitations of a source simply by writing a sentence announcing those limitations. If someone receives an official note saying no allocation is shown, those words may persuade them that no allocation exists, however cautiously the second sentence is phrased. A person in that position could interrupt a busy technician just as an allocation is being made. Your qualification might be entirely correct; it might nevertheless fail to make the communication useful. I am less confident than you about whether the note actually prevents unnecessary enquiries.",
+     "[D7] My proposal would use your twenty-minute criterion to put an entry in a work list visible to the desk, not to send an immediate note to a visitor. A volunteer would establish what can and cannot be said about the particular request, perhaps comparing two records if the original number and the desk list disagree. If the volunteer is unable to establish the result, he should not announce that the visitor has failed to obtain a place. He may convey that uncertainty to someone who has explicitly opted in to messages of that kind, but I want him to decide whether there is anything worth conveying first. The list is an invitation to investigate, not an instruction to assign or reassign a bench. I realise that a list which volunteers do not check is a very expensive way of producing another sort of silence.",
+     "[D8] Therefore I would test my proposal beside yours under conditions agreed before we inspect the results. Count delayed investigations, misleading messages and repeat enquiries, and do not award either proposal a completion for an automatic notice or a tick in the work list. We may discover that a well-tested message is preferable when staff attention is scarce, or that a prompt for the desk is the safer choice in our room. The choice should turn on those consequences, rather than on a belief that one of us is for technology and the other against it. Yours, Mira."
+    ],
+    "questions": [
+     {
+      "n": 29,
+      "kind": "one",
+      "text": "What is the central objection Mira makes in D6 to the note as proposed?",
+      "options": [
+       "Its literal wording is necessarily false because the register cannot contain an unassigned request.",
+       "Recipients cannot reasonably be expected to understand anything about the process after registration.",
+       "A rule based on elapsed time invariably produces more requests than a work list.",
+       "Even a literally qualified statement may carry a stronger practical implication for the recipient and prompt a needless interruption."
+      ],
+      "points": 1,
+      "hashes": [
+       "2e788352c1a99853c2d7015500439503dae7ca5b790f4eaa03062eb2eb773c72"
+      ]
+     },
+     {
+      "n": 30,
+      "kind": "one",
+      "text": "Which comparison best identifies the difference between the two proposals before any outcome has been independently established?",
+      "options": [
+       "Jos views incomplete records as definitive failures; Mira treats them as completed.",
+       "Jos would conditionally communicate the uncertain recorded status directly; Mira would first direct a staff member's attention to the case.",
+       "Jos requires independent proof before initiating any notice; Mira would automatically rerun the original request.",
+       "Jos would send messages without opting in; Mira would seek permission in every instance of bench allocation."
+      ],
+      "points": 1,
+      "hashes": [
+       "eb2213b2b2b8f851354e2d9b408a7e0ed2e663174eba68f62c8c6a0d7ffd86ac"
+      ]
+     },
+     {
+      "n": 31,
+      "kind": "many",
+      "text": "Select EVERY position both letters expressly endorse.",
+      "options": [
+       "An automatically generated notice alone must not earn credit for access to a bench.",
+       "Agreement to get appointment notifications alone justifies the proposed additional status message.",
+       "A lapse in the expected record is insufficient grounds to submit another request for the visitor.",
+       "The competing approaches should be evaluated by consequences rather than accepted as an automatic permanent improvement.",
+       "The default response at twenty minutes must be direct communication to the visitor."
+      ],
+      "points": 1,
+      "hashes": [
+       "5578c4bcd7f46292131e759654a33f78dc87b4e9575ed4927b4077bdd7056be1"
+      ]
+     },
+     {
+      "n": 32,
+      "kind": "one",
+      "text": "Which event in the story on page 5 provides the most direct illustration of the specific kind of investigation Mira suggests in D7?",
+      "options": [
+       "The handwriting on the morning shopping list makes Lenna proud of using numbers.",
+       "The changed word in Lenna's letter is a final improvement in the accuracy of her complaint.",
+       "The first notice on the wall leads Lenna to feel she has already been promised a bench.",
+       "The technician traces a mismatch between the registered number and a transcription in a list.",
+       "The brother's successful repair makes a fresh request unnecessary."
+      ],
+      "points": 1,
+      "hashes": [
+       "ab1805a0ace703b09a54512a253629fede67da1264d606c0d35803da4424f32c"
+      ]
+     }
+    ]
+   },
+   {
+    "text": [
+     "Synthesis: a later editor's note",
+     "The editor has received five paragraphs of a fictional draft minute in the wrong order. Read the fragments below. For question 33, put them in their coherent original order. For the other questions, use the relevant earlier texts.",
+     "[K] Such an omission would make the first sentence rather more flattering, but it would also cause the membership to disappear from the denominator whenever the final evidence was difficult to obtain. One member objected that this would confuse a difficulty in measuring the service with a difference in the service itself.",
+     "[L] That remaining difficulty cannot be remedied by altering a description of what we observed. Before any further comparison, the group should specify in advance the sessions it will compare, the resources assigned to them, and the evidence it will accept for each outcome.",
+     "[M] The revised draft thus makes a useful distinction between the observed outcome and the quality of our information about it. However, the allocation of extra technicians to one display's sessions still makes any difference between the two outcome proportions difficult to attribute.",
+     "[N] It was this objection that prompted an amendment to the table. The membership of the two groups would stay fixed, and the result rows would include a separate count of requests whose final evidence was lacking. A reader could then see the limits of the information instead of being given an artificially complete verdict.",
+     "[P] The draft originally presented to the committee proposed that its first sentence should announce the success proportion among the cases for which a final result could be established. In the next sentence it suggested omitting from the table altogether any cases which could not be classified as completed or definitively unsuccessful."
+    ],
+    "questions": [
+     {
+      "n": 33,
+      "kind": "order",
+      "text": "Restore the five fragments to the only order that resolves their references to a previous proposal, objection, amendment and remaining limitation.",
+      "options": [
+       "K",
+       "L",
+       "M",
+       "N",
+       "P"
+      ],
+      "points": 1,
+      "hashes": [
+       "da696dbd5d1d712d451c471f9459340cdf64384d39274ef6b6da44ebd382c801"
+      ]
+     },
+     {
+      "n": 34,
+      "kind": "one",
+      "text": "Does the increase in median receipt time for Y in B5 (page 4) invalidate Elwin's principal objection to the diagram described in A1–A2 (page 1)?",
+      "options": [
+       "Yes: the slower median establishes that the original diagram must have accurately represented access.",
+       "Yes: the new display's longer receipt time proves that no visitor could have reached a bench more rapidly.",
+       "No: whether a preliminary operation speeds up or slows down does not settle whether it represents actual access.",
+       "No: because Elwin claims that receipt times should never be measured under any circumstances."
+      ],
+      "points": 1,
+      "hashes": [
+       "a24b5bbaac0e40d456c53e5498f77954f9024119de2d3ec34a2a51dd928c0a2e"
+      ]
+     },
+     {
+      "n": 35,
+      "kind": "one",
+      "text": "What mistaken procedure in B7 (page 4) most closely resembles treating an issued status note as final proof, a distinction Jos makes in D3–D4 (page 7)?",
+      "options": [
+       "Reporting the longer conditional median for the revised display alongside the shorter upper tail.",
+       "Leaving genuine repeat visits by the same individual as distinct request units.",
+       "Keeping the records from the unusually staffed afternoon in the descriptive dataset.",
+       "Using positive staff annotations as substitutes for independently established completion."
+      ],
+      "points": 1,
+      "hashes": [
+       "29b5496583ae84d920d305c71c9a289e1b46c417a129d055d81ccd98402c61cb"
+      ]
+     },
+     {
+      "n": 36,
+      "kind": "many",
+      "text": "Select EVERY evaluation design decision supported by A5–A7, B3/B8 and D8 together.",
+      "options": [
+       "Specify the comparison and its service capacity before inspecting its eventual results.",
+       "Keep the outcome classes fixed while recording instances for which evidence is lacking.",
+       "Count successful communication as identical to successful bench access to simplify the primary outcome.",
+       "Separate possible benefits of notifications from the independent service outcome.",
+       "Exclude slow sessions after examining the measured durations so that ordinary days are fairly represented."
+      ],
+      "points": 1,
+      "hashes": [
+       "9f19faa497bf09ea149fa671dc742218526d4efb12da107ca437dd242cccf525"
+      ]
+     }
+    ]
+   },
+   {
+    "text": [
+     "Synthesis: a fictional follow-up record",
+     "For questions 37–39, apply the definitions and proposed notification rule in the earlier texts to these four requests. The record contains all the evidence available for these cases. No other facts should be assumed. No message is sent merely by answering.",
+     "R41: Started 12:00; registered 12:03. Visitor permitted appointment notifications only, not the additional status note. No assignment was recorded in the desk list at 12:23. At 12:26 an actual assignment was established by reconciling records. A separate observer witnessed the visitor reach that supervised bench at 12:42, before the end of that session.",
+     "R42: Started 12:00; registered 12:01. Visitor explicitly permitted the additional status note. No assignment was recorded at 12:21; one such note was handed to a messaging channel then. There is no confirmation that it reached the recipient, and no evidence establishing the final service outcome.",
+     "R43: Started 12:02. The attempt never produced a registered number. An observer saw the visitor leave without using any bench during the session.",
+     "R44: Started 12:10; registered 12:14. Visitor explicitly permitted the additional status note at 12:19. An assignment appeared in the record at 12:31 and remained there at 12:34. There is no independent evidence of arrival at the bench or of definitive failure."
+    ],
+    "questions": [
+     {
+      "n": 37,
+      "kind": "one",
+      "text": "On Jos's proposed terms, why would R41 not be eligible for the additional automatic note at 12:23?",
+      "options": [
+       "The desk list and the second record must agree about an assignment before a missing-status note can ever be considered.",
+       "The system has to wait until the eventual time when the visitor reaches the bench.",
+       "An additional status note can be considered only when an independent observer has deemed the request unsuccessful.",
+       "The visitor's existing notification selection does not cover this different message type."
+      ],
+      "points": 1,
+      "hashes": [
+       "0641e85ae62cea2ef4e024fe39eb74fb97d71fad9363c658473bfb75310fafd0"
+      ]
+     },
+     {
+      "n": 38,
+      "kind": "one",
+      "text": "What is the strongest conclusion warranted about R42, applying D3 (page 7) and the study's endpoint in B2 (page 3)?",
+      "options": [
+       "The note reached the recipient, but the eventual repair is unverified.",
+       "The service is known to have failed because the desk list showed no assignment at 12:21.",
+       "Submission of the note is evidenced; its receipt by the person and the eventual service outcome are both unverified.",
+       "The visitor must have received the note because they had opted in and the system submitted it."
+      ],
+      "points": 1,
+      "hashes": [
+       "21e0243fd99fd5af5cbf8f363a7634f6b7b1bef169afcba6d6fec3d60c4cd53a"
+      ]
+     },
+     {
+      "n": 39,
+      "kind": "many",
+      "text": "Choose EVERY correct classification or conclusion under the report's original criteria in B1–B4 (page 3) and Jos's twenty-minute rule in D1–D2 (page 7).",
+      "options": [
+       "R43 contributes a request start and a definitive failure but no receipt-time observation.",
+       "R44 counts as witnessed completion because its allocation was recorded before the notification threshold.",
+       "R41 contributes a witnessed completion despite the absence of an assignment in the desk list at 12:23.",
+       "R44 does not qualify for the proposed automatic note at its threshold on the recorded facts.",
+       "R42 is definitively unsuccessful because its note has no confirmed delivery."
+      ],
+      "points": 1,
+      "hashes": [
+       "7669a810c8b018993dfbc0d88a916ec6ec533cbac61f82cee1859414324a6a61"
+      ]
+     },
+     {
+      "n": 40,
+      "kind": "match",
+      "text": "A newspaper editor has written four overconfident draft lines. Match each to the text that supplies the most direct and specific correction. Use each source once.",
+      "options": {
+       "left": [
+        "The installation diagram, based solely on the time until a slip emerges, establishes the length of the actual wait for a bench.",
+        "The study isolated the revised display as the cause of the apparent ten-percentage-point improvement.",
+        "Once the brother's clock worked, Lenna abandoned her criticism of the Exchange.",
+        "A technically qualified official note cannot generate needless enquiries; its recipients necessarily understand every qualification."
+       ],
+       "right": [
+        "Text C (pages 5–6)",
+        "Text A (pages 1–2)",
+        "Text D (pages 7–8)",
+        "Text B (pages 3–4)"
+       ]
+      },
+      "points": 1,
+      "hashes": [
+       "945fad548f80945ae945a943c453980a12ff95d6452286f095fae289bc505445"
+      ]
+     }
+    ]
+   }
+  ],
+  "salt": "arena:verbal"
+ },
+ {
+  "id": "reasoning",
+  "title": "Reasoning: Evidence and Inference",
+  "minutes": 90,
+  "pages": [
+   {
+    "table": {
+     "head": [
+      "Shift",
+      "Items",
+      "Old min/item",
+      "New min/item",
+      "Failed"
+     ],
+     "rows": [
+      [
+       "A1",
+       "24",
+       "6",
+       "5",
+       "3"
+      ],
+      [
+       "A2",
+       "16",
+       "9",
+       "7",
+       "2"
+      ],
+      [
+       "A3",
+       "20",
+       "8",
+       "6",
+       "4"
+      ],
+      [
+       "A4",
+       "10",
+       "12",
+       "9",
+       "1"
+      ],
+      [
+       "B1",
+       "30",
+       "5",
+       "4",
+       "6"
+      ],
+      [
+       "B2",
+       "18",
+       "10",
+       "9",
+       "3"
+      ],
+      [
+       "B3",
+       "12",
+       "15",
+       "12",
+       "2"
+      ],
+      [
+       "B4",
+       "20",
+       "7",
+       "6",
+       "4"
+      ],
+      [
+       "C1",
+       "15",
+       "8",
+       "6",
+       "3"
+      ],
+      [
+       "C2",
+       "25",
+       "6",
+       "5",
+       "5"
+      ],
+      [
+       "C3",
+       "10",
+       "18",
+       "12",
+       "2"
+      ],
+      [
+       "C4",
+       "30",
+       "4",
+       "3",
+       "3"
+      ]
+     ]
+    },
+    "questions": [
+     {
+      "n": 1,
+      "kind": "one",
+      "text": "The shift table describes three groups, A, B and C. Every item takes its shift's mean minutes, including failed items; the new method changes time but not item or failure counts. Find the old-method weighted mean minutes per item for group A, rounded to one decimal place.",
+      "options": [
+       "14.2",
+       "7.7",
+       "8.8",
+       "8.1"
+      ],
+      "points": 1,
+      "hashes": [
+       "f658d87dffcd42992c30782b5cd2efdc6f1c6bcf47a1de3d07bcdae521b89daa"
+      ]
+     },
+     {
+      "n": 2,
+      "kind": "many",
+      "text": "Select all groups whose new method reduces their total processing minutes by MORE than 20% of their own old total and whose successful-item proportion is at least 80%.",
+      "options": [
+       "A",
+       "B",
+       "C"
+      ],
+      "points": 1,
+      "hashes": [
+       "57a82f3300ba5500aacc679fcb0d824d7988bc9335dc73b55389fdfd8465d05f"
+      ]
+     },
+     {
+      "n": 3,
+      "kind": "text",
+      "text": "How many minutes in total does the new method save across all 12 shifts, compared with the old method? Enter the number only, without units or thousands separators.",
+      "points": 1,
+      "hashes": [
+       "a9bcd0fd885546915de82e0850f22e0a2b9d0c0eba487d66915b8d15bf04de6a"
+      ]
+     },
+     {
+      "n": 4,
+      "kind": "order",
+      "text": "Order the groups from LOWEST to HIGHEST new processing minutes per successful item. Include time spent on all attempted items, then divide by the count of successful items.",
+      "options": [
+       "B",
+       "C",
+       "A"
+      ],
+      "points": 1,
+      "hashes": [
+       "46538bfbb58825e02de81cb76ef8f0d55ff99eee39ed80abd191c4d52f472cf1"
+      ]
+     }
+    ]
+   },
+   {
+    "questions": [
+     {
+      "n": 5,
+      "kind": "one",
+      "text": "Use the shift table on page 1. In this hypothetical cost model, processing time costs 0.40 credits per minute and each failed item adds 1.50 credits. Using the new method, what is group C's total cost per successful item, rounded to the nearest 0.01 credit?",
+      "options": [
+       "2.37",
+       "3.69",
+       "2.83",
+       "2.54"
+      ],
+      "points": 1,
+      "hashes": [
+       "d69061ce96778675fca216135859c10b5b04407a0d8d43fb99185452e29402ec"
+      ]
+     },
+     {
+      "n": 6,
+      "kind": "text",
+      "text": "Using page 1, by what percentage of the overall old processing time does the new method reduce total processing time? Round to the nearest whole percentage point. Enter the number only, without units or thousands separators.",
+      "points": 1,
+      "hashes": [
+       "a1bd8b98448dbb9d7d98b51318bac3534c44c961f49a55cf0550ad3c3d0fb26a"
+      ]
+     },
+     {
+      "n": 7,
+      "kind": "many",
+      "text": "Use page 1 and page 2's hypothetical cost model. Select every two-group combination delivering at least 126 successful items at a combined new-method cost of no more than 433 credits. Do not mix individual shifts from different combinations.",
+      "options": [
+       "A and B",
+       "B and C",
+       "A and C"
+      ],
+      "points": 1,
+      "hashes": [
+       "4c6b8a1d7d98c87f9e62f499d64359cc82a706ff95e2c52844c258bffb063a06"
+      ]
+     },
+     {
+      "n": 8,
+      "kind": "match",
+      "text": "Use page 1. Match each group to the number of its failed items that would need to become successful so that at least 90% of all its attempts succeed. Assume attempt counts are unchanged.",
+      "options": {
+       "left": [
+        "A",
+        "B",
+        "C"
+       ],
+       "right": [
+        "5",
+        "3",
+        "7"
+       ]
+      },
+      "points": 1,
+      "hashes": [
+       "cc17b71b4613429d6e97b0c30a81d46feb06f20b2af3a203ff8d8d2171eea1db"
+      ]
+     }
+    ]
+   },
+   {
+    "table": {
+     "head": [
+      "Month",
+      "Crates"
+     ],
+     "rows": [
+      [
+       "Jan",
+       "30"
+      ],
+      [
+       "Feb",
+       "45"
+      ],
+      [
+       "Mar",
+       "20"
+      ],
+      [
+       "Apr",
+       "50"
+      ],
+      [
+       "May",
+       "35"
+      ],
+      [
+       "Jun",
+       "60"
+      ],
+      [
+       "Jul",
+       "55"
+      ],
+      [
+       "Aug",
+       "40"
+      ],
+      [
+       "Sep",
+       "65"
+      ],
+      [
+       "Oct",
+       "75"
+      ],
+      [
+       "Nov",
+       "25"
+      ],
+      [
+       "Dec",
+       "70"
+      ]
+     ],
+     "as": "bars"
+    },
+    "questions": [
+     {
+      "n": 9,
+      "kind": "one",
+      "text": "The bar chart shows crates returned each month. Which month has the largest absolute increase in returned crates compared with the previous month?",
+      "options": [
+       "Dec",
+       "Oct",
+       "Jun",
+       "Apr"
+      ],
+      "points": 1,
+      "hashes": [
+       "7fcd4accaefde679923dc5e395bc84ff572b99824c2af8e6214e670c1b761d45"
+      ]
+     },
+     {
+      "n": 10,
+      "kind": "order",
+      "text": "Using the heights of the bars, order these groups of months from SMALLEST total number of crates to LARGEST.",
+      "options": [
+       "Oct–Dec",
+       "Jan–Mar",
+       "Apr–Jun"
+      ],
+      "points": 1,
+      "hashes": [
+       "ef6f4f39047522e7625eb0b5fde6b8d8b329bbfea48ce4f36f778906ef90732f"
+      ]
+     },
+     {
+      "n": 11,
+      "kind": "many",
+      "text": "Select every interior month in the options that has strictly MORE crates than both its immediate neighbours and more than twice March's number. Use the bar chart, not the month names as a sequence alone.",
+      "options": [
+       "Feb",
+       "Apr",
+       "May",
+       "Jun",
+       "Oct"
+      ],
+      "points": 1,
+      "hashes": [
+       "4155faf0c4ecafcdfafd4b91c993beb05d05c9f24dd980959a628f3e3118331f"
+      ]
+     },
+     {
+      "n": 12,
+      "kind": "one",
+      "text": "Which of the intervals listed contains the longest uninterrupted sequence of month-to-month increases, with every transition inside the chosen interval an increase?",
+      "options": [
+       "Nov–Dec",
+       "Aug–Oct",
+       "May–Jun",
+       "Jan–Feb"
+      ],
+      "points": 1,
+      "hashes": [
+       "be197987d8bc58f89174d8aeb24237b9a102b5f40e6f5c4f210128a295576a28"
+      ]
+     }
+    ]
+   },
+   {
+    "questions": [
+     {
+      "n": 13,
+      "kind": "order",
+      "text": "Five people give talks in five consecutive slots, one each. The four rules are: (1) Brin speaks immediately after Evin; (2) exactly two people speak between Asha and Evin; (3) Dena speaks before Cato; (4) Cato speaks immediately after Asha. Put the five people in valid speaking order, earliest first.",
+      "options": [
+       "Cato",
+       "Asha",
+       "Evin",
+       "Dena",
+       "Brin"
+      ],
+      "points": 1,
+      "hashes": [
+       "6aecf68a7f07894ccdead4e71e58bd1c34fcc3caa72c53be5150707716f9e480"
+      ]
+     },
+     {
+      "n": 14,
+      "kind": "many",
+      "text": "Use the four speaking rules from question 13, but remove ONLY rule (1). Select every alternative lineup below that now satisfies rules (2), (3) and (4). All lineups are shown first-to-last.",
+      "options": [
+       "Evin, Dena, Brin, Asha, Cato",
+       "Dena, Asha, Cato, Brin, Evin",
+       "Asha, Cato, Dena, Evin, Brin",
+       "Evin, Brin, Asha, Cato, Dena"
+      ],
+      "points": 1,
+      "hashes": [
+       "05f6c55e2d55960f3f6af62f8ba6f350258b74bb853c9f62f62800ff4f1e8517"
+      ]
+     },
+     {
+      "n": 15,
+      "kind": "one",
+      "text": "Restore all four original rules from question 13. The first talk begins at 09:20; each talk lasts 8 minutes. There is a 3-minute gap between talks, except that the gap right after the third talk is 7 minutes instead of 3 minutes. Who starts speaking at 09:57?",
+      "options": [
+       "Cato",
+       "Asha",
+       "Dena",
+       "Brin"
+      ],
+      "points": 1,
+      "hashes": [
+       "fb5389032d8e10695f04c16565b10592a173fe5ecb29928cd9c3f2d719621ba5"
+      ]
+     },
+     {
+      "n": 16,
+      "kind": "match",
+      "text": "Keep rules (1), (2) and (3) from question 13, but reverse rule (4): Cato now speaks immediately BEFORE Asha. Match these three speakers to their slots in the resulting valid lineup.",
+      "options": {
+       "left": [
+        "Evin",
+        "Cato",
+        "Asha"
+       ],
+       "right": [
+        "Slot 5",
+        "Slot 2",
+        "Slot 4"
+       ]
+      },
+      "points": 1,
+      "hashes": [
+       "14dcbf4da7d7ace8324e99bb5f21c83103d61a95a3c02eb2dfccdd236ae1b483"
+      ]
+     }
+    ]
+   },
+   {
+    "questions": [
+     {
+      "n": 17,
+      "kind": "one",
+      "text": "Use the page 1 data. Choose one successful item uniformly at random from all successful items in groups A and C combined. What is the probability that it is from A? Round to two decimal places as a percentage.",
+      "options": [
+       "46.67%",
+       "52.76%",
+       "50.00%",
+       "47.24%"
+      ],
+      "points": 1,
+      "hashes": [
+       "371ed58be08751b681e13e0a12c7a9bbc50c746a64fcc7f4c0c0ed11db687ad7"
+      ]
+     },
+     {
+      "n": 18,
+      "kind": "text",
+      "text": "Use page 1. Choose two different items uniformly without replacement from group B, including failures in the population. What is the probability, in percent, that both items failed? Round to two decimal places. Enter the number only, without units or thousands separators.",
+      "points": 1,
+      "hashes": [
+       "b1dbc53226e3468f5beaeb5b9745a46dc0cf305c39c26332f4ef0b12a8c1eabd"
+      ]
+     },
+     {
+      "n": 19,
+      "kind": "many",
+      "text": "Using page 1, select every event below whose probability is strictly greater than 1/5. Each draw is uniform from the population explicitly named in the option.",
+      "options": [
+       "An item drawn from all groups has failed",
+       "An item drawn from all groups is a successful B item",
+       "An item drawn from C has failed",
+       "A failed item drawn from all failures belongs to A or C"
+      ],
+      "points": 1,
+      "hashes": [
+       "4882d2b4fb1cc9ee0f66cb6cb4388e8b269371e9629d9c85e9608757e7e2eac6"
+      ]
+     },
+     {
+      "n": 20,
+      "kind": "match",
+      "text": "Use page 1. Draw two different attempted items uniformly without replacement from one group. Match each group to the probability of exactly one failure, rounded to the nearest whole percent.",
+      "options": {
+       "left": [
+        "A",
+        "B",
+        "C"
+       ],
+       "right": [
+        "28%",
+        "25%",
+        "31%"
+       ]
+      },
+      "points": 1,
+      "hashes": [
+       "db0ee04b32692053e4b32eb09afa07d8f2ef522b9031299e4b3404427e48ad81"
+      ]
+     }
+    ]
+   },
+   {
+    "table": {
+     "head": [
+      "Time (min)",
+      "Position (km)"
+     ],
+     "rows": [
+      [
+       "0",
+       "0"
+      ],
+      [
+       "2",
+       "1"
+      ],
+      [
+       "4",
+       "2"
+      ],
+      [
+       "6",
+       "2"
+      ],
+      [
+       "8",
+       "2"
+      ],
+      [
+       "10",
+       "4"
+      ],
+      [
+       "12",
+       "6"
+      ],
+      [
+       "14",
+       "8"
+      ],
+      [
+       "16",
+       "7"
+      ],
+      [
+       "18",
+       "6"
+      ],
+      [
+       "20",
+       "6"
+      ],
+      [
+       "22",
+       "5"
+      ]
+     ],
+     "as": "lines"
+    },
+    "questions": [
+     {
+      "n": 21,
+      "kind": "one",
+      "text": "The line graph gives a vehicle's signed position along a straight track. Between plotted points it moves at constant velocity. Which interval has the greatest average SPEED (distance travelled divided by elapsed time, not signed velocity)?",
+      "options": [
+       "14–18 min",
+       "6–12 min",
+       "8–14 min",
+       "0–4 min"
+      ],
+      "points": 1,
+      "hashes": [
+       "de503a78bfb711b8d11a98a09538cc613d2ab50c19cc12237828a8642c3bd155"
+      ]
+     },
+     {
+      "n": 22,
+      "kind": "many",
+      "text": "Select every interval over which the vehicle is stationary for the entire specified time, using the flat portions of the line graph.",
+      "options": [
+       "2–6 min",
+       "4–8 min",
+       "12–16 min",
+       "18–20 min"
+      ],
+      "points": 1,
+      "hashes": [
+       "1c515432abe31b0f1c481ca79293458a2038f37971eeccaa72ac6e140b66c9e0"
+      ]
+     },
+     {
+      "n": 23,
+      "kind": "text",
+      "text": "According to the line graph, how many kilometres does the vehicle travel along the track over the entire 22-minute trip? Count reverse motion as distance too. Enter the number only, without units or thousands separators.",
+      "points": 1,
+      "hashes": [
+       "9dc276df1b484df2a207ff9bf5cc592a4188c2f4d6fb1d9afa7a578955ca3edb"
+      ]
+     },
+     {
+      "n": 24,
+      "kind": "order",
+      "text": "Use the line graph. Order the four intervals from LOWEST average speed to HIGHEST average speed, using distance travelled rather than signed displacement.",
+      "options": [
+       "0–4 min",
+       "18–22 min",
+       "8–14 min",
+       "4–8 min"
+      ],
+      "points": 1,
+      "hashes": [
+       "49a48e0fb532491ed22d75f0e4fa01c811bc8d494bc376b8f1c4816d5f269c9a"
+      ]
+     }
+    ]
+   },
+   {
+    "table": {
+     "head": [
+      "Sample",
+      "Stock (mL)",
+      "Water (mL)",
+      "Lost water (mL)"
+     ],
+     "rows": [
+      [
+       "A",
+       "10",
+       "30",
+       "8"
+      ],
+      [
+       "B",
+       "20",
+       "40",
+       "12"
+      ],
+      [
+       "C",
+       "15",
+       "45",
+       "10"
+      ],
+      [
+       "D",
+       "32",
+       "48",
+       "16"
+      ],
+      [
+       "E",
+       "24",
+       "36",
+       "6"
+      ],
+      [
+       "F",
+       "18",
+       "42",
+       "12"
+      ],
+      [
+       "G",
+       "25",
+       "75",
+       "25"
+      ],
+      [
+       "H",
+       "12",
+       "24",
+       "6"
+      ],
+      [
+       "I",
+       "30",
+       "30",
+       "15"
+      ],
+      [
+       "J",
+       "10",
+       "50",
+       "12"
+      ],
+      [
+       "K",
+       "28",
+       "42",
+       "14"
+      ],
+      [
+       "L",
+       "15",
+       "35",
+       "5"
+      ]
+     ]
+    },
+    "questions": [
+     {
+      "n": 25,
+      "kind": "one",
+      "text": "These imaginary samples use a harmless tracer: each mL of stock contains 12 mg of dissolved tracer. Added water contains no tracer. The Lost water column is the volume lost as pure water; none of the tracer is lost. Volumes add exactly. Find the concentration in mg/mL obtained by combining the ENTIRE remaining samples A and D after water loss.",
+      "options": [
+       "5.25",
+       "4.20",
+       "4.88",
+       "6.00"
+      ],
+      "points": 1,
+      "hashes": [
+       "0a5abdd6ca4f7e7629c7e90401b8eae375346dbb886f7c862407c01f31459e13"
+      ]
+     },
+     {
+      "n": 26,
+      "kind": "many",
+      "text": "Using the tracer table, select every listed sample whose concentration after water loss is at least 4.5 mg/mL and no more than 6.0 mg/mL, inclusive.",
+      "options": [
+       "A",
+       "B",
+       "F",
+       "G",
+       "I",
+       "K"
+      ],
+      "points": 1,
+      "hashes": [
+       "bfd2e467d2792a843d8ff1c4fc065c4347eac18d5e85cbedd781c735855a3477"
+      ]
+     },
+     {
+      "n": 27,
+      "kind": "text",
+      "text": "After the recorded water loss, add pure water to the whole remaining sample I until its concentration is exactly 3 mg/mL. How many mL of water must be added? Enter the number only, without units or thousands separators.",
+      "points": 1,
+      "hashes": [
+       "382a3fa1acbfc95e7f686c0e530b1ffd7a8301db07a4c44fb4803b0dd624c388"
+      ]
+     },
+     {
+      "n": 28,
+      "kind": "match",
+      "text": "After the recorded water losses, add another 6 mL of pure water to H, 12 mL to J and 15 mL to L. Mix each separately. Match each resulting sample to its concentration in mg/mL.",
+      "options": {
+       "left": [
+        "H",
+        "J",
+        "L"
+       ],
+       "right": [
+        "2",
+        "3",
+        "4"
+       ]
+      },
+      "points": 1,
+      "hashes": [
+       "32758aaf0fe5d829022190d464dd74c8a2cb1c5792b72bc509550808701ead68"
+      ]
+     }
+    ]
+   },
+   {
+    "table": {
+     "head": [
+      "Tray",
+      "Seeds",
+      "Sprouted",
+      "Survived"
+     ],
+     "rows": [
+      [
+       "A1",
+       "20",
+       "16",
+       "12"
+      ],
+      [
+       "A2",
+       "30",
+       "18",
+       "15"
+      ],
+      [
+       "A3",
+       "10",
+       "9",
+       "6"
+      ],
+      [
+       "A4",
+       "40",
+       "20",
+       "18"
+      ],
+      [
+       "B1",
+       "30",
+       "24",
+       "20"
+      ],
+      [
+       "B2",
+       "20",
+       "10",
+       "9"
+      ],
+      [
+       "B3",
+       "20",
+       "18",
+       "12"
+      ],
+      [
+       "B4",
+       "30",
+       "15",
+       "13"
+      ],
+      [
+       "C1",
+       "20",
+       "14",
+       "12"
+      ],
+      [
+       "C2",
+       "10",
+       "8",
+       "7"
+      ],
+      [
+       "C3",
+       "20",
+       "10",
+       "8"
+      ],
+      [
+       "C4",
+       "30",
+       "27",
+       "21"
+      ]
+     ]
+    },
+    "questions": [
+     {
+      "n": 29,
+      "kind": "one",
+      "text": "In a controlled imaginary plant study, A, B and C indicate three treatments. A plant can survive to the final checkpoint only if its seed first sprouts, and each seed yields at most one plant. Across all trays, what percentage of seeds sprout, to the nearest 0.1 percentage point? Weight by the number of seeds.",
+      "options": [
+       "67.9%",
+       "67.5%",
+       "54.6%",
+       "70.6%"
+      ],
+      "points": 1,
+      "hashes": [
+       "e3fb7cfe655c1b92856a5035a7961abedb913def92911b4c72473ad419095a88"
+      ]
+     },
+     {
+      "n": 30,
+      "kind": "many",
+      "text": "Select all the listed individual trays in which at least 70% of seeded plants sprout AND at least 80% of those that sprout survive to the final checkpoint.",
+      "options": [
+       "A1",
+       "A3",
+       "B1",
+       "C1",
+       "C2",
+       "C4"
+      ],
+      "points": 1,
+      "hashes": [
+       "8bedacfffbbb1b8ac9f05495d472c05af4e2e62c13f2e23fff6e092f93bcb490"
+      ]
+     },
+     {
+      "n": 31,
+      "kind": "text",
+      "text": "Imagine adding a fifth tray to treatment C containing 20 more seeds, exactly 14 of which survive to the final checkpoint. How many more surviving plants would C then have than treatment B, when both treatments have the same total number of planted seeds? Enter the number only, without units or thousands separators.",
+      "points": 1,
+      "hashes": [
+       "b3a36f79c3b8b5233474ba0dbc9375eb70c774477bf65ed87f2bec30afbe358d"
+      ]
+     },
+     {
+      "n": 32,
+      "kind": "order",
+      "text": "Across each treatment's four trays, order treatments from the LOWEST proportion of planted seeds that never sprout to the HIGHEST. Combine counts before dividing.",
+      "options": [
+       "A",
+       "B",
+       "C"
+      ],
+      "points": 1,
+      "hashes": [
+       "2218376755be9454108bb0ba98537d1a17364e6d3328d1783b08aea9c161a716"
+      ]
+     }
+    ]
+   },
+   {
+    "questions": [
+     {
+      "n": 33,
+      "kind": "one",
+      "text": "Return to the position graph on page 6. A vehicle starts with 12 kWh of battery energy. It consumes 0.60 kWh per kilometre actually travelled, plus 0.40 kWh for each full minute it is stationary. Assume no other energy consumption and no charging. How much energy, in kWh, remains at the end of the plotted trip?",
+      "options": [
+       "3.0",
+       "6.6",
+       "5.4",
+       "9.0"
+      ],
+      "points": 1,
+      "hashes": [
+       "6f487c8daac83efed5f07c5d4f67fe75ae32758b97e150a3e7544ece8c64c276"
+      ]
+     },
+     {
+      "n": 34,
+      "kind": "text",
+      "text": "Use the tracer data from page 7. After its recorded water loss, divide D into two equal, well-mixed portions. Add 16 mL of pure water to just one portion. What is that portion's new concentration in mg/mL? Enter the number only, without units or thousands separators.",
+      "points": 1,
+      "hashes": [
+       "1fa045e0586894f639fedc23139058103d53ef788c61157c7e43c07c3a99abeb"
+      ]
+     },
+     {
+      "n": 35,
+      "kind": "many",
+      "text": "Use page 8. A separate trial X grew 14 sprouts and 11 surviving plants from 20 seeds. Select every individual tray listed that has a final survivor proportion per planted seed at least as high as X's AND a strictly higher germination proportion than X's.",
+      "options": [
+       "A1",
+       "B1",
+       "C1",
+       "C2",
+       "C4"
+      ],
+      "points": 1,
+      "hashes": [
+       "87183ae2d969e445f47f13889d79a1754a88bfbeeb73112a0d04c2459c856638"
+      ]
+     },
+     {
+      "n": 36,
+      "kind": "match",
+      "text": "Use the vehicle graph on page 6, but with a second energy model: 0.50 kWh per kilometre actually travelled plus 0.20 kWh for each minute stationary. Match the intervals to their total energy consumption in kWh.",
+      "options": {
+       "left": [
+        "4–8 min",
+        "8–14 min",
+        "18–22 min"
+       ],
+       "right": [
+        "0.9",
+        "3.0",
+        "0.8"
+       ]
+      },
+      "points": 1,
+      "hashes": [
+       "e04f6fdaf76a98052da4e43c2942ea7c88fa0858e5081e7821c67acd12b1c3ce"
+      ]
+     }
+    ]
+   },
+   {
+    "questions": [
+     {
+      "n": 37,
+      "kind": "one",
+      "text": "Return to page 1. Imagine failure counts in A fall by 20% of A's original failures, B's failures rise by 20% of B's original failures, and C is unchanged. Attempt counts do not change. How does the new OVERALL SUCCESS PROPORTION change relative to the old overall success proportion, rounded to two decimal places as a percentage change?",
+      "options": [
+       "0.43% decrease",
+       "2.63% increase",
+       "0.52% decrease",
+       "0.52% increase"
+      ],
+      "points": 1,
+      "hashes": [
+       "4cc7ba4f51438bccc26d9a7441589a1d0149ae56155ec3a522da25ba7ae25248"
+      ]
+     },
+     {
+      "n": 38,
+      "kind": "text",
+      "text": "Use the tracer data on page 7. After the recorded water losses, discard one quarter of well-mixed E and one half of well-mixed F by volume. Combine the two remaining portions, then add pure water until the concentration is 4.5 mg/mL. How many mL of pure water must be added? Enter the number only, without units or thousands separators.",
+      "points": 1,
+      "hashes": [
+       "e0762b7aa7ae4475547e34b4f8b43f532b959f71b820b33cb1f38c3939c587df"
+      ]
+     },
+     {
+      "n": 39,
+      "kind": "order",
+      "text": "Use the observed final survivor rates per planted seed on page 8 to estimate the numbers of survivors in NEW cohorts: 40 seeds under A, 30 under B, and 35 under C. Do not round the expected counts. Order the treatments from LOWEST estimated survivor count to HIGHEST.",
+      "options": [
+       "C",
+       "B",
+       "A"
+      ],
+      "points": 1,
+      "hashes": [
+       "db78f2f60e2899e897c55dcb2cac0cf803f050896f61da6db9430b236946be3b"
+      ]
+     },
+     {
+      "n": 40,
+      "kind": "one",
+      "text": "Use the page 1 shift data. In a final hypothetical scenario, the new processing time also requires 3 extra minutes to rework EACH failed item (failure counts stay the same). The old method's time has no such extra rework charge. Relative to the original old total processing minutes, what is the new time saving as a percentage, rounded to one decimal place?",
+      "options": [
+       "6.4%",
+       "21.0%",
+       "17.1%",
+       "14.6%"
+      ],
+      "points": 1,
+      "hashes": [
+       "498329982def24637b81af71993d6a4625f6e2d26b405891c3700353661b9883"
+      ]
+     }
+    ]
+   }
+  ],
+  "salt": "arena:reasoning"
+ }
+]
