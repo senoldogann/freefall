@@ -224,7 +224,7 @@ E0222	none	what's the date next friday	-
 E0223	none	charge my phone	-
 E0224	none	turn on low battery mode	-
 E0225	none	make the screen brighter	-
-E0226	none	turn it up	-
+E0226	loudness	turn it up	louder
 E0227	none	louder	-
 E0228	none	mute the phone	-
 E0229	none	turn the volume up by 10 percent	-
@@ -950,3 +950,67 @@ E0948	none	how is forecast for sales	-
 E0949	none	alarms off	-
 E0950	none	add milk with honey tomorrow evening	-
 E0951	none	reminder to pay rent on the first	-
+E0952	fact	what time have we got now	fact time
+E0953	timer	give me an hour and a half on the timer please	timer 5400
+E0954	alarms	what alarms have I got on the go	alarms
+E0955	silence	switch the lot of them off all my alarms	silence all
+E0956	loudness	turn it down a wee bit	less loud
+E0957	alarm	set an alarm called Early shift for tomorrow at 5.20 am	alarm 2026-12-25 05:20 Early shift
+E0958	undo	actually undo that last bit	undo
+E0959	loudness	crank it up a little	louder
+E0960	alarm	can you do a 6:30 am alarm every weekday	alarm 2026-12-25 06:30 days [2, 3, 4, 5, 6]
+E0961	agenda	what do I have on my calendar today	agenda 2026-12-24
+E0962	undo	take back what you just did	undo
+E0963	silence	delete my one and only alarm	silence the only one
+E0964	near	where can I find the closest cash machine	near ATM
+E0965	weather	how's the weather looking here today	weather 2026-12-24
+E0966	loudness	set my volume to 35% please	loud 35
+E0967	loudness	can make it a bit softer please	less loud
+E0968	fact	whats the uh whats the time mate	fact time
+E0969	reminder	oh sweetheart remind me tomorrow night to lock the back porch	remind Lock the back porch 2026-12-25 21:00
+E0970	weather	is it supposed to snow in montreal on saturday	weather 2026-12-26 Montreal
+E0971	alarm	set one alarm for 8 tomorrow	alarm 2026-12-25 08:00
+E0972	fact	sweetheart how high is my volume set right now	fact loudness
+E0973	answer	bro whats 14 times 12	That's 168.
+E0974	near	closest hardware store	near hardware store
+E0975	timer	would you be a dear and put a timer on for two and a half minutes for the tea	timer 150
+E0976	agenda	oh dear what is on my schedule for tomorrow	agenda 2026-12-25
+E0977	silence	oh please delete the medicine alarm dear	silence medicine
+E0978	loudness	can you uh turn it up mate cant hear a thing	louder
+E0979	silence	stop the timers bro	silence timers
+E0980	fact	how much free storage have i got left on this thing	fact storage
+E0981	alarm	Sweetheart, could you wake me up at seven fifteen on Saturday?	alarm 2026-12-26 07:15
+E0982	answer	Dear, how many ounces are in three pounds?	3 pounds is 48 ounces.
+E0983	near	oh um could you tell me where the nearest bakery is please dear	near bakery
+E0984	loudness	oh goodness thats far too loud bring the volume down a little dear	less loud
+E0985	event	dear can you put knitting circle in my calendar for sunday at noon	event Knitting circle 2026-12-27 12:00
+E0986	fact	Excuse me dear, could you tell me what time it is right now?	fact time
+E0987	timer	bro set a set a 25 min timer	timer 1500
+E0988	undo	oh silly me take back what i just did please	undo
+E0989	silence	sweetheart turn off my six a.m. alarm for tomorrow	silence 06:00 2026-12-25
+E0990	fact	how much charge do i have left bro	fact battery
+E0991	alarms	dear would you read out my alarms for me please	alarms
+E0992	fact	oh goodness what date is it today sweetheart	fact date
+E0993	reminder	reminder saturday at 2 30 p.m. pick up the copper fittings	remind Pick up the copper fittings 2026-12-26 14:30
+E0994	undo	whoops undo that mate	undo
+E0995	timer	oh please start a countdown for an hour and twenty minutes for the roast	timer 4800
+E0996	agenda	got any events on tuesday bro	agenda 2026-12-29
+E0997	loudness	make it softer	less loud
+E0998	loudness	turn it down	less loud
+E0999	reminder	remind me to buy honey	remind Buy honey
+E1000	reminder	remind me to call dear old Tom	remind Call dear old Tom
+E1001	silence	delete the alarm called honey	silence honey
+E1002	alarm	set an alarm for 7 called roast	alarm 2026-12-24 19:00 Roast
+E1003	alarm	set an alarm for 7 for the school run	alarm 2026-12-24 19:00
+E1004	timer	set a 5 minute timer for my eggs	timer 300
+E1005	none	turn the heating up	-
+E1006	none	turn it up on the tv	-
+E1007	none	turn it off	-
+E1008	none	turn it down nicely	-
+E1009	none	make it softer for the baby	-
+E1010	none	set an alarm for the meeting at 3	-
+E1011	none	cancel the alarm for the tea	-
+E1012	none	set a timer for the roast	-
+E1013	none	set a timer for 10 minutes for tom	-
+E1014	none	set an alarm for 7 for the next 5 days	-
+E1015	none	remind me buy milk honey	-
