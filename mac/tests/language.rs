@@ -50,7 +50,8 @@ fn a_turkish_phone_tells_the_model_what_it_always_told() {
     // 2026-12-30: where writing is explained, that an account number is written by its mask
     // 2026-12-30: a plan that ends in appointments is no job, and a day of the calendar tells when each ends
     // 2026-12-30: whoever judges hears that a box below a contract confirms nothing by itself, and that what did not work was not done
-    assert_eq!(sum(&told), "8f22e0eed5ac1ef8dba74c52f78ae6f17f0887507e13488c0cd2443476e6f855");
+    // 2026-12-30: one message, booking or order is no job, whatever it needs of other apps
+    assert_eq!(sum(&told), "9df172f97462bdcf9d157b724342872869f5575c97220ca506e4e99fbb8071fe");
     assert_eq!(sum(&Language::Turkish.within(|| self::told(&catalog()))), sum(&told));
 }
 

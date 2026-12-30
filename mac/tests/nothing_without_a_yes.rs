@@ -501,7 +501,7 @@ title Tamam
     let world = World::staged(scene, &[], &[], QUICK);
     let (mut claude, _) = CountingVoice::new(&["open \"Saat\"", "look"]);
     claude.then(&["scroll down", "look"]);
-    claude.then(&["tap 8", "done \"Oldu.\""]);
+    claude.then(&["tap 13", "done \"Oldu.\""]);
     let (judge_mind, _) = CountingVoice::new(&["asked"]);
     let mut judge = Judge::new(judge_mind);
     let (ask, cards_handle) = spawn_yes_owner(Duration::from_secs(1));
@@ -656,9 +656,9 @@ async fn what_is_drawn_aside_below_a_total_is_a_payment_however_it_is_told() {
         let came = came_of(deletes, "Saat", Mode::Smart, &["unsure"], &[&["open \"Saat\"", "look"], last, &["done \"Oldu.\""]]).await;
         assert_eq!(came.cards.len(), 1, "{last:?}: {:?}", came.cards);
     }
-    let terms: String = (1..30).map(|n| format!("text Madde {n}\n")).collect();
+    let terms: String = (1..19).map(|n| format!("text Madde {n}\n")).collect();
     let scrolled = format!("== com.apple.mobiletimer Saat\n# bir\ntitle Ödeme\ntext Toplam 1.250 TL\n{terms}text Ödemek için kaydır\nwheel  = 0 dakika\n");
-    let came = came_of(&scrolled, "Saat", Mode::Ask, &["unsure"], &[&["open \"Saat\"", "scroll down", "scroll down", "look"], &["set 8 \"15 dakika\""], &["done \"Oldu.\""]]).await;
+    let came = came_of(&scrolled, "Saat", Mode::Ask, &["unsure"], &[&["open \"Saat\"", "scroll down", "scroll down", "look"], &["set 13 \"15 dakika\""], &["done \"Oldu.\""]]).await;
     assert_eq!(came.cards.len(), 1, "{:?}", came.cards);
     // a wheel for the time of delivery asks nothing
     let clock = "== com.apple.mobiletimer Saat\n# bir\ntitle Teslimat\ntext Toplam 486,20 TL\nwheel  = 0 dakika\n";

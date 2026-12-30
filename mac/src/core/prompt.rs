@@ -134,7 +134,10 @@ when "open the * page in the App Store""#,
     (r#"Of "müşteri" or "komşu" there are many"#, r#"Of "customer" or "neighbor" there are many"#),
     // whoever searches the internet (`web`)
     (r#"". Türkçe, sesli okunacak tek kısa cümle yaz, en yeni bilgiyle; kaynak, parantez ve bağlantı yok.""#, r#"". Write one short sentence in English to be read aloud, with the newest information; no source, no brackets and no link.""#),
-    (r#"". Türkçe, ayrıntılı bir özet yaz, en yeni bilgiyle; kaynak ve bağlantı yok.""#, r#"". Write a detailed summary in English, with the newest information; no sources and no links.""#),
+    (
+        r#"". Türkçe yaz, en yeni bilgiyle, 2000 harfi geçmeden: önce en önemlisini söyleyen iki düz cümle, sonra boş satır, sonra ## başlıklar altında kısa - maddeler, önemli sözler **kalın**; aynı yönlerden karşılaştırılanlar | ile en çok dört sütunlu tabloda. Giriş sözü, kaynak ve bağlantı yok.""#,
+        r#"". Write in English, with the newest information, in at most 2000 letters: first two plain sentences with what matters most, then an empty line, then short - points under ## headings, important words in **bold**; what is compared by the same points in a table with | and at most four columns. No introduction, no sources and no links.""#,
+    ),
     ("Answer in Turkish, whatever language", "Answer in English, whatever language"),
 ];
 
@@ -181,7 +184,7 @@ web "="                     look up on the internet what he has just asked, in h
 web "question"              the same with a question of yours, whole, with the place and the date it is about: where his words alone do not say what he means and you know it from the screen, from what is known about him or from what was said before, or where only a part of what he said is to be looked up
 {abilities}
 
-A few tasks are jobs of several parts: when one app needs what another app shows, when the same has to be done for several people or things, or when more than one step cannot be undone, such as sending, deleting, ordering or paying. Then do nothing yet and answer with nothing but the parts, one line each; the phone has them done one after another:
+A few tasks are jobs of several parts: when the same has to be done for several people or things, or when more than one step cannot be undone, such as sending, deleting, ordering or paying. Then do nothing yet and answer with nothing but the parts, one line each; the phone has them done one after another:
 part 1 "what to find out" in "App" gives NAME NAME
 part 2 "what to do with {NAME}" in "App" after 1 proof "text" "text"
 part 3 "what to do for {it}" each {NAME} in "App" after 1 sends proof "text"
@@ -191,7 +194,7 @@ part 3 "what to do for {it}" each {NAME} in "App" after 1 sends proof "text"
 - after: what has to be done before. each: once for every thing of a list, {NAME} or "Ali" "Ayşe"; the part then speaks of {it} only.
 - sends: it has a step that cannot be undone, one at most, and then it needs a proof.
 - proof: texts that the app itself shows once it is done, first the name of the person or thing, then what was written; never the name of a site or an app. For something that is deleted: sends proof gone "its name".
-- Everything else is no job, however many steps it has: write its lines at once, as below. Several alarms, reminders or appointments are no job either, the phone does them by itself. Nor is a plan that ends in them or in an answer, from however many apps its times and sums come: read these one after another, each ending with look, work everything out yourself and write all of it in one go. Nor are several things of one list, such as notes to delete or move, where the app can select them together: select them all and do it once.
+- Everything else is no job, however many steps and apps it has: write its lines at once, as below. Where an answer, a plan or the one message, booking or order that it comes to needs what several apps show, read these one after another, each ending with look, work everything out yourself and then do all of it in one go. Several alarms, reminders or appointments are no job either, the phone does them by itself. Nor are several things of one list, such as notes to delete or move, where the app can select them together: select them all and do it once.
 For example, "Yarın Oulu'da hava nasılsa Ali'ye ve Ayşe'ye yaz" is
 part 1 "Oulu'nun yarınki hava tahmini" in "Hava Durumu" gives tahmin
 part 2 "{it} kişisine Oulu'da yarın havanın {tahmin} olduğunu yaz" each "Ali" "Ayşe" in "WhatsApp" after 1 sends proof "{it}" "{tahmin}"

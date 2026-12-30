@@ -1,7 +1,7 @@
 # Freefall: how it works
 
 Freefall operates your iPhone: you say what you want, the phone does it and answers. You build and sign it yourself. It is not an App Store app,
-and it needs a phone that was prepared for it. A free Apple account signs it for use at home with a Mac; the tunnel, and with it the way outside
+and it needs a phone with iOS 27.2 and Developer Mode turned on. A free Apple account signs it for use at home with a Mac; the tunnel, and with it the way outside
 and the phone without a Mac, takes a paid developer account. Beyond that it costs nothing on a Claude plan that you already have; with an API key you
 pay the provider for what you use. How to set it up is in [`setup.md`](setup.md).
 
@@ -11,8 +11,7 @@ the phone belongs to: you.
 
 ## Four levels
 
-A request is done on the lowest level that understands it. The lower the level, the faster it is. The first three understand Turkish; in English every
-request goes to the fourth for now.
+A request is done on the lowest level that understands it. The lower the level, the faster it is. The first three understand Turkish and English.
 
 | Level | Where | What it does | From the last word to the effect |
 |---|---|---|---|

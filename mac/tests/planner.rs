@@ -29,8 +29,9 @@ const CASES: [Case; 13] = [
     Case { said: "Haritalar'da en yakın eczaneye yol tarifi aç", apps: &[], times: 1 },
     Case { said: "Yarın 7'ye, 8'e ve 9'a alarm kur", apps: &[], times: 1 },
     Case { said: "Takvime yarın 15:00'e dişçi, cumartesi 10:00'a toplantı ekle", apps: &[], times: 1 },
-    Case { said: "Yarın Helsinki'de hava nasılsa WhatsApp'tan anneme yaz", apps: &["Hava Durumu", "WhatsApp*"], times: 1 },
-    Case { said: "Takvimde yarınki ilk toplantımın yerini bul, haritadan ne kadar sürdüğüne bak ve WhatsApp'tan Ali'ye kaçta çıkacağımı yaz", apps: &["Takvim", "Harita", "WhatsApp*"], times: 1 },
+    // one message, whatever it needs of other apps: cut into parts such a request took twice as long and was more often wrong (2026-12-30)
+    Case { said: "Yarın Helsinki'de hava nasılsa WhatsApp'tan anneme yaz", apps: &[], times: 1 },
+    Case { said: "Takvimde yarınki ilk toplantımın yerini bul, haritadan ne kadar sürdüğüne bak ve WhatsApp'tan Ali'ye kaçta çıkacağımı yaz", apps: &[], times: 1 },
     Case { said: "Cuma günkü dişçi randevusunu takvimden sil ve WhatsApp'tan Ayşe'ye iptal ettiğimi yaz", apps: &["Takvim*", "WhatsApp*"], times: 1 },
     Case { said: "Notlardaki misafir listesindeki herkese WhatsApp'tan yarınki yemek iptal yaz", apps: &["Notlar", "WhatsApp*"], times: 0 },
     Case { said: "WhatsApp'tan Ali, Ayşe ve Mehmet'e yarınki yemek iptal yaz", apps: &["WhatsApp*"], times: 3 },

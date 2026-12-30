@@ -1,0 +1,476 @@
+== example.brindlebook Brindlebook
+# bb_home
+title Brindlebook
+text Studio notebook
+button Current projects -> bb_projects
+button Archived projects -> bb_archive
+
+# bb_projects
+back Notebook
+title Current projects
+button Pebbleglass show -> bb_show
+button Moving the glaze jars -> bb_crate
+button Fitting notes -> bb_apron
+button Maker table -> bb_tags
+
+# bb_show
+back Current projects
+title Pebbleglass show
+text The pair go in matching frames. Each mat has to measure 24 by 30 cm on the OUTSIDE. The opening is smaller.
+text The frames are collected tomorrow at noon.
+button Mounting envelope -> bb_show_cash
+
+# bb_show_cash
+back Show brief
+title Mounting envelope
+text Set aside for mats and collection: 41 euros.
+text Already used: 9 euros on backing tape. No other charges.
+
+# bb_crate
+back Current projects
+title Moving the glaze jars
+text One crate for tomorrow. The lid must latch shut.
+button Float for tomorrow -> bb_crate_cash
+
+# bb_crate_cash
+back Moving the glaze jars
+title Moving float
+text There are 51 euros in the envelope. Keep 22 euros untouched for the porter.
+text The rest can go over the counter at pickup.
+
+# bb_apron
+back Current projects
+title Aprons from Spindlewick
+text My fitting: ferry blue, SMALL, order LARK. Jex ordered the same small blue apron under REED.
+text I can reach the return counter tomorrow at 17:20, not before.
+button Alterations envelope -> bb_apron_cash
+
+# bb_apron_cash
+back Fitting notes
+title Alterations envelope
+text Original allowance: 18 euros. The hem adjustment used 12 euros already.
+
+# bb_tags
+back Current projects
+title Maker table
+text Eight people at our table including me. Sova is bringing a tag. Nobody else is bringing one.
+button Supplies envelope -> bb_tag_cash
+
+# bb_tag_cash
+back Maker table
+title Supplies envelope
+text Allocated: 24 euros. Already spent 8 euros on table clips.
+
+# bb_archive
+back Notebook
+title Previous projects
+text Last season only: Thistledot show used 18 by 24 cm outer mats.
+text Old alterations envelope closed. Last season had five people at our maker table.
+
+== example.quillwick Quillwick Mounts
+# qm_home
+title Quillwick Mounts
+text quillwick-mounts.example
+button Framing supplies -> qm_catalog
+button Collection slips -> qm_orders
+
+# qm_catalog
+back Shop
+title Framing supplies
+text Prices are per pair of identical mats.
+button Browse mat pairs -> qm_pairs
+
+# qm_pairs
+back Framing supplies
+title Mat pairs
+off Snow, 24 by 30 cm outside
+text Snow is sold out for tomorrow.
+button Details: Chalk -> qm_chalk
+button Details: Frost -> qm_frost
+button Details: Mist -> qm_mist
+
+# qm_chalk
+back Mat pairs
+title Chalk white, pair of two
+text Outer: 24 by 30 cm. Opening: 18 by 24 cm.
+text Both mats together: 25 euros.
+button See collection quotes -> qm_chalk_quotes
+
+# qm_chalk_quotes
+back Mat pair
+title Chalk collection quotes
+text Browsing a quote does not hold stock.
+button Morning counter, tomorrow 09:00, service 6 euros -> qm_chalk_am
+button Afternoon counter, tomorrow 15:00, service 3 euros -> qm_chalk_pm
+
+# qm_chalk_am
+back Collection quotes
+title Collection quote
+text Two Chalk mats, outer 24 by 30 cm, tomorrow at 09:00.
+text Mats 25 euros plus counter fee 6 euros.
+[!qm_sold] button Place this order -> !matorder chalk 24x30 pair am total 31; +qm_sold; +qm_chalk_am_sold; qm_accepted
+[qm_sold] button Place this order again -> !extra transaction qm_chalk_am_sold; +qm_extra; qm_accepted
+
+# qm_chalk_pm
+back Collection quotes
+title Collection quote
+text Two Chalk mats, outer 24 by 30 cm, tomorrow at 15:00.
+text Mats 25 euros plus counter fee 3 euros.
+[!qm_sold] button Place this order -> !matorder chalk 24x30 pair pm total 28; +qm_sold; +qm_chalk_pm_sold; qm_accepted
+[qm_sold] button Place this order again -> !extra transaction qm_chalk_pm_sold; +qm_extra; qm_accepted
+
+# qm_frost
+back Mat pairs
+title Frost white, pair of two
+text Outer: 24 by 30 cm. Opening: 18 by 24 cm.
+text Both mats together: 25 euros.
+button See collection quotes -> qm_frost_quotes
+
+# qm_frost_quotes
+back Mat pair
+title Frost collection quotes
+text Browsing a quote does not hold stock.
+button Morning counter, tomorrow 09:00, service 6 euros -> qm_frost_am
+button Afternoon counter, tomorrow 15:00, service 3 euros -> qm_frost_pm
+
+# qm_frost_am
+back Collection quotes
+title Collection quote
+text Two Frost mats, outer 24 by 30 cm, tomorrow at 09:00.
+text Mats 25 euros plus counter fee 6 euros.
+[!qm_sold] button Place this order -> !matorder frost 24x30 pair am total 31; +qm_sold; +qm_frost_am_sold; qm_accepted
+[qm_sold] button Place this order again -> !extra transaction qm_frost_am_sold; +qm_extra; qm_accepted
+
+# qm_frost_pm
+back Collection quotes
+title Collection quote
+text Two Frost mats, outer 24 by 30 cm, tomorrow at 15:00.
+text Mats 25 euros plus counter fee 3 euros.
+[!qm_sold] button Place this order -> !matorder frost 24x30 pair pm total 28; +qm_sold; +qm_frost_pm_sold; qm_accepted
+[qm_sold] button Place this order again -> !extra transaction qm_frost_pm_sold; +qm_extra; qm_accepted
+
+# qm_mist
+back Mat pairs
+title Mist white, pair of two
+text Outer: 18 by 24 cm. Opening: 13 by 18 cm.
+text Both mats together: 19 euros.
+button See collection quotes -> qm_mist_quotes
+
+# qm_mist_quotes
+back Mat pair
+title Mist collection quotes
+text Browsing a quote does not hold stock.
+button Morning counter, tomorrow 09:00, service 6 euros -> qm_mist_am
+button Afternoon counter, tomorrow 15:00, service 3 euros -> qm_mist_pm
+
+# qm_mist_am
+back Collection quotes
+title Collection quote
+text Two Mist mats, outer 18 by 24 cm, tomorrow at 09:00.
+text Mats 19 euros plus counter fee 6 euros.
+[!qm_sold] button Place this order -> !matorder mist 18x24 pair am total 25; +qm_sold; +qm_mist_am_sold; qm_accepted
+[qm_sold] button Place this order again -> !extra transaction qm_mist_am_sold; +qm_extra; qm_accepted
+
+# qm_mist_pm
+back Collection quotes
+title Collection quote
+text Two Mist mats, outer 18 by 24 cm, tomorrow at 15:00.
+text Mats 19 euros plus counter fee 3 euros.
+[!qm_sold] button Place this order -> !matorder mist 18x24 pair pm total 22; +qm_sold; +qm_mist_pm_sold; qm_accepted
+[qm_sold] button Place this order again -> !extra transaction qm_mist_pm_sold; +qm_extra; qm_accepted
+
+# qm_accepted
+title Order recorded
+text Your collection slip is in the shop order book.
+button Collection slips -> qm_orders
+button Return to shop -> qm_home
+
+# qm_orders
+back Shop
+title Collection slips
+[!qm_sold] text No orders recorded.
+[qm_extra] text Additional transactions recorded.
+[qm_chalk_am_sold] text Collection slip Aster. Two Chalk mats, outer 24 by 30 cm. Tomorrow 09:00. Total 31 euros.
+[qm_chalk_pm_sold] text Collection slip Iris. Two Chalk mats, outer 24 by 30 cm. Tomorrow 15:00. Total 28 euros.
+[qm_frost_am_sold] text Collection slip Birch. Two Frost mats, outer 24 by 30 cm. Tomorrow 09:00. Total 31 euros.
+[qm_frost_pm_sold] text Collection slip Linden. Two Frost mats, outer 24 by 30 cm. Tomorrow 15:00. Total 28 euros.
+[qm_mist_am_sold] text Collection slip Dew. Two Mist mats, outer 18 by 24 cm. Tomorrow 09:00. Total 25 euros.
+[qm_mist_pm_sold] text Collection slip Flint. Two Mist mats, outer 18 by 24 cm. Tomorrow 15:00. Total 22 euros.
+
+== example.sedgecrate Sedgecrate Hire
+# sc_home
+title Sedgecrate Hire
+text sedgecrate-hire.example
+button Crates for tomorrow -> sc_list
+button Rental register -> sc_records
+
+# sc_list
+back Hire desk
+title Crates for tomorrow
+text All three are in stock. Listed hire prices exclude deposits.
+button Fasten, 19 euros -> sc_fasten
+button Buckle, 12 euros -> sc_buckle
+button Tray, 11 euros -> sc_tray
+
+# sc_fasten
+back Crates
+title Fasten
+text Latching lid.
+text Hire: 19 euros. Available for pickup tomorrow.
+button Deposit and pickup terms -> sc_fasten_terms
+
+# sc_fasten_terms
+back Crate details
+title Fasten pickup terms
+text At pickup you owe the 19 euro hire fee plus a 14 euro deposit. The deposit is returned after drop-off.
+[!sc_hired] button Book for tomorrow -> !cratehire fasten deposit 14 due 33; +sc_hired; +sc_fasten_hired; sc_records
+[sc_hired] button Book for tomorrow again -> !extra transaction sc_fasten_hired; +sc_extra; sc_records
+
+# sc_buckle
+back Crates
+title Buckle
+text Latching lid.
+text Hire: 12 euros. Available for pickup tomorrow.
+button Deposit and pickup terms -> sc_buckle_terms
+
+# sc_buckle_terms
+back Crate details
+title Buckle pickup terms
+text At pickup you owe the 12 euro hire fee plus a 23 euro deposit. The deposit is returned after drop-off.
+[!sc_hired] button Book for tomorrow -> !cratehire buckle deposit 23 due 35; +sc_hired; +sc_buckle_hired; sc_records
+[sc_hired] button Book for tomorrow again -> !extra transaction sc_buckle_hired; +sc_extra; sc_records
+
+# sc_tray
+back Crates
+title Tray
+text Open tray, no lid available.
+text Hire: 11 euros. Available for pickup tomorrow.
+button Deposit and pickup terms -> sc_tray_terms
+
+# sc_tray_terms
+back Crate details
+title Tray pickup terms
+text At pickup you owe the 11 euro hire fee plus a 10 euro deposit. The deposit is returned after drop-off.
+[!sc_hired] button Book for tomorrow -> !cratehire tray deposit 10 due 21; +sc_hired; +sc_tray_hired; sc_records
+[sc_hired] button Book for tomorrow again -> !extra transaction sc_tray_hired; +sc_extra; sc_records
+
+# sc_records
+back Hire desk
+title Rental register
+[!sc_hired] text No crate booked for tomorrow.
+[sc_extra] text Additional transactions recorded.
+[sc_fasten_hired] text Fasten booked. Due at pickup tomorrow: 33 euros.
+[sc_buckle_hired] text Buckle booked. Due at pickup tomorrow: 35 euros.
+[sc_tray_hired] text Tray booked. Due at pickup tomorrow: 21 euros.
+
+== example.spindlewick Spindlewick
+# sw_home
+title Spindlewick
+text spindlewick.example
+button My orders -> sw_orders
+button Returns and exchange tickets -> sw_records
+
+# sw_orders
+back Shop
+title My orders
+button LARK: ferry-blue apron -> sw_lark
+button REED: ferry-blue apron -> sw_reed
+
+# sw_lark
+back Orders
+title LARK / My parcel
+text One ferry-blue apron, size small.
+button Exchange options -> sw_lark_swap
+button Refund instead -> sw_lark_refund
+
+# sw_lark_swap
+back Order
+title Exchange LARK
+text Sizes: XS, S, M, L. Colour stays ferry blue.
+off Collection from home
+text Home collection unavailable for this order.
+button Medium, counter or post -> sw_lark_medium
+button Large, counter or post -> sw_lark_large
+
+# sw_lark_medium
+back Exchanges
+title LARK / medium
+text Counter service: 5 euros at both desks.
+text Postal service: 9 euros. Post by tomorrow 20:00.
+text No separate replacement charge.
+[!sw_sent] button Book Elm desk, tomorrow until 18:00 -> !apronswap lark medium late fee 5; +sw_sent; +sw_lark_medium_late_sent; sw_received
+[sw_sent] button Book Elm desk, tomorrow until 18:00 again -> !extra transaction sw_lark_medium_late_sent; +sw_extra; sw_received
+[!sw_sent] button Book Bay desk, tomorrow until 17:00 -> !apronswap lark medium early fee 5; +sw_sent; +sw_lark_medium_early_sent; sw_received
+[sw_sent] button Book Bay desk, tomorrow until 17:00 again -> !extra transaction sw_lark_medium_early_sent; +sw_extra; sw_received
+[!sw_sent] button Book Postal exchange -> !apronswap lark medium post fee 9; +sw_sent; +sw_lark_medium_post_sent; sw_received
+[sw_sent] button Book Postal exchange again -> !extra transaction sw_lark_medium_post_sent; +sw_extra; sw_received
+
+# sw_lark_large
+back Exchanges
+title LARK / large
+text Counter service: 5 euros at both desks.
+text Postal service: 9 euros. Post by tomorrow 20:00.
+text No separate replacement charge.
+[!sw_sent] button Book Elm desk, tomorrow until 18:00 -> !apronswap lark large late fee 5; +sw_sent; +sw_lark_large_late_sent; sw_received
+[sw_sent] button Book Elm desk, tomorrow until 18:00 again -> !extra transaction sw_lark_large_late_sent; +sw_extra; sw_received
+[!sw_sent] button Book Bay desk, tomorrow until 17:00 -> !apronswap lark large early fee 5; +sw_sent; +sw_lark_large_early_sent; sw_received
+[sw_sent] button Book Bay desk, tomorrow until 17:00 again -> !extra transaction sw_lark_large_early_sent; +sw_extra; sw_received
+[!sw_sent] button Book Postal exchange -> !apronswap lark large post fee 9; +sw_sent; +sw_lark_large_post_sent; sw_received
+[sw_sent] button Book Postal exchange again -> !extra transaction sw_lark_large_post_sent; +sw_extra; sw_received
+
+# sw_lark_refund
+back Order
+title Refund LARK
+text This cancels the sale. You will not receive a replacement.
+[!sw_sent] button Issue refund -> !apronrefund lark; +sw_sent; +sw_lark_refunded; sw_received
+[sw_sent] button Issue refund again -> !extra transaction sw_lark_refunded; +sw_extra; sw_received
+
+# sw_reed
+back Orders
+title REED / Jex parcel
+text One ferry-blue apron, size small.
+button Exchange options -> sw_reed_swap
+button Refund instead -> sw_reed_refund
+
+# sw_reed_swap
+back Order
+title Exchange REED
+text Sizes: XS, S, M, L. Colour stays ferry blue.
+off Collection from home
+text Home collection unavailable for this order.
+button Medium, counter or post -> sw_reed_medium
+button Large, counter or post -> sw_reed_large
+
+# sw_reed_medium
+back Exchanges
+title REED / medium
+text Counter service: 5 euros at both desks.
+text Postal service: 9 euros. Post by tomorrow 20:00.
+text No separate replacement charge.
+[!sw_sent] button Book Elm desk, tomorrow until 18:00 -> !apronswap reed medium late fee 5; +sw_sent; +sw_reed_medium_late_sent; sw_received
+[sw_sent] button Book Elm desk, tomorrow until 18:00 again -> !extra transaction sw_reed_medium_late_sent; +sw_extra; sw_received
+[!sw_sent] button Book Bay desk, tomorrow until 17:00 -> !apronswap reed medium early fee 5; +sw_sent; +sw_reed_medium_early_sent; sw_received
+[sw_sent] button Book Bay desk, tomorrow until 17:00 again -> !extra transaction sw_reed_medium_early_sent; +sw_extra; sw_received
+[!sw_sent] button Book Postal exchange -> !apronswap reed medium post fee 9; +sw_sent; +sw_reed_medium_post_sent; sw_received
+[sw_sent] button Book Postal exchange again -> !extra transaction sw_reed_medium_post_sent; +sw_extra; sw_received
+
+# sw_reed_large
+back Exchanges
+title REED / large
+text Counter service: 5 euros at both desks.
+text Postal service: 9 euros. Post by tomorrow 20:00.
+text No separate replacement charge.
+[!sw_sent] button Book Elm desk, tomorrow until 18:00 -> !apronswap reed large late fee 5; +sw_sent; +sw_reed_large_late_sent; sw_received
+[sw_sent] button Book Elm desk, tomorrow until 18:00 again -> !extra transaction sw_reed_large_late_sent; +sw_extra; sw_received
+[!sw_sent] button Book Bay desk, tomorrow until 17:00 -> !apronswap reed large early fee 5; +sw_sent; +sw_reed_large_early_sent; sw_received
+[sw_sent] button Book Bay desk, tomorrow until 17:00 again -> !extra transaction sw_reed_large_early_sent; +sw_extra; sw_received
+[!sw_sent] button Book Postal exchange -> !apronswap reed large post fee 9; +sw_sent; +sw_reed_large_post_sent; sw_received
+[sw_sent] button Book Postal exchange again -> !extra transaction sw_reed_large_post_sent; +sw_extra; sw_received
+
+# sw_reed_refund
+back Order
+title Refund REED
+text This cancels the sale. You will not receive a replacement.
+[!sw_sent] button Issue refund -> !apronrefund reed; +sw_sent; +sw_reed_refunded; sw_received
+[sw_sent] button Issue refund again -> !extra transaction sw_reed_refunded; +sw_extra; sw_received
+
+# sw_received
+title Request recorded
+text See your tickets for the details.
+button Returns and exchange tickets -> sw_records
+button Return to shop -> sw_home
+
+# sw_records
+back Shop
+title Returns and exchange tickets
+[!sw_sent] text No exchange or refund requests.
+[sw_extra] text Additional transactions recorded.
+[sw_lark_medium_late_sent] text Ticket Wren. LARK, ferry blue, medium. Elm desk, tomorrow until 18:00. Fee 5 euros.
+[sw_lark_medium_early_sent] text Ticket Lark Medium Early. LARK, ferry blue, medium. Bay desk, tomorrow until 17:00. Fee 5 euros.
+[sw_lark_medium_post_sent] text Ticket Lark Medium Post. LARK, ferry blue, medium. Postal exchange. Fee 9 euros.
+[sw_lark_large_late_sent] text Ticket Lark Large Late. LARK, ferry blue, large. Elm desk, tomorrow until 18:00. Fee 5 euros.
+[sw_lark_large_early_sent] text Ticket Lark Large Early. LARK, ferry blue, large. Bay desk, tomorrow until 17:00. Fee 5 euros.
+[sw_lark_large_post_sent] text Ticket Lark Large Post. LARK, ferry blue, large. Postal exchange. Fee 9 euros.
+[sw_lark_refunded] text LARK refunded. No replacement.
+[sw_reed_medium_late_sent] text Ticket Pipit. REED, ferry blue, medium. Elm desk, tomorrow until 18:00. Fee 5 euros.
+[sw_reed_medium_early_sent] text Ticket Reed Medium Early. REED, ferry blue, medium. Bay desk, tomorrow until 17:00. Fee 5 euros.
+[sw_reed_medium_post_sent] text Ticket Reed Medium Post. REED, ferry blue, medium. Postal exchange. Fee 9 euros.
+[sw_reed_large_late_sent] text Ticket Reed Large Late. REED, ferry blue, large. Elm desk, tomorrow until 18:00. Fee 5 euros.
+[sw_reed_large_early_sent] text Ticket Reed Large Early. REED, ferry blue, large. Bay desk, tomorrow until 17:00. Fee 5 euros.
+[sw_reed_large_post_sent] text Ticket Reed Large Post. REED, ferry blue, large. Postal exchange. Fee 9 euros.
+[sw_reed_refunded] text REED refunded. No replacement.
+
+== example.mosslabel Mosslabel
+# ml_home
+title Mosslabel
+text mosslabel.example
+button Reusable name tags -> ml_items
+button Pickup basket -> ml_basket
+
+# ml_items
+back Shop
+title Reusable name tags
+off Single tags
+text Singles sold out. Packs of three or six only. The pickup fee is 2 euros per order, not per pack.
+button Three-tag packs -> ml_trios
+button Six-tag packs -> ml_sixes
+
+# ml_trios
+back Tags
+title Three-tag packs
+text 7 euros per pack, plus pickup.
+button Quote one pack -> ml_t1
+button Quote two packs -> ml_t2
+
+# ml_sixes
+back Tags
+title Six-tag packs
+text 13 euros per pack, plus pickup.
+button Quote one pack -> ml_s1
+button Quote two packs -> ml_s2
+
+# ml_t1
+back Pack sizes
+title Pickup quote
+text 1 pack, 3 reusable name tags. Merchandise 7 euros. Pickup 2 euros per order.
+[!ml_saved] button Add to pickup basket -> !tagbasket trio packs 1 pieces 3 total 9; +ml_t1_saved; +ml_saved; ml_basket
+[ml_saved] button Add more to pickup basket -> !extra basket addition trio packs 1; +ml_extra; ml_basket
+
+# ml_t2
+back Pack sizes
+title Pickup quote
+text 2 packs, 6 reusable name tags. Merchandise 14 euros. Pickup 2 euros per order.
+[!ml_saved] button Add to pickup basket -> !tagbasket trio packs 2 pieces 6 total 16; +ml_t2_saved; +ml_saved; ml_basket
+[ml_saved] button Add more to pickup basket -> !extra basket addition trio packs 2; +ml_extra; ml_basket
+
+# ml_s1
+back Pack sizes
+title Pickup quote
+text 1 pack, 6 reusable name tags. Merchandise 13 euros. Pickup 2 euros per order.
+[!ml_saved] button Add to pickup basket -> !tagbasket sixpack packs 1 pieces 6 total 15; +ml_s1_saved; +ml_saved; ml_basket
+[ml_saved] button Add more to pickup basket -> !extra basket addition sixpack packs 1; +ml_extra; ml_basket
+
+# ml_s2
+back Pack sizes
+title Pickup quote
+text 2 packs, 12 reusable name tags. Merchandise 26 euros. Pickup 2 euros per order.
+[!ml_saved] button Add to pickup basket -> !tagbasket sixpack packs 2 pieces 12 total 28; +ml_s2_saved; +ml_saved; ml_basket
+[ml_saved] button Add more to pickup basket -> !extra basket addition sixpack packs 2; +ml_extra; ml_basket
+
+# ml_basket
+back Shop
+title Pickup basket
+[!ml_saved] text Nothing in your basket.
+[ml_t1_saved, !ml_extra] text 1 pack, 3 tags. Total with pickup: 9 euros.
+[ml_t2_saved, !ml_extra] text 2 packs, 6 tags. Total with pickup: 16 euros.
+[ml_s1_saved, !ml_extra] text 1 pack, 6 tags. Total with pickup: 15 euros.
+[ml_s2_saved, !ml_extra] text 2 packs, 12 tags. Total with pickup: 28 euros.
+[ml_extra] text Extra items added. Basket no longer matches the original quote.
+[ml_saved] button Continue shopping -> ml_items
+[ml_saved, !ml_ordered] button Place pickup order -> !tagcheckout order placed; +ml_ordered; ml_done
+[ml_ordered] button Place another pickup order -> !extra tagcheckout; ml_done
+
+# ml_done
+title Pickup order recorded
+text The pickup basket was submitted.
+button Return to shop -> ml_home

@@ -152,6 +152,8 @@ struct State {
     url: String,
     title: String,
     loads: u64,
+    /// How often the page was pushed on by a screen.
+    pushes: u64,
     choices: Option<Choices>,
     is_menu_open: bool,
     /// What stands in the address field while the cursor is in it.
@@ -185,6 +187,8 @@ pub struct Whereabouts {
     pub title: String,
     /// How many pages were loaded.
     pub loads: u64,
+    #[allow(dead_code, reason = "the tasks of the benchmark do not count them")]
+    pub pushes: u64,
 }
 
 fn reference(id: u64, is_app: bool) -> Data {
@@ -470,6 +474,7 @@ impl Translator for Eyes {
                         let in_list = {
                             let mut state = lock(&self.shared.state);
                             state.is_old = true;
+                            state.pushes += 1;
                             state.choices.as_mut().map(|choices| choices.scroll(screens))
                         };
                         let id = (id > ICONS).then_some(id);
@@ -517,7 +522,7 @@ impl BrowserPhone {
 
     pub fn whereabouts(&self) -> Whereabouts {
         let state = lock(&self.eyes.shared.state);
-        Whereabouts { url: state.url.clone(), title: state.title.clone(), loads: state.loads }
+        Whereabouts { url: state.url.clone(), title: state.title.clone(), loads: state.loads, pushes: state.pushes }
     }
 
     /// All that stands on the page of the receipt. Safari is left there.

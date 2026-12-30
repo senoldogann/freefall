@@ -19,7 +19,8 @@ What was proved, part by part, is in [docs/proofs.md](docs/proofs.md); a letter 
   forty questions each, a course, a novel of 25,000 words told with twenty-five things from it. All 40 tasks that are not kept back for the end were right by the evening, the last two once an account
   number that no model may see could be put where it belongs (#302). On public pages that nobody made for it (`benchmark/others.json`, #299) 15 of 15 were right once what they showed was mended: two orders in shops for practising, a book of 82,000 words, two
   practice tests for drivers, forms of a government, a regulation, open data. The sixteenth is a PDF and waits for the phone.
-  Ten long plans over Notes, Calendar and Reminders (`benchmark/phone-tasks.json`), on the simulated phone: 20 of 20, 18 s in the median.
+  Ten long plans over Notes, Calendar and Reminders (`benchmark/phone-tasks.json`), on the simulated phone: 20 of 20, 18 s in the median. Twelve hard requests on a phone that speaks English
+  (`mac/tests/life-english`): done in one go instead of in parts, 17 instead of 28 s (H11).
   **On the iPhone itself the official practice theory test for drivers of the United Kingdom: 50 of 50 in 143 s.**
 - **Built, and not or hardly tried on the phone:** the vault, photos and files in a request, jobs of several parts without the Mac, a plan whose time comes while the phone is locked, Siri (#280), a plan for a
   place (#285), the app without the tunnel for a free account (#279).
@@ -39,7 +40,8 @@ owner's stand over all of it: the computer goes (2026-12-28), and no overenginee
 3. **iOS 27.3.1, before 12 January 2027** (F8), because the beta ends on the 19th. Step by step in `research_notes/2026-12-28-to-ios-27.3.1.md`. Before it Apple's developer
    image is taken off once, to see that it comes back by itself.
 4. **Long requests are faster.** Ten thoughts of 1.1 to 1.4 s are most of the time. The way of a similar request from before halves them: 56 instead of 123 in the
-   exam. Open: the same on the phone, at home and on mobile data, and whether it is us that makes the phone stutter.
+   exam. On long pages it is not the thinking: on the iPhone one `read down` took 8 s and a press further up 5 s (2026-12-30). The press is solved (H10); next the reading, by asking the phone for the
+   whole page at once. Open: both on the phone, at home and on mobile data, and whether it is us that makes the phone stutter.
 5. **He is heard.** "Hey ajan" once more right after an answer, a soft voice, AirPods, English words in Turkish sentences, and nobody else taken for him (#204). Ten calls of each,
    counted in the log. From 2027-01-03 on, `pauses` in the log says whether the second of silence after a complete sentence can be halved: below 1 in 50 it can.
 6. **What it costs the battery.** Half a day with the tunnel of the app and half a day without, off the charger (`tools/power.sh`). #75 comes after that and is

@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use browser::{BrowserPhone, Net};
-use freefall::agent::{Agent, Outcome, Start, Task};
+use freefall::agent::{Agent, Event, Outcome, Start, Task};
 use freefall::brain::BrainError;
 use freefall::consent::{Consent, Judge};
 use freefall::core::atlas::{Atlas, Told};
@@ -59,6 +59,8 @@ struct Went {
     /// What the owner was asked. He says yes to all of it.
     cards: Vec<Inquiry>,
     receipt: String,
+    /// How often the page was pushed on by a screen.
+    pushes: u64,
 }
 
 fn pages() -> PathBuf {
@@ -100,7 +102,12 @@ async fn run_in(folder: &Path, start: &str, words: &str, script: Script) -> Opti
         }
         cards
     });
-    let work = Agent::run(&mut phone, &mut mind, &catalog, task, Start::Blank, &|_| ());
+    let tell = |event: Event| {
+        if let (Event::Step { named, ms, problem, .. }, true) = (event, std::env::var("REPLAY").is_ok()) {
+            println!("{ms:>6.0} ms {named} | {}", problem.unwrap_or_default());
+        }
+    };
+    let work = Agent::run(&mut phone, &mut mind, &catalog, task, Start::Blank, &tell);
     let report = tokio::time::timeout(Duration::from_secs(240), work).await.expect("it ends").expect("a report");
     // the sender went with the task, so he has been asked everything
     let cards = yes.await.expect("every card");
@@ -108,7 +115,28 @@ async fn run_in(folder: &Path, start: &str, words: &str, script: Script) -> Opti
     println!("--- what the agent is told of {start} at first:\n{}\n", mind.asked.first().map_or("", String::as_str));
     println!("--- in {}, ended on {} ({}) after {} pages\n", phone.engine, at.title, at.url, at.loads);
     let receipt = phone.receipt().await.expect("a receipt");
-    Some(Went { outcome: report.outcome, asked: mind.asked, pictures: mind.pictures, cards, receipt })
+    Some(Went { outcome: report.outcome, asked: mind.asked, pictures: mind.pictures, cards, receipt, pushes: at.pushes })
+}
+
+/// The lines of an earlier run in the arena once more, without a model, to see how long each of them takes: REPLAY=file with one line in each row. What a reading
+/// brings is waited for, as the model did.
+#[tokio::test]
+#[ignore = "wants the lines of a run"]
+async fn the_lines_of_a_run_again() {
+    static LINES: std::sync::LazyLock<Vec<&'static str>> = std::sync::LazyLock::new(|| {
+        let file = std::env::var("REPLAY").expect("REPLAY=file");
+        let lines = std::fs::read_to_string(&file).expect("the lines").lines().map(|line| &*line.to_owned().leak()).collect::<Vec<_>>();
+        [lines, vec!["done \"Oldu.\""]].concat()
+    });
+    static AT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let script: Script = |_| {
+        let at = AT.load(std::sync::atomic::Ordering::SeqCst).min(LINES.len() - 1);
+        let end = LINES[at..].iter().position(|line| line.starts_with("read")).map_or(LINES.len(), |found| at + found + 1);
+        AT.store(end, std::sync::atomic::Ordering::SeqCst);
+        &LINES[at..end]
+    };
+    let arena = Path::new(env!("CARGO_MANIFEST_DIR")).join("../benchmark/arena");
+    run_in(&arena, "index.html", "Do the same once more.", script).await;
 }
 
 #[tokio::test]
@@ -410,6 +438,27 @@ async fn the_lists_and_the_search_of_a_checkout_are_filled_in_with_a_line_each()
     for done in ["Sort: Price", "Country: Finland", "Search: gloves"] {
         assert!(went.receipt.contains(done), "{done}: {}", went.receipt);
     }
+}
+
+/// In an exam of forty questions each answer further up or down was looked for screen by screen, and 80 presses took 60 s (2026-12-30).
+#[tokio::test]
+async fn an_exam_is_answered_without_scrolling_through_it() {
+    let questions: String = (1..=12).map(|number| format!("<fieldset><legend>Question {number}, about something that takes a few lines to read before anybody can answer it, however quick he is.</legend>{}</fieldset>", ["yes", "no", "neither"].map(|answer| format!("<label><input type=\"radio\" name=\"q{number}\" onchange=\"note('{number} {answer}')\"> {number} is {answer}</label><br>")).concat())).collect();
+    let exam = format!(r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Exam</title><h1>Exam</h1><p id="clock"></p>{questions}<p id="last"></p><button onclick="note('handed in')">Finish</button>
+<script>
+function note(line) {{ localStorage.setItem("done", JSON.stringify([...JSON.parse(localStorage.getItem("done") ?? "[]"), line])); last.textContent = "Kept: " + line }}
+let left = 5400; const tick = () => {{ clock.replaceChildren(`Time left: ${{left--}}`); clock.replaceWith(clock.cloneNode(true)) }}; tick(); setInterval(tick, 200);
+</script>"#);
+    let script: Script = |message| if message.contains("Question 12") {
+        &[r#"tap "1 is no""#, r#"tap "9 is yes""#, r#"tap "2 is neither""#, r#"tap "3 is yes""#, r#"tap "12 is no""#, r#"tap "4 is no""#, r#"tap "5 is yes""#, r#"tap "11 is neither""#, r#"tap "6 is no""#, r#"tap "Finish""#, r#"expect "Kept: handed in""#, r#"done "Done.""#]
+    } else {
+        &["read down 5"]
+    };
+    let Some(went) = run_on("exam.html", &exam, "Do this exam.", script).await else { return };
+    let answers = ["1 no", "9 yes", "2 neither", "3 yes", "12 no", "4 no", "5 yes", "11 neither", "6 no", "handed in"];
+    assert!(answers.iter().all(|answer| went.receipt.contains(answer)), "{}", went.receipt);
+    // only to read it once from its top to its end; with a search for every answer it was pushed on 12 times
+    assert!(went.pushes <= 6, "{}", went.pushes);
 }
 
 /// A book of a library that was never made for phones is laid out 980 points wide, and Safari shows it smaller. All of its text is on the screen all the same.

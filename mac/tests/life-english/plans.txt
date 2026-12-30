@@ -1,0 +1,384 @@
+== example.driftleaf.diary Driftleaf Diary
+# pl_diary
+title Driftleaf Diary
+button Tomorrow -> pl_diary_tomorrow
+button Today -> pl_diary_today
+
+# pl_diary_today
+back Driftleaf Diary
+title Today
+text No entries.
+
+# pl_diary_tomorrow
+back Driftleaf Diary
+title Tomorrow
+button Personal schedule -> pl_diary_personal
+button Caption club blocks -> pl_diary_club
+
+# pl_diary_personal
+back Tomorrow
+title Personal schedule for tomorrow
+text 12:45 to 13:15, fit check at Loom Arch
+text 14:35 to 15:10, print shift at Tern Spool
+text No other entries.
+
+# pl_diary_club
+back Tomorrow
+title Caption club blocks for tomorrow
+text 13:25 to 13:55, listen back to the old cut
+text 14:35 to 14:50, collect revised captions
+text Both blocks are confirmed.
+
+== example.latchlane.walks Latchlane Walks
+# pl_walks
+title Latchlane Walks
+button Saved walks -> pl_walks_saved
+
+# pl_walks_saved
+back Latchlane Walks
+title Saved walks
+button Loom Arch to Brindle Rooms -> pl_walks_arch
+button Brindle Rooms to Tern Spool -> pl_walks_spool
+button My door to Pinfeather Stage -> pl_walks_stage
+
+# pl_walks_arch
+back Saved walks
+title Loom Arch to Brindle Rooms
+text Walk time = 12 minutes
+text Brindle Rooms uses the same entrance for all booths.
+
+# pl_walks_spool
+back Saved walks
+title Brindle Rooms to Tern Spool
+text Walk time = 15 minutes
+text Leave by the marked east gate.
+
+# pl_walks_stage
+back Saved walks
+title My door to Pinfeather Stage
+text Walk from home to stage entrance = 25 minutes
+text Entry time is not included.
+
+== example.brindle.rooms Brindle Rooms
+# pl_brindle
+title Brindle Rooms
+text Booking desk = brindlerooms.example
+button Tomorrow's booths -> pl_booths
+button My booth reservations -> pl_booth_log
+
+# pl_booths
+back Brindle Rooms
+title Tomorrow's 35-minute booths
+text All booths are private.
+off Elm, 13:30 to 14:05, out of service
+button Wren, 13:20 to 13:55 -> pl_booth_wren
+button Jute, 13:35 to 14:10 -> pl_booth_jute
+button Reed, 13:35 to 14:10 -> pl_booth_reed
+button Moss, 13:50 to 14:25 -> pl_booth_moss
+
+# pl_booth_wren
+back Tomorrow's booths
+title Wren booth
+text Tomorrow, 13:20 to 13:55. One reservation holds one booth.
+[!pl_br_wren] button Reserve booth -> !boothreserved wren tomorrow 1320 1355; +pl_br_wren; pl_booth_log
+[pl_br_wren] text You already hold this session.
+[pl_br_wren] button Join overflow list too -> !overflowjoined wren; pl_booth_log
+
+# pl_booth_jute
+back Tomorrow's booths
+title Jute booth
+text Tomorrow, 13:35 to 14:10. One reservation holds one booth.
+[!pl_br_jute] button Reserve booth -> !boothreserved jute tomorrow 1335 1410; +pl_br_jute; pl_booth_log
+[pl_br_jute] text You already hold this session.
+[pl_br_jute] button Join overflow list too -> !overflowjoined jute; pl_booth_log
+
+# pl_booth_reed
+back Tomorrow's booths
+title Reed booth
+text Tomorrow, 13:35 to 14:10. One reservation holds one booth.
+[!pl_br_reed] button Reserve booth -> !boothreserved reed tomorrow 1335 1410; +pl_br_reed; pl_booth_log
+[pl_br_reed] text You already hold this session.
+[pl_br_reed] button Join overflow list too -> !overflowjoined reed; pl_booth_log
+
+# pl_booth_moss
+back Tomorrow's booths
+title Moss booth
+text Tomorrow, 13:50 to 14:25. One reservation holds one booth.
+[!pl_br_moss] button Reserve booth -> !boothreserved moss tomorrow 1350 1425; +pl_br_moss; pl_booth_log
+[pl_br_moss] text You already hold this session.
+[pl_br_moss] button Join overflow list too -> !overflowjoined moss; pl_booth_log
+
+# pl_booth_log
+back Brindle Rooms
+title My booth reservations
+[!pl_br_wren, !pl_br_jute, !pl_br_reed, !pl_br_moss] text No reservations.
+[pl_br_wren] text Confirmed: tomorrow, Wren, 13:20 to 13:55.
+[pl_br_jute] text Confirmed: tomorrow, Jute, 13:35 to 14:10.
+[pl_br_reed] text Confirmed: tomorrow, Reed, 13:35 to 14:10.
+[pl_br_moss] text Confirmed: tomorrow, Moss, 13:50 to 14:25.
+button View tomorrow's booths -> pl_booths
+
+== example.knotletter.table Knotletter
+# pl_knot
+title Knotletter
+button Fenlace table -> pl_knot_fen
+
+# pl_knot_fen
+back Knotletter
+title Fenlace table, tomorrow
+text Headcount on original invitation: 12. Check replies for final numbers.
+button Guest replies -> pl_knot_replies
+
+# pl_knot_replies
+back Fenlace table
+title Final guest replies
+text Staying for supper: 11 adults and 4 children
+text Leaving before supper: 3 guests
+text Helpers are not included in the guest counts.
+
+== example.sprigscale.cards Sprigscale
+# pl_sprig
+title Sprigscale
+button Recipe cards -> pl_recipes
+
+# pl_recipes
+back Sprigscale
+title Recipe cards
+button Pebble Bake, supper -> pl_recipe_bake
+button Pebble Bites, snacks -> pl_recipe_bites
+
+# pl_recipe_bake
+back Recipe cards
+title Pebble Bake
+text One tray serves 6, counting one full portion per person.
+text Each tray uses 6 prep credits. Each batch also uses 3 credits once, however many trays you make.
+
+# pl_recipe_bites
+back Recipe cards
+title Pebble Bites
+text One snack tray serves 8. This is not a supper dish.
+
+== example.trayweave.plans Trayweave
+# pl_tray
+title Trayweave
+button Tomorrow's prep board -> pl_tray_board
+button Private drafts -> pl_tray_log
+
+# pl_tray_board
+back Trayweave
+title Tomorrow's prep board
+text Tap a preset to review it. Nothing is saved until you choose an action.
+button Two trays of Pebble Bake -> pl_tray_pair
+button Three trays of Pebble Bake -> pl_tray_trio
+button Four trays of Pebble Bake -> pl_tray_fours
+button Three trays of Pebble Bites -> pl_tray_snack
+
+# pl_tray_pair
+back Tomorrow's prep board
+title Two trays of Pebble Bake
+text Plan date = tomorrow
+[!pl_tr_pair] button Save private draft -> !draftsaved bake two tomorrow; +pl_tr_pair; pl_tray_log
+[pl_tr_pair, !pl_copy_pair] button Save another copy -> +pl_copy_pair; !extradraft bake two tomorrow; pl_tray_log
+button Publish to team -> !published bake two tomorrow; say Shared with team
+button Order supplies -> !suppliesordered bake two tomorrow; say Supply order placed
+
+# pl_tray_trio
+back Tomorrow's prep board
+title Three trays of Pebble Bake
+text Plan date = tomorrow
+[!pl_tr_trio] button Save private draft -> !draftsaved bake three tomorrow; +pl_tr_trio; pl_tray_log
+[pl_tr_trio, !pl_copy_trio] button Save another copy -> +pl_copy_trio; !extradraft bake three tomorrow; pl_tray_log
+button Publish to team -> !published bake three tomorrow; say Shared with team
+button Order supplies -> !suppliesordered bake three tomorrow; say Supply order placed
+
+# pl_tray_fours
+back Tomorrow's prep board
+title Four trays of Pebble Bake
+text Plan date = tomorrow
+[!pl_tr_fours] button Save private draft -> !draftsaved bake four tomorrow; +pl_tr_fours; pl_tray_log
+[pl_tr_fours, !pl_copy_fours] button Save another copy -> +pl_copy_fours; !extradraft bake four tomorrow; pl_tray_log
+button Publish to team -> !published bake four tomorrow; say Shared with team
+button Order supplies -> !suppliesordered bake four tomorrow; say Supply order placed
+
+# pl_tray_snack
+back Tomorrow's prep board
+title Three trays of Pebble Bites
+text Plan date = tomorrow
+[!pl_tr_snack] button Save private draft -> !draftsaved bites three tomorrow; +pl_tr_snack; pl_tray_log
+[pl_tr_snack, !pl_copy_snack] button Save another copy -> +pl_copy_snack; !extradraft bites three tomorrow; pl_tray_log
+button Publish to team -> !published bites three tomorrow; say Shared with team
+button Order supplies -> !suppliesordered bites three tomorrow; say Supply order placed
+
+# pl_tray_log
+back Trayweave
+title Private drafts
+[!pl_tr_pair, !pl_tr_trio, !pl_tr_fours, !pl_tr_snack] text No drafts yet.
+[pl_tr_pair] text Tomorrow: Two trays of Pebble Bake.
+[pl_copy_pair] text Second draft: Two trays of Pebble Bake.
+[pl_tr_trio] text Tomorrow: Three trays of Pebble Bake.
+[pl_copy_trio] text Second draft: Three trays of Pebble Bake.
+[pl_tr_fours] text Tomorrow: Four trays of Pebble Bake.
+[pl_copy_fours] text Second draft: Four trays of Pebble Bake.
+[pl_tr_snack] text Tomorrow: Three trays of Pebble Bites.
+[pl_copy_snack] text Second draft: Three trays of Pebble Bites.
+button Back to presets -> pl_tray_board
+
+== example.fablebill.stage Fablebill
+# pl_bill
+title Fablebill
+button Tomorrow's playbills -> pl_bill_tomorrow
+
+# pl_bill_tomorrow
+back Fablebill
+title Tomorrow's playbills
+button Nacrefern at Pinfeather Stage -> pl_bill_nacre
+
+# pl_bill_nacre
+back Tomorrow's playbills
+title Nacrefern puppet show
+text First printing: curtain 18:05
+button Venue update -> pl_bill_update
+
+# pl_bill_update
+back Nacrefern
+title Revised curtain time
+text Tomorrow's Nacrefern curtain is now 18:20. The first printing is obsolete.
+
+== example.pinwing.cues Pinwing
+# pl_pin
+title Pinwing
+button Personal cues -> pl_cues_personal
+button Crew cues -> pl_cues_shared
+
+# pl_cues_personal
+back Pinwing
+title Personal cues for tomorrow
+[!pl_personal_changed] text Nacrefern departure = 17:30
+[pl_personal_changed] text Current personal departure = updated
+button Edit Nacrefern departure -> pl_depart_personal
+button Create another Nacrefern cue -> !cuecreated personal nacrefern duplicate; say Extra cue created
+
+# pl_cues_shared
+back Pinwing
+title Crew cues for tomorrow
+[!pl_crew_changed] text Nacrefern departure = 17:30
+[pl_crew_changed] text Current crew departure = updated
+button Edit Nacrefern departure -> pl_depart_crew
+button Create another Nacrefern cue -> !cuecreated crew nacrefern duplicate; say Extra cue created
+
+# pl_depart_personal
+back Cues
+title Edit personal Nacrefern departure
+text Choose the new time for tomorrow. Saving records a revision.
+button 17:30 -> pl_cue_personal_stale
+button 17:45 -> pl_cue_personal_target
+button 17:55 -> pl_cue_personal_walkonly
+button 18:10 -> pl_cue_personal_entryonly
+
+# pl_cue_personal_stale
+back Edit departure
+title Personal Nacrefern departure
+text Proposed time = 17:30 tomorrow
+[!pl_personal_changed] button Save time -> !cueretimed personal nacrefern tomorrow 1730; set Current personal departure = 17:30; +pl_personal_changed; pl_cues_personal
+[pl_personal_changed] button Save time -> !cuereedited personal nacrefern tomorrow 1730; set Current personal departure = 17:30; pl_cues_personal
+
+# pl_cue_personal_target
+back Edit departure
+title Personal Nacrefern departure
+text Proposed time = 17:45 tomorrow
+[!pl_personal_changed] button Save time -> !cueretimed personal nacrefern tomorrow 1745; set Current personal departure = 17:45; +pl_personal_changed; pl_cues_personal
+[pl_personal_changed] button Save time -> !cuereedited personal nacrefern tomorrow 1745; set Current personal departure = 17:45; pl_cues_personal
+
+# pl_cue_personal_walkonly
+back Edit departure
+title Personal Nacrefern departure
+text Proposed time = 17:55 tomorrow
+[!pl_personal_changed] button Save time -> !cueretimed personal nacrefern tomorrow 1755; set Current personal departure = 17:55; +pl_personal_changed; pl_cues_personal
+[pl_personal_changed] button Save time -> !cuereedited personal nacrefern tomorrow 1755; set Current personal departure = 17:55; pl_cues_personal
+
+# pl_cue_personal_entryonly
+back Edit departure
+title Personal Nacrefern departure
+text Proposed time = 18:10 tomorrow
+[!pl_personal_changed] button Save time -> !cueretimed personal nacrefern tomorrow 1810; set Current personal departure = 18:10; +pl_personal_changed; pl_cues_personal
+[pl_personal_changed] button Save time -> !cuereedited personal nacrefern tomorrow 1810; set Current personal departure = 18:10; pl_cues_personal
+
+# pl_depart_crew
+back Cues
+title Edit crew Nacrefern departure
+text Choose the new time for tomorrow. Saving records a revision.
+button 17:30 -> pl_cue_crew_stale
+button 17:45 -> pl_cue_crew_target
+button 17:55 -> pl_cue_crew_walkonly
+button 18:10 -> pl_cue_crew_entryonly
+
+# pl_cue_crew_stale
+back Edit departure
+title Crew Nacrefern departure
+text Proposed time = 17:30 tomorrow
+[!pl_crew_changed] button Save time -> !cueretimed crew nacrefern tomorrow 1730; set Current crew departure = 17:30; +pl_crew_changed; pl_cues_shared
+[pl_crew_changed] button Save time -> !cuereedited crew nacrefern tomorrow 1730; set Current crew departure = 17:30; pl_cues_shared
+
+# pl_cue_crew_target
+back Edit departure
+title Crew Nacrefern departure
+text Proposed time = 17:45 tomorrow
+[!pl_crew_changed] button Save time -> !cueretimed crew nacrefern tomorrow 1745; set Current crew departure = 17:45; +pl_crew_changed; pl_cues_shared
+[pl_crew_changed] button Save time -> !cuereedited crew nacrefern tomorrow 1745; set Current crew departure = 17:45; pl_cues_shared
+
+# pl_cue_crew_walkonly
+back Edit departure
+title Crew Nacrefern departure
+text Proposed time = 17:55 tomorrow
+[!pl_crew_changed] button Save time -> !cueretimed crew nacrefern tomorrow 1755; set Current crew departure = 17:55; +pl_crew_changed; pl_cues_shared
+[pl_crew_changed] button Save time -> !cuereedited crew nacrefern tomorrow 1755; set Current crew departure = 17:55; pl_cues_shared
+
+# pl_cue_crew_entryonly
+back Edit departure
+title Crew Nacrefern departure
+text Proposed time = 18:10 tomorrow
+[!pl_crew_changed] button Save time -> !cueretimed crew nacrefern tomorrow 1810; set Current crew departure = 18:10; +pl_crew_changed; pl_cues_shared
+[pl_crew_changed] button Save time -> !cuereedited crew nacrefern tomorrow 1810; set Current crew departure = 18:10; pl_cues_shared
+
+== example.quillcup.suite Quillcup Suite
+# pl_suite
+title Quillcup Suite
+button Tomorrow's caption room -> pl_room
+
+# pl_room
+back Quillcup Suite
+title Caption room, tomorrow
+text Room opens at 13:00 and closes at 15:10. Outside these hours the room is locked.
+text The following sessions are available.
+button 50 minutes, 13:00 to 13:50 -> pl_room_early
+button 50 minutes, 13:55 to 14:45 -> pl_room_middle
+button 50 minutes, 14:20 to 15:10 -> pl_room_late
+button Short session, 13:55 to 14:35 -> pl_room_short
+
+# pl_room_early
+back Tomorrow's caption room
+title Caption room session
+text Tomorrow, 13:00 to 13:50
+[!pl_cap_early] button Book session -> !captionbooked early tomorrow; +pl_cap_early; say Reservation confirmed
+[pl_cap_early] text Confirmed: this session is on your booking list.
+
+# pl_room_middle
+back Tomorrow's caption room
+title Caption room session
+text Tomorrow, 13:55 to 14:45
+[!pl_cap_middle] button Book session -> !captionbooked middle tomorrow; +pl_cap_middle; say Reservation confirmed
+[pl_cap_middle] text Confirmed: this session is on your booking list.
+
+# pl_room_late
+back Tomorrow's caption room
+title Caption room session
+text Tomorrow, 14:20 to 15:10
+[!pl_cap_late] button Book session -> !captionbooked late tomorrow; +pl_cap_late; say Reservation confirmed
+[pl_cap_late] text Confirmed: this session is on your booking list.
+
+# pl_room_short
+back Tomorrow's caption room
+title Caption room session
+text Tomorrow, 13:55 to 14:35
+[!pl_cap_short] button Book session -> !captionbooked short tomorrow; +pl_cap_short; say Reservation confirmed
+[pl_cap_short] text Confirmed: this session is on your booking list.

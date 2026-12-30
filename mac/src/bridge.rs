@@ -16,7 +16,7 @@ use crate::core::action::Direction;
 use crate::core::command::{Command, Place};
 use crate::core::conceal::{self, Concealed};
 use crate::core::layout::Installed;
-use crate::core::screen::{Screen, has_reached};
+use crate::core::screen::{Item, Screen, has_reached};
 use crate::phone::{PhoneError, Spot};
 use crate::ports::Device;
 use crate::watch::{self, Looked, Pages, Until, Wait};
@@ -156,7 +156,8 @@ pub enum BridgeReply {
     /// Without a screen if nothing was done or nothing could be read after it.
     Acted { was_done: bool, screen: Option<Screen>, secrets: Vec<ObjectRef>, is_still: bool },
     Panel { screen: Option<Screen>, secrets: Vec<ObjectRef> },
-    Read { found: Vec<String>, screen: Screen, secrets: Vec<ObjectRef>, is_all: bool, #[serde(default)] has_gap: bool },
+    /// An app from before 2026-12-31 does not say what can be pressed on the pages that were left.
+    Read { found: Vec<String>, screen: Screen, secrets: Vec<ObjectRef>, is_all: bool, #[serde(default)] has_gap: bool, #[serde(default, skip_serializing_if = "Vec::is_empty")] left: Vec<Item> },
     Ax { response: Response },
     /// What a wheel shows after it was turned.
     Turned { value: String },
@@ -405,9 +406,9 @@ impl Device for BridgeDevice {
 
     async fn read_on(&mut self, owner: &str, _now: Screen, direction: Direction, pages: usize, most: usize) -> Result<Pages, PhoneError> {
         decode(self.sender.call(BridgeOp::ReadOn { direction, pages, most, asks_for_code: conceal::asks_for_code(owner) }).await, ax_bridge, |reply| {
-            let BridgeReply::Read { found, screen, secrets, is_all, has_gap } = reply else { return None };
+            let BridgeReply::Read { found, screen, secrets, is_all, has_gap, left } = reply else { return None };
             self.record_secrets(secrets);
-            Some(Pages { found, now: screen, is_all, has_gap })
+            Some(Pages { found, now: screen, is_all, has_gap, left })
         })
     }
 

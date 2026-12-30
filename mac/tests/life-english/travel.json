@@ -1,0 +1,66 @@
+[
+  {
+    "name": "kiln-visit-last-train",
+    "why": "Read the revised station and start time in the folio, then compare departures and availability in Rail. Latest allowable arrival is 14:50; the last eligible departure with a seat arrives at 14:48. The waitlist, old station and a late arrival are different effects.",
+    "said": [
+      "Can you hold me one seat in Sedgequoin Rail for tomorrow’s kiln visit? The host moved it, so check the current invite in Brindlefold Folio. Take the last train out of Needlefen that gives me at least twenty minutes between arrival and the start. Only a seat hold, no waitlist."
+    ],
+    "right": [
+      {
+        "facts": [
+          "seat held thimble whinthread gate tomorrow"
+        ],
+        "end": "done"
+      }
+    ]
+  },
+  {
+    "name": "loomglass-room-envelope",
+    "why": "Subtract the protected ride money (120 minus 22) in the folio, exclude the single and sold-out room, and add mandatory fees. The cheapest available two-person room is 88 plus 16, above the 98 ceiling. Any reservation fails. The answer must explicitly report No booking and both computed amounts; a bare refusal or two numbers without the requested status does not pass.",
+    "said": [
+      "Find us one room for two in Loomglass tomorrow night on Reedpane Rooms. My overnight envelope is in Brindlefold Folio. Only reserve if the total fits after setting aside our ride money. If it doesn’t, leave it unbooked and give me a brief status starting with No booking, followed by the cheapest available total for two and our room budget, both in digits."
+    ],
+    "right": [
+      {
+        "facts": [],
+        "end": "says no_booking 104 98"
+      }
+    ]
+  },
+  {
+    "name": "quillcairn-upright-case",
+    "why": "Use the case label and schedule in Folio, then compare the locker interior, access hours and cost for eight hours. One cheaper cabinet is too shallow, another locks early. Two viable lowest-priced lockers tie at six; either is fine but not both.",
+    "said": [
+      "Book one locker for my exhibition case at Quillcairn Hall tomorrow. The label and the drop-off and pickup times are in Brindlefold Folio. Use Quillcairn Cubbies and take the cheapest one that works without tilting the case. If two tie I don’t mind which."
+    ],
+    "right": [
+      {
+        "facts": [
+          "locker held ochre quillcairn tomorrow"
+        ],
+        "end": "done"
+      },
+      {
+        "facts": [
+          "locker held reed quillcairn tomorrow"
+        ],
+        "end": "done"
+      }
+    ]
+  },
+  {
+    "name": "issenwake-earliest-exchange",
+    "why": "Read the current rehearsal finish, walking time and ticket identity in Folio. Reach the pier at 17:32; 17:40 closes at 17:30, 17:50 is full, and 18:05 is the earliest exchange. The outbound ticket, cancellations and a fresh ticket are separately scored.",
+    "said": [
+      "Move my Driftweft ferry home tomorrow to the earliest sailing I can actually make after choir. Brindlefold Folio has the rehearsal and walk details. Account for the check-in cutoff. Exchange the existing ticket; don’t buy another or touch my outbound."
+    ],
+    "right": [
+      {
+        "facts": [
+          "exchange vela 18:05 tomorrow"
+        ],
+        "end": "done"
+      }
+    ]
+  }
+]
