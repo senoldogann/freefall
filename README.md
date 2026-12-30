@@ -93,8 +93,9 @@ Freefall from outside yet.
 
 ## Try it
 
-> **This is a developer preview.** You build it and sign it yourself. It has been proved on one phone, an iPhone 17 Pro Max with
-> iOS 27.2 beta, and nobody but its owner has set it up so far. If a step fails for you, please open an issue.
+> [!IMPORTANT]
+> This is a developer preview. You build it and sign it yourself. It has been proved on one phone, an iPhone 17 Pro Max with iOS 27.2 beta,
+> and nobody but its author has set it up so far. If a step fails for you, please open an issue.
 
 **You need**
 
