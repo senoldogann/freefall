@@ -1,7 +1,7 @@
 #!/bin/zsh
 # The app's own tests (`ios/Tests`) in a light simulator, without a phone. They take half a minute, building before them one to three.
 # usage: test-app.sh [FreefallScreens]
-# FreefallScreens is instead Apple's accessibility audit of every page (`ios/ScreenTests`), which takes some minutes.
+# FreefallScreens is instead Apple's accessibility audit of every page (`ios/ScreenTests`), which takes about fifteen minutes.
 source ${0:A:h}/env.sh
 trap - EXIT INT TERM
 log=$CACHE/test-app.log
