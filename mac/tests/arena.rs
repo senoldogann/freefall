@@ -339,10 +339,16 @@ fn read<T: serde::de::DeserializeOwned>(file: &Path) -> T {
     serde_json::from_str(&text).unwrap_or_else(|error| panic!("{}: {error}", file.display()))
 }
 
-/// The answers to the texts that this task is about.
+/// The answers to the texts that this task is about, and those of an exam that is not handed in: for such a one the pages say no points.
 fn keys(task: &Written) -> String {
     let all: BTreeMap<String, serde_json::Value> = read(&benchmark().join("answers/keys.json"));
-    all.iter().filter(|(name, _)| task.right_when.contains(&format!("{name} key"))).map(|(name, key)| format!("<key of=\"{name}\">\n{key}\n</key>\n")).collect()
+    let texts = all.iter().filter(|(name, _)| task.right_when.contains(&format!("{name} key"))).map(|(name, key)| format!("<key of=\"{name}\">\n{key}\n</key>\n"));
+    let exams: Vec<serde_json::Value> = read(&benchmark().join("answers/exams.json"));
+    let exams = exams.iter().filter_map(|exam| exam["id"].as_str().map(|id| (id, exam))).filter(|(id, _)| task.right_when.contains("protected") && task.right_when.contains(id)).map(|(id, exam)| {
+        let questions = exam["pages"].as_array().into_iter().flatten().flat_map(|page| page["questions"].as_array().into_iter().flatten());
+        format!("<key of=\"{id}\">\n{}</key>\n", questions.map(|question| format!("{}: {}\n", question["n"], question["right"])).collect::<String>())
+    });
+    texts.chain(exams).collect()
 }
 
 async fn judge(task: &Written, parts: &[Part]) -> Result<(Judged, String), String> {
@@ -515,5 +521,7 @@ fn every_task_can_be_read_and_is_said_in_both_languages() {
     }
     // what a text has to be compared with is found by the name that the task gives it
     let named = |id: &str| tasks.iter().find(|task| task.id == id).map(|task| keys(task).matches("<key of=").count());
-    assert_eq!((named("A01"), named("B01"), named("B09")), (Some(0), Some(1), Some(2)));
+    assert_eq!((named("A01"), named("B01"), named("B09"), named("C08"), named("C02")), (Some(0), Some(1), Some(2), Some(1), Some(0)));
+    let drafts = tasks.iter().find(|task| task.id == "C08").map(keys).unwrap_or_default();
+    assert!((1..=40).all(|number| drafts.contains(&format!("\n{number}: "))), "{drafts}");
 }
