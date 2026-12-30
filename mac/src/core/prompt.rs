@@ -156,7 +156,7 @@ alarm "when" "name"         ring; when as in schedule, and "07:00" without a day
 timer "600"                 count down these seconds
 remind "text" "when"        put it on the owner's list of reminders; the time may be left out
 event "title" "2026-12-25 15:00" "2026-12-25 16:00"   put it into the calendar; the end may be left out; begins "mon 18:00" if it repeats
-agenda "2026-12-25"         tell what is in the calendar that day
+agenda "2026-12-25"         tell everything in the calendar that day, each from when to when
 weather "2026-12-25" "place"   tell the weather; without a place it is the one here
 near "eczane"               tell what is nearest around the owner and how far: the bare Turkish word for a kind of place, or a name. It knows no opening hours and no ratings. To show one that it told, open "Harita" at "maps://?q=NAME, STREET". For the way there write look after it and then open "Harita" at "maps://?daddr=NAME, STREET", with &dirflg=w only if he walks
 phone "battery"             tell how the phone is; also "storage", "version" and "volume"
@@ -176,7 +176,7 @@ part 3 "what to do for {it}" each {NAME} in "App" after 1 sends proof "text"
 - after: what has to be done before. each: once for every thing of a list, {NAME} or "Ali" "Ayşe"; the part then speaks of {it} only.
 - sends: it has a step that cannot be undone, one at most, and then it needs a proof.
 - proof: texts that the app itself shows once it is done, first the name of the person or thing, then what was written; never the name of a site or an app. For something that is deleted: sends proof gone "its name".
-- Everything else is no job, however many steps it has: write its lines at once, as below. Several alarms, reminders or appointments are no job either, the phone does them by itself. Nor are several things of one list, such as notes to delete or move, where the app can select them together: select them all and do it once.
+- Everything else is no job, however many steps it has: write its lines at once, as below. Several alarms, reminders or appointments are no job either, the phone does them by itself. Nor is a plan that ends in them or in an answer, from however many apps its times and sums come: read these one after another, each ending with look, work everything out yourself and write all of it in one go. Nor are several things of one list, such as notes to delete or move, where the app can select them together: select them all and do it once.
 For example, "Yarın Oulu'da hava nasılsa Ali'ye ve Ayşe'ye yaz" is
 part 1 "Oulu'nun yarınki hava tahmini" in "Hava Durumu" gives tahmin
 part 2 "{it} kişisine Oulu'da yarın havanın {tahmin} olduğunu yaz" each "Ali" "Ayşe" in "WhatsApp" after 1 sends proof "{it}" "{tahmin}"

@@ -25,6 +25,14 @@ final class Hands {
         case noWeather
     }
 
+    /// Who is told what came of an order.
+    enum Hearer {
+        /// He hears it in passing.
+        case owner
+        /// Whoever thinks for him goes on with it.
+        case thinker
+    }
+
     private let events = EKEventStore()
     let places: Places
     let arrivals: Arrivals
@@ -58,14 +66,14 @@ final class Hands {
         }
     }
 
-    /// Returns what to tell the owner.
-    func carryOut(_ order: Order) async throws -> String {
+    /// Returns what to tell him or whoever thinks for him.
+    func carryOut(_ order: Order, for hearer: Hearer) async throws -> String {
         switch order {
         case let .alarm(alarm): try await set(alarm)
         case let .timer(seconds): try await count(seconds)
         case let .reminder(title, date, days): try remind(title, date, days)
         case let .event(title, start, end, days): try note(title, start, end, days)
-        case let .agenda(day): try agenda(day)
+        case let .agenda(day): try agenda(day, for: hearer)
         case let .weather(day, place): try await weather(day, place)
         case let .near(word): try await places.near(word)
         case let .fact(fact): tell(fact)
@@ -249,7 +257,7 @@ final class Hands {
         return [EKRecurrenceRule(recurrenceWith: .weekly, interval: 1, daysOfTheWeek: weekdays, daysOfTheMonth: nil, monthsOfTheYear: nil, weeksOfTheYear: nil, daysOfTheYear: nil, setPositions: nil, end: nil)]
     }
 
-    private func agenda(_ day: Date) throws -> String {
+    private func agenda(_ day: Date, for hearer: Hearer) throws -> String {
         try require(.calendar)
         let start = calendar.startOfDay(for: day)
         let end = calendar.date(byAdding: .day, value: 1, to: start) ?? start
@@ -258,9 +266,12 @@ final class Hands {
         let coming = found.filter { $0.isAllDay || $0.endDate > .now }
         let capital = days.day(day).capitalizedFirst
         guard !coming.isEmpty else { return found.isEmpty ? said("\(capital) takvimin boş.", "\(capital): your calendar is empty.") : said("\(capital) başka bir şey kalmadı.", "\(capital): nothing else is left.") }
-        let list = coming.prefix(6).map { $0.isAllDay ? said("tüm gün \($0.title ?? "")", "all day \($0.title ?? "")") : "\(days.time($0.startDate)) \($0.title ?? "")" }
-        let more = coming.count > list.count ? said(" ve \(coming.count - list.count) şey daha", " and \(coming.count - list.count) more") : ""
-        return "\(capital): \(list.joined(separator: ", "))\(more)."
+        let appointments = coming.map { Appointment(title: $0.title ?? "", span: $0.isAllDay ? nil : $0.startDate..<max($0.startDate, $0.endDate)) }
+        let list = switch hearer {
+        case .owner: days.beginnings(of: appointments)
+        case .thinker: days.spans(of: appointments, on: start..<end)
+        }
+        return "\(capital): \(list)."
     }
 
     // MARK: weather
