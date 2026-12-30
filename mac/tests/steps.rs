@@ -242,10 +242,11 @@ async fn a_name_further_up_is_found_on_a_page_of_the_web_as_well() {
 async fn what_belongs_on_a_page_is_not_written_into_its_address() {
     let is_written = async |page: String| {
         let world = World::staged(Scene::read(&format!("== com.apple.mobilesafari Safari\n# soru\n{page}")), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
-        let mut team = Team::new(&["open \"Safari\"", "type \"Cevabın\" \"75\"", "look"], &["harmless"]);
+        let mut team = Team::new(&["open \"Safari\"", "look"], &["harmless"]);
+        team.claude.then(&["type \"Cevabın\" \"75\"", "look"]);
         team.claude.then(&["done \"Bitti.\""]);
         carry_out(&world, "Cevap yetmiş beş", Vec::new(), &mut team).await;
-        team.claude.asked[1].contains("type \"Cevabın\" \"75\": ok")
+        team.claude.asked[2].contains("type \"Cevabın\" \"75\": ok")
     };
     let lines: String = (0..40).map(|number| format!("text Satır {number}\n")).collect();
     assert!(!is_written(format!("{lines}field Adres = ornek.fi")).await, "the page has no field");
