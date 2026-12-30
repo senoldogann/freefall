@@ -295,7 +295,7 @@ async fn no_way_down_the_page_leaves_its_sum_behind() {
 /// His yes holds for a page that says nothing new. What was scrolled away of it may have.
 #[tokio::test(start_paused = true)]
 async fn a_yes_does_not_hold_for_a_page_that_was_scrolled() {
-    let terms: String = (1..40).map(|_| "text 500 TL ödenecek\n").collect();
+    let terms: String = (1..24).map(|_| "text 500 TL ödenecek\n").collect();
     let page = format!("title Üyelik\ntext 500 TL\nbutton Öde -> iki\n# iki\ntitle Emin misin?\ntext İptal edene kadar her ay\n{terms}{BUTTON}");
     let seen = press(&page, &[&["open \"Saat\"", "tap \"Öde\"", "tap \"Onayla\"", "done \"Oldu.\""], AGAIN, END], &["asked"], SOON).await;
     assert_eq!((seen.cards.len(), seen.facts.len()), (2, 1), "{:?}", seen.cards);

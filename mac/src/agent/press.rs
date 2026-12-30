@@ -318,7 +318,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     }
 
     async fn turn(&mut self, item: &Item, value: &str) -> Result<(), Stop> {
-        self.passed = std::mem::take(&mut self.passed).pressed(&self.now);
+        self.leave_page();
         let turned = self.phone.turn(item.object, &item.value, value).await;
         let now = self.did(item.object, turned).await?;
         if !has_reached(&now, value) {

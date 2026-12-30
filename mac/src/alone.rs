@@ -333,9 +333,9 @@ pub async fn perform<D: Device>(phone: &mut D, op: BridgeOp, last_app: &str) -> 
                 Err(e) => return map_ax_error(e),
             };
             match read_on(phone, owner, now, direction, pages, most).await {
-                Ok(Pages { found, now, is_all, has_gap }) => {
-                    let secrets = now.items.iter().map(|item| item.object).filter(|object| phone.is_secret(*object)).collect();
-                    BridgeReply::Read { found, screen: now, secrets, is_all, has_gap }
+                Ok(Pages { found, now, is_all, has_gap, left }) => {
+                    let secrets = now.items.iter().chain(&left).map(|item| item.object).filter(|object| phone.is_secret(*object)).collect();
+                    BridgeReply::Read { found, screen: now, secrets, is_all, has_gap, left }
                 }
                 Err(e) => BridgeReply::Error { text: e.to_string() },
             }

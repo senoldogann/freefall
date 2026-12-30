@@ -244,6 +244,25 @@ async fn a_name_further_up_is_found_as_well() {
     assert_eq!((report.thoughts, world.page().as_str()), (1, "baran"));
 }
 
+/// In an exam of forty questions 80 presses took 60 of 112 s, because each answer further up or down was looked for screen by screen (2026-12-30).
+#[tokio::test(start_paused = true)]
+async fn what_was_read_on_a_long_page_is_brought_back_by_the_phone() {
+    let answer = |word: &str, number: usize| format!("[!{word}{number}] button {word} {number} -> +{word}{number}; !{word} {number}\n[{word}{number}] *button {word} {number}\n");
+    let questions = |yes: &str, no: &str| (1..=20).map(|number| format!("text Soru {number}\n{}{}", answer(yes, number), answer(no, number))).collect::<String>();
+    let exam = format!("== com.apple.mobiletimer Saat\n# bir\ntitle Birinci sayfa\n{}button Sonraki sayfa -> iki\n# iki\ntitle İkinci sayfa\n{}button Bitir -> !bitti; =son\n# son\ntitle Sonuç\n", questions("Evet", "Hayır"), questions("Doğru", "Yanlış"));
+    let world = World::staged(Scene::read(&exam), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let mut team = Team::new(&["open \"Saat\"", "read down 20"], &["harmless"]);
+    team.claude.then(&["tap \"Evet 1\"", "tap \"Hayır 11\"", "tap \"Evet 6\"", "tap \"Evet 19\"", "tap \"Sonraki sayfa\"", "read down 20"]);
+    let start = tokio::time::Instant::now();
+    team.claude.then(&["tap \"Yanlış 20\"", "tap \"Doğru 2\"", "tap \"Bitir\"", "done \"Bitti.\""]);
+    let report = carry_out(&world, "Sınavı çöz", Vec::new(), &mut team).await;
+    assert_eq!((report.outcome, report.thoughts), (Outcome::Done("Bitti.".into()), 3), "{:?}", team.claude.asked);
+    assert_eq!(world.facts(), ["Evet 1", "Hayır 11", "Evet 6", "Evet 19", "Yanlış 20", "Doğru 2", "bitti"]);
+    // each page is gone through once, by the reading, and the last question of a page stands on the screen already
+    assert_eq!((world.moves(), world.brought()), (12, 6), "{:?}", start.elapsed());
+    assert!(start.elapsed() < Duration::from_secs(6), "{:?}", start.elapsed());
+}
+
 /// The field with the address, which Safari always shows, made every page of the web a talk that nobody goes up in (browser phone, 2026-12-30: a thought and 1.7 s in nearly
 /// every task with a list of trains).
 #[tokio::test(start_paused = true)]
@@ -260,8 +279,8 @@ async fn a_name_further_up_is_found_on_a_page_of_the_web_as_well() {
     };
     let (web, talk) = (world("com.apple.mobilesafari Safari"), world("net.whatsapp.WhatsApp WhatsApp"));
     assert_eq!((went(&web, "Safari").await, web.facts()), (Outcome::Done("Oldu.".into()), vec!["seçildi".to_owned()]));
-    // in a talk he stays where the last message is
-    assert_eq!((went(&talk, "WhatsApp").await, talk.facts()), (Outcome::Done("Olmadı.".into()), Vec::new()));
+    // a talk opens at its end and nobody looks through it for a name, but what was read there can be reached
+    assert_eq!((went(&talk, "WhatsApp").await, talk.facts()), (Outcome::Done("Oldu.".into()), vec!["seçildi".to_owned()]));
 }
 
 /// The address of the page was the only field in sight, so it got what belonged further down (browser phone, 2026-12-30).

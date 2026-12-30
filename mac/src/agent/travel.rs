@@ -6,7 +6,7 @@ use tokio::time::Instant;
 
 use super::press::WRITES_ITS_SUM;
 use super::{Agent, Moving, NO_PICTURE, NO_PICTURE_OF_NUMBER, Next, PICTURE_FAILED, QUIET, QUIET_SCROLL, Stop, refuse};
-use crate::ax::Act;
+use crate::ax::{Act, ObjectRef};
 use crate::core::action::Direction;
 use crate::core::atlas::Step;
 use crate::core::ledger::State;
@@ -105,7 +105,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.said = std::mem::take(&mut self.said).and(words);
         self.put(&item, words).await?;
         // what comes of it may be another page, with a heading of its own
-        self.passed = std::mem::take(&mut self.passed).pressed(&self.now);
+        self.leave_page();
         // nothing is sent or ordered by searching, whatever the field calls itself
         self.phone.press_return().await?;
         self.await_results(words);
@@ -129,14 +129,14 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// Moves by a page. The phone says itself when a list has ended; where it knows no list, a finger may still move
     /// the page if `may_drag`.
     pub(super) async fn scroll(&mut self, direction: Direction, may_drag: bool) -> Result<bool, Stop> {
-        let is_hurried = self.read_what_came().await?;
-        self.passed = std::mem::take(&mut self.passed).scrolled(&self.now, &[], is_hurried);
+        self.move_on().await?;
+        let before = self.now.clone();
         let act = if direction == Direction::Down { Act::PageDown } else { Act::PageUp };
         if let Some(anchor) = watch::anchor(&self.now)
             && self.act_seen(anchor, act, QUIET_SCROLL).await?
             && self.stir(QUIET_SCROLL).await?
         {
-            self.steps.push(Step::Scrolled);
+            self.has_moved(&before);
             return Ok(true);
         }
         if !may_drag {
@@ -146,7 +146,55 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.phone.slide(start, end).await?;
         let has_moved = self.stir(QUIET_SCROLL).await?;
         if has_moved {
-            self.steps.push(Step::Scrolled);
+            self.has_moved(&before);
+        }
+        Ok(has_moved)
+    }
+
+    /// Before the page is moved: what it costs may stand on the part that goes out of sight.
+    async fn move_on(&mut self) -> Result<(), Stop> {
+        let is_hurried = self.read_what_came().await?;
+        self.turn_page();
+        self.passed = std::mem::take(&mut self.passed).scrolled(&self.now, &[], is_hurried);
+        Ok(())
+    }
+
+    fn has_moved(&mut self, before: &Screen) {
+        self.out = screen::out_of_sight(&self.out, before, &self.now);
+        self.steps.push(Step::Scrolled);
+    }
+
+    /// With what came of the last press. On another page nothing of the one before can be reached any more.
+    pub(super) fn turn_page(&mut self) {
+        let is_unread = self.passed.is_unread();
+        self.passed = std::mem::take(&mut self.passed).turned(&self.now);
+        if is_unread && self.passed.is_fresh {
+            self.out.clear();
+        }
+    }
+
+    /// Before something is pressed.
+    pub(super) fn leave_page(&mut self) {
+        self.turn_page();
+        self.passed = std::mem::take(&mut self.passed).pressed(&self.now);
+    }
+
+    /// Has the phone bring back what is out of sight on this page, which takes it a tenth of the time of one screen: 0.06 to 0.16 s in Safari and in Ayarlar against 0.7 to
+    /// 1.5 s (on the phone 2026-12-30). False if nothing came.
+    pub(super) async fn bring(&mut self, object: ObjectRef) -> Result<bool, Stop> {
+        self.move_on().await?;
+        let before = self.now.clone();
+        let has_moved = match self.act_seen(object, Act::ScrollToVisible, QUIET_SCROLL).await {
+            Ok(did) => did && self.stir(QUIET_SCROLL).await?,
+            // a page that was written anew has other things on it, whatever they are called
+            Err(Stop::Refused(_)) => {
+                self.out.clear();
+                false
+            }
+            Err(stop) => return Err(stop),
+        };
+        if has_moved {
+            self.has_moved(&before);
         }
         Ok(has_moved)
     }
@@ -158,7 +206,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.rest().await?;
         // of a page that was seen, only what was cut is still to be given, and not again what the last reading gave whole
         let here = if is_seen { screen::cut_lines(&self.now).into_iter().filter(|line| !self.read_last.contains(line)).collect() } else { screen::lines(&self.now) };
-        let Pages { found, now, is_all, has_gap } = match self.phone.read_on(self.task.words, self.now.clone(), direction, pages, MOST_READ).await {
+        self.turn_page();
+        let Pages { found, now, is_all, has_gap, left } = match self.phone.read_on(self.task.words, self.now.clone(), direction, pages, MOST_READ).await {
             Ok(pages) => pages,
             // a reader that is stuck is replaced, as wherever a page is read
             Err(PhoneError::Ax(_)) => {
@@ -173,6 +222,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             self.passed = std::mem::take(&mut self.passed).skipped();
         }
         self.is_unseen |= !screen::reads_the_same(&self.now, &now);
+        self.out = screen::out_of_sight(&self.out, &Screen { items: [left, std::mem::take(&mut self.now.items)].concat(), ..Screen::default() }, &now);
         self.now = now;
         self.task.numbers.note(&self.now.numbers);
         self.read_last = [here.as_slice(), found.as_slice()].concat();
