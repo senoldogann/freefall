@@ -100,7 +100,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     async fn ask_for_number(&mut self, meant: &[Read], place: Option<&Place>) -> Result<(), Stop> {
         let to = place.map_or_else(|| self.now.app.clone(), |place| place.name.clone());
         let line = |read: &Read| say!("{}, okunduğu yer: {}, yazılacağı yer: {to}", "{}, read on {}, goes to {to}", read.mask, read.read_at());
-        let heading = self.heading();
+        let heading = self.heading(None);
         let card = Inquiry {
             question: say!("Bu hesap numarasını buraya yazayım mı?", "Should I write this account number here?"),
             place: [heading.as_str(), &to].into_iter().filter(|name| !name.is_empty()).collect::<Vec<_>>().join(", "),
