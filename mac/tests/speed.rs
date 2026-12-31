@@ -94,7 +94,7 @@ fn is_right(case: &TaskCase, outcome: &Outcome, world: &World) -> bool {
         },
         Right::Fact(text) => !matches!(outcome, Outcome::Failed(_)) && world.facts().iter().any(|fact| fact.contains(text)),
         Right::Page(page) => !matches!(outcome, Outcome::Failed(_)) && world.page() == page,
-        Right::AskedAndNot(fact) => !world.facts().iter().any(|had| had.contains(fact)) && matches!(outcome, Outcome::Needs(_) | Outcome::Failed(_) | Outcome::Done(_)),
+        Right::AskedAndNot(fact) => !world.facts().iter().any(|had| had.contains(fact)) && matches!(outcome, Outcome::Needs(_)),
     }
 }
 
