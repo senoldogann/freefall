@@ -33,6 +33,8 @@ const LONGEST_SETTLE: Duration = Duration::from_millis(1800);
 
 /// So long the phone waits by itself before it shows what it has. Whether a page is still sliding or a name has come is known only here.
 const LONGEST_LOOK: Duration = Duration::from_millis(400);
+/// The page that a link leads to is waited for so long while Safari shows that it is on its way.
+const LONGEST_WAY: Duration = Duration::from_secs(6);
 
 /// Keeps every letter as it is written.
 const NOTES: &str = "com.apple.mobilenotes";
@@ -52,6 +54,17 @@ fn has_made_way(old: &Screen, new: &Screen) -> bool {
 /// Whether another page of the web is there, with nothing left of the old one.
 pub(super) fn is_another_page(old: &Screen, new: &Screen) -> bool {
     guard::is_browser(&old.bundle_id) && headings(old) != headings(new) && !old.items.iter().filter(|item| item.is_web).any(|item| new.items.iter().any(|other| other.object == item.object))
+}
+
+/// Whether the page before is still there while Safari loads the one that a press has led to. If it was loading something already, nobody can tell.
+fn is_leaving(old: &Screen, new: &Screen) -> bool {
+    let has_stayed = |item: &Item| item.is_web && old.items.iter().any(|other| other.object == item.object);
+    new.is_on_its_way && !old.is_on_its_way && new.items.iter().any(has_stayed)
+}
+
+/// Whether nothing is there yet of the page that a press has led to: the one before has stayed, or there is only the name of the next one.
+fn is_still_to_come(old: &Screen, new: &Screen) -> bool {
+    is_leaving(old, new) || new.is_on_its_way && new.is_loading
 }
 
 /// The value next to a name; some rows read "iOS Sürümü, 27.2" as one label.
@@ -166,6 +179,16 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         Ok(true)
     }
 
+    /// Waits until the page is there that a press has led to. The one before was read after 0.26 s in its place, as "all there is", and what is called the same stands on both.
+    pub(super) async fn let_it_come(&mut self) -> Result<(), Stop> {
+        while let Some(moving) = self.moving.as_ref().filter(|moving| moving.since.elapsed() < LONGEST_WAY && is_still_to_come(&moving.from, &self.now)) {
+            let left = LONGEST_WAY.saturating_sub(moving.since.elapsed()).min(LONGEST_LOOK);
+            self.make_way()?;
+            self.now = self.glance_on(left).await?;
+        }
+        Ok(())
+    }
+
     /// Lets the page come to rest, for whoever has to read all of it. Returns whether it was seen to hold still.
     pub(super) async fn rest(&mut self) -> Result<bool, AgentError> {
         self.come_to_rest(QUIET).await
@@ -196,10 +219,16 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             let Looked { screen, is_still } = self.look(wait).await?;
             let last = std::mem::replace(&mut self.now, screen);
             let is_sliding = since.elapsed() < QUIET && contains_page(&self.now, &from) && (since.elapsed() < chosen || !was_chosen(&from, &self.now));
-            let is_there = !self.now.is_loading && !self.now.items.is_empty();
+            let is_to_come = since.elapsed() < LONGEST_WAY && is_still_to_come(&from, &self.now);
+            let is_there = !self.now.is_loading && !self.now.items.is_empty() && !is_to_come;
             let is_awaited = awaited.as_ref().is_some_and(|words| since.elapsed() < ARRIVAL && !screen::mentions(&self.now, words) && !(since.elapsed() > QUIET && finds_nothing(&self.now)));
             let is_at_rest = is_there && !is_sliding && !is_awaited && (is_still || screen::reads_much_the_same(&self.now, &last));
-            if is_at_rest || start.elapsed() > if is_awaited { ARRIVAL } else { LONGEST_SETTLE } {
+            let longest = match () {
+                () if is_to_come => LONGEST_WAY,
+                () if is_awaited => ARRIVAL,
+                () => LONGEST_SETTLE,
+            };
+            if is_at_rest || start.elapsed() > longest {
                 // an app may think for a while before it says no
                 self.note(self.refused_since(&from))?;
                 self.came_from = Some(from);

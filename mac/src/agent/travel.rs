@@ -293,8 +293,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             Direction::Up => format!("This is not all of it. If what you look for is not here, your only line now is read up {further}."),
             Direction::Down => format!("This is not all of it. If what you look for is not here, your only line now is read down {further}."),
         };
+        let so_far = if self.now.is_on_its_way { " But the page is still being loaded: if something is missing, read it once more." } else { "" };
         let empty = if untold == Untold::Stretch { " More than a screen of it has nothing on it that can be read: a large picture, or a text that this page keeps back. If that matters, picture down 10 shows it." } else { "" };
-        Ok(Next::Read(format!("this stands there, from top to bottom{what}:\n<read>\n{}\n</read>\n{rest}{gap}{empty}", prompt::disarm(&found.join("\n")))))
+        Ok(Next::Read(format!("this stands there, from top to bottom{what}:\n<read>\n{}\n</read>\n{rest}{so_far}{gap}{empty}", prompt::disarm(&found.join("\n")))))
     }
 
     /// Where a page keeps its texts back they are told nowhere, so pictures of it come in place of them, without another thought.

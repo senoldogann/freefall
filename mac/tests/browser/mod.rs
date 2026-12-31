@@ -57,6 +57,7 @@ const CANCEL: u64 = 13;
 const OK: u64 = 14;
 const STOP: u64 = 15;
 const SMALL_BAR: u64 = 16;
+const ITS_NAME: u64 = 17;
 /// The choices of a list that was opened, and the icons of the home screen.
 const CHOICES: u64 = 100;
 const ICONS: u64 = 500;
@@ -187,9 +188,22 @@ struct State {
     coming: Option<Coming>,
     /// How long the next page takes to come.
     next: Option<Duration>,
+    /// So long the page before stays, and so long nothing of the next one is there, once something on this one is pressed.
+    slow: Option<(Duration, Duration)>,
+    /// Some pages wait for a picture that never comes, and Safari shows its cross all the time.
+    is_never_done: bool,
+    leaving: Option<Leaving>,
     /// The page has so much on it that nobody is told all of it in time, and then the reader is gone until a new one is asked for.
     is_too_large: bool,
     is_reader_gone: bool,
+}
+
+/// What a link leads to is not there at once: the page before stays, and then there is nothing but the name of the new one for a while. All that time Safari shows its cross (a simulator with a slow
+/// server, 2026-12-31).
+struct Leaving {
+    old: Vec<Element>,
+    until: tokio::time::Instant,
+    empty_until: tokio::time::Instant,
 }
 
 /// How a page comes that was opened, seen on the phone on 2026-12-31: for half a second or two there is nothing of it, and one that was open already is there with other numbers until it
@@ -333,6 +347,17 @@ fn keyboard(return_key: &str) -> Vec<Element> {
     ]
 }
 
+impl State {
+    fn leaves(&mut self, mut old: Vec<Element>) {
+        let Some((stays, is_empty)) = self.slow.take() else { return };
+        for stop in old.iter_mut().filter(|element| element.object.id == STOP) {
+            (stop.label, stop.identifier) = ("Close".into(), "StopButton".into());
+        }
+        let until = tokio::time::Instant::now() + stays;
+        self.leaving = Some(Leaving { old, until, empty_until: until + is_empty });
+    }
+}
+
 fn icons() -> Vec<Element> {
     let names = catalog().names();
     let icon = |(at, name): (usize, &String)| element(ICONS + at as u64, 44, traits::BUTTON, name, "", [20.0 + 105.0 * (at % 4) as f64, 90.0 + 110.0 * (at / 4) as f64, 80.0, 90.0]);
@@ -357,8 +382,14 @@ impl Eyes {
         }
         let mut read = self.ask_page(json!({ "do": "read" })).await?;
         let mut state = lock(&self.shared.state);
+        let now = tokio::time::Instant::now();
+        if let Some(leaving) = state.leaving.as_ref().filter(|leaving| now < leaving.until) {
+            state.shown = leaving.old.clone();
+            return Ok(());
+        }
+        let has_only_its_name = state.leaving.take_if(|leaving| now >= leaving.empty_until).is_none() && state.leaving.is_some();
         let coming = state.coming;
-        let is_empty = coming.is_some_and(|coming| tokio::time::Instant::now() < coming.until);
+        let is_empty = has_only_its_name || coming.is_some_and(|coming| now < coming.until);
         if let Some(items) = read["items"].as_array_mut() {
             items.retain(|_| !is_empty);
             for item in items.iter_mut().filter(|_| coming.is_some_and(|coming| coming.is_as_before)) {
@@ -388,6 +419,9 @@ impl Eyes {
         }
         let all = of_page(&read["items"]);
         let mut shown: Vec<Element> = all.iter().filter(|(_, is_seen)| *is_seen).map(|(element, _)| element.clone()).collect();
+        if has_only_its_name {
+            shown.push(element(ITS_NAME, 0, traits::WEB | traits::SCROLLABLE, &state.title, "", [0.0, PAGE_TOP, WIDTH, BAR_TOP - PAGE_TOP]));
+        }
         state.page = all.into_iter().map(|(element, _)| element).collect();
         let side = |at: usize| read["whole"][at].as_f64().unwrap_or_default();
         state.whole = freefall::ax::Rect { x: side(0), y: side(1) + PAGE_TOP, width: side(2), height: side(3) };
@@ -416,7 +450,9 @@ impl Eyes {
             let mut field = element(ADDRESS, 49, traits::TEXT_FIELD, "Address", &shown_address(&state.url), [112.0, BAR_TOP + 30.0, 210.0, 20.0]);
             field.identifier = "TabBarItemTitle".into();
             // a cross as long as the page is on its way, and the arrow that loads it anew after that, by the names of Apple's symbols
-            let stop = button(STOP, if is_empty { "Close" } else { "refresh" }, 330.0);
+            let is_on_its_way = is_empty || state.is_never_done;
+            let mut stop = button(STOP, if is_on_its_way { "Close" } else { "refresh" }, 330.0);
+            stop.identifier = if is_on_its_way { "StopButton" } else { "ReloadButton" }.into();
             let mut back = button(BACK, "Back", 12.0);
             back.identifier = "BackButton".into();
             back.traits |= if read["isFirst"] == true { traits::DISABLED } else { 0 };
@@ -487,7 +523,9 @@ impl Eyes {
             }
             id => {
                 lock(&self.shared.state).address = None;
+                let old = lock(&self.shared.state).shown.clone();
                 let answer = self.ask_page(json!({ "do": "press", "id": id })).await?;
+                lock(&self.shared.state).leaves(old);
                 // iOS says yes to a press on what the page has written anew since, and nothing happens
                 if answer["gone"] == true {
                     return Ok(Some(true));
@@ -695,6 +733,17 @@ impl BrowserPhone {
     #[allow(dead_code, reason = "the pages of the benchmark are there at once")]
     pub fn comes_after(&self, time: Duration) {
         lock(&self.eyes.shared.state).next = Some(time);
+    }
+
+    /// What is pressed next leads to another page. The one before stays for the first time, and for the second there is nothing but the name of the next one.
+    #[allow(dead_code, reason = "the pages of the benchmark are there at once")]
+    pub fn leads_slowly(&self, stays: Duration, is_empty: Duration) {
+        lock(&self.eyes.shared.state).slow = Some((stays, is_empty));
+    }
+
+    #[allow(dead_code, reason = "the pages of the benchmark are there at once")]
+    pub fn is_never_done(&self) {
+        lock(&self.eyes.shared.state).is_never_done = true;
     }
 
     /// The page that is open has more on it than iOS tells in one answer in time.

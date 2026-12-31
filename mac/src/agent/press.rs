@@ -103,6 +103,10 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if self.stir(QUIET).await? {
             return Ok(());
         }
+        // Where a page is still loading nothing shows that another one is on its way: a link whose page took 1.2 s had "changed nothing" (a simulator with a slow server, 2026-12-31)
+        if item.is_web && item.role == Role::Link && self.now.is_on_its_way && self.stir(ARRIVAL).await? {
+            return Ok(());
+        }
         // iOS loses such a press while the list before it is still closing. To open one twice does no harm
         if item.control == Some(Control::List) && self.act_seen(item.object, Act::Press, QUIET).await? && self.stir(QUIET).await? {
             return Ok(());

@@ -963,6 +963,9 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             return refuse("nobody can enter the phone now, so this line does not work");
         }
         let is_way_out = matches!(action, Action::Open { .. } | Action::Find { .. } | Action::Deed(_) | Action::Home | Action::Fail(_) | Action::Done(_) | Action::Answer(_));
+        if !is_way_out {
+            self.let_it_come().await?;
+        }
         if !is_way_out && !self.task.limits.allow_app(&self.now.bundle_id) {
             return refuse(format!("the owner closed {} to you; go to another app", self.now.app));
         }

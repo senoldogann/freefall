@@ -770,6 +770,43 @@ async fn a_page_that_is_still_on_its_way_is_awaited_and_read_at_once() {
     assert_eq!(phone.whereabouts().pushes, 0, "it was pushed on");
 }
 
+/// A link leads to a page that takes its time, as nearly all of them do: the page before stays, and then there is nothing but the name of the next one. The one was read for the other after 0.26 s,
+/// as "all there is" (Safari in a simulator with a slow server, 2026-12-31).
+#[tokio::test]
+async fn a_page_that_a_link_leads_to_is_waited_for() {
+    let folder = phone::nowhere();
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let page = |name: &str, body: &str| format!(r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{name}</title><h1>{name}</h1>{body}"#);
+    std::fs::write(folder.join("list.html"), page("Lamps", r#"<p><a href="lamp.html">Globe</a></p><button onclick="this.after(' More of the list')">Next</button>"#)).expect("written");
+    std::fs::write(folder.join("lamp.html"), page("Globe", r#"<p>700 lumens</p><button onclick="this.after(' Saved')">Save it</button><button onclick="this.after(' The clamp')">Next</button>"#)).expect("written");
+    let lines: [(&[&str], &str); 5] = [
+        (&[r#"tap "Globe""#, "read down 5"], "700 lumens"),
+        (&[r#"tap "Globe""#], "700 lumens"),
+        (&[r#"tap "Globe""#, r#"tap "Save it""#, "look"], "Saved"),
+        (&[r#"tap "Globe""#, r#"tap "Next""#, "look"], "The clamp"),
+        (&[r#"tap "Globe""#, r#"expect "Next""#, "look"], "700 lumens"),
+    ];
+    for (lines, expected) in lines {
+        let Some(mut phone) = open(&folder, "list.html").await else { return };
+        phone.read_front("", &Screen::default()).await.expect("a page");
+        phone.leads_slowly(Duration::from_millis(900), Duration::from_millis(900));
+        let mut team = Team::new(lines, &["harmless"]);
+        team.claude.then(&["done \"Done.\""]);
+        carry_out_on(&mut phone, "Look at the globe.", Vec::new(), None, &mut team).await;
+        assert!(team.claude.asked[1].contains(expected), "{}", team.claude.asked[1]);
+    }
+    // on a page that waits for a picture that never comes nothing shows that another one is on its way
+    let Some(mut phone) = open(&folder, "list.html").await else { return };
+    phone.is_never_done();
+    phone.read_front("", &Screen::default()).await.expect("a page");
+    phone.leads_slowly(Duration::from_millis(1500), Duration::ZERO);
+    let mut team = Team::new(&[r#"tap "Globe""#, "read down 5"], &["harmless"]);
+    team.claude.then(&["done \"Done.\""]);
+    carry_out_on(&mut phone, "Look at the globe.", Vec::new(), None, &mut team).await;
+    assert!(team.claude.asked[1].contains("700 lumens"), "{}", team.claude.asked[1]);
+    std::fs::remove_dir_all(&folder).expect("removed");
+}
+
 /// A page may leave its lines to be drawn once somebody comes near them, and then iOS tells none of its texts. An exam of fifty questions was told as 188 buttons without a name and "the page to
 /// its end"; it was read up and down three times for its questions, 14 s, before anybody took a picture (on the phone, 2026-12-31).
 #[tokio::test]
