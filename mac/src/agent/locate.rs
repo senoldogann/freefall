@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use super::{ARRIVAL, Agent, PATIENCE, QUIET, QUIET_SCROLL, Stop, refuse};
+use super::{ARRIVAL, Agent, PATIENCE, QUIET, QUIET_SCROLL, Stop, missing, refuse};
 use crate::core::action::{Aim, Direction};
 use crate::core::atlas::Step;
 use crate::core::guard::{self, Risk};
@@ -124,11 +124,11 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 self.only_in_other_order(name)?;
                 if !has_seen_all {
                     // and its map does not learn that it is missing
-                    return refuse(format!("there is no \"{name}\" on the part of this page that was looked through, and the page goes on. If it should be there, use the app's own search, or read down 5"));
+                    return missing(format!("there is no \"{name}\" on the part of this page that was looked through, and the page goes on. If it should be there, use the app's own search, or read down 5"));
                 }
                 self.steps.push(Step::Missed(name.clone()));
                 let nearest = screen::nearest(name, self.now.items.iter().chain(&self.out)).map(|item| format!("; nearest to it is \"{}\"", item.label)).unwrap_or_default();
-                refuse(format!("there is no \"{name}\" on this page, not even further down{nearest}"))
+                missing(format!("there is no \"{name}\" on this page, not even further down{nearest}"))
             }
         }
     }
@@ -153,7 +153,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// "Kapıcı Hasan" may stand there as "Hasan Kapıcı", which only whoever thinks can tell to be the same.
     fn only_in_other_order(&self, name: &str) -> Result<(), Stop> {
         match screen::find_in_other_order(name, &self.now) {
-            Some(item) => refuse(format!("there is no \"{name}\", only \"{}\"; use its number if that is who or what is meant", item.label)),
+            Some(item) => missing(format!("there is no \"{name}\", only \"{}\"; use its number if that is who or what is meant", item.label)),
             None => Ok(()),
         }
     }
@@ -251,16 +251,16 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 Found::One(item) if is_leaving(item) => {}
                 // "Sil" is not "Sil: Helsinki": what cannot be undone is pressed only under its own name
                 Found::One(item) if !screen::is_named(item, name) && guard::risk_of_item(item, &self.now).is_some_and(|risk| risk != Risk::Setting) => {
-                    return refuse(format!("there is no \"{name}\", only \"{}\"; use its number or its full name if you mean that", item.label));
+                    return missing(format!("there is no \"{name}\", only \"{}\"; use its number or its full name if you mean that", item.label));
                 }
                 Found::One(item) => return Ok(Some(item.clone())),
                 Found::Several(_) if is_sliding => {}
                 Found::Several(items) => {
                     if items.iter().all(|item| item.label == items[0].label) {
-                        return refuse(format!("\"{}\" stands there {} times; find the one in the right row and use its number", items[0].label, items.len()));
+                        return missing(format!("\"{}\" stands there {} times; find the one in the right row and use its number", items[0].label, items.len()));
                     }
                     let names: Vec<String> = items.iter().take(6).map(|item| format!("\"{}\"", item.label)).collect();
-                    return refuse(format!("several things fit: {}", names.join(", ")));
+                    return missing(format!("several things fit: {}", names.join(", ")));
                 }
                 Found::None if is_over => return Ok(None),
                 Found::None => {}
@@ -329,7 +329,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let out = Screen { items: self.out.clone(), ..Screen::default() };
         if let Found::Several(items) = screen::find_to_press(name, &out) {
             let names: Vec<String> = items.iter().take(6).map(|item| format!("\"{}\"", item.label)).collect();
-            return refuse(format!("several things fit, none of them on the screen: {}. Read them with read down 5 or read up 5, and then use the number", names.join(", ")));
+            return missing(format!("several things fit, none of them on the screen: {}. Read them with read down 5 or read up 5, and then use the number", names.join(", ")));
         }
         // a list may load more for whoever comes to its end
         let is_all = self.look_beyond(Direction::Down, 1, bottom).await?.is_all;

@@ -691,6 +691,15 @@ fn heals(broken: &Habit, said: &str, names: &[Name], pattern: &str, lines: &[Str
     found.is_some() && found == tried(&broken.pattern, lines, said, names) && (1..=3).all(|star| !speaks_of(&broken.lines, star) || speaks_of(lines, star)) && (lesson::ends_open(&broken.lines) || !lesson::ends_open(lines))
 }
 
+/// Whether every step of a habit that did not work was taken in the end all the same: only something else came in between, such as a sheet that shows
+/// once. Whoever learned that with it would look for the sheet the next time. If it comes again, the habit is forgotten and learned anew with it.
+pub fn was_only_held_up(broken: &Habit, said: &str, names: &[Name], way: &[String]) -> bool {
+    let Some(known) = tried(&broken.pattern, &broken.lines, said, names).filter(|_| !broken.is_cut) else { return false };
+    let mut taken = way.iter().map(|line| action::parse(line));
+    let is_step = |line: &&String| !["done", "answer", "expect ", "look"].iter().any(|word| line.starts_with(word));
+    known.iter().filter(is_step).map(|line| action::parse(line)).all(|step| step.is_ok() && taken.any(|taken| taken.ok() == step.clone().ok()))
+}
+
 /// Under which pattern something new is learned. What was found because a habit did not work takes its place at once. If it does less, that may
 /// be because of the name he said this time, so the old one gets another chance; the second time it is gone, and there is none to take care of.
 pub fn place(broken: Option<&Habit>, said: &str, names: &[Name], pattern: &str, lines: &[String]) -> Result<String, Nothing> {
@@ -1046,6 +1055,20 @@ mod tests {
         assert_eq!(at(&play, "Spotify'da Sezen Aksu çal", "Spotify'da Sezen Aksu çal", &["find \"Spotify\" \"Sezen Aksu\"", "tap \"Karışık Çal\""]).as_deref(), Ok("Spotify'da Sezen Aksu çal"));
         let open = habit("Spotify'da * çal", &["find \"Spotify\" \"*1\"", "look"]);
         assert!(at(&open, "Spotify'da Sezen Aksu çal", "Spotify'da * çal", &anew).is_ok());
+    }
+
+    #[test]
+    fn a_sheet_that_shows_once_changes_no_habit() {
+        let play = habit("Spotify'da * çal", &["find \"Spotify\" \"*1\"", "tap \"*1\"", "tap \"Oynat\"", "done \"*1 çalıyor.\""]);
+        let held_up = |habit: &Habit, way: &[&str]| was_only_held_up(habit, "Spotify'da Sezen Aksu çal", &[], &way.iter().map(|line| (*line).to_owned()).collect::<Vec<_>>());
+        let (find, tap) = ("find \"Spotify\" \"Sezen Aksu\"", "tap \"Sezen Aksu\" (chosen after looking at the page)");
+        assert!(held_up(&play, &[find, "tap \"Şimdi değil\"", "look", tap, "tap \"Oynat\"", "done \"Çalıyor.\""]));
+        // called otherwise, left out, or in another order
+        for way in [&[find, tap, "tap \"Karışık Çal\""][..], &[find, "tap \"Oynat\""], &[find, "tap \"Oynat\"", tap], &[]] {
+            assert!(!held_up(&play, way), "{way:?}");
+        }
+        // of a way that is known only so far there is more to learn
+        assert!(!held_up(&Habit { is_cut: true, ..play }, &[find, tap, "tap \"Oynat\""]));
     }
 
     #[test]
