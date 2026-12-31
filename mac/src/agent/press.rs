@@ -502,7 +502,7 @@ fn chosen<'a>(listed: &'a [Item], choice: &str) -> Option<&'a Item> {
 }
 
 /// What he reads of a control.
-fn shown(item: &Item) -> &str {
+pub(super) fn shown(item: &Item) -> &str {
     if item.label.is_empty() { &item.value } else { &item.label }
 }
 

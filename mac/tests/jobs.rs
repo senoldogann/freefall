@@ -268,7 +268,9 @@ fn text_after<'a>(text: &'a str, words: &str) -> &'a str {
 impl Mind for Script {
     async fn ask(&mut self, message: &str, _picture: Option<&[u8]>) -> Result<(), BrainError> {
         tokio::time::sleep(Duration::from_millis(800)).await;
-        let last = self.at.saturating_sub(1);
+        // the line behind a text is read while the text is typed, so of the last two the one is meant that the phone has said something to
+        let told = |at: &usize| self.lines.get(*at).and_then(|line| message.rfind(&format!("{line}: ")));
+        let last = [self.at.saturating_sub(2), self.at.saturating_sub(1)].into_iter().max_by_key(told).unwrap_or_default();
         if self.is_judge || message.starts_with("Task: ") {
             (self.lines, self.at, self.failed) = (self.lines_for(message), 0, HashMap::new());
         } else if message.contains("did not look at the phone") {
