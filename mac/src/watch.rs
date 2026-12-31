@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 use tracing::info;
 
-use crate::ax::{self, Act, AxError, ObjectRef, Stop, Translator};
+use crate::ax::{self, Act, AxError, ObjectRef, Stop, Told, Translator, Untold};
 use crate::core::action::Direction;
 use crate::core::numbers::Noted;
 use crate::core::screen::{self, Item, Screen};
@@ -193,6 +193,8 @@ pub struct Pages {
     pub end: Option<ObjectRef>,
     /// The page at which it ended was seen to hold still, and nothing went wrong after that. If not, that is not known.
     pub is_still: bool,
+    /// What a page of the web keeps back. If these are its texts, nothing was read, and nothing of it moved.
+    pub untold: Untold,
 }
 
 /// The longest wait for a page that was pushed on to change, and to come to rest.
@@ -283,13 +285,19 @@ async fn read_web<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction
         now = phone.read_front(owner, &now).await?;
         (web, others) = page_in_sight(phone, root, &now, direction).await?;
     }
-    let Some((web, mut stops)) = web else {
+    let Some((web, Told { mut stops, untold })) = web else {
         info!(things = ?others, seen = now.items.iter().filter(|item| item.is_web).count(), ms = ms(), "none of the pages is the one on the screen");
         return Ok(None);
     };
+    // for whoever only looks for a name it is still worth something
+    if untold == Untold::Texts && pages > 0 {
+        info!(things = stops.len(), ms = ms(), "the page keeps its texts back");
+        return Ok(Some(Pages { now, untold, ..Pages::default() }));
+    }
+    let is_all = untold != Untold::Texts;
     let is_seen = |object: &ObjectRef| now.items.iter().any(|item| item.object == *object);
     let place = |stops: &[Stop], object: ObjectRef| stops.iter().position(|stop| stop.object == object);
-    let mut read = Pages { now: now.clone(), ..Pages::default() };
+    let mut read = Pages { now: now.clone(), untold, ..Pages::default() };
     // what the bar of a browser lies over is not on the screen, and the lines below the bar are: up to the first gap all is known. An answer of an exam that lay there was "not on this
     // page" (on the phone, 2026-12-31)
     let first = stops.iter().position(|stop| is_seen(&stop.object)).unwrap_or_default();
@@ -297,7 +305,7 @@ async fn read_web<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction
     // and whoever has seen the last thing of a page asks for what comes behind it
     let mut last = end.and_then(|end| place(&stops, end)).unwrap_or(gap.saturating_sub(1));
     let is_at_end = last + 1 == stops.len();
-    if is_at_end && pages == 0 {
+    if is_at_end && pages == 0 && is_all {
         read.end = Some(stops[last].object);
     }
     for _ in 0..if is_at_end { pages.min(MOST_ROUNDS) } else { 1 } {
@@ -308,7 +316,7 @@ async fn read_web<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction
             if has_moved {
                 read.now = with_numbers(page.screen, &read.now.numbers);
             }
-            let Some(grown) = way_of(phone, web, direction).await? else { break };
+            let Some(Told { stops: grown, .. }) = way_of(phone, web, direction).await? else { break };
             let Some(still) = place(&grown, at) else { break };
             (stops, last) = (grown, still);
             if last + 1 == stops.len() {
@@ -340,7 +348,7 @@ async fn read_web<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction
         read.left = screen::out_of_sight(&read.left, &Screen { items: [std::mem::take(&mut read.now.items), more].concat(), ..Screen::default() }, &next);
         read.now = with_numbers(with_numbers(next, &whole.numbers), &read.now.numbers);
         last = to;
-        read.end = has_room.then(|| stops[to].object);
+        read.end = (has_room && is_all).then(|| stops[to].object);
         if !has_room {
             break;
         }
@@ -353,27 +361,27 @@ async fn read_web<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction
 }
 
 /// A page of the web and the things on it.
-type Web = (ObjectRef, Vec<Stop>);
+type Web = (ObjectRef, Told);
 
 /// The page of the web of which something stands on this screen, or how many things there are on each of the others.
 async fn page_in_sight<D: Device>(phone: &mut D, root: ObjectRef, now: &Screen, direction: Direction) -> Result<(Option<Web>, Vec<Option<usize>>), PhoneError> {
     let mut others = Vec::new();
     for web in ax::webs(phone.eyes(), root).await? {
         match way_of(phone, web, direction).await? {
-            Some(stops) if stops.iter().any(|stop| now.items.iter().any(|item| item.object == stop.object)) => return Ok((Some((web, stops)), others)),
-            stops => others.push(stops.map(|stops| stops.len())),
+            Some(told) if told.stops.iter().any(|stop| now.items.iter().any(|item| item.object == stop.object)) => return Ok((Some((web, told)), others)),
+            told => others.push(told.map(|told| told.stops.len())),
         }
     }
     Ok((None, others))
 }
 
 /// The things of a page in the order in which somebody comes by them who goes this way.
-async fn way_of<D: Device>(phone: &mut D, web: ObjectRef, direction: Direction) -> Result<Option<Vec<Stop>>, PhoneError> {
-    let mut stops = ax::stops_of(phone.eyes(), web).await?;
-    if direction == Direction::Up && let Some(stops) = &mut stops {
-        stops.reverse();
+async fn way_of<D: Device>(phone: &mut D, web: ObjectRef, direction: Direction) -> Result<Option<Told>, PhoneError> {
+    let mut told = ax::told_by(phone.eyes(), web).await?;
+    if direction == Direction::Up && let Some(told) = &mut told {
+        told.stops.reverse();
     }
-    Ok(stops)
+    Ok(told)
 }
 
 /// With what is known of the numbers that stood on the pages before: they are read as much as those on this one.

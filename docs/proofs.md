@@ -368,4 +368,6 @@ What others cannot do: whole exams, purchases under conditions, long books, long
       With them known, 1,165 of 1,662 things on six pages need not be asked, and each of these says letter for letter the same when it is. The bars of Safari are there half a second before the page and were taken for it, and a page that
       is open already is loaded anew a moment later: 3 of 8 pages were gone through with a finger because of that, and none of 5 now. "Open it and sum it up in three sentences" takes 3.7 to 3.9 instead of 13.9 and 14.8 s, a question that
       needs six pages of a guide 34.3 instead of 113.5 s, every detail of it right. And the five things that Safari has on every page made one page of two short ones, so that the last button of an order was not pressed; that was
-      found by the browser of the tests once it had all five. On the phone, 2026-12-31, at home. Open: over mobile data, and an order in a shop.
+      found by the browser of the tests once it had all five. On the phone, 2026-12-31, at home. Open: over mobile data, and an order in a shop. Mended after that and not on the phone yet: a page with more than ten thousand things on it
+      is gone through screen by screen and no longer ends the reader each time (#381); a name that a page does not have is told after about 1 s instead of 4.6 (32 of 737 presses, #384); and a page that leaves its lines to be drawn once
+      somebody comes near them is not taken for read to its end (#385).

@@ -151,6 +151,8 @@ struct State {
     shown: Vec<Element>,
     /// And all of the page of the web, also what cannot be seen.
     page: Vec<Element>,
+    /// From where to where it goes: "The size of the web area should be the content size, not the clipped size." (WebKit, `AccessibilityRenderObject::boundingBoxRect`)
+    whole: freefall::ax::Rect,
     /// Something was done since.
     is_old: bool,
     url: String,
@@ -356,6 +358,8 @@ impl Eyes {
         let all = of_page(&read["items"]);
         let mut shown: Vec<Element> = all.iter().filter(|(_, is_seen)| *is_seen).map(|(element, _)| element.clone()).collect();
         state.page = all.into_iter().map(|(element, _)| element).collect();
+        let side = |at: usize| read["whole"][at].as_f64().unwrap_or_default();
+        state.whole = freefall::ax::Rect { x: side(0), y: side(1) + PAGE_TOP, width: side(2), height: side(3) };
         let key = read["key"].as_str().filter(|_| address.is_none());
         state.focused = key.and_then(|_| shown.iter().find(|element| element.is_focused).map(|element| element.object.id)).or(state.focused.filter(|_| key.is_some()));
         if let Some(choices) = &choices {
@@ -516,7 +520,8 @@ impl Translator for Eyes {
                     let told = [(2001, Data::Text(element.label.clone())), (2006, Data::Text(element.value.clone())), (2004, Data::Int(element.traits.into())), (2003, Data::Rect(x, y, width, height))];
                     built(reference(element.object.id, false), &told, Vec::new())
                 }).collect();
-                answer(0, built(reference(ROOT, false), &[], page))
+                let freefall::ax::Rect { x, y, width, height } = lock(&self.shared.state).whole;
+                answer(0, built(reference(ROOT, false), &[(2003, Data::Rect(x, y, width, height))], page))
             }
             (2, _) => answer(0, Data::Text(lock(&self.shared.state).front.clone())),
             (5, Some(id)) => {

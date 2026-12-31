@@ -131,8 +131,15 @@ function readPage({ sight, keyboard }) {
     const style = getComputedStyle(element);
     return style.display === "none" || style.visibility === "hidden" || (element.tagName === "DIALOG" && !element.open);
   };
+  // What a page leaves to be drawn once somebody comes near (content-visibility: auto): a button or a heading has its name once it is drawn, and a text is never told, not even on the screen
+  // (Safari of iOS 27.2 in the simulator, 2026-12-31). A browser without a window draws when it likes, so here a mark on the box says it, and near is half a screen.
+  const lazy = (node) => (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement)?.closest("[data-drawn-when-near]");
+  const isDrawn = (node) => {
+    const box = lazy(node)?.getBoundingClientRect();
+    return !box || (box.bottom > -sight / 2 && box.top < sight * 1.5);
+  };
   const textOf = (node) => {
-    if (node.nodeType === Node.TEXT_NODE) return node.data;
+    if (node.nodeType === Node.TEXT_NODE) return isDrawn(node) ? node.data : "";
     if (node.nodeType !== Node.ELEMENT_NODE || isHidden(node)) return "";
     if (node.tagName === "IMG") return ` ${node.alt ?? ""} `;
     if (node.hasAttribute("aria-label")) return ` ${node.getAttribute("aria-label")} `;
@@ -192,7 +199,7 @@ function readPage({ sight, keyboard }) {
 
   const walk = (node, from) => {
     if (node.nodeType === Node.TEXT_NODE) {
-      if (clean(node.data)) add(node, { label: clean(node.data), traits: ["text"] }, from);
+      if (clean(node.data) && !lazy(node)) add(node, { label: clean(node.data), traits: ["text"] }, from);
       return;
     }
     if (node.nodeType !== Node.ELEMENT_NODE || ["SCRIPT", "STYLE", "TEMPLATE", "NOSCRIPT", "BR"].includes(node.tagName) || isHidden(node)) return;
@@ -231,6 +238,7 @@ function readPage({ sight, keyboard }) {
       const level = node.getAttribute("aria-level") ?? (tag[1] || "2");
       const inner = { traits: [...from.traits, "header"], level };
       if (node.hasAttribute("aria-label")) return add(node, { label: clean(node.getAttribute("aria-label")) }, inner);
+      if (lazy(node)) return add(node, { label: clean(textOf(node)) }, inner);
       for (const child of node.childNodes) walk(child, inner);
     } else if (tag === "IMG" || role === "img" || tag === "svg") {
       const label = clean(node.getAttribute("aria-label") ?? node.getAttribute("alt") ?? node.querySelector(":scope > title")?.textContent);
@@ -251,7 +259,8 @@ function readPage({ sight, keyboard }) {
   // the keyboard comes for whoever has pressed a field, and not for a page that puts the cursor there by itself
   const isWriting = focused && window.takesKeys === focused && (focused.tagName === "TEXTAREA" || focused.isContentEditable || (focused.tagName === "INPUT" && !["checkbox", "radio", "button", "submit", "range", "file"].includes(focused.type)));
   const key = !isWriting ? null : focused.type === "search" ? "search" : focused.tagName === "INPUT" && focused.form ? "go" : "return";
-  return { items, key: keyboard ?? key, title: document.title };
+  const whole = document.documentElement.getBoundingClientRect();
+  return { items, key: keyboard ?? key, title: document.title, whole: [0, whole.y, innerWidth, whole.height].map((side) => side * zoom) };
 }
 
 const isWriting = () =>

@@ -1005,7 +1005,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 }
             }
             Action::Top => self.scroll_to_top().await?,
-            Action::ReadOn(direction, pages) => return self.read_on(direction, pages).await.map(Next::Read),
+            Action::ReadOn(direction, pages) => return self.read_on(direction, pages).await,
             Action::PictureOn(screens) => return self.picture_on(screens).await,
             Action::Back => {
                 if !self.back().await? {
