@@ -4,6 +4,11 @@
 //! to carry out, where `*1` stands for what the first star was. Its steps pass the same rules as any other step.
 //! Somebody the owner calls "annem" is looked up under the name the phone has for her. What he has told wins over a habit.
 
+use std::borrow::Cow;
+use std::collections::HashMap;
+use std::ops::Deref;
+use std::sync::OnceLock;
+
 use jiff::civil::DateTime;
 use serde::{Deserialize, Serialize};
 use crate::language::Language;
@@ -53,6 +58,65 @@ impl Habit {
     }
 }
 
+/// Habits together with the words of their patterns, which are taken apart once and not again for every word he says. A book is never changed:
+/// other habits are another book, so the words in it always belong to its patterns. On the disk it is nothing but the list.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct HabitBook {
+    habits: Vec<Habit>,
+    /// Those of each habit, at the same place and in its own language. Made when somebody asks for them first.
+    #[serde(skip)]
+    words: OnceLock<Vec<Vec<Word>>>,
+}
+
+impl From<Vec<Habit>> for HabitBook {
+    fn from(habits: Vec<Habit>) -> Self {
+        Self { habits, words: OnceLock::new() }
+    }
+}
+
+/// To be read like any list of habits. There is no way to change one in it.
+impl Deref for HabitBook {
+    type Target = [Habit];
+
+    fn deref(&self) -> &[Habit] {
+        &self.habits
+    }
+}
+
+impl HabitBook {
+    fn words(&self) -> &[Vec<Word>] {
+        self.words.get_or_init(|| self.habits.iter().map(|habit| habit.language.within(|| wanted(&habit.pattern))).collect())
+    }
+
+    /// Like `recall`.
+    pub fn recall(&self, said: &str, names: &[Name]) -> Option<(String, Vec<String>)> {
+        let language = Language::now();
+        let known = self.habits.iter().zip(self.words()).filter(|(habit, _)| habit.language == language);
+        best(known.map(|(habit, pattern)| (habit, Cow::Borrowed(&pattern[..]))), &words(said), names)
+    }
+
+    /// Like `recall_after`.
+    pub fn recall_after(&self, said: &str, names: &[Name], before: Option<(&str, &str)>) -> Option<(String, Vec<String>)> {
+        self.recall(said, names).filter(|(_, lines)| fits_after(lines, said, before))
+    }
+
+    /// Like `learned`.
+    pub fn learned(&self, pattern: &str, lines: Vec<String>, now: DateTime) -> Self {
+        self.with(Habit::new(pattern, lines, now))
+    }
+
+    /// Like `learned_so_far`.
+    pub fn learned_so_far(&self, pattern: &str, lines: Vec<String>, now: DateTime) -> Self {
+        self.with(so_far(pattern, lines, now))
+    }
+
+    fn with(&self, new: Habit) -> Self {
+        let words = self.words();
+        with(&self.habits, |at| Cow::Borrowed(&words[at]), new).into()
+    }
+}
+
 /// A habit that failed this often in a row is forgotten.
 const MOST_FAILURES: u32 = 2;
 /// Other ways of saying the same do not count.
@@ -68,11 +132,26 @@ pub(super) struct Word {
     whole: String,
     pub(super) said: String,
     pub(super) plain: String,
+    /// The letters of `whole`, where they are others than those of `plain`.
+    letters: Option<String>,
     pub(super) case: Option<Case>,
     /// He asks for it, "açar mısın", instead of telling somebody to do it.
     is_asked: bool,
     /// Says nothing about what is wanted, unless it stands in what is to be written.
     is_courtesy: bool,
+}
+
+impl Word {
+    /// All of it without the apostrophe, which dictation often leaves out: "Whatsapptan".
+    fn letters(&self) -> &str {
+        self.letters.as_deref().unwrap_or(&self.plain)
+    }
+}
+
+const APOSTROPHES: [char; 4] = ['\'', '’', '‘', '`'];
+
+fn letters_of(whole: &str) -> String {
+    fold(&whole.to_lowercase().replace(APOSTROPHES, "")).trim().to_owned()
 }
 
 /// The endings change with the sound of the word they hang on: 'yi in "Spotify'yi" is 'u in "YouTube'u".
@@ -135,14 +214,18 @@ const ASKING: [&str; 4] = ["misin", "misiniz", "musun", "musunuz"];
 fn words(text: &str) -> Vec<Word> {
     let word = |piece: &str| {
         let said = piece.trim_matches(|c: char| ".,!?;:…\"“”()".contains(c));
-        let (base, ending) = said.split_once(['\'', '’', '‘', '`']).map_or((said, None), |(base, ending)| (base, Some(ending)));
+        let (base, ending) = said.split_once(APOSTROPHES).map_or((said, None), |(base, ending)| (base, Some(ending)));
         // names are written with capitals inside, but are one word
         let plain = |text: &str| fold(&text.to_lowercase()).trim().to_owned();
         if is_english() {
             // an apostrophe ends no name here: "don't" is "dont"
-            return (!said.is_empty()).then(|| Word { whole: said.to_owned(), said: said.to_owned(), plain: plain(&said.replace(['\'', '’', '‘', '`'], "")), case: None, is_asked: false, is_courtesy: false });
+            return (!said.is_empty()).then(|| Word { whole: said.to_owned(), said: said.to_owned(), plain: plain(&said.replace(APOSTROPHES, "")), letters: None, case: None, is_asked: false, is_courtesy: false });
         }
-        (!said.is_empty()).then(|| Word { whole: said.to_owned(), said: base.to_owned(), plain: plain(base), case: ending.map(|ending| case(&plain(ending))), is_asked: false, is_courtesy: COURTESIES.contains(&plain(base).as_str()) })
+        (!said.is_empty()).then(|| {
+            let plain_base = plain(base);
+            let is_courtesy = COURTESIES.contains(&plain_base.as_str());
+            Word { whole: said.to_owned(), said: base.to_owned(), plain: plain_base, letters: ending.map(|_| letters_of(said)), case: ending.map(|ending| case(&plain(ending))), is_asked: false, is_courtesy }
+        })
     };
     let words: Vec<Word> = text.split_whitespace().filter_map(word).collect();
     if is_english() {
@@ -152,7 +235,8 @@ fn words(text: &str) -> Vec<Word> {
     match wanted[..] {
         [.., order, asking] if words[asking].case.is_none() && ASKING.contains(&words[asking].plain.as_str()) => {
             let both = |word: &str| format!("{word} {}", words[asking].whole);
-            let asked = Word { whole: both(&words[order].whole), said: both(&words[order].said), is_asked: true, ..words[order].clone() };
+            let whole = both(&words[order].whole);
+            let asked = Word { letters: Some(letters_of(&whole)), whole, said: both(&words[order].said), is_asked: true, ..words[order].clone() };
             words[..order].iter().cloned().chain([asked]).chain(words[asking + 1..].iter().cloned()).collect()
         }
         _ => words,
@@ -164,13 +248,12 @@ pub(super) fn wanted(pattern: &str) -> Vec<Word> {
     words(pattern).into_iter().filter(|word| !word.is_courtesy).collect()
 }
 
-/// Whether two words are the same however they are written. Dictation often leaves the apostrophe out: "Whatsapptan".
+/// Whether two words are the same however they are written.
 fn is_same_word(a: &Word, b: &Word) -> bool {
-    let letters = |word: &Word| fold(&word.whole.to_lowercase().replace(['\'', '’', '‘', '`'], ""));
     match (a.is_asked, b.is_asked) {
         (true, false) => a.case == b.case && endings::is_asking_for(&a.plain, &b.plain),
         (false, true) => a.case == b.case && endings::is_asking_for(&b.plain, &a.plain),
-        _ => (a.plain == b.plain && a.case == b.case) || (a.case.is_some() != b.case.is_some() && letters(a) == letters(b)),
+        _ => (a.plain == b.plain && a.case == b.case) || (a.case.is_some() != b.case.is_some() && a.letters() == b.letters()),
     }
 }
 
@@ -479,13 +562,18 @@ fn is_dictated(line: &str) -> bool {
 ///
 /// "Ali'ye güzel bir doğum günü mesajı yazar mısın" and "yazsana" ask for a text and do not dictate it, so nothing is written then
 /// that nobody has thought about.
+///
+/// Takes every pattern apart anew. Whoever asks the same habits more than once has a `HabitBook`.
 pub fn recall(habits: &[Habit], said: &str, names: &[Name]) -> Option<(String, Vec<String>)> {
-    let said = words(said);
-    let order = said.iter().rfind(|word| !word.is_courtesy);
     let language = Language::now();
-    let fits = habits.iter().filter(|habit| habit.language == language).filter_map(|habit| {
-        let pattern = wanted(&habit.pattern);
-        let stars: Vec<Star> = matches(&pattern, &said)?.into_iter().enumerate().map(|(index, star)| if is_written(&habit.lines, index, &star) { Star { text: star.dictated.clone(), ..star } } else { star }).collect();
+    best(habits.iter().filter(|habit| habit.language == language).map(|habit| (habit, Cow::Owned(wanted(&habit.pattern)))), &words(said), names)
+}
+
+/// Of these habits, each with the words of its pattern, the one that is meant.
+fn best<'a>(habits: impl Iterator<Item = (&'a Habit, Cow<'a, [Word]>)>, said: &[Word], names: &[Name]) -> Option<(String, Vec<String>)> {
+    let order = said.iter().rfind(|word| !word.is_courtesy);
+    let fits = habits.filter_map(|(habit, pattern)| {
+        let stars: Vec<Star> = matches(&pattern, said)?.into_iter().enumerate().map(|(index, star)| if is_written(&habit.lines, index, &star) { Star { text: star.dictated.clone(), ..star } } else { star }).collect();
         let (last, order) = (pattern.last()?, order?);
         let is_asked = last.said != "*" && (order.is_asked || endings::is_coaxing_for(&order.plain, &last.plain));
         let is_composed = is_asked && stars.iter().enumerate().any(|(index, star)| is_written(&habit.lines, index, star));
@@ -494,7 +582,7 @@ pub fn recall(habits: &[Habit], said: &str, names: &[Name]) -> Option<(String, V
     // what he said himself once is more certain than what somebody thought he might say
     let (_, habit, known, stars) = fits.max_by_key(|(weight, habit, ..)| (*weight, habit.of.is_none(), habit.last))?;
     let lines: Vec<String> = habit.lines.iter().map(|line| fill(line, if is_dictated(line) { &stars } else { &known })).collect();
-    let is_thought_up = |line: &String| written(line).iter().any(|text| is_made_up(text, &said, names));
+    let is_thought_up = |line: &String| written(line).iter().any(|text| is_made_up(text, said, names));
     match lines.iter().position(is_thought_up) {
         None => Some((habit.pattern.clone(), lines)),
         // the way there is known all the same, and only the text has to be thought of
@@ -505,7 +593,11 @@ pub fn recall(habits: &[Habit], said: &str, names: &[Name]) -> Option<(String, V
 
 /// The same after somebody has just been answered, `before` being what he had said and what he heard.
 pub fn recall_after(habits: &[Habit], said: &str, names: &[Name], before: Option<(&str, &str)>) -> Option<(String, Vec<String>)> {
-    recall(habits, said, names).filter(|(_, lines)| !before.is_some_and(|before| leaves_out_a_name(lines, said, before)))
+    recall(habits, said, names).filter(|(_, lines)| fits_after(lines, said, before))
+}
+
+fn fits_after(lines: &[String], said: &str, before: Option<(&str, &str)>) -> bool {
+    !before.is_some_and(|before| leaves_out_a_name(lines, said, before))
 }
 
 /// "İkincisini", "ötekini", "soldakini", "mavi olanı": one of several that were just named.
@@ -618,16 +710,25 @@ pub(super) fn whole(habits: Vec<Habit>) -> Vec<Habit> {
 
 /// The habits with a new one, which takes the place of an older one for the same request.
 pub fn learned(habits: &[Habit], pattern: &str, lines: Vec<String>, now: DateTime) -> Vec<Habit> {
-    with(habits, Habit::new(pattern, lines, now))
+    with(habits, |at| Cow::Owned(wanted(&habits[at].pattern)), Habit::new(pattern, lines, now))
 }
 
 /// The same for one that ends where nobody saw whether a step worked.
 pub fn learned_so_far(habits: &[Habit], pattern: &str, lines: Vec<String>, now: DateTime) -> Vec<Habit> {
-    with(habits, Habit { is_cut: true, ..Habit::new(pattern, lines, now) })
+    with(habits, |at| Cow::Owned(wanted(&habits[at].pattern)), so_far(pattern, lines, now))
 }
 
-fn with(habits: &[Habit], new: Habit) -> Vec<Habit> {
-    let is_overtaken = |habit: &Habit| habit.language == new.language && (is_same(&habit.pattern, &new.pattern) || habit.of.as_ref().is_some_and(|of| is_same(of, &new.pattern)));
+fn so_far(pattern: &str, lines: Vec<String>, now: DateTime) -> Habit {
+    Habit { is_cut: true, ..Habit::new(pattern, lines, now) }
+}
+
+/// `words_of` tells the words of the pattern at that place. It is asked only for habits in the language of the new one.
+fn with<'a>(habits: &'a [Habit], words_of: impl Fn(usize) -> Cow<'a, [Word]>, new: Habit) -> Vec<Habit> {
+    let words = wanted(&new.pattern);
+    let known: HashMap<&str, bool> = habits.iter().enumerate().filter(|(_, habit)| habit.language == new.language).map(|(at, habit)| (habit.pattern.as_str(), are_same(&words_of(at), &words))).collect();
+    // another way of saying something names the pattern it belongs to, which is nearly always there itself
+    let is_new = |pattern: &str| known.get(pattern).copied().unwrap_or_else(|| are_same(&wanted(pattern), &words));
+    let is_overtaken = |habit: &Habit| habit.language == new.language && (is_new(&habit.pattern) || habit.of.as_deref().is_some_and(is_new));
     let (mut own, others): (Vec<Habit>, Vec<Habit>) = habits.iter().filter(|habit| !is_overtaken(habit)).cloned().partition(|habit| habit.of.is_none());
     own.sort_by_key(|habit| std::cmp::Reverse(habit.last));
     own.truncate(MOST_HABITS - 1);
@@ -755,6 +856,10 @@ pub fn is_for_one(facts: &[Fact], said: &str, pattern: &str, lines: &[String]) -
 
 #[cfg(test)]
 mod tests {
+    use rand::rngs::StdRng;
+    use rand::seq::IndexedRandom;
+    use rand::{Rng, SeedableRng};
+
     use super::*;
 
     fn habit(pattern: &str, lines: &[&str]) -> Habit {
@@ -1013,5 +1118,111 @@ mod tests {
         assert_eq!(forgotten(&book, "*'i aç").len(), book.len() - 1);
         // the same request learned anew takes the old one's place
         assert_eq!(learned(&book, "app store'da * sayfasını aç", vec!["look".into()], now).len(), book.len());
+    }
+
+    /// Patterns and requests out of the same parts, so that many of them fit: names with and without an apostrophe, every kind of I, what is polite, and
+    /// what ends in the middle of a word.
+    fn made_up(random: &mut StdRng, is_pattern: bool) -> String {
+        let one = |random: &mut StdRng, of: &[&'static str]| *of.choose(random).expect("some");
+        let where_to = ["", "WhatsApp'tan ", "Whatsapptan ", "Spotify’da ", "spotifyda ", "App Store'da ", "İSTANBUL'da ", "Istanbul'da ", "ıstanbulda ", "Lütfen ", "hey "];
+        let what = ["Ali'ye ", "Ali'yi ", "Iğdır'ı ", "ığdırı ", "İzmir'i ", "izmiri ", "Fatma Hanım'a ", "anneme ", "YouTube'u ", "youtubeu ", "Duolingo ", "geç kalacağım ", "bana ", "bir şey ", ""];
+        let star = ["* ", "*'ye ", "*'yi ", "*’nin ", ""];
+        let order = ["aç", "AÇ!", "açar mısın", "açsana", "yaz", "yazar mısın?", "'ı misin", "sayfasını aç", "ara", "çal", "", "mısın", "aç lütfen"];
+        let english = ["open ", "please ", "the ", "Anna's ", "don't ", "dont ", "Settings ", "page ", "send Tom a message saying ", "I'm late ", "", "in Spotify ", "play "];
+        let parts: Vec<&str> = if is_english() {
+            (0..4).map(|_| if is_pattern && random.random_ratio(1, 3) { "* " } else { one(random, &english) }).collect()
+        } else {
+            let middle = |random: &mut StdRng| if is_pattern && random.random_bool(0.7) { one(random, &star) } else { one(random, &what) };
+            vec![one(random, &where_to), middle(random), middle(random), one(random, &order)]
+        };
+        let text = parts.concat();
+        let end = if !is_pattern && random.random_ratio(1, 4) { random.random_range(0..=text.chars().count()) } else { usize::MAX };
+        text.chars().take(end).collect()
+    }
+
+    fn made_up_habit(random: &mut StdRng) -> Habit {
+        let lines: [&[&str]; 5] = [&["find \"App\" \"*1\"", "tap \"*1\""], &["open \"*1\""], &["find \"App\" \"*1\"", "type \"Mesaj\" \"*2\"", "tap \"Gönder\""], &["open \"App\"", "look"], &["type \"Mesaj\" \"*1\""]];
+        let language = if random.random_ratio(1, 4) { Language::English } else { Language::Turkish };
+        let pattern = language.within(|| made_up(random, true));
+        let of = random.random_ratio(1, 5).then(|| language.within(|| made_up(random, true)));
+        let last = jiff::civil::date(2026, 12, random.random_range(1..=28)).at(0, 0, 0, 0);
+        Habit { of, last, language, ..habit(&pattern, lines.choose(random).expect("some")) }
+    }
+
+    /// `with` as it was when it took both patterns of every pair apart anew. What takes its place has to say the same.
+    fn with_pair_by_pair(habits: &[Habit], new: Habit) -> Vec<Habit> {
+        let is_overtaken = |habit: &Habit| habit.language == new.language && (is_same(&habit.pattern, &new.pattern) || habit.of.as_ref().is_some_and(|of| is_same(of, &new.pattern)));
+        let (mut own, others): (Vec<Habit>, Vec<Habit>) = habits.iter().filter(|habit| !is_overtaken(habit)).cloned().partition(|habit| habit.of.is_none());
+        own.sort_by_key(|habit| std::cmp::Reverse(habit.last));
+        own.truncate(MOST_HABITS - 1);
+        own.push(new);
+        whole(own.into_iter().chain(others).collect())
+    }
+
+    #[test]
+    fn a_book_knows_what_its_list_knows() {
+        let mut random = StdRng::seed_from_u64(1);
+        let names = [Name { said: "annem".into(), means: "Fatma Hanım".into() }];
+        let (mut known, mut asked) = (0, 0);
+        for size in (0..120).map(|round| round % 24) {
+            let list: Vec<Habit> = (0..size).map(|_| made_up_habit(&mut random)).collect();
+            let book = HabitBook::from(list.clone());
+            // one book in turns for both languages, as on a Mac that is told the other one
+            for round in 0..12 {
+                let language = if round % 3 == 0 { Language::English } else { Language::Turkish };
+                language.within(|| {
+                    let said = made_up(&mut random, false);
+                    let of_list = recall(&list, &said, &names);
+                    assert_eq!(book.recall(&said, &names), of_list, "{said:?} in {list:?}");
+                    let before = Some(("Londra'da hava nasıl", "Güneşli."));
+                    assert_eq!(book.recall_after(&said, &names, before), recall_after(&list, &said, &names, before), "{said:?} in {list:?}");
+                    (known, asked) = (known + usize::from(of_list.is_some()), asked + 1);
+                });
+            }
+            let language = if size % 3 == 0 { Language::English } else { Language::Turkish };
+            language.within(|| {
+                let (pattern, now) = (made_up(&mut random, true), jiff::civil::date(2026, 12, 30).at(0, 0, 0, 0));
+                let new = Habit::new(&pattern, vec!["look".into()], now);
+                let left = with_pair_by_pair(&list, new.clone());
+                assert_eq!((&*book.learned(&pattern, new.lines.clone(), now), learned(&list, &pattern, new.lines.clone(), now)), (&left[..], left.clone()), "{pattern:?} in {list:?}");
+                let left = with_pair_by_pair(&list, Habit { is_cut: true, ..new.clone() });
+                assert_eq!((&*book.learned_so_far(&pattern, new.lines.clone(), now), learned_so_far(&list, &pattern, new.lines, now)), (&left[..], left.clone()), "{pattern:?} in {list:?}");
+            });
+        }
+        assert!(known * 20 > asked && known * 2 < asked, "{known} of {asked} were known, which proves little");
+    }
+
+    #[test]
+    fn the_letters_of_a_word_are_those_of_all_of_it() {
+        let mut random = StdRng::seed_from_u64(2);
+        let texts = (0..4000).map(|round| made_up(&mut random, round % 2 == 0)).chain(["İ I ı i Σ'Σ ΑΣ ΑΣ'ta 'aç ‘’ don`t sendButton'u X'i misin çay'ı mısın".to_owned()]);
+        for word in texts.flat_map(|text| words(&text)) {
+            assert_eq!(word.letters(), fold(&word.whole.to_lowercase().replace(APOSTROPHES, "")).trim(), "{word:?}");
+        }
+    }
+
+    #[test]
+    fn a_book_is_written_like_a_list() {
+        let list = book();
+        let known = HabitBook::from(list.clone());
+        assert!(known.recall("Spotify'ı aç", &[]).is_some());
+        let written = serde_json::to_vec_pretty(&known).expect("written");
+        assert_eq!(written, serde_json::to_vec_pretty(&list).expect("written"));
+        let read: HabitBook = serde_json::from_slice(&written).expect("read");
+        assert_eq!((&*read, read.recall("Spotify'ı aç", &[])), (&*known, known.recall("Spotify'ı aç", &[])));
+    }
+
+    #[test]
+    fn a_large_book_is_taken_apart_once_and_answers_the_same() {
+        for size in [1_000, 10_000] {
+            let list: Vec<Habit> = (0..size).map(|number| habit(&format!("Uygulama{number}'da * sayfasını aç"), &["find \"App\" \"*1\"", "tap \"*1\""])).collect();
+            let book = HabitBook::from(list.clone());
+            for said in [format!("Uygulama{}'da Pil sayfasını aç", size - 1), "uygulama7da Pil sayfasını açar mısın".to_owned(), "bugün hava nasıl".to_owned(), String::new()] {
+                let first = book.recall(&said, &[]);
+                assert_eq!(first, recall(&list, &said, &[]), "{said}");
+                let words = book.words().as_ptr();
+                assert_eq!((book.recall(&said, &[]), book.words().as_ptr()), (first, words), "{said}");
+            }
+        }
     }
 }

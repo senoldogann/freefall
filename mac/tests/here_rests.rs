@@ -16,6 +16,7 @@ use freefall::consent::{Inquiry as Asked, Judge};
 use freefall::core::atlas::Atlas;
 use freefall::core::catalog::{App, Catalog};
 use freefall::core::guard::Mode;
+use freefall::core::habit::HabitBook;
 use freefall::core::job::{self, Job};
 use freefall::core::ledger::{self, Entry, State as LedgerState, Step};
 use freefall::core::order::Order;
@@ -309,7 +310,7 @@ async fn run_all(
     let app_future = attend(world, from, to, app, start);
     let work = async {
         let outgoing = tell;
-        carry_out(wish, mode, &apps(), minds, Shelf { jobs: book, lasting: Lasting::Kept, planning: Planning { plans: None, task }, habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await.last
+        carry_out(wish, mode, &apps(), minds, Shelf { jobs: book, lasting: Lasting::Kept, planning: Planning { plans: None, task }, habits: &HabitBook::default(), facts: &[], ways: &[], atlas: &Atlas::default(), memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await.last
     };
     let (last, seen) = tokio::join!(work, app_future);
     let last = serde_json::from_str(&serde_json::to_string(&last).expect("written")).expect("read");
@@ -959,7 +960,7 @@ title Alarmlar
         let minds = Minds { mind: &mut maker, judge: Some(&mut judge), listener: Some(&mut listener), web: None, vault: &[], heard: None };
         let work = async {
             let outgoing = tell;
-            carry_out(wish, Mode::Smart, &apps(), minds, Shelf { jobs: book, lasting: Lasting::Kept, planning: Planning::default(), habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await.last
+            carry_out(wish, Mode::Smart, &apps(), minds, Shelf { jobs: book, lasting: Lasting::Kept, planning: Planning::default(), habits: &HabitBook::default(), facts: &[], ways: &[], atlas: &Atlas::default(), memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await.last
         };
         let (last, seen) = tokio::join!(work, attend(world, from, to, PhoneApp::default(), start));
         (serde_json::from_str(&serde_json::to_string(&last).expect("written")).expect("read"), seen)

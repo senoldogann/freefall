@@ -30,6 +30,7 @@ use freefall::consent::{self, Consent, Inquiry, Judge};
 use freefall::core::atlas::{Atlas, Told};
 use freefall::core::catalog::{App, Catalog};
 use freefall::core::guard::{Limits, Mode};
+use freefall::core::habit::HabitBook;
 use freefall::core::numbers::Numbers;
 use freefall::core::job::{Gate, Job};
 use freefall::core::order::{Order, Receipt};
@@ -595,7 +596,7 @@ async fn examine_here(thinker: &Thinker, case: &Case) -> After {
             let wish = Wish { id: &id, words: said, is_called: true, by_phrase: false, seen: None, before: before.clone(), is_following, answer: answer.take(), attachment: None };
             let work = async {
                 let outgoing = tell;
-                here::carry_out(&wish, Mode::Smart, &catalog, minds, Shelf { jobs: &mut book, lasting: Lasting::Kept, planning: Planning::default(), habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await.last
+                here::carry_out(&wish, Mode::Smart, &catalog, minds, Shelf { jobs: &mut book, lasting: Lasting::Kept, planning: Planning::default(), habits: &HabitBook::default(), facts: &[], ways: &[], atlas: &Atlas::default(), memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await.last
             };
             let app = async {
                 let (mut phone, mut card) = (world.phone(&Fate::new(&[])), None);
