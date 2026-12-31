@@ -268,14 +268,26 @@ pub fn expired(facts: &[Fact], last: Option<Date>, today: Date) -> Vec<&Fact> {
 /// By what whatever was known before and is not any more is found, however it got lost. What somebody still says is not: a
 /// fact in other words, or his new boss.
 pub fn lost(before: &Memory, after: &Memory, today: Date) -> Traces {
-    let live = |memory: &Memory| memory.facts.iter().filter(|fact| is_live(fact, today)).cloned().collect::<Vec<Fact>>();
-    let (before, after) = (live(before), live(after));
-    let is_still_known = |old: &&Fact| after.iter().any(|fact| fact.id == old.id && fact.name == old.name && (fact.name.is_some() || fact.text == old.text));
-    let Traces { names, things } = traces(&before.iter().filter(|old| !is_still_known(old)).collect::<Vec<_>>());
-    let is_said = |word: &String| after.iter().any(|fact| says(&fact.text, word) || fact.name.as_ref().is_some_and(|name| says(&name.said, word) || says(&name.means, word)));
+    let live = |fact: &&Fact| is_live(fact, today);
+    let (before, after): (Vec<&Fact>, Vec<&Fact>) = (before.facts.iter().filter(live).collect(), after.facts.iter().filter(live).collect());
+    let is_still_known = |old: &Fact| after.iter().any(|fact| fact.id == old.id && fact.name == old.name && (fact.name.is_some() || fact.text == old.text));
+    let Traces { names, things } = traces(&before.into_iter().filter(|old| !is_still_known(old)).collect::<Vec<_>>());
+    // every lost word is looked for in all that is still said, so that is split into words once, and only if there is a word to look for
+    let said = std::cell::LazyCell::new(|| {
+        let sentences = after.iter().flat_map(|fact| [Some(&fact.text), fact.name.as_ref().map(|name| &name.said), fact.name.as_ref().map(|name| &name.means)]);
+        sentences.flatten().map(|sentence| endings::words(sentence)).collect::<Vec<_>>()
+    });
+    // as `says` does it, sentence by sentence
+    let is_said = |word: &String| {
+        let (words, is_proper) = (endings::words(word), is_proper(word));
+        !words.is_empty() && said.iter().any(|sentence| sentence.windows(words.len()).any(|part| endings::is_form_of(part, &words, is_proper)))
+    };
     let unsaid = |words: Vec<String>| words.into_iter().filter(|word| !is_said(word)).collect();
     Traces { names: unsaid(names), things: unsaid(things) }
 }
+
+#[cfg(test)]
+mod anew;
 
 fn mark(kind: &str, words: &str) -> String {
     Sha256::digest(format!("{kind}:{words}")).iter().map(|byte| format!("{byte:02x}")).collect()
