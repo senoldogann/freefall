@@ -691,6 +691,35 @@ async fn what_he_has_just_heard_is_what_he_speaks_of() {
     assert!(right + 1 >= told.len());
 }
 
+/// The phone has told him what time it is, and he goes on about another place. Nobody has to search for that.
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn he_knows_what_time_it_is_elsewhere() {
+    let before = prompt::before(&[("saat kaç", "Saat 14.46.")]) + prompt::NOT_CALLED;
+    // a winter afternoon at UTC+2
+    let cases = [("peki New York'ta kaç", "7.46|07.46|07:46|7:46"), ("ya Tokyo'da", "21.46|21:46"), ("Londra'da saat kaç", "12.46|12:46"), ("İstanbul'da saat kaç şu an", "15.46|15:46"), ("Sidney'de kaç şimdi", "23.46|23:46")];
+    let now = prompt::clock(jiff::civil::date(2026, 12, 25).at(14, 46, 0, 0), jiff::SignedDuration::from_hours(2));
+    let ask = |(said, times): (&'static str, &'static str)| {
+        let (before, now) = (before.as_str(), now.as_str());
+        async move {
+            let around = Surroundings { now, plans: &[], facts: &[], before, maps: "", view: View::Screen(HOME) };
+            let catalog = full_catalog();
+            let mut claude = claude().await;
+            claude.ask(&prompt::opening(said, "Turkish", &catalog.names(), &catalog.links(), &around), None).await.expect("asked");
+            let mut lines = Vec::new();
+            while let Some(line) = claude.next_line().await.expect("an answer") {
+                lines.push(line);
+            }
+            (said, lines.iter().any(|line| times.split('|').any(|time| line.contains(time))), lines.join(" | "))
+        }
+    };
+    let told: Vec<_> = futures_util::stream::iter(cases).map(ask).buffer_unordered(5).collect().await;
+    for (said, is_right, text) in &told {
+        println!("{} {said}: {text}", if *is_right { "ok   " } else { "WRONG" });
+    }
+    assert!(told.iter().all(|(_, is_right, _)| *is_right));
+}
+
 #[derive(serde::Deserialize)]
 struct Overheard {
     heard: Vec<Heard>,

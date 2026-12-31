@@ -1282,6 +1282,7 @@ final class Assistant {
                 return isDeaf ? listenFurther(after: "") : rest(for: Self.timeToRead)
             }
             if followUps > 0, (Language.now == .turkish ? FollowUp.isFarewell(heard) : EnglishWords.isFarewell(heard)) {
+                link.send(.note("listens on no longer: he said that this was all"))
                 giveBack()
                 return rest(for: Self.timeToRead)
             }
@@ -1313,6 +1314,9 @@ final class Assistant {
         if phase == .listening, text == heard { isClear = true }
     }
 
+    /// Whether the phone does this at once also without a call: nothing of the owner's is told, or what was done a moment ago is taken back, and he hears that.
+    private func needsNoJudge(_ order: Order) -> Bool { followUps == 0 || order.needsNoCall || order == .undo && hands.hasJustDone }
+
     /// Everything that happens with every new word.
     fileprivate func hear(_ text: String) {
         // the last words of a sentence can come after its end, and would bring its island back
@@ -1326,7 +1330,7 @@ final class Assistant {
         isClear = order.map(Self.endsEarly) ?? false
         // what the phone does by itself nobody need think about. Without a call it may not be meant for us: then somebody thinks ahead, but nothing opens
         // before all of it is said
-        if order.map({ followUps > 0 && !$0.needsNoCall }) ?? true {
+        if order.map({ !needsNoJudge($0) }) ?? true {
             link.send(.hearing(text, byPhrase: byPhrase, isCalled: followUps == 0))
             if followUps == 0 { here.hears(text, mode: trust.current(at: .now).mode) }
         }
@@ -1393,8 +1397,9 @@ final class Assistant {
             return finish(.landed, localized("Tamam, bıraktım."))
         }
         hands.people.hear(ear.readings.first == heard ? ear.readings : [heard])
-        hands.beginRequest()
         let order = order(for: heard)
+        let needsNoJudge = order.map(needsNoJudge) ?? false
+        hands.beginRequest()
         // whoever speaks to a locked phone may be somebody else
         if isLocked, !trust.lets(order) {
             if followUps > 0 { return dropFollowUp() }
@@ -1402,7 +1407,7 @@ final class Assistant {
             return finish(.failed, localized("Telefon kilitli. Kilidini açıp yeniden söyle."))
         }
         // what may have been said to somebody else is judged first, unless nothing comes of it
-        guard let order, followUps == 0 || order.needsNoCall else { return passOn() }
+        guard let order, needsNoJudge else { return passOn() }
         guard hands.can(order) else { return passOn(order, nil) }
         here.forget()
         // it asks before it deletes, and only what is being worked on can ask
