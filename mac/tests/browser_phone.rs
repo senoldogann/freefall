@@ -556,6 +556,18 @@ async fn a_whole_book_is_read_in_a_few_pieces() {
     assert!(went.asked.len() <= 5, "{} thoughts", went.asked.len());
 }
 
+/// A converter on the web put the cursor into its field by itself, and what was written there went nowhere (on the phone, 2026-12-31).
+#[tokio::test]
+async fn a_field_that_the_page_has_chosen_itself_is_written_into() {
+    const CONVERTER: &str = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Converter</title><h1>Converter</h1>
+<button onclick="box.hidden = false; miles.focus()">Convert</button>
+<label id="box" hidden>Miles <input type="number" id="miles" oninput="kilometres.textContent = `That is ${Math.round(miles.value * 1.609344)} km.`; localStorage.setItem('done', JSON.stringify([miles.value + ' miles']))"></label><p id="kilometres"></p>"#;
+    let script: Script = |_| &[r#"tap "Convert""#, r#"type "Miles" "50""#, r#"expect "That is 80 km.""#, r#"done "80 km.""#];
+    let Some(went) = run_on("converter.html", CONVERTER, "How many kilometres are 50 miles?", script).await else { return };
+    assert!(matches!(went.outcome, Outcome::Done(_)) && went.asked.len() == 1, "{:?}\n{}", went.outcome, went.asked.join("\n---\n"));
+    assert!(went.receipt.contains("50 miles"), "{}", went.receipt);
+}
+
 /// What nobody who thinks may see is cut out of a page that is read at once as well.
 #[tokio::test]
 async fn numbers_further_down_are_hidden_when_a_page_is_read_at_once() {

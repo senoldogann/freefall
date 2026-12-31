@@ -36,10 +36,13 @@ fn labels(elements: &[Element]) -> Vec<&str> {
 }
 
 fn find(elements: &[Element], names: &str) -> Outcome<Element> {
+    // "Total@2" is the second thing of this name, such as a field below its caption
+    let (names, number) = names.rsplit_once('@').and_then(|(name, number)| Some((name, number.parse::<usize>().ok()?))).unwrap_or((names, 1));
     let wanted: Vec<&str> = names.split('|').collect();
     // "#45" is anything of kind 45, a search field
     let kind = names.strip_prefix('#').and_then(|kind| kind.parse().ok());
-    let hit = elements.iter().skip(1).find(|e| Some(e.kind) == kind || wanted.contains(&e.label.as_str()) || wanted.contains(&e.identifier.as_str()));
+    let mut hits = elements.iter().skip(1).filter(|e| Some(e.kind) == kind || wanted.contains(&e.label.as_str()) || wanted.contains(&e.identifier.as_str()));
+    let hit = hits.nth(number - 1);
     hit.cloned().ok_or_else(|| format!("no {names:?} among {} elements", elements.len()).into())
 }
 
