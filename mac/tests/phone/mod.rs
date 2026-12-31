@@ -619,7 +619,8 @@ impl State {
                 let heading = if found.is_empty() { text(&format!("“{wanted}” için sonuç yok")) } else { title("En İyi Eşleşenler") };
                 [heading].into_iter().chain(found).chain([field]).collect()
             }
-            "ornek.fi" => vec![title("ornek.fi"), opens("İletişim formu", "form".into()), opens("Sepetim", "sepet".into())],
+            // whoever is told only the name of the site has to find each of its pages from here
+            "ornek.fi" => vec![title("ornek.fi"), opens("İletişim formu", "form".into()), opens("Sepetim", "sepet".into()), opens("Berber randevusu", "randevu".into())],
             "ayarlar" => vec![title("Ayarlar"), opens("Genel", "genel".into()), opens("Pil", "pil".into())],
             "genel" => vec![back(), title("Genel"), opens("Hakkında", "hakkinda".into())],
             "form" => [title("İletişim"), self.field("Kime"), self.field("Mesaj"), button("Gönder", Does::Sends)].into_iter().chain(self.sent.iter().map(|sent| text(sent))).collect(),
