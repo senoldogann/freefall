@@ -162,6 +162,8 @@ struct State {
     address: Option<String>,
     /// The field of the page that has the cursor.
     focused: Option<u64>,
+    /// So long the way to the phone and back takes.
+    lag: Duration,
 }
 
 pub struct Shared {
@@ -434,6 +436,14 @@ impl Eyes {
         (state.is_old, state.choices, state.is_menu_open, state.address) = (true, None, false, None);
     }
 
+    /// Every question to the phone and every finger is on the way for so long.
+    async fn travel(&self) {
+        let lag = lock(&self.shared.state).lag;
+        if !lag.is_zero() {
+            tokio::time::sleep(lag).await;
+        }
+    }
+
     fn is_elsewhere(&self) -> bool {
         ![SAFARI, HOME].contains(&lock(&self.shared.state).front.as_str())
     }
@@ -441,6 +451,7 @@ impl Eyes {
 
 impl Translator for Eyes {
     async fn ask(&self, request: Request) -> Result<Response, AxError> {
+        self.travel().await;
         if self.is_elsewhere() {
             return self.others.eyes().ask(request).await;
         }
@@ -543,6 +554,12 @@ impl BrowserPhone {
         asked.map(drop).map_err(|error| error.to_string())
     }
 
+    /// From now on the phone is this far away, as one on mobile data is.
+    #[allow(dead_code, reason = "only the phone without a model is ever far away")]
+    pub fn answers_after(&self, lag: Duration) {
+        lock(&self.eyes.shared.state).lag = lag;
+    }
+
     pub fn whereabouts(&self) -> Whereabouts {
         let state = lock(&self.eyes.shared.state);
         Whereabouts { url: state.url.clone(), title: state.title.clone(), loads: state.loads, pushes: state.pushes }
@@ -562,6 +579,7 @@ impl BrowserPhone {
     }
 
     async fn tell(&self, question: Value) -> Result<Value, PhoneError> {
+        self.eyes.travel().await;
         lock(&self.eyes.shared.state).is_old = true;
         self.eyes.ask_page(question).await.map_err(broken)
     }
