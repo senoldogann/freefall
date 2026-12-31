@@ -84,8 +84,10 @@ public struct Forgotten: Decodable, Equatable, Sendable {
     private static let longestEnding = 4
 
     public func concerns(_ text: String) -> Bool {
+        if isEverything { return true }
+        if traces.isEmpty { return false }
         let said = words(in: text).map(\.plain)
-        return isEverything || traces.contains { trace in
+        return traces.contains { trace in
             let name = words(in: trace).map(\.plain)
             guard let last = name.last, said.count >= name.count else { return false }
             return (0...(said.count - name.count)).contains { start in
