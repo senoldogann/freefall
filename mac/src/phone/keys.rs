@@ -184,11 +184,15 @@ impl Phone {
 
     /// Presses key combinations, for example Return.
     pub async fn press_keys(&mut self, combinations: &[&[u16]]) -> Result<(), PhoneError> {
-        let service = UniversalHidServiceClient::connect_rsd(&mut self.route.tunnel, &mut self.route.services).await.map_err(from("keyboard"))?;
-        let mut keyboard = plug_in(service).await?;
+        let mut keyboard = self.attach_keyboard().await?;
         keyboard.press(combinations).await?;
         // gone at once, a key is lost about every other time while the screen is dark (2026-12-27, iOS 27.2)
         close_later(keyboard);
         Ok(())
+    }
+
+    /// For whoever presses several keys one after the other: iOS takes 0.7 to 0.9 s to attach one while the screen is dark (2026-12-31).
+    pub(super) async fn attach_keyboard(&mut self) -> Result<Keyboard, PhoneError> {
+        plug_in(UniversalHidServiceClient::connect_rsd(&mut self.route.tunnel, &mut self.route.services).await.map_err(from("keyboard"))?).await
     }
 }
