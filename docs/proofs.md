@@ -17,7 +17,7 @@ owner's phone, not in a simulator and not in the head.
 - [x] F4 Nothing irreversible without consent: rule plus second isolated Claude. Proof 2026-12-24: 33 of 33 cases right.
 - [x] F5 Schedules, also on a locked phone. Proof 2026-12-24: woke, unlocked, did it, spoke, locked again. Failed once on 2026-12-27: the passcode
       page did not come, because the Mac pressed exactly two keys and iOS lost some of them. It takes two to five; since #89 it presses until the page is
-      there. Proof the same day: a planned job after 47 min of a locked phone, open after 7.8 s and done 8.9 s later.
+      there. Proof the same day: a planned job after 47 min of a locked phone, open after 7.8 s and done 8.9 s later. It takes 3.6 s instead of 6.4 to 12.4 since 2026-12-31, six of six: all keys come from one keyboard. Before that it failed once more that night.
 - [x] F6 Double Back Tap starts listening behind any app. Proof 2026-12-24: confirmed by the owner.
 - [x] F7 Work away from home. Lockdown refuses whoever comes through a VPN, RemotePairing does not: the Mac was introduced to
       the phone once (`freefall install`, nothing to see on the phone) and comes through the owner's Tailscale network, at home,
