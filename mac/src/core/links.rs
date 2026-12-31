@@ -128,6 +128,12 @@ pub fn search(bundle_id: &str, words: &str) -> Option<String> {
     Some(format!("{start}{}", encoded(words.trim())))
 }
 
+/// An address as somebody says or writes it, as a link: mostly without its beginning.
+pub fn address(said: &str) -> String {
+    let said = said.trim();
+    if said.contains("://") { said.to_owned() } else { format!("https://{said}") }
+}
+
 /// Words as they stand in a link.
 pub fn encoded(words: &str) -> String {
     url::form_urlencoded::byte_serialize(words.as_bytes()).collect::<String>().replace('+', "%20")

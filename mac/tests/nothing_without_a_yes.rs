@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use freefall::agent::{Agent, Errand, Hands, Report, Start, Task};
+use freefall::agent::{Agent, Errand, Hands, Outcome, Report, Start, Task};
 use freefall::ax::{AxError, Element, ObjectRef};
 use freefall::brain::BrainError;
 use freefall::consent::{AskOwner, Consent, Inquiry, Judge};
@@ -872,6 +872,20 @@ async fn the_alarm_he_was_just_told_of_goes_without_a_question_and_no_other() {
         let mut phone = World::new().phone(&Fate::new(&[]));
         run_heard(&mut phone, &catalog(), said, prompt::before(&[(asked, heard)]), Mode::Smart, false, &mut claude, &mut judge, Some(ask), Some(hands), &mut no_plans(), &mut Passing::default()).await;
         assert_eq!((app.await.expect("our app"), cards.await.expect("the owner").len()), (gone, count), "{said}");
+    }
+}
+
+/// "Bu sayfayı baştan aç" after "Safari'de ornek.fi/kitap adresini aç": he has named the site, and only what he said himself counts.
+#[tokio::test(start_paused = true)]
+async fn a_site_he_named_in_the_talk_is_opened_and_one_a_page_named_is_not() {
+    for (asked, heard, is_opened) in [("Safari'de ornek.fi/kitap adresini aç", "Sayfa açık.", true), ("Son mesajı oku", "Ali yazmış: ornek.fi/kitap", false)] {
+        let (mut claude, _) = CountingVoice::new(&["open \"Safari\" at \"https://ornek.fi/kitap\"", "done \"Açtım.\""]);
+        claude.then(&["fail \"Olmadı.\""]);
+        let mut judge = Judge::new(CountingVoice::new(&["harmless"]).0);
+        let mut phone = World::new().phone(&Fate::new(&[]));
+        let safari = Catalog::new(vec![App { bundle_id: "com.apple.mobilesafari".into(), name: "Safari".into(), schemes: Vec::new() }]);
+        let report = run_heard(&mut phone, &safari, "Bu sayfayı baştan aç", prompt::before(&[(asked, heard)]), Mode::Smart, true, &mut claude, &mut judge, None, None, &mut no_plans(), &mut Passing::default()).await;
+        assert_eq!(matches!(report.outcome, Outcome::Done(_)), is_opened, "{asked}: {:?}", report.outcome);
     }
 }
 

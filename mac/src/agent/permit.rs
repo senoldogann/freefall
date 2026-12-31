@@ -13,6 +13,7 @@ use crate::core::agreed::Agreed;
 use crate::core::atlas;
 use crate::core::guard::{self, Risk, Verdict};
 use crate::core::job::Gate;
+use crate::core::prompt;
 use crate::core::screen::{self, Found, Item, Role, Screen};
 use crate::core::signin;
 use crate::core::stakes::{self, Stakes, Whose};
@@ -61,6 +62,11 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             tokio::time::sleep(Duration::from_millis(200)).await;
         }
         doubt("the owner did not look at the phone, so iOS has not signed in. Leave the page open and end with need login")
+    }
+
+    /// What he has said in this talk. A site that he has named a moment ago he need not name again.
+    pub(super) fn his_words(&self) -> String {
+        prompt::exchanges(&self.task.before).into_iter().map(|(said, _)| said).chain([self.task.words]).collect::<Vec<_>>().join("\n")
     }
 
     pub(super) fn may_change(&self) -> Result<(), Stop> {
