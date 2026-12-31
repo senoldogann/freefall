@@ -342,6 +342,8 @@ pub enum Untold {
 pub struct Told {
     pub stops: Vec<Stop>,
     pub untold: Untold,
+    /// All of it. One that is shorter than the screen is as high as that (simulator with iOS 27.2, 2026-12-31).
+    pub height: f64,
 }
 
 /// What stands before a line of a list on a page of the web, "•" or "2", is a thing of its own there. 136 of the 352 things on one page were told as buttons that do nothing, and in an exam one
@@ -360,7 +362,8 @@ pub async fn told_by(translator: &impl Translator, web: ObjectRef) -> Result<Opt
     let page = nodes(&snapshot(translator, web, &[native::LABEL, native::VALUE, native::TRAITS, native::FRAME]).await?);
     let processes: HashSet<i64> = page.iter().skip(1).filter_map(|node| node.object).map(|object| object.pid).collect();
     let all = || stops(&page).filter_map(|node| Some(Stop { object: node.object?, letters: node.letters(), told: node.told() })).collect();
-    Ok((processes.len() < 2).then(|| Told { stops: all(), untold: untold(&page) }))
+    let height = page.iter().filter_map(|node| node.frame).map(|frame| frame.height).fold(0.0, f64::max);
+    Ok((processes.len() < 2).then(|| Told { stops: all(), untold: untold(&page), height }))
 }
 
 /// Of an exam of fifty questions 188 of 212 buttons had no name, and it was told as read to its end (on the phone, 2026-12-31). How long a page is it says itself: "The size of the web area
