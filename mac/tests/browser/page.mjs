@@ -525,11 +525,13 @@ const commands = {
   },
 
   async slide({ dy }) {
-    hasSlid ||= await page.evaluate((dy) => {
+    const moved = await page.evaluate((dy) => {
       const before = scrollY;
       scrollBy({ top: dy / visualViewport.scale, behavior: "instant" });
       return Math.abs(scrollY - before) > 1;
     }, dy);
+    // only now, or a second finger before the next picture would move nothing
+    hasSlid ||= moved;
     return {};
   },
 
