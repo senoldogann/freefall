@@ -227,7 +227,7 @@ pub fn parse(line: &str) -> Result<Action, Unreadable> {
         "picture" => {
             let (way, pages) = rest.split_once(char::is_whitespace).unwrap_or((rest, "5"));
             let is_down = direction(way) == Some(Direction::Down);
-            Action::PictureOn(pages.trim().parse::<usize>().ok().filter(|_| is_down).ok_or_else(unreadable)?.clamp(1, MOST_PAGES))
+            Action::PictureOn(pages.trim().parse::<usize>().ok().filter(|_| is_down).ok_or_else(unreadable)?.clamp(1, MOST_PICTURES))
         }
         "touch" => {
             let mut numbers = rest.split([',', ' ']).filter(|part| !part.is_empty()).map(str::parse);
@@ -279,6 +279,9 @@ pub fn parse(line: &str) -> Result<Action, Unreadable> {
 
 /// Nobody waits longer than it takes to go through so many screens at once.
 pub const MOST_PAGES: usize = 10;
+
+/// Of a document without text whoever thinks has nothing to say before he has seen its end: seventeen sheets took three thoughts of ten screens each (2026-12-31).
+const MOST_PICTURES: usize = 20;
 
 /// Of a page of the web, which is read where it lies, as much at once as stands on so many screens.
 const MOST_OF_A_BOOK: usize = 100;
@@ -403,7 +406,7 @@ mod tests {
             ("read down 400", Action::ReadOn(Direction::Down, 100)),
             ("picture", Action::Picture),
             ("picture down", Action::PictureOn(5)),
-            ("picture down 400", Action::PictureOn(10)),
+            ("picture down 400", Action::PictureOn(20)),
             ("done tamam", Action::Done("tamam".into())),
         ] {
             assert_eq!(parse(line), Ok(expected), "{line}");

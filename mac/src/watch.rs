@@ -347,14 +347,24 @@ pub fn anchor(now: &Screen) -> Option<ObjectRef> {
 /// From where to where a finger moves the page: above an open keyboard, which would swallow it, and not on a field,
 /// a switch or a slider, which it would move instead of the page.
 pub fn finger(now: &Screen, direction: Direction) -> (Spot, Spot) {
+    let lowest = 0.72_f64.min(above_keyboard(now));
+    if direction == Direction::Down { stroke(now, lowest, (lowest - 0.42).max(0.15)) } else { stroke(now, 0.30, lowest) }
+}
+
+/// The same for whoever takes pictures of a page and asks nothing of its lines: as far as the bars above and below leave room, so that each picture still shows
+/// the last lines of the one before.
+pub fn long_finger(now: &Screen) -> (Spot, Spot) {
+    let lowest = 0.78_f64.min(above_keyboard(now));
+    stroke(now, lowest, (lowest - 0.62).max(0.15))
+}
+
+/// How far down a finger may begin.
+fn above_keyboard(now: &Screen) -> f64 {
+    now.keyboard_top.map_or(0.95, |top| (top / now.frame.height.max(1.0) - 0.05).clamp(0.35, 0.95))
+}
+
+fn stroke(now: &Screen, from: f64, to: f64) -> (Spot, Spot) {
     let height = now.frame.height.max(1.0);
-    let above_keyboard = now.keyboard_top.map_or(0.95, |top| (top / height - 0.05).clamp(0.35, 0.95));
-    let (from, to) = if direction == Direction::Down {
-        let from = 0.72_f64.min(above_keyboard);
-        (from, (from - 0.42).max(0.15))
-    } else {
-        (0.30, 0.72_f64.min(above_keyboard))
-    };
     let is_in_the_way = |x: f64| {
         now.items.iter().any(|item| {
             matches!(item.role, screen::Role::Field | screen::Role::Password | screen::Role::Search | screen::Role::Switch | screen::Role::Slider | screen::Role::Wheel | screen::Role::Stepper)
@@ -384,16 +394,27 @@ mod tests {
 
     #[test]
     fn a_finger_that_reads_lifts_at_rest() {
-        let (start, end) = (Spot { x: 0.5, y: 0.72 }, Spot { x: 0.5, y: 0.30 });
-        let points = movement(start, end);
-        assert_eq!(points.first().map(|(spot, _)| *spot), Some(start));
-        assert_eq!(points.last().map(|(spot, _)| *spot), Some(end));
-        assert!(points.windows(2).all(|pair| pair[1].0.y <= pair[0].0.y));
-        let total: Duration = points.iter().map(|(_, wait)| *wait).sum();
-        assert!(total <= Duration::from_millis(370), "{total:?}");
-        // the speed only ever falls, and the last step is slow enough that the page does not roll on
-        let speeds: Vec<f64> = points.windows(2).map(|pair| (pair[0].0.y - pair[1].0.y).abs() / pair[0].1.as_secs_f64()).collect();
-        assert!(speeds.windows(2).all(|pair| pair[1] <= pair[0] + 1e-9), "{speeds:?}");
-        assert!(*speeds.last().expect("a last step") < 0.35);
+        for (start, end) in [finger(&Screen::default(), Direction::Down), finger(&Screen::default(), Direction::Up), long_finger(&Screen::default())] {
+            let points = movement(start, end);
+            assert_eq!(points.first().map(|(spot, _)| *spot), Some(start));
+            assert_eq!(points.last().map(|(spot, _)| *spot), Some(end));
+            let total: Duration = points.iter().map(|(_, wait)| *wait).sum();
+            assert!(total <= Duration::from_millis(370), "{total:?}");
+            // it goes one way, the speed only ever falls, and the last step is slow enough that the page does not roll on
+            let speeds: Vec<f64> = points.windows(2).map(|pair| (pair[0].0.y - pair[1].0.y) * (start.y - end.y).signum() / pair[0].1.as_secs_f64()).collect();
+            assert!(speeds.iter().all(|speed| *speed >= 0.0) && speeds.windows(2).all(|pair| pair[1] <= pair[0] + 1e-9), "{speeds:?}");
+            assert!(*speeds.last().expect("a last step") < 0.35);
+        }
+    }
+
+    #[test]
+    fn a_picture_still_shows_the_last_lines_of_the_one_before() {
+        let page = |keyboard_top: Option<f64>| Screen { frame: crate::ax::Rect { x: 0.0, y: 0.0, width: 440.0, height: 956.0 }, keyboard_top, ..Screen::default() };
+        let far = |(start, end): (Spot, Spot)| start.y - end.y;
+        // between the bars above and below there is room for 0.8 of the screen
+        assert!((0.6..0.7).contains(&far(long_finger(&page(None)))) && far(finger(&page(None), Direction::Down)) < 0.45);
+        // above a keyboard, which would swallow it
+        let (start, end) = long_finger(&page(Some(600.0)));
+        assert!(start.y * 956.0 < 600.0 && end.y >= 0.15 && end.y < start.y, "{start:?} {end:?}");
     }
 }
