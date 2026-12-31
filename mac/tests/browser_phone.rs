@@ -725,6 +725,97 @@ async fn a_page_that_keeps_its_texts_back_is_pictured() {
     assert!(went.asked.len() == 2 && went.pictures.is_empty() && went.asked[1].contains("More than a screen of it has nothing on it"), "{}", went.asked.join("\n---\n"));
 }
 
+/// Where a page asks for a day or a time, iOS opens a calendar or wheels, and no key gets into the field. A line for each of them is what a model writes by itself. Until 2026-12-31 it was
+/// refused after more than a second, because "9.3.2027" is no choice of a list, and a day and a time took three thoughts more.
+#[tokio::test]
+async fn a_day_and_a_time_are_chosen_with_a_line_each() {
+    let html = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Trip</title><h1>Trip</h1>
+<label>Day <input id="day" type="date" value="2027-03-08"></label><label>Leaving from <input id="time" type="time" value="08:00"></label>
+<label>Way back <input id="back" type="date" value="2027-12-30"></label><label>Date of birth <input id="birth" type="date"></label>
+<button type="button" onclick="localStorage.setItem('done', JSON.stringify([[day, time, back, birth].map((field) => field.value).join(' ')])); this.append(', noted')">Search</button>"#;
+    let script: Script = |message| if message.contains("noted") {
+        &[r#"done "Done.""#]
+    } else {
+        // a day in another month, one behind the turn of the year and one of long ago
+        &[r#"set "Day" "19.5.2027""#, r#"set "Leaving from" "10:30""#, r#"set "Way back" "Jan 2, 2028""#, r#"set "Date of birth" "1985-04-07""#, r#"tap "Search""#, "look"]
+    };
+    let Some(went) = run_on("trip.html", html, "Search for a trip.", script).await else { return };
+    assert_eq!(went.asked.len(), 2, "{}", went.asked.join("\n---\n"));
+    assert!(went.receipt.contains("2027-05-19 10:30 2028-01-02 1985-04-07"), "{}", went.receipt);
+}
+
+/// Safari says yes to a press on a list over half of which its bar lies, and opens nothing. In the search of a made-up railway that was the last of seven, and it took three thoughts more.
+#[tokio::test]
+async fn a_list_that_the_bar_lies_over_by_half_is_opened() {
+    let html = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Search</title><h1>Search</h1><div style="height: 1600px"></div>
+<label style="position: absolute; top: 740px">Changes <select style="display: block; height: 41px" onchange="localStorage.setItem('done', JSON.stringify([this.value]))"><option>Direct only<option selected>Any</select></label>"#;
+    let script: Script = |message| if message.contains("= Direct only") { &[r#"done "Done.""#] } else { &[r#"set "Changes" "Direct only""#, "look"] };
+    let Some(went) = run_on("search.html", html, "Only direct trains.", script).await else { return };
+    assert!(went.asked.len() == 2 && went.receipt.contains("Direct only"), "{}", went.asked.join("\n---\n"));
+}
+
+/// A page may write everything anew when something is chosen. What had been read of its button before was taken for a second one of the same name, so neither was pressed (two of five tasks in
+/// the simulator, 2026-12-31).
+#[tokio::test]
+async fn a_button_that_a_page_has_written_anew_is_one() {
+    let html = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Delivery</title><h1>Delivery</h1>
+<div style="height: 720px"></div><label><input type="radio" onchange="drawButton()"> Morning</label><div style="height: 1700px"></div><div id="below"></div>
+<script>function drawButton() {
+  const button = document.createElement("button");
+  button.append("Continue");
+  button.onclick = () => { localStorage.setItem("done", JSON.stringify(["went on"])); button.append(", done"); };
+  below.replaceChildren(button);
+}
+drawButton();</script>"#;
+    let script: Script = |message| if message.contains("Continue, done") {
+        &[r#"done "Done.""#]
+    } else if message.contains("<read>") {
+        &["scroll down", r#"tap "Morning""#, r#"tap "Continue""#, "look"]
+    } else {
+        &["read down 9"]
+    };
+    let Some(went) = run_on("delivery.html", html, "In the morning, please.", script).await else { return };
+    assert!(went.asked.len() == 3 && went.receipt.contains("went on"), "{}", went.asked.join("\n---\n"));
+}
+
+/// iOS says yes to a press on a thing that the page has written anew just before, and nothing happens. It was told as "nothing changed", and whoever thinks had to think again.
+#[tokio::test]
+async fn what_a_page_writes_anew_just_before_a_press_is_pressed_all_the_same() {
+    let html = r##"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Shop</title><h1>Shop</h1><div id="bar"></div>
+<script>const [note, done] = [(line) => { done.push(line); localStorage.setItem("done", JSON.stringify(done)); document.querySelector("h1").textContent = `Shop, ${done.length} done`; }, []];
+function drawBar() {
+  bar.innerHTML = `<a href="#basket">Basket (2)</a> <label>Size <select><option>Small<option selected>Large</select></label>`;
+  bar.querySelector("a").onclick = () => note("basket opened");
+  bar.querySelector("select").onchange = (event) => note(event.target.value);
+}
+drawBar();
+// before the first press on each of them
+let presses = 0;
+window.justBeforeAPress = () => { if ([1, 3].includes(++presses)) drawBar(); };</script>"##;
+    let script: Script = |message| if message.contains("2 done") { &[r#"done "Done.""#] } else { &[r#"tap "Basket""#, r#"set "Size" "Small""#, "look"] };
+    let Some(went) = run_on("shop.html", html, "Look into the basket, and take the small one.", script).await else { return };
+    assert!(went.asked.len() == 2 && went.receipt.contains("basket opened") && went.receipt.contains("Small"), "{}\n{}", went.receipt, went.asked.join("\n---\n"));
+}
+
+/// Where only one field is on the screen, whatever is to be written goes there, however it is called, and a field for a day is none for whoever types. So a day that belonged further down would
+/// have been written over the name.
+#[tokio::test]
+async fn what_is_written_goes_into_the_field_that_is_meant() {
+    let far = "<div style=\"height: 1500px\"></div>";
+    let html = format!(r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Form</title><h1>Form</h1>
+<label>Name <input id="name"></label>{far}<label>Email <input id="email"></label>{far}<label>Date of birth <input id="birth" type="date"></label>{far}
+<button type="button" onclick="localStorage.setItem('done', JSON.stringify([[name_(), email.value, birth.value].join(' ')])); this.append(', noted')">Send</button><script>const name_ = () => document.getElementById("name").value;</script>"#);
+    let script: Script = |message| if message.contains("noted") {
+        &[r#"done "Done.""#]
+    } else if message.contains(r#"field "Email""#) {
+        &[r#"type "Name" "Robin""#, r#"type "Date of birth" "1985-04-07""#, "scroll top", r#"type "Email" "robin@example.test""#, r#"tap "Send""#, "look"]
+    } else {
+        &["read down 9"]
+    };
+    let Some(went) = run_on("form.html", &html, "Fill in this form.", script).await else { return };
+    assert!(went.receipt.contains("Robin robin@example.test 1985-04-07"), "{}\n{}", went.receipt, went.asked.join("\n---\n"));
+}
+
 /// Of an article with more than ten thousand things on it no answer came within 5.7 s, and the reader was gone with it (on the phone, 2026-12-31). It is read screen by screen then.
 #[tokio::test]
 async fn a_page_too_large_to_be_told_at_once_is_read_all_the_same() {

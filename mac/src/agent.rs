@@ -1,6 +1,7 @@
 //! One task from the owner's words to the result: Claude writes the way, the phone walks it, and only what does not
 //! fit goes back to Claude.
 
+mod calendar;
 mod deeds;
 mod early;
 mod errand;
@@ -31,6 +32,7 @@ use crate::brain::BrainError;
 use crate::core::action::{self, Action, Aim, Direction, Unreadable};
 use crate::core::agreed::Agreed;
 use crate::core::atlas::{self, Atlas, Said, Told};
+use crate::core::calendar::is_moment;
 use crate::core::catalog::{App, Catalog};
 use crate::core::command::{Command, Place};
 use crate::core::conceal;
@@ -963,29 +965,19 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             Action::Find { app, words } => self.find(&app, &words).await?,
             Action::Tap(aim) => {
                 let tapped = self.tap(&aim, seen, was_just_opened).await;
-                let Err(Stop::Refused(Refusal { trace: Trace::Gone(object), .. })) = &tapped else { return tapped };
-                if matches!(aim, Aim::Number(_)) {
-                    return tapped;
-                }
-                self.now = self.glance().await?;
-                // what is still there may have been pressed all the same
-                if self.now.items.iter().any(|item| item.object == *object) {
-                    return tapped;
-                }
-                // results took the place of the list it stood in: by its name it is found among them
-                return self.tap(&aim, seen, false).await;
+                return if self.has_made_way(&aim, &tapped).await? { self.tap(&aim, seen, false).await } else { tapped };
             }
             Action::Hold(aim) => {
                 let item = self.locate(&aim, seen, was_just_opened).await?;
                 self.hold(&item).await?;
             }
             Action::Type(aim, text) => {
-                let item = match self.only_field(&aim) {
-                    Some(item) => item,
-                    None => self.locate(&aim, seen, was_just_opened).await?,
-                };
-                let item = self.field_under(item).await?;
-                self.write(&item, &text, seen, lines).await?;
+                let item = self.field_meant(&aim, &text, seen, was_just_opened).await?;
+                if item.role == Role::Button && is_moment(&text) {
+                    self.set(&item, &text).await?;
+                } else {
+                    self.write(&item, &text, seen, lines).await?;
+                }
             }
             Action::Fill(aim, entry, part) => self.fill(&aim, &entry, &part, seen, was_just_opened).await?,
             Action::Set(aim, value) => {
@@ -993,7 +985,13 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 if item.role.takes_text() {
                     self.write(&item, &value, seen, lines).await?
                 } else if numbers::masks(&value).is_empty() {
-                    self.set(&item, &value).await?
+                    let set = self.set(&item, &value).await;
+                    if self.has_made_way(&aim, &set).await? {
+                        let item = self.locate(&aim, seen, false).await?;
+                        self.set(&item, &value).await?;
+                    } else {
+                        set?;
+                    }
                 } else {
                     return refuse(number::NOT_THIS_WAY);
                 }

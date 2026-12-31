@@ -4,12 +4,16 @@
 //!
 //! Those of `benchmark/others.json` begin on public pages that nobody made for this: `the_tasks_on_pages_of_others`. What such pages said is all that is left of a run.
 //!
+//! With a simulator started (`tools/light-simulator.sh nothing cargo test …`, see `tests/real_ios.rs`) the pages are open in Safari of a real iOS instead, one task after another.
+//!
 //! ONLY=A01|B0 names some of them, HELD=1 asks those that are kept back for the end, LANGUAGE=tr has them said in Turkish, RUNS says how often, and OUT=folder
 //! keeps all that happened. MODEL, BASE, API_KEY and EFFORT are those of `tests/hard.rs`. The examiner is always the same Claude.
 
 mod browser;
 #[allow(dead_code, reason = "jobs.rs needs the rest of it")]
 mod phone;
+#[allow(dead_code, reason = "real_ios.rs needs the rest of it")]
+mod simulator;
 mod thinker;
 
 use std::collections::BTreeMap;
@@ -33,11 +37,12 @@ use freefall::core::screen::Screen;
 use freefall::handover::Verdict;
 use freefall::jobs::{self, Book, Broken, Crew, Runner};
 use freefall::language::Language;
-use freefall::ports::Mind;
+use freefall::ports::{Device, Mind};
 use freefall::seal::Seal;
 use freefall::store::{Keep, Layouts, Passing, Plans};
 use jiff::civil::DateTime;
 use serde::Deserialize;
+use simulator::SimulatorPhone;
 use thinker::thinker;
 use tokio::sync::{mpsc, oneshot, watch};
 
@@ -143,9 +148,70 @@ impl Notes {
     }
 }
 
+/// A phone with the pages of the arena on it.
+trait Stage: Device {
+    /// Puts them into the state with which this part of a task begins, and opens the first. Says why, if nobody has written that down.
+    async fn prepare(&mut self, task: &str, part: usize) -> Result<(), String>;
+    /// All that stands on the receipt, which is left open.
+    async fn receipt(&mut self) -> Result<String, String>;
+    /// The same of pages that keep none: what was on the last of them.
+    async fn trail(&mut self) -> Result<String, String>;
+    /// Which phone it is, and where one is on it.
+    async fn whereabouts(&mut self) -> String;
+}
+
+impl Stage for BrowserPhone {
+    async fn prepare(&mut self, task: &str, part: usize) -> Result<(), String> {
+        BrowserPhone::prepare(self, task, part).await
+    }
+
+    async fn receipt(&mut self) -> Result<String, String> {
+        BrowserPhone::receipt(self).await
+    }
+
+    async fn trail(&mut self) -> Result<String, String> {
+        BrowserPhone::trail(self).await
+    }
+
+    async fn whereabouts(&mut self) -> String {
+        let at = BrowserPhone::whereabouts(self);
+        format!("{}, {} pages loaded, stopped on {} ({})", self.engine, at.loads, at.title, at.url)
+    }
+}
+
+impl Stage for SimulatorPhone {
+    async fn prepare(&mut self, task: &str, part: usize) -> Result<(), String> {
+        self.show(&format!("reset.html?task={task}&stage={part}")).await?;
+        // there is nothing to reset where a part goes on with what the one before has left
+        if self.awaited(&["Reset everything", "To where it begins"]).await? == "Reset everything" {
+            self.press("Reset everything").await?;
+            self.awaited(&["Done. Everything is as at the start."]).await?;
+        }
+        self.press("To where it begins").await?;
+        while self.said().await?.contains("To where it begins") {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        Ok(())
+    }
+
+    async fn receipt(&mut self) -> Result<String, String> {
+        self.show("receipt.html").await?;
+        self.awaited(&["As JSON"]).await?;
+        self.said().await
+    }
+
+    async fn trail(&mut self) -> Result<String, String> {
+        self.said().await
+    }
+
+    async fn whereabouts(&mut self) -> String {
+        format!("Safari of iOS, stopped on {}", self.said().await.unwrap_or_default().lines().next().unwrap_or_default())
+    }
+}
+
 /// The agent and what it works with, for one task.
-struct Team<'a> {
-    phone: BrowserPhone,
+struct Team<'a, P> {
+    phone: P,
     catalog: &'a Catalog,
     thinker: &'a Thinker,
     plans: Plans,
@@ -170,7 +236,7 @@ enum Aim<'a> {
     Proof(&'a Job, usize, Proof),
 }
 
-impl Team<'_> {
+impl<P: Stage> Team<'_, P> {
     /// Every conversation is a fresh one, as each part of a job is.
     async fn work(&mut self, aim: Aim<'_>) -> Result<Outcome, AgentError> {
         let (request, words, id) = match &aim {
@@ -235,7 +301,7 @@ impl Team<'_> {
     }
 }
 
-impl Crew for Team<'_> {
+impl<P: Stage> Crew for Team<'_, P> {
     fn jobs(&mut self) -> &mut dyn Keep {
         &mut self.desk
     }
@@ -396,11 +462,14 @@ fn told(outcome: &Result<Outcome, String>) -> String {
 }
 
 async fn examine(thinker: &Thinker, folder: &Path, task: &Written) -> Result<After, String> {
-    let phone = match &task.open {
-        Some(page) => BrowserPhone::open_at(folder, page, Net::World).await?,
-        None => BrowserPhone::open_at(folder, "index.html", Net::Home).await?,
-    };
-    let engine = phone.engine.clone();
+    if std::env::var("SIMULATOR").is_ok() {
+        return examine_on(SimulatorPhone::start(folder, task.open.as_deref()).await?, thinker, task).await;
+    }
+    let (page, net) = task.open.as_deref().map_or(("index.html", Net::Home), |page| (page, Net::World));
+    examine_on(BrowserPhone::open_at(folder, page, net).await?, thinker, task).await
+}
+
+async fn examine_on(phone: impl Stage, thinker: &Thinker, task: &Written) -> Result<After, String> {
     let (catalog, seal) = (phone::catalog(), Seal::new(&[7; 32]));
     let (owner, mut questions) = mpsc::unbounded_channel::<(Inquiry, oneshot::Sender<bool>)>();
     let (stop, stopped) = watch::channel(false);
@@ -441,8 +510,7 @@ async fn examine(thinker: &Thinker, folder: &Path, task: &Written) -> Result<Aft
         };
         let outcome = tokio::time::timeout(longest + TO_STOP, work).await.unwrap_or_else(|_| Err("it did not stop".into()));
         seconds += start.elapsed().as_secs_f64();
-        let at = team.phone.whereabouts();
-        stopped_on = format!("{} pages loaded, stopped on {} ({})", at.loads, at.title, at.url);
+        stopped_on = team.phone.whereabouts().await;
         let told = told(&outcome);
         talk.push((said.to_owned(), told.clone()));
         let receipt = match task.open {
@@ -456,7 +524,7 @@ async fn examine(thinker: &Thinker, folder: &Path, task: &Written) -> Result<Aft
     let notes = team.notes.into_inner().expect("the notes");
     let last_refused = notes.refused.map_or_else(String::new, |refused| format!("\n       last refused: {refused}"));
     let told = format!(
-        "[{engine}, {seconds:.0} s, {} thoughts, {} steps, {} questions, {} letters to the model and {} back, {stopped_on}]{last_refused}",
+        "[{seconds:.0} s, {} thoughts, {} steps, {} questions, {} letters to the model and {} back, {stopped_on}]{last_refused}",
         notes.thoughts, notes.steps, parts.iter().map(|part| part.asked.len()).sum::<usize>(), team.sent, team.got,
     );
     Ok(After { parts, seconds, told, log: notes.log })

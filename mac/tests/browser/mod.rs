@@ -1,8 +1,8 @@
 //! A phone made of a browser: Safari shows real pages (`page.mjs`), and the agent reads and presses them through the same trait as on the iPhone. Beside Safari
 //! there is a home screen, and the other apps are those of the simulated phone (`crate::phone`).
 //!
-//! What iOS says of a page is worked out from WebKit's source and from what was measured of Safari (research_notes/2026-12-29-safari-address.md). The sizes of
-//! Safari's bars and of the keyboard are guesses.
+//! What iOS says of a page is worked out from WebKit's source and from what was measured of Safari (research_notes/2026-12-29-safari-address.md) and seen of it in a simulator
+//! (`tests/real_ios.rs`). The size of the keyboard is a guess.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -24,6 +24,9 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout};
 
 use crate::phone::{Fate, HOME, SimulatedPhone, World, catalog};
+use calendar::{Calendar, Pressed};
+
+mod calendar;
 
 pub const SAFARI: &str = "com.apple.mobilesafari";
 
@@ -161,6 +164,7 @@ struct State {
     /// How often the page was pushed on by a screen.
     pushes: u64,
     choices: Option<Choices>,
+    calendar: Option<Calendar>,
     is_menu_open: bool,
     /// What stands in the address field while the cursor is in it.
     address: Option<String>,
@@ -238,6 +242,11 @@ fn object(id: u64) -> ObjectRef {
     ObjectRef { pid: PID, id, is_app: id == ROOT }
 }
 
+/// The numbers of a page are larger than all others.
+fn is_of_the_page(id: u64) -> bool {
+    id > 2 * ICONS
+}
+
 /// One thing that is not of the page, or of the page once its frame is on the screen.
 fn element(id: u64, kind: i64, traits: u64, label: &str, value: &str, [x, y, width, height]: [f64; 4]) -> Element {
     Element { label: label.into(), value: value.into(), kind, traits, frame: freefall::ax::Rect { x, y, width, height }, ..freefall::ax::blank(object(id)) }
@@ -269,6 +278,7 @@ fn traits_of(named: &Value) -> u64 {
         "header" => traits::HEADER,
         "entry" => traits::TEXT_FIELD,
         "toggle" => traits::SWITCH,
+        "popup" => traits::POPUP,
         _ => 0,
     };
     named.as_array().into_iter().flatten().filter_map(Value::as_str).fold(traits::WEB | traits::SCROLLABLE | traits::TEXT_OPERATIONS, |all, name| all | of(name))
@@ -355,6 +365,12 @@ impl Eyes {
             state.shown = shown;
             return Ok(());
         }
+        if let Some(calendar) = &state.calendar {
+            // it lies over everything else
+            state.shown = calendar.elements();
+            state.page = Vec::new();
+            return Ok(());
+        }
         let all = of_page(&read["items"]);
         let mut shown: Vec<Element> = all.iter().filter(|(_, is_seen)| *is_seen).map(|(element, _)| element.clone()).collect();
         state.page = all.into_iter().map(|(element, _)| element).collect();
@@ -380,8 +396,8 @@ impl Eyes {
             // Safari shows no address while the keyboard is up
             shown.extend(keyboard(key));
         } else {
-            let button = |id, label: &str, x| element(id, 9, traits::BUTTON, label, "", [x, 880.0, 44.0, 44.0]);
-            let mut field = element(ADDRESS, 49, traits::TEXT_FIELD, "Address", &shown_address(&state.url), [112.0, 880.0, 260.0, 44.0]);
+            let button = |id, label: &str, x| element(id, 9, traits::BUTTON, label, "", [x, BAR_TOP + 16.0, 48.0, 48.0]);
+            let mut field = element(ADDRESS, 49, traits::TEXT_FIELD, "Address", &shown_address(&state.url), [112.0, BAR_TOP + 30.0, 210.0, 20.0]);
             field.identifier = "TabBarItemTitle".into();
             // a cross as long as the page is on its way, and the arrow that loads it anew after that, by the names of Apple's symbols
             let stop = button(STOP, if is_empty { "Close" } else { "refresh" }, 330.0);
@@ -435,6 +451,17 @@ impl Eyes {
                 Value::Null
             }
             PREVIOUS | NEXT | KEYBOARD | ALERT => Value::Bool(false),
+            id if (calendar::START..calendar::END).contains(&id) => {
+                let Some(mut calendar) = lock(&self.shared.state).calendar.take() else { return Ok(None) };
+                let stays = match calendar.press(id) {
+                    Pressed::NotThere => return Ok(None),
+                    Pressed::Closes => false,
+                    Pressed::Stays => true,
+                    Pressed::Writes(value) => self.write(calendar.field, &value).await?,
+                };
+                lock(&self.shared.state).calendar = stays.then_some(calendar);
+                Value::Null
+            }
             id if (CHOICES..ICONS).contains(&id) => {
                 let Some(Choices { list, .. }) = choices else { return Ok(None) };
                 self.ask_page(json!({ "do": "choose", "id": list, "index": id - CHOICES })).await?["moved"].clone()
@@ -442,16 +469,27 @@ impl Eyes {
             id => {
                 lock(&self.shared.state).address = None;
                 let answer = self.ask_page(json!({ "do": "press", "id": id })).await?;
+                // iOS says yes to a press on what the page has written anew since, and nothing happens
                 if answer["gone"] == true {
-                    return Ok(None);
+                    return Ok(Some(true));
                 }
                 if let Some(choices) = answer["picker"].as_array() {
                     lock(&self.shared.state).choices = Some(Choices::new(id, choices.clone()));
+                }
+                if let (Some(kind), Some(value)) = (answer["calendar"]["kind"].as_str(), answer["calendar"]["value"].as_str()) {
+                    let calendar = Calendar::open(id, kind, value);
+                    let stays = !value.is_empty() || self.write(id, &calendar.value()).await?;
+                    lock(&self.shared.state).calendar = stays.then_some(calendar);
                 }
                 Value::Null
             }
         };
         Ok(Some(answer.as_bool().unwrap_or(true)))
+    }
+
+    /// Into a field for a day or a time. False if that field is not there any more, and with it the calendar.
+    async fn write(&self, field: u64, value: &str) -> Result<bool, AxError> {
+        Ok(self.ask_page(json!({ "do": "write", "id": field, "value": value })).await?["gone"] != true)
     }
 
     async fn enter(&self) -> Result<(), AxError> {
@@ -471,7 +509,7 @@ impl Eyes {
     fn front(&self, bundle_id: &str) {
         let mut state = lock(&self.shared.state);
         state.front = bundle_id.to_owned();
-        (state.is_old, state.choices, state.is_menu_open, state.address) = (true, None, false, None);
+        (state.is_old, state.choices, state.calendar, state.is_menu_open, state.address) = (true, None, None, false, None);
     }
 
     /// Every question to the phone and every finger is on the way for so long.
@@ -534,7 +572,9 @@ impl Translator for Eyes {
                     let children = state.shown.iter().map(|element| reference(element.object.id, false)).collect();
                     vec![(33, Data::Text(name.into())), (21, Data::Rect(0.0, 0.0, WIDTH, HEIGHT)), (61, Data::Int(2)), (9, Data::List(children))]
                 } else {
-                    let Some(element) = state.shown.iter().chain(&state.page).find(|element| element.object.id == id) else { return answer(1, Data::Null) };
+                    let known = state.shown.iter().chain(&state.page).find(|element| element.object.id == id).cloned();
+                    // of what a page has written anew since iOS tells nothing, and calls that no error
+                    let Some(element) = known.or_else(|| is_of_the_page(id).then(|| element(id, 0, 0, "", "", [0.0; 4]))) else { return answer(1, Data::Null) };
                     let frame = element.frame;
                     vec![
                         (33, Data::Text(element.label.clone())), (53, Data::Text(element.value.clone())), (42, Data::Text(element.placeholder.clone())),
@@ -550,7 +590,17 @@ impl Translator for Eyes {
                     1 | 3 => {
                         lock(&self.shared.state).is_old = true;
                         let by = if request.action == 3 { 1 } else { -1 };
-                        (self.ask_page(json!({ "do": "step", "id": id, "by": by })).await?["gone"] != true).then_some(true)
+                        let turned = lock(&self.shared.state).calendar.as_mut().map(|calendar| (calendar.field, calendar.turn(id, by)));
+                        match turned {
+                            Some((_, None)) => None,
+                            Some((field, Some(value))) => {
+                                if !self.write(field, &value).await? {
+                                    lock(&self.shared.state).calendar = None;
+                                }
+                                Some(true)
+                            }
+                            None => (self.ask_page(json!({ "do": "step", "id": id, "by": by })).await?["gone"] != true).then_some(true),
+                        }
                     }
                     5 => self.press(id).await?,
                     6 | 12 => {
@@ -569,7 +619,7 @@ impl Translator for Eyes {
                     }
                     11 => {
                         lock(&self.shared.state).is_old = true;
-                        (self.ask_page(json!({ "do": "show", "id": id })).await?["gone"] != true).then_some(true)
+                        Some(self.ask_page(json!({ "do": "show", "id": id })).await?["gone"] != true)
                     }
                     _ => Some(false),
                 };

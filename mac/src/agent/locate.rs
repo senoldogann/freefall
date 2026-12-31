@@ -2,11 +2,14 @@
 
 use std::time::Duration;
 
+use futures_util::future::join_all;
 use tokio::time::Instant;
 
-use super::{ARRIVAL, Agent, PATIENCE, QUIET, QUIET_SCROLL, Stop, missing, refuse};
+use super::{ARRIVAL, Agent, PATIENCE, QUIET, QUIET_SCROLL, Refusal, Stop, Trace, missing, refuse};
+use crate::ax::{self, AxError, ObjectRef};
 use crate::core::action::{Aim, Direction};
 use crate::core::atlas::Step;
+use crate::core::calendar;
 use crate::core::guard::{self, Risk};
 use crate::core::proof::finds_nothing;
 use crate::core::screen::{self, Found, Item, Role, Screen};
@@ -136,11 +139,36 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
     }
 
+    /// Whether what a line named was gone when it was to be pressed, because something else took its place: results that of the list in which it stood, or the same thing written anew. By its name
+    /// it is found once more then.
+    pub(super) async fn has_made_way<T>(&mut self, aim: &Aim, tried: &Result<T, Stop>) -> Result<bool, Stop> {
+        let Err(Stop::Refused(Refusal { trace: Trace::Gone(object), .. })) = tried else { return Ok(false) };
+        if matches!(aim, Aim::Number(_)) {
+            return Ok(false);
+        }
+        self.now = self.glance().await?;
+        // what is still there may have been pressed all the same
+        Ok(!self.now.items.iter().any(|item| item.object == *object))
+    }
+
     /// What was seen further up or down on this page under this name, if it was one thing only.
     async fn bring_back(&mut self, name: &str) -> Result<Option<Item>, Stop> {
-        let out = Screen { items: self.out.clone(), ..Screen::default() };
-        let Found::One(item) = screen::find_to_press(name, &out) else { return Ok(None) };
-        if self.bring(item.object).await? { self.appears(name, GLIMPSE).await } else { Ok(None) }
+        loop {
+            let out = Screen { items: self.out.clone(), ..Screen::default() };
+            let meant: Vec<ObjectRef> = match screen::find_to_press(name, &out) {
+                Found::None => return Ok(None),
+                Found::One(item) if self.bring(item.object).await? => return self.appears(name, GLIMPSE).await,
+                Found::One(item) => vec![item.object],
+                Found::Several(items) => items.iter().map(|item| item.object).collect(),
+            };
+            // what a page has written anew since stands there twice: as it was, and as it is
+            let is_there = join_all(meant.iter().map(|object| ax::is_there(self.phone.eyes(), *object))).await.into_iter().collect::<Result<Vec<bool>, AxError>>()?;
+            let gone: Vec<ObjectRef> = meant.into_iter().zip(is_there).filter(|(_, is_there)| !is_there).map(|(object, _)| object).collect();
+            if gone.is_empty() {
+                return Ok(None);
+            }
+            self.out.retain(|item| !gone.contains(&item.object));
+        }
     }
 
     /// A heading cannot be pressed, and on a page of the web the button at the end of a form is often called like the heading above it. While only the heading was on the screen, it was
@@ -205,10 +233,34 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         refuse(format!("{} shows no search here; look on its pages", self.now.app))
     }
 
+    /// The field that a line speaks of. Of a page that whoever thinks has seen it knows the names, also those further down, and iOS lets no key into a field for a day or a time. So the
+    /// only field on the screen is not meant by every name there: on a long form the mail address and the day of birth were written over the name, and each line was told to be done (2026-12-31).
+    pub(super) async fn field_meant(&mut self, aim: &Aim, text: &str, seen: &Screen, may_go_back: bool) -> Result<Item, Stop> {
+        let only = self.only_field(aim);
+        // in an app, and on a page that nobody has seen yet, the name is a guess, and what somebody has written already is not written over for a guess
+        let is_free = |only: &Item| only.role == Role::Search || only.value.is_empty();
+        let is_guess = |only: &Item| !only.is_web || is_free(only) && seen.items.iter().all(|item| item.object != only.object);
+        if let Some(only) = only.iter().find(|only| is_guess(only) || matches!(aim, Aim::Name(name) if screen::is_named(only, name))) {
+            return Ok(only.clone());
+        }
+        let found = match self.locate(aim, seen, may_go_back).await {
+            Ok(item) => self.field_under(item).await,
+            Err(problem) => Err(problem),
+        };
+        let takes = |item: &Item| item.role.takes_text() || item.role == Role::Button && item.is_web && calendar::is_moment(text);
+        let is_alone = |only: &Item| self.out.iter().chain(&self.now.items).all(|item| !item.role.takes_text() || !item.is_web || item.object == only.object);
+        match (found, only) {
+            // it has another name on the page than for whoever thinks
+            (Ok(item), Some(only)) if !takes(&item) && is_free(&only) && is_alone(&only) => Ok(only),
+            (Err(Stop::Refused(_)), Some(only)) if is_free(&only) && is_alone(&only) => Ok(only),
+            (found, _) => found,
+        }
+    }
+
     /// Where there is one place to write, that is the one the model means, however it calls it. A list with a search field is
     /// no such place: what was to go into a new note would only be looked for. Nor is the field with the address of a page: it always
     /// stands there, and what is written into it goes to a search engine.
-    pub(super) fn only_field(&self, aim: &Aim) -> Option<Item> {
+    fn only_field(&self, aim: &Aim) -> Option<Item> {
         let Aim::Name(name) = aim else { return None };
         let speaks_of = |words: &[&str]| words.iter().any(|word| fold(name).contains(&format!(" {word}")));
         let is_browser = guard::is_browser(&self.now.bundle_id);
@@ -224,7 +276,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     }
 
     /// Nobody writes into a heading. The field it stands over is called the same, and may begin below the edge of the screen.
-    pub(super) async fn field_under(&mut self, item: Item) -> Result<Item, Stop> {
+    async fn field_under(&mut self, item: Item) -> Result<Item, Stop> {
         if !item.role.is_passive() || !self.scroll(Direction::Down, false).await? {
             return Ok(item);
         }

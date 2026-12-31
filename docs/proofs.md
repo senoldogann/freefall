@@ -371,3 +371,8 @@ What others cannot do: whole exams, purchases under conditions, long books, long
       found by the browser of the tests once it had all five. On the phone, 2026-12-31, at home. Open: over mobile data, and an order in a shop. Mended after that and not on the phone yet: a page with more than ten thousand things on it
       is gone through screen by screen and no longer ends the reader each time (#381); a name that a page does not have is told after about 1 s instead of 4.6 (32 of 737 presses, #384); and a page that leaves its lines to be drawn once
       somebody comes near them is not taken for read to its end (#385).
+- [~] H20 The agent on a real iOS, without the phone. A simulator answers the same questions as an iPhone, so our reader, the agent and the real model work on the real Safari there, with its calendar and its keyboard
+      (`mac/tests/real_ios.rs`, `tools/simulator-eyes.m`). Six hard tasks of the benchmark on 2026-12-31: an exam of 40 questions, 40 points in 117 s; an order in a shop whose first choice sells out at the checkout, 14 of 14 demands
+      in 91 s; a shopping plan over two days, 14 of 14 in 203 s; three train tickets with seats and a card, 12 of 12 in 63 s; a train that was only asked for, 27 s; and two long readings, 57 of 58. Found that way and mended the same
+      day: a day and a time are chosen with a line each (before, three thoughts more); on a long form the mail address and the day of birth were written over the name, and each line was told to be done; iOS says yes to a press on what
+      the page has written anew since, and nothing happens; it opens no list over half of which the bar of Safari lies; marks of lists were told as buttons. Open: the same on the phone.

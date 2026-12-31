@@ -5,6 +5,7 @@ pub mod action;
 pub mod agreed;
 pub mod along;
 pub mod atlas;
+pub mod calendar;
 pub mod catalog;
 pub mod command;
 pub mod conceal;
