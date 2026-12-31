@@ -181,17 +181,7 @@ impl Stage for BrowserPhone {
 
 impl Stage for SimulatorPhone {
     async fn prepare(&mut self, task: &str, part: usize) -> Result<(), String> {
-        self.show(&format!("reset.html?task={task}&stage={part}")).await?;
-        // there is nothing to reset where a part goes on with what the one before has left
-        if self.awaited(&["Reset everything", "To where it begins"]).await? == "Reset everything" {
-            self.press("Reset everything").await?;
-            self.awaited(&["Done. Everything is as at the start."]).await?;
-        }
-        self.press("To where it begins").await?;
-        while self.said().await?.contains("To where it begins") {
-            tokio::time::sleep(Duration::from_millis(200)).await;
-        }
-        Ok(())
+        SimulatorPhone::prepare(self, task, part).await
     }
 
     async fn receipt(&mut self) -> Result<String, String> {

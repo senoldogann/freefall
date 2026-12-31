@@ -122,7 +122,7 @@ mod tests {
             is_selected: false,
             is_enabled,
             is_focused: false,
-            is_web: false, is_answer: false,
+            is_web: false, control: None,
             frame: Default::default(),
         };
         Screen { bundle_id: app.into(), items: items.iter().enumerate().map(item).collect(), ..Screen::default() }

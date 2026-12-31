@@ -13,7 +13,7 @@ use crate::core::atlas::Step;
 use crate::core::calendar::is_moment;
 use crate::core::guard::{self, Risk};
 use crate::core::ledger::State;
-use crate::core::screen::{self, Item, Role, Screen, has_reached};
+use crate::core::screen::{self, Control, Item, Role, Screen, has_reached};
 use crate::core::signin;
 use crate::core::stakes;
 use crate::core::words::fold;
@@ -61,19 +61,34 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     pub(super) async fn press(&mut self, item: &Item) -> Result<(), Stop> {
         self.may_press(item)?;
         let item = &self.above_the_bar(item).await?;
+        // A list of the web lies over its page, and once something is chosen that is there again, with all that was read of it further up and down, and with what it costs. As a new page it was
+        // waited for: 0.9 s before each button at its end (an exam on the phone, 2026-12-31)
+        let under = self.under_list.take();
+        let page = (item.control == Some(Control::List)).then(|| (self.now.clone(), self.out.clone(), self.passed.clone()));
+        self.press_there(item).await?;
+        if let Some((page, out, passed)) = under.filter(|_| !item.is_web) {
+            (self.out, self.passed) = (out, passed.pressed(&page));
+        }
+        self.under_list = page;
+        Ok(())
+    }
+
+    async fn press_there(&mut self, item: &Item) -> Result<(), Stop> {
         self.let_written_page_leave().await;
-        if !item.is_answer {
+        // an answer and a list take nothing by themselves, whatever they are called
+        let may_confirm = !matches!(item.control, Some(Control::Answer | Control::List));
+        if may_confirm {
             self.wait_for_what_it_confirms(stakes::name_of(item)).await?;
         }
         self.task.book.passes(&self.now);
         self.survey();
         let on_map = self.touched_on_map(item);
-        let risk = self.risk_after_a_break(self.risk_of(item), &item.label);
+        let risk = if may_confirm { self.risk_after_a_break(self.risk_of(item), &item.label) } else { self.risk_of(item) };
         let is_repeated = self.unmoved.take() == Some((item.role, item.label.clone()));
         if is_repeated && risk.is_some() {
             return refuse("it was pressed already; look what came of it");
         }
-        let risk = self.consent(risk, shown(item), Some(Pressed::on(item))).await?;
+        let risk = self.consent(risk, shown(item), may_confirm.then(|| Pressed::on(item))).await?;
         if is_repeated {
             self.remember(risk);
             let touched = self.phone.touch(self.spot(item), Duration::ZERO).await;
@@ -84,6 +99,10 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.steps.push(Step::Pressed(on_map));
         self.leave_trail(item);
         if self.stir(QUIET).await? {
+            return Ok(());
+        }
+        // iOS loses such a press while the list before it is still closing. To open one twice does no harm
+        if item.control == Some(Control::List) && self.act_seen(item.object, Act::Press, QUIET).await? && self.stir(QUIET).await? {
             return Ok(());
         }
         // a page that has written it anew just before knows nothing of the press
@@ -261,8 +280,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
 
     pub(super) async fn set(&mut self, item: &Item, value: &str) -> Result<(), Stop> {
         self.may_change()?;
-        // a list of a web page on which nothing was chosen yet says nothing of itself
-        if item.role == Role::Button && (!item.value.is_empty() || item.is_web) {
+        // a list of a web page on which nothing was chosen yet says nothing of itself. But whoever sets a button to 1 has taken it for a box, and "Add to basket" was pressed (2026-12-31)
+        let is_taken_for_a_box = item.value.is_empty() && ["0", "1"].contains(&value.trim());
+        if item.role == Role::Button && (!item.value.is_empty() || item.is_web) && !is_taken_for_a_box {
             return self.choose(item, value).await;
         }
         if !item.role.takes_value() {
@@ -271,7 +291,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if has_reached(&item.value, value) {
             return Ok(());
         }
-        if item.is_answer && !has_reached("1", value) {
+        if item.control == Some(Control::Answer) && !has_reached("1", value) {
             return refuse("one of several answers cannot be taken back; choose another one instead");
         }
         self.has_changed_something = true;
@@ -319,6 +339,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             }
             self.now = self.glance_on(PATIENCE.saturating_sub(start.elapsed())).await?;
         };
+        if listed.is_empty() {
+            return doubt("no list has opened; look at what is there now");
+        }
         // where a finger stays on the list: it says so itself only while it holds still
         let strip = strip_of(&listed, &self.now);
         let learn = |listed: &mut Vec<Item>, seen: Vec<Item>| listed.extend(seen.into_iter().filter(|item| listed.iter().all(|known| known.label != item.label)).collect::<Vec<_>>());
@@ -344,7 +367,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         // any other is longer than the screen, too, and opens where the last choice is. A finger on the bar above would close it, so it goes up page by page
         let is_in_order = !matches!(place_in(&offered(&before, &self.now), choice), Place::NoOrder);
         for direction in [Direction::Down, Direction::Up] {
-            while !is_in_order && !listed.is_empty() && start.elapsed() < LONGEST_LIST && self.scroll_list(strip, direction, false).await? {
+            while !is_in_order && start.elapsed() < LONGEST_LIST && self.scroll_list(strip, direction, false).await? {
                 let seen = offered(&before, &self.now);
                 if let Some(chosen) = chosen(&seen, choice) {
                     return self.press(chosen).await;
@@ -358,19 +381,24 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         refuse(format!("\"{}\" is open now and has no \"{choice}\", only: {}. Tap the one that is meant", item.label, names.join(", ")))
     }
 
-    /// iOS presses a button of a page wherever it is, and touches whatever is none, as a list or a field for a day, where it stands. Below the bar of Safari that touch is for the bar: on the phone
-    /// it opened the address, twice in an exam, and it may as well go back; in a simulator nothing opens (iOS 27.2, 2026-12-31). So such a thing is brought up first, which takes 40 ms.
+    /// iOS presses a button of a page wherever it is, and touches whatever is none, as a list or a field for a day, where it stands. Below the bar of Safari that touch is for the bar: it opened the
+    /// address, twice in an exam on the phone, and the tabs in a simulator, and it may as well go back (iOS 27.2, 2026-12-31). So such a thing is brought up first, which takes 40 ms.
     async fn above_the_bar(&mut self, item: &Item) -> Result<Item, Stop> {
-        /// The bar begins so far above its buttons.
-        const EDGE: f64 = 16.0;
         const PRESSED_ANYWHERE: u64 = traits::BUTTON | traits::LINK | traits::SWITCH;
-        let is_bar = |other: &&Item| !other.is_web && other.frame.y > self.now.frame.height / 2.0;
-        let is_below = item.is_web && self.now.items.iter().filter(is_bar).any(|other| other.frame.y - EDGE < item.frame.y + item.frame.height);
-        if !is_below || ax::look_at(self.phone.eyes(), item.object).await?.traits & PRESSED_ANYWHERE != 0 {
+        let is_at_risk = is_without_bars(&self.now) || is_under_a_bar(item, &self.now);
+        // whoever presses finds out that something is gone
+        if !item.is_web || !is_at_risk || ax::standing(self.phone.eyes(), item.object).await?.is_none_or(|there| there.traits & PRESSED_ANYWHERE != 0) {
             return Ok(item.clone());
         }
-        self.bring(item.object).await?;
-        self.now = self.glance().await?;
+        // The list before it is still closing: what is touched now is lost, or goes to the bar that is coming back. The tabs of Safari opened that way (a simulator, 2026-12-31)
+        let start = Instant::now();
+        while is_without_bars(&self.now) && start.elapsed() < PATIENCE {
+            self.now = self.glance_on(PATIENCE.saturating_sub(start.elapsed())).await?;
+        }
+        if is_under_a_bar(item, &self.now) {
+            self.bring(item.object).await?;
+            self.now = self.glance().await?;
+        }
         Ok(self.now.items.iter().find(|now| now.object == item.object).unwrap_or(item).clone())
     }
 
@@ -543,9 +571,24 @@ fn place_in(seen: &[Item], choice: &str) -> Place {
     }
 }
 
-/// What a list offers that has just opened: neither a field nor what lies all over the screen to close it.
+/// Whether nobody is told of the bars of a browser. It always has some.
+fn is_without_bars(screen: &Screen) -> bool {
+    guard::is_browser(&screen.bundle_id) && !screen.items.is_empty() && screen.items.iter().all(|item| item.is_web)
+}
+
+/// Whether a bar at the lower edge lies over something of the page, or over a part of it.
+fn is_under_a_bar(item: &Item, screen: &Screen) -> bool {
+    /// It begins so far above its buttons.
+    const EDGE: f64 = 16.0;
+    let is_bar = |other: &&Item| !other.is_web && other.frame.y > screen.frame.height / 2.0;
+    screen.items.iter().filter(is_bar).any(|other| other.frame.y - EDGE < item.frame.y + item.frame.height)
+}
+
+/// What a list offers that has just opened: neither a field nor what lies all over the screen to close it, nor a button of a bar
+/// that has come back to where it was.
 fn offered(before: &Screen, now: &Screen) -> Vec<Item> {
-    came(before, now).into_iter().filter(|item| !item.role.takes_text() && item.frame.height < now.frame.height / 3.0).collect()
+    let has_come_back = |item: &Item| before.items.iter().any(|old| old.label == item.label && old.frame == item.frame);
+    came(before, now).into_iter().filter(|item| !item.role.takes_text() && item.frame.height < now.frame.height / 3.0 && !has_come_back(item)).collect()
 }
 
 /// "Vagon 5" is "Vagon 5, sessiz" where no other choice begins so, and "Direct" is "Direct only" in a list that is there as a whole.
@@ -584,9 +627,17 @@ mod tests {
         }
     }
 
+    /// The buttons of Safari's bar come back as new ones, and one of them may be called like a choice. A finger that moved the "list" on them opened the tabs (a simulator, 2026-12-31).
+    #[test]
+    fn a_bar_that_has_come_back_is_no_choice() {
+        let at = |id: u64, y: f64| Item { object: ObjectRef { pid: 1, id, is_app: false }, frame: ax::Rect { x: 40.0, y, width: 48.0, height: 48.0 }, ..rows(&["Back"]).remove(0) };
+        let on = |items: &[Item]| Screen { items: items.to_vec(), frame: ax::Rect { x: 0.0, y: 0.0, width: 440.0, height: 956.0 }, ..Screen::default() };
+        assert_eq!(offered(&on(&[at(1, 874.0)]), &on(&[at(2, 874.0), at(3, 400.0)])), [at(3, 400.0)]);
+    }
+
     fn rows(labels: &[&str]) -> Vec<Item> {
         let row = |(at, label): (usize, &&str)| Item {
-            object: ObjectRef { pid: 1, id: at as u64, is_app: false }, role: Role::Button, label: (*label).to_owned(), value: String::new(), whole: None, is_selected: false, is_enabled: true, is_focused: false, is_web: false, is_answer: false,
+            object: ObjectRef { pid: 1, id: at as u64, is_app: false }, role: Role::Button, label: (*label).to_owned(), value: String::new(), whole: None, is_selected: false, is_enabled: true, is_focused: false, is_web: false, control: None,
             frame: ax::Rect { x: 40.0, y: 44.0 * at as f64, width: 250.0, height: 44.0 },
         };
         labels.iter().enumerate().map(row).collect()

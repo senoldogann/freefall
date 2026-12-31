@@ -135,6 +135,11 @@ impl Passed {
         Self { is_fresh: true, ..Self::default() }
     }
 
+    /// Whether anything on this page, or on the one before, said a sum.
+    pub fn has_sums(&self) -> bool {
+        !self.sums.is_empty()
+    }
+
     /// Whether nobody has read the page yet that came of the last press.
     pub fn is_unread(&self) -> bool {
         self.left.is_some()

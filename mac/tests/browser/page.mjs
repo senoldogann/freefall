@@ -254,6 +254,8 @@ function readPage({ sight, told, keyboard }) {
     } else if (tag === "BUTTON" || ["button", "tab", "menuitem"].includes(role)) {
       // one with controls in it is a box around them
       if (node.querySelector("a[href], button, input, select, textarea")) return below();
+      // one that opens a menu or a dialog is told as a list is, but for what is chosen
+      if (!["false", null].includes(node.getAttribute("aria-haspopup"))) return add(node, { label: name(node), traits: ["popup", ...state(node)] }, from);
       const pressed = node.getAttribute("aria-pressed");
       add(node, { kind: role === "tab" ? "tab" : "button", label: name(node), value: pressed === null ? "" : pressed === "true" ? "1" : "0", traits: ["button", ...(pressed === null ? [] : ["toggle"]), ...state(node)] }, from);
     } else if ((tag === "A" && node.hasAttribute("href")) || role === "link") {
@@ -397,6 +399,8 @@ const commands = {
     await page.evaluate(() => window.justBeforeAPress?.());
     const element = await node(id);
     if (!element) return { gone: true };
+    // a press that iOS loses, for a page of a test that asks for it
+    if (await element.evaluate((node) => Boolean(node.dataset?.lost) && delete node.dataset.lost)) return {};
     const options = await element.evaluate((node) => {
       const element = node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
       return element.tagName === "SELECT" && !element.disabled ? [...element.options].map((option) => ({ label: option.label, selected: option.selected, disabled: option.disabled })) : null;
