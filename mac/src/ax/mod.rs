@@ -114,6 +114,8 @@ pub mod traits {
     /// iOS gives these two to everything on a page of the web (1,662 things of six pages, 2026-12-31).
     pub const SCROLLABLE: u64 = 1 << 33;
     pub const TEXT_OPERATIONS: u64 = 1 << 37;
+    /// A list of choices that is closed (kAXPopupButtonTrait).
+    pub const POPUP: u64 = 1 << 40;
     pub const SWITCH: u64 = 1 << 53;
 }
 
@@ -284,12 +286,24 @@ pub fn nodes(answer: &Data) -> Vec<Node> {
     nodes
 }
 
-/// What VoiceOver would stop at: whatever has a name or can be used and has nothing of that kind in it.
+/// What VoiceOver would stop at: whatever has a name or can be used and has nothing of that kind in it. A field is one thing with what is written in it, and so is whatever has a name of its own
+/// and shows its value inside, as a field for a day does. Without that the search of a page was two texts, and a letter that somebody had begun a text and no field (on the phone and in Safari
+/// in a simulator, 2026-12-31).
 pub fn stops(nodes: &[Node]) -> impl Iterator<Item = &Node> {
-    const USED: u64 = traits::BUTTON | traits::LINK | traits::SEARCH_FIELD | traits::ADJUSTABLE | traits::TEXT_FIELD | traits::SWITCH;
+    const FIELD: u64 = traits::SEARCH_FIELD | traits::ADJUSTABLE | traits::TEXT_FIELD | traits::POPUP;
+    const USED: u64 = traits::BUTTON | traits::LINK | traits::SWITCH | FIELD;
     let counts = |node: &Node| node.letters() > 0 || node.traits & USED != 0;
-    let holds: HashSet<usize> = nodes.iter().filter(|node| counts(node)).flat_map(|node| std::iter::successors(node.parent, |at| nodes[*at].parent)).collect();
-    nodes.iter().enumerate().filter(move |(at, node)| counts(node) && !holds.contains(at)).map(|(_, node)| node)
+    let above = |node: &Node| std::iter::successors(node.parent, |at| nodes[*at].parent);
+    let shows_its_value = |at: usize| {
+        let Node { label, value, depth, .. } = &nodes[at];
+        let mut inside = nodes[at + 1..].iter().take_while(|node| node.depth > *depth).filter(|node| counts(node)).peekable();
+        !label.trim().is_empty() && !value.trim().is_empty() && label != value && inside.peek().is_some() && inside.all(|node| node.label == *value || node.value == *value)
+    };
+    let whole: HashSet<usize> = (0..nodes.len()).filter(|at| nodes[*at].traits & FIELD != 0 || shows_its_value(*at)).collect();
+    let is_part = |node: &Node| above(node).any(|at| whole.contains(&at));
+    let holds: HashSet<usize> = nodes.iter().filter(|node| counts(node)).flat_map(above).collect();
+    let kept: Vec<bool> = nodes.iter().enumerate().map(|(at, node)| counts(node) && !is_part(node) && (whole.contains(&at) || !holds.contains(&at))).collect();
+    nodes.iter().zip(kept).filter(|(_, is_kept)| *is_kept).map(|(node, _)| node)
 }
 
 /// The pages of the web that the app `root` shows, each of which belongs to a process of its own.
@@ -328,6 +342,17 @@ pub struct Told {
     pub untold: Untold,
 }
 
+/// What stands before a line of a list on a page of the web, "•" or "2", is a thing of its own there. 136 of the 352 things on one page were told as buttons that do nothing, and in an exam one
+/// stood before every answer (on the phone and in Safari in a simulator, 2026-12-31).
+pub fn is_mark(label: &str, value: &str, traits: u64) -> bool {
+    const PLAIN: u64 = traits::WEB | traits::SCROLLABLE | traits::TEXT_OPERATIONS | traits::VISITED;
+    let mark = label.trim().trim_end_matches(['.', ')']);
+    let is_made_of = |letters: fn(char) -> bool| mark.chars().all(letters);
+    let is_number = (1..=4).contains(&mark.len()) && (is_made_of(|letter| letter.is_ascii_digit()) || is_made_of(|letter| "ivxIVX".contains(letter)) || mark.len() == 1 && is_made_of(|letter| letter.is_ascii_alphabetic()));
+    let is_dot = mark.chars().count() == 1 && !mark.contains(char::is_alphanumeric);
+    traits & traits::WEB != 0 && traits & !PLAIN == 0 && value.is_empty() && (is_number || is_dot)
+}
+
 /// `None` if another process has a part in it, of which this answer says nothing.
 pub async fn told_by(translator: &impl Translator, web: ObjectRef) -> Result<Option<Told>, AxError> {
     let page = nodes(&snapshot(translator, web, &[native::LABEL, native::VALUE, native::TRAITS, native::FRAME]).await?);
@@ -345,8 +370,9 @@ fn untold(page: &[Node]) -> Untold {
     let is_far = |frame: Rect| frame.y > 1.5 * SCREEN || frame.y + frame.height < -0.5 * SCREEN;
     let is_heading = |node: &Node| node.traits & traits::HEADER != 0;
     let has_name = |node: &Node| !node.label.trim().is_empty() || !node.value.trim().is_empty() && !is_heading(node);
-    // buttons and headings are there before they are drawn, and texts are not
-    let (named, texts): (Vec<&Node>, Vec<&Node>) = stops(page).filter(|node| node.frame.is_some_and(is_far)).partition(|node| node.traits & traits::BUTTON != 0 || is_heading(node));
+    // buttons, links and headings are there before they are drawn, and texts are not; the mark before a line of a list says nothing of the line
+    let far = stops(page).filter(|node| node.frame.is_some_and(is_far) && !is_mark(&node.label, &node.value, node.traits));
+    let (named, texts): (Vec<&Node>, Vec<&Node>) = far.partition(|node| node.traits & (traits::BUTTON | traits::LINK) != 0 || is_heading(node));
     let nameless = named.iter().filter(|node| !has_name(node)).count();
     if nameless >= NAMELESS && nameless * 2 > named.len() && texts.len() * 2 < nameless {
         return Untold::Texts;
@@ -656,6 +682,24 @@ mod tests {
         }
     }
 
+    /// The boxes of three fields as Safari has told them in a simulator (iOS 27.2, 2026-12-31).
+    #[test]
+    fn a_field_is_one_thing_with_what_is_written_in_it() {
+        const TEXT: u64 = 0x22_0002_0040;
+        const FIELD: u64 = 0x22_0006_0000;
+        let tree = [
+            (0, 0, "Zoo", ""), (1, 0x22_0003_0000, "Fields", "2"), (2, TEXT | traits::HEADER, "Fields", ""), (1, FIELD, "Letter", "Dear all"), (2, 0, "Dear all", ""), (3, TEXT, "Dear all", ""), (2, TEXT, "Dear all", ""),
+            (1, 0, "Day", "8.3.2027"), (2, 0, "8.3.2027", ""), (3, TEXT, "8.3.2027", ""), (1, 0, "", ""), (2, TEXT, "Before", ""), (2, 0x22_0002_0042, "Terms", ""), (1, traits::POPUP, "Size", "Large"),
+        ];
+        let nodes = tree.iter().enumerate().map(|(at, (depth, traits, label, value))| {
+            let parent = tree[..at].iter().rposition(|(above, ..)| above < depth);
+            Node { object: None, parent, depth: *depth, label: (*label).into(), value: (*value).into(), frame: None, traits: *traits }
+        }).collect::<Vec<_>>();
+        let told: Vec<&str> = stops(&nodes).map(|node| node.label.as_str()).collect();
+        assert_eq!(told, ["Fields", "Letter", "Day", "Before", "Terms", "Size"]);
+        assert_eq!(stops(&nodes).filter(|node| node.label == "Letter").map(|node| (node.traits, node.value.as_str())).collect::<Vec<_>>(), [(FIELD, "Dear all")]);
+    }
+
     #[test]
     fn a_page_that_keeps_its_texts_back_is_known_by_what_has_no_name() {
         let node = |traits: u64, label: &str, value: &str, y: usize| Node { object: Some(ObjectRef { pid: 7, id: y as u64 + 2, is_app: false }), parent: Some(0), depth: 1, label: label.into(), value: value.into(), frame: Some(Rect { x: 8.0, y: y as f64, width: 380.0, height: 40.0 }), traits };
@@ -672,6 +716,10 @@ mod tests {
         let drawn = |y: usize, name: &'static str| if y < 1200 { name } else { "" };
         assert_eq!(untold(&every(200, &|y| vec![node(BUTTON, drawn(y, "A yes"), "", y), node(BUTTON, drawn(y, "B no"), "", y + 50)])), Untold::Texts);
         assert_eq!(untold(&every(400, &|y| vec![node(HEADING, drawn(y, "Part"), "2", y)])), Untold::Texts);
+        // the marks of its lists are told all the same, and a link has no more of a name than a button
+        const LINK: u64 = 0x22_0002_0042;
+        const MARK: u64 = 0x22_0002_0000;
+        assert_eq!(untold(&every(200, &|y| vec![node(MARK, "1", "", y), node(BUTTON, drawn(y, "A yes"), "", y), node(MARK, "•", "", y + 50), node(LINK, drawn(y, "More"), "", y + 50)])), Untold::Texts);
         // a talk among many, with a heart and an arrow under each line that nobody has named
         assert_eq!(untold(&every(200, &|y| vec![node(TEXT, "Somebody says something", "", y), node(BUTTON, "", "", y + 50), node(BUTTON, "", "", y + 100)])), Untold::Nothing);
         assert_eq!(untold(&every(1200, &|y| vec![node(TEXT, "A line between two large pictures", "", y)])), Untold::Stretch);

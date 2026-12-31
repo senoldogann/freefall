@@ -197,22 +197,38 @@ function readPage({ sight, keyboard }) {
     ...(element.getAttribute("aria-selected") === "true" || (element.hasAttribute("aria-current") && element.getAttribute("aria-current") !== "false") ? ["selected"] : []),
   ];
 
+  // before a line of words the mark of a list is a part of it, and before a link or a button a thing of its own, both without a trait
+  const markOf = (item) => {
+    const style = getComputedStyle(item);
+    if (style.display !== "list-item" || style.listStyleType === "none") return "";
+    const list = item.parentElement;
+    return { disc: "•", circle: "◦", square: "■" }[style.listStyleType] ?? (list?.tagName === "OL" ? `${(list.start || 1) + [...list.children].indexOf(item)}` : "");
+  };
+  const firstOf = (node) => [...node.childNodes].find((child) => (child.nodeType === Node.TEXT_NODE ? clean(child.data) : child.nodeType === Node.ELEMENT_NODE && !isHidden(child)));
+
   const walk = (node, from) => {
     if (node.nodeType === Node.TEXT_NODE) {
-      if (clean(node.data) && !lazy(node)) add(node, { label: clean(node.data), traits: ["text"] }, from);
+      const list = node.parentElement?.tagName === "LI" && firstOf(node.parentElement) === node ? markOf(node.parentElement) : "";
+      const mark = /^\d/.test(list) ? `${list}. ` : list && `${list} `;
+      if (clean(node.data) && !lazy(node)) add(node, { label: mark + clean(node.data), traits: ["text"] }, from);
       return;
     }
     if (node.nodeType !== Node.ELEMENT_NODE || ["SCRIPT", "STYLE", "TEMPLATE", "NOSCRIPT", "BR"].includes(node.tagName) || isHidden(node)) return;
     const tag = node.tagName;
     const role = node.getAttribute("role") ?? "";
     const type = tag === "INPUT" ? node.type : "";
+    if (tag === "LI" && markOf(node) && firstOf(node)?.nodeType === Node.ELEMENT_NODE) {
+      const { x, y } = node.getBoundingClientRect();
+      items.push({ id: idOf(node), kind: "text", label: markOf(node), value: "", placeholder: "", traits: [], focused: false, frame: [x * zoom - 16, y * zoom, 7, 20], inSight: y >= 0 && y * zoom < sight });
+    }
     const below = () => {
       for (const child of node.shadowRoot?.childNodes ?? node.childNodes) walk(child, from);
     };
     if (type === "hidden") return;
     if (["checkbox", "radio"].includes(type) || ["checkbox", "radio", "switch"].includes(role)) {
       const on = tag === "INPUT" ? (node.indeterminate ? "2" : node.checked ? "1" : "0") : node.getAttribute("aria-checked") === "true" ? "1" : "0";
-      add(node, { kind: "button", label: name(node), value: on, traits: ["button", "toggle", ...state(node)] }, from);
+      const isRadio = type === "radio" || role === "radio";
+      add(node, { kind: isRadio ? "text" : "button", label: name(node), value: on, traits: [...(isRadio ? [] : ["button"]), "toggle", ...state(node)] }, from);
     } else if (tag === "SELECT") {
       add(node, { kind: "button", label: labelled(node), value: clean(node.selectedOptions[0]?.textContent), traits: ["button", ...state(node)] }, from);
     } else if (type === "range" || role === "slider") {
@@ -224,11 +240,16 @@ function readPage({ sight, keyboard }) {
       const kind = type === "password" ? "password" : isSearch ? "search" : "field";
       const value = type === "password" ? "•".repeat(node.value.length) : (node.value ?? clean(node.textContent));
       add(node, { kind, label: labelled(node) || clean(node.getAttribute("title")), value, placeholder: node.getAttribute("placeholder") ?? "", traits: [isSearch ? "search" : "entry", ...state(node)] }, from);
-    } else if (tag === "BUTTON" || tag === "SUMMARY" || ["button", "tab", "menuitem", "option"].includes(role)) {
+    } else if (role === "option") {
+      // the words of a line of a list are its title and its description, and WebKit puts both together
+      add(node, { label: tag === "LI" ? `${name(node)}, ${name(node)}` : name(node), traits: state(node) }, from);
+    } else if (tag === "SUMMARY") {
+      add(node, { kind: "button", label: name(node), value: `${node.parentElement?.open ? "▼" : "▶"} ${name(node)}`, traits: ["button"] }, from);
+    } else if (tag === "BUTTON" || ["button", "tab", "menuitem"].includes(role)) {
       // one with controls in it is a box around them
       if (node.querySelector("a[href], button, input, select, textarea")) return below();
-      const pressed = node.getAttribute("aria-pressed") === "true";
-      add(node, { kind: role === "tab" ? "tab" : "button", label: name(node), value: pressed ? "1" : "", traits: ["button", ...(pressed ? ["toggle"] : []), ...state(node)] }, from);
+      const pressed = node.getAttribute("aria-pressed");
+      add(node, { kind: role === "tab" ? "tab" : "button", label: name(node), value: pressed === null ? "" : pressed === "true" ? "1" : "0", traits: ["button", ...(pressed === null ? [] : ["toggle"]), ...state(node)] }, from);
     } else if ((tag === "A" && node.hasAttribute("href")) || role === "link") {
       const isMixed = [...node.querySelectorAll("*")].some((inner) => inner.tagName === "IMG" || getComputedStyle(inner).display !== "inline");
       if (!isMixed) return add(node, { label: name(node), traits: ["link", ...state(node)] }, from);
@@ -243,9 +264,8 @@ function readPage({ sight, keyboard }) {
     } else if (tag === "IMG" || role === "img" || tag === "svg") {
       const label = clean(node.getAttribute("aria-label") ?? node.getAttribute("alt") ?? node.querySelector(":scope > title")?.textContent);
       if (label) add(node, { label, traits: ["image"] }, from);
-    } else if (tag === "LABEL" && node.control && ["checkbox", "radio"].includes(node.control.type)) {
-      // its words are the name of the control already
-      if (node.contains(node.control)) walk(node.control, from);
+    } else if (tag === "DETAILS" && !node.open) {
+      for (const child of node.children) if (child.tagName === "SUMMARY") walk(child, from);
     } else {
       below();
     }
