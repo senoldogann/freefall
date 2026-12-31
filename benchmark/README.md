@@ -48,11 +48,14 @@ the request to the whole answer. Each answer was held against `right_when` by th
 | P11, examples in the documentation of Python | 21.4 s | all | 31.7 s, all |
 | P12, six books on three shelves | 58.1 s | all | 64.6 s, all |
 | P13, a mathematics paper as a PDF | 35.0 s | 36 of 36, four with their workings | 48.7 s, 36 of 36 |
-| P14, a guide to pictures of W3C | 113.5 s | all | |
+| P14, a guide to pictures of W3C | 34.3 s | all | 113.5 s, all |
 | P15, a chronicle of Voyager | 25.7 s | all | |
 | P16, four decisions by WCAG | 97.3 s | all | |
 
 P07 was done once more, 50 of 50 in 172.5 s, and a third time somebody took the phone in the middle of it.
+
+P14 was done again at eleven the same morning, after pages of the web were read as Safari brings them: it had been read screen by screen, and by pictures of screens, because half a second after a link was opened the bars of the browser had been taken
+for the page. P03 took 154.4 s then, 50 of 50, with nothing changed that it needs: 58 thoughts of 1.4 s make more than half of it. P07 and P09 could not be compared, for both sites had kept what was done on them in the night.
 
 ## Long plans, with the iPhone's own apps
 

@@ -169,6 +169,9 @@ struct State {
     coming: Option<Coming>,
     /// How long the next page takes to come.
     next: Option<Duration>,
+    /// The page has so much on it that nobody is told all of it in time, and then the reader is gone until a new one is asked for.
+    is_too_large: bool,
+    is_reader_gone: bool,
 }
 
 /// How a page comes that was opened, seen on the phone on 2026-12-31: for half a second or two there is nothing of it, and one that was open already is there with other numbers until it
@@ -487,6 +490,13 @@ impl Translator for Eyes {
         if self.is_elsewhere() {
             return self.others.eyes().ask(request).await;
         }
+        {
+            let mut state = lock(&self.shared.state);
+            state.is_reader_gone |= state.is_too_large && request.attribute == 52 && request.object.is_some_and(|object| object.pid != PID);
+            if state.is_reader_gone {
+                return Err(AxError::Closed);
+            }
+        }
         let answer = |error: i64, result: Data| Ok(Response { kind: request.kind, notification: 0, error, result });
         let id = request.object.map(|object| object.id);
         match (request.kind, id) {
@@ -603,6 +613,12 @@ impl BrowserPhone {
         lock(&self.eyes.shared.state).next = Some(time);
     }
 
+    /// The page that is open has more on it than iOS tells in one answer in time.
+    #[allow(dead_code, reason = "the pages of the benchmark are none of these")]
+    pub fn is_too_large(&self) {
+        lock(&self.eyes.shared.state).is_too_large = true;
+    }
+
     pub fn whereabouts(&self) -> Whereabouts {
         let questions = self.eyes.questions.load(Ordering::Relaxed);
         let state = lock(&self.eyes.shared.state);
@@ -646,6 +662,7 @@ impl Device for BrowserPhone {
     }
 
     async fn reopen_eyes(&mut self) -> Result<(), PhoneError> {
+        lock(&self.eyes.shared.state).is_reader_gone = false;
         Ok(())
     }
 

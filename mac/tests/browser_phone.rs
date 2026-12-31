@@ -695,6 +695,27 @@ async fn a_page_that_is_still_on_its_way_is_awaited_and_read_at_once() {
     assert_eq!(phone.whereabouts().pushes, 0, "it was pushed on");
 }
 
+/// Of an article with more than ten thousand things on it no answer came within 5.7 s, and the reader was gone with it (on the phone, 2026-12-31). It is read screen by screen then.
+#[tokio::test]
+async fn a_page_too_large_to_be_told_at_once_is_read_all_the_same() {
+    let folder = phone::nowhere();
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let lines: String = (1..=60).map(|line| format!("<p>Line {line} of it.</p>")).collect();
+    std::fs::write(folder.join("large.html"), format!(r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Large</title><h1>A page</h1>{lines}"#)).expect("written");
+    let opened = open(&folder, "large.html").await;
+    std::fs::remove_dir_all(&folder).expect("removed");
+    let Some(mut phone) = opened else { return };
+    phone.is_too_large();
+    let mut team = Team::new(&["read down 5"], &["harmless"]);
+    team.claude.then(&["answer \"Read.\""]);
+    let report = carry_out_on(&mut phone, "Read this page to its end.", Vec::new(), None, &mut team).await;
+    assert_eq!(report.outcome, Outcome::Answer("Read.".into()));
+    // the first screen he saw before
+    let told = team.claude.asked.concat();
+    let unseen: Vec<usize> = (1..=60).filter(|line| !told.contains(&format!("Line {line} of it."))).collect();
+    assert!(unseen.is_empty() && told.contains("That is all there is."), "{unseen:?}\n{told}");
+}
+
 /// A novel has half a million letters, and in pieces of 24,000 it took 21 thoughts on the phone (2026-12-31).
 #[tokio::test]
 async fn a_whole_book_is_read_in_a_few_pieces() {

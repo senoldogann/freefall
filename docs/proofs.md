@@ -356,10 +356,16 @@ What others cannot do: whole exams, purchases under conditions, long books, long
 - [x] H16 Forms and long pages of the web in Safari. Four things that only the iPhone showed, 2026-12-31, each mended the same night: a page is no longer walked through to its end after each reading (0.7 to 1.0 instead of 2.3 to 2.8 s) and a name is asked for and not
       scrolled for (#349); a field that the page has chosen itself takes what is written (0.9 instead of 5 s), and "Turkey" is chosen from a list of two hundred countries in 4.1 s, where it was "not in the list" (#353); a clock on the page keeps nobody waiting, and what
       Safari's bar lies over is read. Open: over mobile data, a whole order, and the last two on the phone in a whole request.
-- [x] H17 The keypad of a locked phone comes after 3.6 s, six times of six, and not after 6.4 to 12.4 (#345). Open: a planned job in the night with it.
+- [x] H17 The keypad of a locked phone comes after 3.6 s, six times of six, and not after 6.4 to 12.4 (#345). A planned job found a phone that had been locked for 11 min: open 5.0 s after its time, done after 9.2
+      (2026-12-31).
 - [~] H18 What the owner's own requests of one morning showed, and a task of the benchmark beside them, mended the same morning (2026-12-31). 88 touches on places without a name, all from one
       thought, took 100 of 125 s: before each of them whoever judges was asked with the same words to the letter. What he has called harmless is asked once now (#366). A press on the button while a written
       request was done was heard after 8 s, because the app held the sound itself (#366). After a part of a job in a browser the phone went back from the very page that said that it was done, and
       a heading of the web was said to be pressed while the button of the same name stood further down (#365). A page that was just read is not read again, and a form of the web that has gone on is not
       waited for (#362). The app hears over its line whether it may make a sound, also without a page (#361): after a night of silent tests it had stayed mute, and a question went unheard. What a page of the web has
       said of its texts is not asked for once more, which was 57 % of the time of 105 readings on the phone (#372). Open: each of them on the phone, in numbers.
+- [~] H19 Pages of the web are read as Safari brings them. The first tries on the free phone after #372 showed that nothing of a page was ever taken as told there: iOS gives everything on it two traits that no page of a test had.
+      With them known, 1,165 of 1,662 things on six pages need not be asked, and each of these says letter for letter the same when it is. The bars of Safari are there half a second before the page and were taken for it, and a page that
+      is open already is loaded anew a moment later: 3 of 8 pages were gone through with a finger because of that, and none of 5 now. "Open it and sum it up in three sentences" takes 3.7 to 3.9 instead of 13.9 and 14.8 s, a question that
+      needs six pages of a guide 34.3 instead of 113.5 s, every detail of it right. And the five things that Safari has on every page made one page of two short ones, so that the last button of an order was not pressed; that was
+      found by the browser of the tests once it had all five. On the phone, 2026-12-31, at home. Open: over mobile data, and an order in a shop.
