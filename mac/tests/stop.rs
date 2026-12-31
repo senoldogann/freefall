@@ -69,6 +69,17 @@ async fn carry_out(world: &World, lines: &'static [&'static str], claude_stops_a
     Left { outcome: report.outcome, said: claude.said, plans: plans.all().len(), is_written_down: !shelf.all().is_empty() }
 }
 
+/// "Dur" comes before a number is pressed.
+#[tokio::test(start_paused = true)]
+async fn no_number_is_pressed_once_he_has_stopped_it() {
+    const LINES: &[&str] = &["open \"WhatsApp\"", "look", "tap 2", "done \"Açtım.\""];
+    for (stops_at, presses) in [(None, 1), (Some(2), 0)] {
+        let world = World::new();
+        let left = carry_out(&world, LINES, stops_at, None).await;
+        assert_eq!((left.outcome == Outcome::Stopped, world.presses()), (stops_at.is_some(), presses));
+    }
+}
+
 #[tokio::test(start_paused = true)]
 async fn nothing_is_sent_once_he_has_stopped_it() {
     let world = World::new();

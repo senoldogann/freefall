@@ -401,7 +401,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         stakes::beside_a_total("", None, &self.now).is_some() || !self.passed.taken_by("", true, &self.now).is_empty()
     }
 
-    fn risk_of(&self, item: &Item) -> Option<Risk> {
+    pub(super) fn risk_of(&self, item: &Item) -> Option<Risk> {
         self.risk_of_slide(item).or_else(|| guard::risk_of_item(item, &self.now))
     }
 

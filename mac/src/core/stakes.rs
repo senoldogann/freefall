@@ -653,6 +653,12 @@ fn runs_out(text: &str) -> bool {
     !names_money(text) && words(text).split_whitespace().any(|word| RUNS_OUT.contains(&word))
 }
 
+/// Whether a clock or a countdown may run on the page, so that it says something else a moment later although nobody did anything.
+pub fn may_run_by_itself(screen: &Screen) -> bool {
+    let has_a_time = |text: &str| super::screen::without_times(text).split_whitespace().count() < text.split_whitespace().count();
+    screen.items.iter().filter(|item| item.role.is_passive()).map(Item::text).any(|text| has_a_time(&text) || text.contains(char::is_numeric) && runs_out(&text))
+}
+
 /// Every sign of a currency that there is.
 pub(super) fn is_sign(c: char) -> bool {
     matches!(c, '$' | '¢'..='¥' | '\u{20a0}'..='\u{20cf}')

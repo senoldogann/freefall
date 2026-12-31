@@ -1,6 +1,6 @@
 //! One request on the simulated phone, with whoever thinks and whoever judges played by the test.
 
-use freefall::agent::{Agent, Hands, Report, Start, Task};
+use freefall::agent::{Agent, AgentError, Hands, Report, Start, Task};
 use freefall::brain::BrainError;
 use freefall::consent::{AskOwner, Consent, Judge};
 use freefall::core::atlas::{Atlas, Told};
@@ -80,6 +80,11 @@ pub async fn carry_out(world: &World, said: &str, known: Vec<String>, team: &mut
 
 /// The same on whatever phone, with our app on it if there is one.
 pub async fn carry_out_on(phone: &mut impl Device, said: &str, known: Vec<String>, hands: Option<Hands>, team: &mut Team) -> Report {
+    attempt(phone, said, known, hands, team).await.expect("the phone is there")
+}
+
+/// The same on a phone that may go away.
+pub async fn attempt(phone: &mut impl Device, said: &str, known: Vec<String>, hands: Option<Hands>, team: &mut Team) -> Result<Report, AgentError> {
     let mut no_jobs = Passing::default();
     let mut plans = Plans::load_from(&nowhere(), &Seal::new(&[7; 32])).expect("no plans");
     let (_stop, stopped) = watch::channel(false);
@@ -89,5 +94,5 @@ pub async fn carry_out_on(phone: &mut impl Device, said: &str, known: Vec<String
         request: said, words: said, plans: &mut plans, layouts, facts: Vec::new(), before: String::new(), way: String::new(), atlas, told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known, limits: Limits { may_change: true, apps: None },
         consent: Consent { mode: Mode::Smart, judge: Some(judge), owner: owner.clone() }, book: Book::new(&mut no_jobs, "a1", said, None), hands, web: web.clone(), vault: &[], stopped,
     };
-    Agent::run(phone, claude, &catalog(), task, Start::Blank, &|_| {}).await.expect("the phone is there")
+    Agent::run(phone, claude, &catalog(), task, Start::Blank, &|_| {}).await
 }
