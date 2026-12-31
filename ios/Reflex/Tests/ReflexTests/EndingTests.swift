@@ -32,9 +32,9 @@ private func isOver(clear: Bool, word: Int, voice: Int, quiet: Bool) -> Bool {
 @Test func whoeverSaysNothingIsWaitedFor() {
     let silent = { (time: Duration, patience: Duration) in Ending(isEmpty: true, isClear: false, sinceWord: time, sinceVoice: time, isQuiet: true, patience: patience).isOver }
     #expect(!silent(.seconds(7), Ending.patience) && silent(.seconds(9), Ending.patience))
-    // whoever was not called again waits for less
-    #expect(!silent(.seconds(4), FollowUp.patience) && silent(.seconds(6), FollowUp.patience))
+    // after an answer nobody hurries him
+    #expect(!silent(.seconds(29), FollowUp.patience) && silent(.seconds(31), FollowUp.patience))
     // his voice is there and the first word not yet; but a room that is never quiet ends it, too
     let begun = { (time: Duration) in Ending(isEmpty: true, isClear: false, sinceWord: time, sinceVoice: .milliseconds(100), isQuiet: false, patience: FollowUp.patience).isOver }
-    #expect(!begun(.milliseconds(5_300)) && begun(.milliseconds(7_100)))
+    #expect(!begun(.milliseconds(30_300)) && begun(.milliseconds(32_100)))
 }

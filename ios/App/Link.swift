@@ -12,17 +12,25 @@ enum ToMac: Encodable {
         var priorUnknown: Bool? = nil
     }
 
+    /// What was said and heard without a Mac. `hasChanged`: something was set, written or deleted.
+    struct ByItself: Equatable {
+        let words: String
+        let answer: String
+        var hasChanged: Bool
+    }
+
     case hello(nonce: String, isPaired: Bool, hasIntroduction: Bool)
     case proof(String)
     /// The owner may speak now, about whatever he looks at.
     case listening
     /// What has been understood so far, so that the Mac can get ready before the sentence ends.
-    case hearing(String, byPhrase: Bool)
+    /// `isCalled`: as in `Errand`. Of what he has not called for nothing is begun before it is judged.
+    case hearing(String, byPhrase: Bool, isCalled: Bool)
     case task(Errand)
     /// `to` is the `Inquiry.id` of the question that stood above the button.
     case consent(Bool, to: String)
-    /// This app has answered the owner by itself.
-    case answered(hasChanged: Bool)
+    /// This app has answered the owner by itself. His next words may be about it.
+    case answered(ByItself)
     /// What came of the order with this number: what to tell the owner, or why it did not work.
     case did(String, Outcome)
     case settings(WireSettings)
@@ -46,7 +54,7 @@ enum ToMac: Encodable {
     case ping
 
     private enum Key: String, CodingKey {
-        case type, text, nonce, proof, id, settings, correction, wish, address, port, orders
+        case type, text, nonce, proof, id, settings, correction, wish, address, port, orders, words, answer
         case showsVisitors = "shows_visitors"
         case secureVersion = "secure_version"
         case isPaired = "is_paired"
@@ -87,9 +95,11 @@ enum ToMac: Encodable {
         case let .proof(proof):
             try fields.encode("proof", forKey: .type)
             try fields.encode(proof, forKey: .proof)
-        case let .answered(hasChanged):
+        case let .answered(done):
             try fields.encode("answered", forKey: .type)
-            try fields.encode(hasChanged, forKey: .hasChanged)
+            try fields.encode(done.hasChanged, forKey: .hasChanged)
+            try fields.encode(done.words, forKey: .words)
+            try fields.encode(done.answer, forKey: .answer)
         case let .consent(isGiven, question):
             try fields.encode("consent", forKey: .type)
             try fields.encode(question, forKey: .about)
@@ -137,8 +147,9 @@ enum ToMac: Encodable {
             try fields.encode(errand.isCalled, forKey: .isCalled)
             try fields.encode(errand.byPhrase, forKey: .byPhrase)
             try write("task", errand.text)
-        case let .hearing(text, byPhrase):
+        case let .hearing(text, byPhrase, isCalled):
             try fields.encode(byPhrase, forKey: .byPhrase)
+            try fields.encode(isCalled, forKey: .isCalled)
             try write("hearing", text)
         case let .note(text): try write("note", text)
         }

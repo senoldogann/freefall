@@ -64,7 +64,7 @@ fn may_have_done_it(wish: &Wish<'_>, report: Option<&Report>) -> bool {
 /// Whether something the owner says while the service is busy counts afterwards as well. Everything else was about something
 /// that is over by then.
 pub fn comes_next(message: &FromApp) -> bool {
-    matches!(message, FromApp::Task { .. } | FromApp::Stop { .. } | FromApp::Unplan { .. } | FromApp::Settings { .. } | FromApp::Answered { has_changed: true })
+    matches!(message, FromApp::Task { .. } | FromApp::Stop { .. } | FromApp::Unplan { .. } | FromApp::Settings { .. } | FromApp::Answered { .. })
 }
 
 /// Whether what is being done makes way for it. What the phone has done by itself, or a plan taken off the list, is only noted afterwards.
@@ -137,7 +137,6 @@ impl Service {
             jobs::save(&mut self.jobs, job)?;
             self.last = None;
             self.talk.start_over();
-            self.talk.before = None;
             return Ok(None);
         }
         // what broke off before may be just what he has asked for now, in other words
@@ -147,13 +146,15 @@ impl Service {
         let made = |report: &Report| jobs::made_of(&self.jobs, wish.id, wish.words, !wish.is_watched, &report.outcome, now());
         let Some(job) = outcome.as_ref().ok().and_then(made) else {
             self.runner.step_aside(now());
+            // of what nobody called for nobody knows then whether it was for us
+            let is_unjudged = !wish.is_called && outcome.as_ref().is_ok_and(|report| matches!(report.outcome, Outcome::Stopped));
             let result = self.told(outcome)?;
-            // what was not said to us changes nothing
-            if was_for_us(&wish, wish.by_phrase(&self.talk), &result) {
-                self.talk.before = match &result {
-                    ToApp::Done { text } | ToApp::Answer { text } if !text.is_empty() => Some((wish.words.to_owned(), text.clone(), Instant::now())),
-                    _ => None,
-                };
+            // what was not said to us has no answer
+            if wish.is_talk()
+                && !is_unjudged
+                && let ToApp::Done { text } | ToApp::Answer { text } | ToApp::Failed { text } = &result
+            {
+                self.talk.lately.heard(wish.words, text, Instant::now());
             }
             self.hear(&wish, &result, &way, approved);
             return Ok(Some(result));
@@ -166,7 +167,6 @@ impl Service {
         self.runner.wake();
         // the next request is not about its parts
         self.talk.start_over();
-        self.talk.before = None;
         Ok(None)
     }
 
@@ -504,6 +504,9 @@ impl Crew for Shift<'_> {
 
     fn conclude(&mut self, job: &Job, text: &str, has_worked: bool) {
         info!(parts = job.parts.len(), has_worked, "a job is over");
+        if !job.is_planned {
+            self.service.talk.lately.heard(&job.words, text, Instant::now());
+        }
         let text = text.to_owned();
         self.service.last = Some(Begun { id: job.id.clone(), result: if has_worked { ToApp::Done { text } } else { ToApp::Failed { text } } });
         // an app that has not seen this one yet would not know what it is about
@@ -540,9 +543,10 @@ mod tests {
 
     #[test]
     fn what_the_phone_did_meanwhile_is_heard_afterwards_and_stops_nothing() {
-        let changed = FromApp::Answered { has_changed: true };
-        assert!(comes_next(&changed) && !ends_the_work(&changed));
-        assert!(!comes_next(&FromApp::Answered { has_changed: false }));
+        for has_changed in [true, false] {
+            let answered = FromApp::Answered { has_changed, words: "saat kaç".into(), answer: "On dört otuz.".into() };
+            assert!(comes_next(&answered) && !ends_the_work(&answered));
+        }
         assert!(ends_the_work(&FromApp::Stop { id: "1".into() }));
     }
 }

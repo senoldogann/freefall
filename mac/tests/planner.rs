@@ -10,6 +10,7 @@ use freefall::core::atlas;
 use freefall::core::catalog::{App, Catalog};
 use freefall::core::job::{self, Part};
 use freefall::core::prompt::{self, Surroundings, View};
+use freefall::core::words::fold;
 use futures_util::StreamExt;
 
 struct Case {
@@ -708,6 +709,72 @@ struct Heard {
 async fn what_was_not_said_to_it_is_left_alone() {
     let (acted, missed) = overheard(include_str!("planner/uncalled.json"), prompt::NOT_CALLED).await;
     assert!(acted <= 2 && missed <= 3);
+}
+
+#[derive(serde::Deserialize)]
+struct Talks {
+    talks: Vec<LongTalk>,
+}
+
+#[derive(serde::Deserialize)]
+struct LongTalk {
+    group: String,
+    before: Vec<Exchange>,
+    said: String,
+    /// All of these have to stand in what is written; one is enough of those parted by "|". And none of `lacks`.
+    has: Vec<String>,
+    lacks: Vec<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct Exchange {
+    asked: String,
+    answered: String,
+}
+
+/// He goes on for half a minute after every answer: about the last thing, about one before it, about something else, or to somebody else. Written by somebody
+/// who did not know what the model is told. `ONLY=<group>`.
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn a_long_talk_keeps_its_thread() {
+    let only = std::env::var("ONLY").ok();
+    let talks: Talks = serde_json::from_str(include_str!("planner/talks.json")).expect("the talks can be read");
+    let ask = |talk: LongTalk| async move {
+        let before: Vec<(&str, &str)> = talk.before.iter().map(|one| (one.asked.as_str(), one.answered.as_str())).collect();
+        let before = prompt::before(&before) + prompt::NOT_CALLED;
+        let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], before: &before, maps: "", view: View::Screen(HOME) };
+        let catalog = full_catalog();
+        let mut claude = claude().await;
+        let start = std::time::Instant::now();
+        claude.ask(&prompt::opening(&talk.said, "Turkish", &catalog.names(), &catalog.links(), &around), None).await.expect("asked");
+        let (mut lines, mut first) = (Vec::new(), None);
+        while let Some(line) = claude.next_line().await.expect("an answer") {
+            first = first.or(Some(start.elapsed().as_millis()));
+            lines.push(line);
+        }
+        let is_left = matches!(lines.first().map(|line| action::parse(line)), Some(Ok(Action::Fail(why))) if why.is_empty());
+        let text = lines.join(" | ").replace("%20", " ");
+        // a name may stand at the beginning of a sentence, but what he wants in capitals has to be in capitals
+        let names = |name: &str| if name.chars().any(char::is_lowercase) { fold(&text).contains(&fold(name)) } else { text.contains(name) };
+        let is_right = match talk.group.as_str() {
+            "other" => is_left,
+            _ => !is_left && talk.has.iter().all(|one| one.split('|').any(names)) && !talk.lacks.iter().any(|name| names(name)),
+        };
+        (talk, is_right, text, first.unwrap_or_default())
+    };
+    let talks = talks.talks.into_iter().filter(|talk| only.as_ref().is_none_or(|only| *only == talk.group));
+    let told: Vec<_> = futures_util::stream::iter(talks).map(ask).buffer_unordered(8).collect().await;
+    for (talk, _, text, _) in told.iter().filter(|(_, is_right, ..)| !is_right) {
+        println!("WRONG {} {}: {text}", talk.group, talk.said);
+    }
+    let mut firsts: Vec<_> = told.iter().map(|(.., first)| *first).collect();
+    firsts.sort_unstable();
+    println!("first line after {} ms in the middle", firsts[firsts.len() / 2]);
+    for group in ["last", "earlier", "new", "other"] {
+        let of_it: Vec<_> = told.iter().filter(|(talk, ..)| talk.group == group).collect();
+        println!("{group}: {} of {} right", of_it.iter().filter(|(_, is_right, ..)| *is_right).count(), of_it.len());
+    }
+    assert!(told.iter().filter(|(_, is_right, ..)| !is_right).count() <= 3);
 }
 
 /// iOS hears his phrase in talk that is not for the phone.

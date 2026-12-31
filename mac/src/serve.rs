@@ -44,7 +44,6 @@ use crate::core::numbers::Numbers;
 use crate::core::schedule::{self};
 use crate::core::screen::Screen;
 use crate::core::settings::Settings;
-use crate::core::words::fold;
 use crate::handover::Verdict;
 use crate::here::speaking;
 use crate::jobs::{Runner, Trail};
@@ -414,6 +413,7 @@ impl Service {
             phone.look_who_is_in_front(&front, Instant::now());
         }
         // later only changes are written, and whoever wants to try something has to know whether the phone is in use
+        self.talk.lately.is_locked = locked.is_some();
         info!(is_locked = locked.is_some(), "lock at the start");
         if let Some(words) = self.rehearsed.take() {
             phone.open(OWN, Some(&self.rehearsal(&words))).await?;
@@ -458,7 +458,7 @@ impl Service {
                     if !self.choices.now().opens_when_asked && phone.is_locked().await? {
                         continue;
                     }
-                    if words.split_whitespace().count() < 2 || guess.as_ref().is_some_and(|last| fold(&last.words) == fold(&words)) {
+                    if !self.is_to_be_guessed(&words, guess.as_ref()) {
                         continue;
                     }
                     let nothing = Screen::default();
@@ -478,7 +478,7 @@ impl Service {
                         } => screen,
                     };
                     let Ok(screen) = screen else { continue };
-                    if let Some(app) = &app
+                    if let Some(app) = app.as_ref().filter(|_| self.talk.is_called)
                         && abilities::at_hand(&words, &screen).is_some()
                     {
                         // he sees what he names, so nobody has to think, and nobody waits whether more comes
@@ -498,10 +498,7 @@ impl Service {
                             // asked now, so that nobody has to wait for it later
                             let is_locked = phone.is_locked().await?;
                             locked = is_locked.then(|| locked.unwrap_or_else(Instant::now));
-                            if is_locked {
-                                // whoever speaks to it next may be somebody else
-                                self.talk.before = None;
-                            }
+                            self.talk.lately.is_locked = is_locked;
                             info!(is_locked, "lock changed");
                         }
                         phone::FRONT_CHANGED => ahead.forget(),
@@ -631,11 +628,12 @@ impl Service {
                     }
                 }
                 // the app somebody talks about can open before the sentence is over
-                Some(Some(FromApp::Hearing { text, by_phrase })) => {
-                    self.talk.by_phrase = by_phrase;
+                Some(Some(FromApp::Hearing { text, by_phrase, is_called })) => {
+                    (self.talk.by_phrase, self.talk.is_called) = (by_phrase, is_called);
                     last_word = Some(Instant::now());
                     hearing = Some((text.clone(), Instant::now()));
-                    let known = self.known(&text, &catalog, self.talk.just_now());
+                    // of what may have been said to somebody else nothing is begun before it is judged
+                    let known = is_called.then(|| self.known(&text, &catalog, self.talk.just_now())).flatten();
                     if known.is_some() {
                         hearing = None;
                         if let Some(app) = &app {
@@ -643,7 +641,8 @@ impl Service {
                         }
                     }
                     let lines = known.as_ref().map(|known| known.lines.as_slice());
-                    if let Some(named) = speaking::to_open(&text, lines, opened_early.as_deref(), &catalog)
+                    if is_called
+                        && let Some(named) = speaking::to_open(&text, lines, opened_early.as_deref(), &catalog)
                         // he may only be telling what he is waiting for at his page
                         && !self.runner.is_undisturbed(&self.jobs, now())
                         && !phone.is_locked().await?
@@ -658,7 +657,7 @@ impl Service {
                     }
                 }
                 Some(Some(FromApp::Task { id, text, is_called, by_phrase })) => {
-                    self.talk.by_phrase = by_phrase;
+                    (self.talk.by_phrase, self.talk.is_called) = (by_phrase, is_called);
                     if let Some(last_word) = last_word.take() {
                         info!(quiet_ms = last_word.elapsed().as_millis(), "sentence complete");
                     }

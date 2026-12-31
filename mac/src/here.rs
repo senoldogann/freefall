@@ -732,11 +732,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
         let (mut nowhere, mut layouts, mut heard) = (Plans::none(), Layouts::none(), Told::new());
         let tell = |message: ToApp| drop(outgoing.send(message));
         let notify = |event: Event| if let Some(message) = shown(event) { tell(message) };
-        let before = match (is_called || !plain, by_phrase) {
-            (false, _) => prompt::NOT_CALLED,
-            (true, true) => prompt::BY_PHRASE,
-            (true, false) => "",
-        };
+        let before = prompt::doubt(is_called || !plain, by_phrase);
         // a part of a job has nobody who could be asked for his face, so its sign-in is left to him as always
         let vault = minds.vault;
         let vault = if plain { vault } else { &[] };

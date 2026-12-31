@@ -347,6 +347,15 @@ At that time or place nothing happens by itself: the phone tells him that the pl
 </plans_are_kept>
 "#;
 
+/// Why this may not have been said to it at all. Nothing where he has pressed a button.
+pub fn doubt(is_called: bool, by_phrase: bool) -> &'static str {
+    match (is_called, by_phrase) {
+        (false, _) => NOT_CALLED,
+        (true, true) => BY_PHRASE,
+        (true, false) => "",
+    }
+}
+
 /// Said into a microphone that was still open after an answer.
 pub const NOT_CALLED: &str = r#"<uncalled>
 Nobody called you for this. The microphone was still open after your last answer, so it may have been said to somebody else in the room, or by a television.

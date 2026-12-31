@@ -247,14 +247,15 @@ struct HereTests {
         }
     }
 
-    @Test("half an hour later he may still speak of the last three requests, also of one that came to nothing")
+    @Test("half an hour later he may still speak of the last six requests, also of one that came to nothing")
     func lately() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let turn = { (request: String, minutes: Double, hasWorked: Bool, answer: String?) in
             Turn(id: UUID(), request: request, result: "Yapıldı.", hasWorked: hasWorked, date: now.addingTimeInterval(-60 * minutes), answer: answer)
         }
-        let turns = [turn("d", 2, false, "Bulamadım."), turn("c", 20, true, nil), turn("b", 29, true, "Üç kişi."), turn("a", 29.5, true, nil)]
+        let turns = [turn("d", 2, false, "Bulamadım."), turn("c", 20, true, nil), turn("b", 29, true, "Üç kişi."), turn("a", 31, true, nil)]
         #expect(Turn.lately(turns, at: now).map(\.words) == ["b", "c", "d"])
+        #expect(Turn.lately((1...8).map { turn("\($0)", Double($0), true, nil) }, at: now).map(\.words) == ["6", "5", "4", "3", "2", "1"])
         #expect(Turn.lately(turns, at: now).last?.answer == "Bulamadım.")
         #expect(Turn.lately(turns, at: now.addingTimeInterval(120)).map(\.words) == ["c", "d"])
         #expect(Turn.lately(turns, at: now.addingTimeInterval(1800)).isEmpty)

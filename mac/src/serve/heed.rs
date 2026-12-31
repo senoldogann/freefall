@@ -82,8 +82,13 @@ impl Service {
             }
             FromApp::Stop { id } => self.runner.stop(&mut self.jobs, &id)?,
             FromApp::Note { text } => info!(text, "app note"),
-            FromApp::Answered { has_changed } => {
-                (self.talk.before, self.told_at) = (None, Some(Instant::now()));
+            FromApp::Answered { has_changed, words, answer } => {
+                self.told_at = Some(Instant::now());
+                if words.is_empty() {
+                    // an older app does not say what it was, and what stands here is not the last thing any more
+                    self.talk.lately.clear();
+                }
+                self.talk.lately.heard(&words, &answer, Instant::now());
                 // what broke off may be just that, in other words
                 if has_changed {
                     self.runner.give_way(&mut self.jobs, now())?;

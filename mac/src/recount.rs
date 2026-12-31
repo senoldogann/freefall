@@ -388,7 +388,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn his_next_request_goes_first() {
         let task = FromApp::Task { id: "a1".into(), text: "saat kaç".into(), is_called: true, by_phrase: false };
-        for message in [FromApp::Listening, FromApp::Hearing { text: "saat".into(), by_phrase: false }, task, FromApp::Answered { has_changed: false }] {
+        for message in [FromApp::Listening, FromApp::Hearing { text: "saat".into(), by_phrase: false, is_called: true }, task, FromApp::Answered { has_changed: false, words: String::new(), answer: String::new() }] {
             assert!(ends(&message).await, "{message:?}");
         }
         assert!(!ends(&FromApp::Ping).await);
