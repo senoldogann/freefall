@@ -15,6 +15,7 @@ use freefall::consent::Inquiry;
 use freefall::core::atlas::Atlas;
 use freefall::core::catalog::{App, Catalog};
 use freefall::core::guard::Mode;
+use freefall::core::habit::HabitBook;
 use freefall::core::job::Job;
 use freefall::core::ledger::{Entry, State, Step};
 use freefall::here::{Line, Minds, Planning, Shelf, Wish, carry_out};
@@ -302,7 +303,7 @@ async fn run(world: &World, actions: Arc<Actions>, wish: &Wish<'_>, mind: &mut V
             let mut first = Some(mind);
             let mut maker = || first.take();
             let minds = Minds::alone(&mut maker);
-            carry_out(wish, Mode::Smart, &apps(), minds, Shelf { jobs: &mut watched, lasting, planning: Planning::default(), habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await.last
+            carry_out(wish, Mode::Smart, &apps(), minds, Shelf { jobs: &mut watched, lasting, planning: Planning::default(), habits: &HabitBook::default(), facts: &[], ways: &[], atlas: &Atlas::default(), memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await.last
         };
         let app = attend(world, actions, trip.clone(), from, to, again_yes);
         tokio::pin!(work);

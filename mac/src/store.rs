@@ -24,7 +24,7 @@ use crate::core::along::Prints;
 use crate::core::atlas::Atlas;
 use crate::core::catalog::App;
 use crate::core::fact::Memory;
-use crate::core::habit::{self, Habit};
+use crate::core::habit::{self, Habit, HabitBook};
 use crate::core::provider::{Provider, Secret};
 use crate::core::job::Job;
 use crate::core::schedule::{self, Edge, Owed, Plan, Said, When};
@@ -419,7 +419,7 @@ impl Keep for Passing {
     }
 }
 
-pub struct Habits(Shelf<Vec<Habit>>);
+pub struct Habits(Shelf<HabitBook>);
 
 impl Habits {
     pub fn load(seal: &Seal) -> Result<Self, StoreError> {
@@ -435,38 +435,38 @@ impl Habits {
         Shelf::sealed(folder, "ways", seal).map(Self)
     }
 
-    pub fn all(&self) -> &[Habit] {
+    pub fn all(&self) -> &HabitBook {
         &self.0.content
     }
 
     pub fn learn(&mut self, pattern: &str, lines: Vec<String>, now: DateTime) -> Result<(), StoreError> {
-        self.0.replace(habit::learned(self.all(), pattern, lines, now))
+        self.0.replace(self.all().learned(pattern, lines, now))
     }
 
     pub fn learn_so_far(&mut self, pattern: &str, lines: Vec<String>, now: DateTime) -> Result<(), StoreError> {
-        self.0.replace(habit::learned_so_far(self.all(), pattern, lines, now))
+        self.0.replace(self.all().learned_so_far(pattern, lines, now))
     }
 
     pub fn rephrase(&mut self, pattern: &str, others: &[String]) -> Result<(), StoreError> {
-        self.0.replace(habit::rephrased(self.all(), pattern, others))
+        self.0.replace(habit::rephrased(self.all(), pattern, others).into())
     }
 
     pub fn use_one(&mut self, pattern: &str, has_worked: bool, now: DateTime) -> Result<(), StoreError> {
-        self.0.replace(habit::used(self.all(), pattern, has_worked, now))
+        self.0.replace(habit::used(self.all(), pattern, has_worked, now).into())
     }
 
     pub fn forget(&mut self, pattern: &str) -> Result<(), StoreError> {
-        self.0.replace(habit::forgotten(self.all(), pattern))
+        self.0.replace(habit::forgotten(self.all(), pattern).into())
     }
 
     /// Puts these in the place of all.
     pub fn take_over(&mut self, habits: Vec<Habit>) -> Result<(), StoreError> {
-        if habits == self.all() { Ok(()) } else { self.0.replace(habits) }
+        if habits == **self.all() { Ok(()) } else { self.0.replace(habits.into()) }
     }
 
     /// Leaves only these.
     pub fn keep(&mut self, habits: Vec<Habit>) -> Result<(), StoreError> {
-        if habits.len() == self.all().len() { Ok(()) } else { self.0.replace(habits) }
+        if habits.len() == self.all().len() { Ok(()) } else { self.0.replace(habits.into()) }
     }
 }
 
@@ -1101,7 +1101,7 @@ pub(crate) mod tests {
     fn a_version_that_is_only_tried_leaves_the_files_to_the_one_before() {
         let folder = before();
         let mut tried = Habits::load_from(&folder.0, &seal()).expect("opened");
-        assert_eq!(tried.all(), habits());
+        assert_eq!(**tried.all(), habits());
         tried.learn("müzik aç", vec!["open \"Spotify\"".into()], DateTime::default()).expect("written");
         assert_eq!(folder.files(), PLAIN);
         assert_eq!(serde_json::from_slice::<Vec<Habit>>(&file(&folder, "habits.json")).expect("plain").len(), 2);
@@ -1207,5 +1207,63 @@ pub(crate) mod tests {
         // a damaged plain file is no reason to begin anew either
         std::fs::write(folder.0.join("habits.json"), "[{").expect("written");
         assert!(matches!(Habits::load_from(&folder.0, &seal()), Err(StoreError::Damaged { .. })) && folder.files().contains(&"habits.json".to_owned()));
+    }
+
+    #[test]
+    fn whatever_is_done_to_habits_is_known_with_the_next_word() {
+        use rand::rngs::StdRng;
+        use rand::seq::IndexedRandom;
+        use rand::{Rng, SeedableRng};
+
+        let folder = Folder::new();
+        let mut random = StdRng::seed_from_u64(3);
+        let mut kept = Habits::load_from(&folder.0, &seal()).expect("empty");
+        let patterns = ["App Store'da * sayfasını aç", "Uygulama mağazasında * sayfasını aç", "WhatsApp'tan *'ye * yaz", "WhatsApp'tan anneme * yaz", "*'i aç", "Spotify'ı aç", "spotifyı aç", "müzik aç", "Iğdır'ı göster"];
+        let said = ["app store'da Duolingo sayfasını aç", "uygulama mağazasında Duolingo sayfasını aç", "Whatsapptan Ali'ye geliyorum yaz", "WhatsApp'tan anneme geliyorum yaz", "YouTube'u aç", "Spotify'ı aç lütfen", "müzik açar mısın", "ığdırı göster", "bugün hava nasıl", "App Store'da", ""];
+        let lines = [vec!["find \"App Store\" \"*1\"".to_owned(), "tap \"*1\"".to_owned()], vec!["open \"*1\"".to_owned()], vec!["open \"Spotify\"".to_owned()], vec!["find \"WhatsApp\" \"Fatma Hanım\"".to_owned(), "look".to_owned()]];
+        let answers = |kept: &Habits| said.map(|said| kept.all().recall(said, &[]));
+        let music = crate::core::fact::New { text: "Müzik için Deezer kullanıyorsun.".into(), slot: None, name: None, quote: String::new(), source: crate::core::fact::Source::Said, until: None, is_on_purpose: true };
+        let music = crate::core::fact::learned(&Memory::default(), &music, jiff::civil::Date::default()).facts;
+        let traces = crate::core::fact::Traces { names: vec!["Fatma Hanım".into()], things: vec!["Spotify".into()] };
+        let (mut done, mut other) = ([0; 9], 0);
+        for round in 0..270 {
+            let before = answers(&kept);
+            let (pattern, way) = (*patterns.choose(&mut random).expect("some"), lines.choose(&mut random).expect("some").clone());
+            let now = jiff::civil::date(2026, 12, 1).at(0, 0, 0, 0).saturating_add(jiff::Span::new().minutes(round));
+            let work = random.random_range(0..12).min(done.len() + 2);
+            match work {
+                0 => kept.learn_so_far(pattern, way, now),
+                1 => kept.rephrase(pattern, &["Uygulama mağazasında * sayfasını aç".into(), "şarkı çal".into()]),
+                2 => kept.use_one(pattern, true, now),
+                3 => kept.use_one(pattern, false, now),
+                4 => kept.forget(pattern),
+                5 => kept.keep(habit::untouched(kept.all(), &traces)),
+                6 => kept.keep(habit::up_to_date(kept.all(), &music[0])),
+                7 => kept.take_over(kept.all().iter().rev().skip(1).cloned().collect()),
+                8 => {
+                    kept = Habits::load_from(&folder.0, &seal()).expect("opened again");
+                    Ok(())
+                }
+                _ => kept.learn(pattern, way, now),
+            }
+            .expect("written");
+            if let Some(done) = done.get_mut(work) {
+                *done += 1;
+            }
+            let list = kept.all().to_vec();
+            let after = answers(&kept);
+            assert_eq!(after, said.map(|said| habit::recall(&list, said, &[])), "after {work} with {pattern}");
+            assert_eq!(known(&folder), list);
+            other += usize::from(after != before);
+        }
+        assert!(done.iter().all(|times| *times > 5) && other > 60, "{done:?}, {other} of them changed an answer");
+        // what could not be written down is not known either
+        kept.take_over(habits()).expect("written");
+        let before = answers(&kept);
+        std::fs::remove_dir_all(&folder.0).expect("gone");
+        std::fs::write(&folder.0, "").expect("in the way");
+        assert!(kept.learn("müzik aç", vec!["open \"Spotify\"".into()], DateTime::default()).is_err());
+        assert_eq!((answers(&kept), kept.all().len()), (before, 1));
+        std::fs::remove_file(&folder.0).expect("gone");
     }
 }

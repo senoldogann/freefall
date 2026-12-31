@@ -26,7 +26,7 @@ use crate::core::action::{self, Action};
 use crate::core::atlas::{Atlas, Told};
 use crate::core::catalog::Catalog;
 use crate::core::fact::{self, Fact};
-use crate::core::habit::{self, Habit};
+use crate::core::habit::{self, Habit, HabitBook};
 use crate::core::guard::{self, Limits, Mode, Rule};
 use crate::core::narrate::Doing;
 use crate::core::inquiry::Inquiry;
@@ -73,7 +73,7 @@ pub struct Shelf<'a> {
     pub jobs: &'a mut dyn Keep,
     pub lasting: Lasting,
     pub planning: Planning<'a>,
-    pub habits: &'a [Habit],
+    pub habits: &'a HabitBook,
     pub facts: &'a [Fact],
     /// How long requests were done another day, and what is known of the pages of his apps. Whoever thinks needs fewer thoughts with them.
     pub ways: &'a [Habit],
@@ -175,18 +175,18 @@ pub struct Carried {
 
 /// The lines of a request that needs neither a thought nor a yes.
 pub fn known(words: &str, mode: Mode, catalog: &Catalog) -> Option<Vec<String>> {
-    known_with(&[], words, mode, catalog, None).map(|known| known.lines)
+    known_with(&HabitBook::default(), words, mode, catalog, None).map(|known| known.lines)
 }
 
 /// What the phone knows at once, then what was learned before, then what an app opens by itself.
-pub fn known_with(habits: &[Habit], words: &str, mode: Mode, catalog: &Catalog, before: Option<(&str, &str)>) -> Option<Known> {
+pub fn known_with(habits: &HabitBook, words: &str, mode: Mode, catalog: &Catalog, before: Option<(&str, &str)>) -> Option<Known> {
     if let Some(lines) = abilities::known(words, &[], catalog) {
         if lines.iter().all(|line| is_free(line, mode)) {
             return Some(Known { lines, pattern: None });
         }
-        return habit::recall_after(habits, words, &[], before).map(|(pattern, lines)| Known { lines, pattern: Some(pattern) });
+        return habits.recall_after(words, &[], before).map(|(pattern, lines)| Known { lines, pattern: Some(pattern) });
     }
-    if let Some((pattern, lines)) = habit::recall_after(habits, words, &[], before) {
+    if let Some((pattern, lines)) = habits.recall_after(words, &[], before) {
         return Some(Known { lines, pattern: Some(pattern) });
     }
     let lines = abilities::opening(words, &[], catalog).filter(|_| !abilities::may_be_an_answer(words, before))?;

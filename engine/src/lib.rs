@@ -21,7 +21,7 @@ use freefall::core::catalog::{App, Catalog};
 use freefall::core::fact::{self, Fact};
 use freefall::core::forget::{self, Command};
 use freefall::core::guard::Mode;
-use freefall::core::habit::Habit;
+use freefall::core::habit::HabitBook;
 use freefall::core::lesson;
 use freefall::core::narrate::Doing;
 use freefall::core::page::{self, Correction, Forgotten, Thing};
@@ -254,7 +254,7 @@ fn rehearsed(address: &str, instructions: &str) -> Option<Brain> {
 }
 
 /// `task` is what is to be done. `None` if it cannot be begun.
-fn mind(request: &Request, task: &str, catalog: &Catalog, habits: &[Habit]) -> Option<Thinking> {
+fn mind(request: &Request, task: &str, catalog: &Catalog, habits: &HabitBook) -> Option<Thinking> {
     // a test that names a made-up model must never reach a real one
     if request.thinker.is_some() && request.rehearsed_model.is_some() {
         return None;
@@ -775,7 +775,7 @@ fn begin(request: Request, listener: Listener) -> bool {
         // the book must still open now; if its habits no longer do, the request may go on without them, but learns nothing
         let habits = match &*slot {
             Slot::Loaded(_) => place.as_ref().map(|(folder, seal)| match Habits::load_from(folder, seal) {
-                Ok(habits) => Some(habits.all().to_vec()),
+                Ok(habits) => Some(habits.all().clone()),
                 Err(error) => {
                     warn!(reason = reason(&error), "habits did not open");
                     None
@@ -800,7 +800,7 @@ fn begin(request: Request, listener: Listener) -> bool {
                 Default::default()
             })
         }).unwrap_or_default();
-        let Some(thinking) = mind(&request, task, &catalog, habits.as_deref().unwrap_or(&[])) else { return false };
+        let Some(thinking) = mind(&request, task, &catalog, habits.as_ref().unwrap_or(&HabitBook::default())) else { return false };
         let held = match std::mem::replace(&mut *slot, Slot::Held) {
             Slot::Loaded(jobs) => Some(jobs),
             Slot::Empty => None,
@@ -853,7 +853,7 @@ fn begin(request: Request, listener: Listener) -> bool {
                 let wish = Wish { id: &request.id, words, is_called: request.is_called, by_phrase: request.by_phrase, seen: seen(request.seen, request.seen_ms), before: request.before.into_iter().map(|before| (before.words, before.answer)).collect(), is_following, answer: request.answer.map(|given| (given.about, given.is_given)), attachment: attachment.as_deref() };
                 let mut app_book = if is_kept { place.as_ref().map(|(folder, seal)| AppBook { folder: folder.clone(), seal: seal.clone(), forgotten: None }) } else { None };
                 let mut passing = Passing::default();
-                let habits = habits.as_deref().unwrap_or(&[]);
+                let habits = &habits.unwrap_or_default();
                 let facts: &[Fact] = &facts;
                 let memory = app_book.as_mut().map(|book| book as &mut dyn Remembering);
                 let shelf = match held.0.as_mut() {

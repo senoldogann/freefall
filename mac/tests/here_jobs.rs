@@ -16,6 +16,7 @@ use freefall::consent::Inquiry as Asked;
 use freefall::core::atlas::Atlas;
 use freefall::core::catalog::{App, Catalog};
 use freefall::core::guard::Mode;
+use freefall::core::habit::HabitBook;
 use freefall::core::job::State;
 use freefall::core::order::Order;
 use freefall::here::{Line, Minds, Planning, Shelf, Wish, carry_out};
@@ -241,7 +242,7 @@ async fn run(world: &World, wish: &Wish<'_>, scripts: &Scripts, book: &mut dyn K
     let app_future = attend(world, from, to, app, start, kill);
     let work = async {
         let outgoing = tell;
-        carry_out(wish, Mode::Smart, &apps(), minds, Shelf { jobs: book, lasting, planning: Planning::default(), habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await.last
+        carry_out(wish, Mode::Smart, &apps(), minds, Shelf { jobs: book, lasting, planning: Planning::default(), habits: &HabitBook::default(), facts: &[], ways: &[], atlas: &Atlas::default(), memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await.last
     };
     let (last, seen) = {
         tokio::pin!(work);

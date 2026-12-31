@@ -13,6 +13,7 @@ use freefall::consent::{Inquiry, Judge};
 use freefall::core::atlas::Atlas;
 use freefall::core::catalog::{App, Catalog};
 use freefall::core::guard::Mode;
+use freefall::core::habit::HabitBook;
 use freefall::core::ledger::State;
 use freefall::here::{Line, Minds, Planning, Shelf, Wish, carry_out as here_carry_out};
 use freefall::jobs::Lasting;
@@ -122,7 +123,7 @@ async fn run_here_request<M: Mind>(
         Mode::Smart,
         &here_catalog(),
         Minds { mind: &mut maker, judge: judge.as_mut(), listener: None, web: None, vault: &[], heard: None },
-        Shelf { jobs: book, lasting: Lasting::Kept, planning: Planning::default(), habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None },
+        Shelf { jobs: book, lasting: Lasting::Kept, planning: Planning::default(), habits: &HabitBook::default(), facts: &[], ways: &[], atlas: &Atlas::default(), memory: None },
         Line { incoming: &mut incoming, outgoing: &tell },
         &clock,
     )

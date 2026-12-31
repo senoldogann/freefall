@@ -63,7 +63,7 @@ impl Service {
         if let Some(lines) = abilities::known(words, &names, catalog) {
             return Some(Known { from: From::Ability, pattern: None, lines });
         }
-        if let Some((pattern, lines)) = habit::recall_after(self.habits.all(), words, &names, before)
+        if let Some((pattern, lines)) = self.habits.all().recall_after(words, &names, before)
             && !habit::is_wrong_for(&self.keeper.about(words, now().date()), words, &pattern, &lines)
         {
             return Some(Known { from: From::Habit, pattern: Some(pattern), lines });

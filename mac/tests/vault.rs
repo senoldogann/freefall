@@ -12,6 +12,7 @@ use freefall::consent::Inquiry;
 use freefall::core::atlas::Atlas;
 use freefall::core::catalog::{App, Catalog};
 use freefall::core::guard::{Mode, OWN};
+use freefall::core::habit::HabitBook;
 use freefall::core::vault::Entry;
 use freefall::here::{Line, Minds, Planning, Shelf, Wish, carry_out};
 use freefall::jobs::Lasting;
@@ -144,7 +145,7 @@ async fn run(world: &World, entries: &str, owner: Owner, lines: &[&'static [&'st
         let mut first = Some(&mut voice);
         let mut maker = || first.take();
         let minds = Minds { vault: &entries, ..Minds::alone(&mut maker) };
-        let shelf = Shelf { jobs: &mut book, lasting: Lasting::Kept, planning: Planning::default(), habits: &[], facts: &[], ways: &[], atlas: &atlas, memory: None };
+        let shelf = Shelf { jobs: &mut book, lasting: Lasting::Kept, planning: Planning::default(), habits: &HabitBook::default(), facts: &[], ways: &[], atlas: &atlas, memory: None };
         carry_out(&wish, Mode::Full, &catalog, minds, shelf, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await.last
     };
     let (last, (cards, seen)) = tokio::join!(work, attend(world, from, to, owner));
