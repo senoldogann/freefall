@@ -333,7 +333,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             let is_leaving = |item: &Item| is_sliding && self.moving.as_ref().is_some_and(|moving| moving.from.items.iter().any(|old| old.object == item.object));
             // an app that is still starting shows nothing, which does not mean that something is missing on its page
             let is_blank = self.now.items.is_empty() && self.moving.as_ref().is_some_and(|moving| moving.since.elapsed() < ARRIVAL);
-            let is_over = (still_since.elapsed() >= hold && !self.now.is_loading && !is_blank) || start.elapsed() >= ARRIVAL;
+            // and a page of which a part is there may still get the rest
+            let is_partial = self.now.is_on_its_way && self.moving.as_ref().is_some_and(|moving| moving.since.elapsed() < ARRIVAL);
+            let is_over = (still_since.elapsed() >= hold && !self.now.is_loading && !is_blank && !is_partial) || start.elapsed() >= ARRIVAL;
             match found {
                 Found::One(item) if is_leaving(item) => {}
                 // "Sil" is not "Sil: Helsinki": what cannot be undone is pressed only under its own name

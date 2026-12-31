@@ -103,6 +103,10 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if self.stir(QUIET).await? {
             return Ok(());
         }
+        // Where a page is still loading nothing shows that another one is on its way: a link whose page took 1.2 s had "changed nothing" (a simulator with a slow server, 2026-12-31)
+        if item.is_web && item.role == Role::Link && self.now.is_on_its_way && self.stir(ARRIVAL).await? {
+            return Ok(());
+        }
         // iOS loses such a press while the list before it is still closing. To open one twice does no harm
         if item.control == Some(Control::List) && self.act_seen(item.object, Act::Press, QUIET).await? && self.stir(QUIET).await? {
             return Ok(());
@@ -114,8 +118,27 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if item.role.takes_value() || item.role.takes_text() || item.is_selected {
             return Ok(());
         }
+        // the number beside "Basket" stands at the top of a shop, and whoever is told that nothing changed puts the same thing in twice
+        if item.is_web && risk.is_none() && self.has_changed_out_of_sight().await? {
+            return Ok(());
+        }
         self.unmoved = Some((item.role, item.label.clone()));
-        doubt("nothing changed on the screen; tap it once more only if you are sure that it is the right thing")
+        let further_on = if item.is_web { ", and what stands further up or down may have: read that first" } else { "" };
+        doubt(format!("nothing changed on the screen{further_on}; tap it once more only if you are sure that it is the right thing"))
+    }
+
+    /// Whether something that was seen further up or down on this page says something else now.
+    async fn has_changed_out_of_sight(&mut self) -> Result<bool, Stop> {
+        let known = self.out.clone();
+        for direction in [Direction::Up, Direction::Down] {
+            if !known.is_empty() {
+                self.look_beyond(direction).await?;
+            }
+            if known.iter().any(|old| self.out.iter().any(|new| new.object == old.object && new.text() != old.text())) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// The same rules as for pressing: many things happen on a long press, too.

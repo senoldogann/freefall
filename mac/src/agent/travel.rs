@@ -213,6 +213,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// Before something is pressed.
     pub(super) fn leave_page(&mut self) {
         self.turn_page();
+        // the last line is the same thing on every page of a shop: nothing below the first screen of the next one was told, and that was "all there is" (a simulator, 2026-12-31)
+        self.end = None;
         self.passed = std::mem::take(&mut self.passed).pressed(&self.now);
     }
 
@@ -293,8 +295,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             Direction::Up => format!("This is not all of it. If what you look for is not here, your only line now is read up {further}."),
             Direction::Down => format!("This is not all of it. If what you look for is not here, your only line now is read down {further}."),
         };
+        let so_far = if self.now.is_on_its_way { " But the page is still being loaded: if something is missing, read it once more." } else { "" };
         let empty = if untold == Untold::Stretch { " More than a screen of it has nothing on it that can be read: a large picture, or a text that this page keeps back. If that matters, picture down 10 shows it." } else { "" };
-        Ok(Next::Read(format!("this stands there, from top to bottom{what}:\n<read>\n{}\n</read>\n{rest}{gap}{empty}", prompt::disarm(&found.join("\n")))))
+        Ok(Next::Read(format!("this stands there, from top to bottom{what}:\n<read>\n{}\n</read>\n{rest}{so_far}{gap}{empty}", prompt::disarm(&found.join("\n")))))
     }
 
     /// Where a page keeps its texts back they are told nowhere, so pictures of it come in place of them, without another thought.
@@ -388,6 +391,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let (before, since) = (self.now.clone(), Instant::now());
         let has_moved = self.go_back().await?;
         if has_moved {
+            self.end = None;
             // often only a sheet closes, and it is still the page whose sum was scrolled away
             (self.passed, self.did_last) = (std::mem::take(&mut self.passed).pressed(&before), Some(since));
         }
@@ -407,6 +411,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         // a sheet has no way back, but something to close it with
         if let Some(button) = self.now.back.or_else(|| screen::closing(&self.now)) {
             self.act_seen(button, Act::Press, QUIET).await?;
+        } else if screen::is_first_page(&self.now) {
+            return Ok(false);
         } else {
             self.phone.drag(Spot { x: 0.0, y: 0.5 }, Spot { x: 0.8, y: 0.5 }, Duration::from_millis(200)).await?;
         }

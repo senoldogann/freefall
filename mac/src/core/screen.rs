@@ -128,6 +128,9 @@ pub struct Screen {
     /// The return key itself, to press it.
     pub return_object: Option<ObjectRef>,
     pub is_loading: bool,
+    /// Safari shows the cross with which a page is stopped that is still on its way. What stands there may be the page before, or only a part of this one. An app from before 2027 does not tell.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_on_its_way: bool,
     /// There is a field for a password or code on it.
     pub has_secret: bool,
     /// A card or account number or a code was cut out of its texts, so a picture of it would show what the list hides.
@@ -223,7 +226,16 @@ const CROSS: [&str; 2] = [" kapat ", " close "];
 /// Whether this is a browser that has nothing of its page yet. Its bars are there at once and hold still, for half a second at home and for two now and then.
 pub fn is_without_its_page(screen: &Screen) -> bool {
     let is_in_bar = |names: &[&str]| screen.items.iter().any(|item| names.contains(&fold(&item.label).as_str()));
-    super::guard::is_browser(&screen.bundle_id) && !screen.items.iter().any(|item| item.is_web) && is_in_bar(&CROSS) && is_in_bar(&[" adres ", " address "])
+    let is_on_its_way = || screen.is_on_its_way || is_in_bar(&CROSS) && is_in_bar(&[" adres ", " address "]);
+    super::guard::is_browser(&screen.bundle_id) && !screen.items.iter().any(|item| item.is_web) && is_on_its_way()
+}
+
+/// A page of the web of which nothing is there yet but its name. That was taken for a button, and for all there is (a simulator with a slow server, 2026-12-31).
+fn only_its_name<'a>(things: impl Iterator<Item = &'a Element>) -> Option<ObjectRef> {
+    const PLAIN: u64 = traits::WEB | traits::SCROLLABLE | traits::TEXT_OPERATIONS;
+    let mut of_the_page = things.filter(|element| element.has(traits::WEB));
+    let first = of_the_page.next().filter(|element| element.kind == 0 && element.traits & !PLAIN == 0 && element.value.is_empty())?;
+    of_the_page.next().is_none().then_some(first.object)
 }
 
 /// Turns the elements of the app in front, its root first, into the list. `app` is its name.
@@ -233,8 +245,11 @@ pub fn encode(app: &str, elements: &[Element]) -> Screen {
     let is_key = |element: &Element| keyboard.is_some_and(|top| element.frame.center().1 >= top);
     let is_visible = |element: &Element| element.frame.width > 1.0 && element.frame.height > 1.0 && frame.contains(element.frame.center());
     let return_key = elements.iter().find(|element| is_key(element) && is_return_key(element));
+    let is_on_its_way = elements.iter().any(|element| element.identifier == "StopButton" && is_visible(element));
+    let things = || elements.iter().skip(1).filter(|element| element.children.is_empty() && is_visible(element) && !is_key(element));
+    let nothing_yet = if is_on_its_way { only_its_name(things()) } else { None };
     let mut items: Vec<Item> = Vec::new();
-    for element in elements.iter().skip(1).filter(|element| element.children.is_empty() && is_visible(element) && !is_key(element)) {
+    for element in things().filter(|element| Some(element.object) != nothing_yet) {
         let Some(role) = role(element) else { continue };
         let item = item(element, role);
         let is_nameless = item.label.is_empty() && item.value.is_empty();
@@ -257,9 +272,21 @@ pub fn encode(app: &str, elements: &[Element]) -> Screen {
         has_masked_number: false,
         numbers: Vec::new(),
         is_loading: elements.iter().any(|element| is_visible(element) && (element.kind == kind::SPINNER || LOADING.contains(&fold(&element.label).as_str()))),
-        back: elements.iter().find(|element| element.has(traits::BACK_BUTTON) && is_visible(element)).map(|element| element.object),
+        is_on_its_way,
+        back: elements.iter().find(|element| is_way_back(element) && !element.has(traits::DISABLED) && is_visible(element)).map(|element| element.object),
         items,
     }
+}
+
+/// The button that leads to the page before. The one of Safari does not say so in its traits but in its name for programs, and a press on it brings that page in 0.13 s (iOS 27.2, 2026-12-31).
+fn is_way_back(element: &Element) -> bool {
+    element.has(traits::BACK_BUTTON) || element.identifier == "BackButton"
+}
+
+/// Whether a browser says that there is no page before this one.
+pub fn is_first_page(screen: &Screen) -> bool {
+    let is_back = |item: &Item| item.role == Role::Button && !item.is_web && PURPOSES[3].contains(&fold(&item.label).trim());
+    super::guard::is_browser(&screen.bundle_id) && screen.items.iter().any(|item| is_back(item) && !item.is_enabled)
 }
 
 fn item(element: &Element, role: Role) -> Item {
@@ -1128,6 +1155,13 @@ pub(crate) mod tests {
         assert!(is_without_its_page(&safari(&[address, cross])));
         // a document that is no page of the web has come, and so has a page whose pictures are still missing
         assert!(!is_without_its_page(&safari(&[address, arrow])) && !is_without_its_page(&safari(&[(48, traits::TEXT | traits::WEB, "Koşullar", ""), address, cross])));
+        // of the next one there is only its name at first, and as long as that is so it is no thing of the page
+        let name = Element { label: "Koşullar".into(), traits: traits::WEB | traits::SCROLLABLE, frame: Rect { x: 0.0, y: 62.0, width: 165.0, height: 293.0 }, ..crate::ax::blank(ObjectRef { pid: 2, id: 90, is_app: false }) };
+        let stop = |identifier: &str| Element { label: "Kapat".into(), kind: 9, identifier: identifier.into(), frame: Rect { x: 281.0, y: 806.0, width: 18.0, height: 20.0 }, ..crate::ax::blank(ObjectRef { pid: 1, id: 91, is_app: false }) };
+        let root = Element { frame: Rect { x: 0.0, y: 0.0, width: 402.0, height: 874.0 }, ..crate::ax::blank(ObjectRef { pid: 1, id: 1, is_app: true }) };
+        let read = |rest: &[Element]| Screen { bundle_id: "com.apple.mobilesafari".into(), ..encode("Safari", &[[root.clone()].as_slice(), rest].concat()) };
+        assert!(is_without_its_page(&read(&[name.clone(), stop("StopButton")])) && !is_without_its_page(&read(&[name.clone(), stop("ReloadButton")])));
+        assert!(!is_without_its_page(&read(&[name.clone(), Element { object: ObjectRef { pid: 2, id: 92, is_app: false }, ..name }, stop("StopButton")])));
         // its bookmarks have a cross of their own, and other apps ask for addresses
         assert!(!is_without_its_page(&safari(&[(9, 1, "Yer İmleri", ""), cross])) && !is_without_its_page(&page(&[address, cross])));
     }

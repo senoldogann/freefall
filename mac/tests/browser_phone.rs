@@ -770,6 +770,58 @@ async fn a_page_that_is_still_on_its_way_is_awaited_and_read_at_once() {
     assert_eq!(phone.whereabouts().pushes, 0, "it was pushed on");
 }
 
+/// A link leads to a page that takes its time, as nearly all of them do: the page before stays, and then there is nothing but the name of the next one. The one was read for the other after 0.26 s,
+/// as "all there is" (Safari in a simulator with a slow server, 2026-12-31).
+#[tokio::test]
+async fn a_page_that_a_link_leads_to_is_waited_for() {
+    let folder = phone::nowhere();
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let page = |name: &str, body: &str| format!(r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{name}</title><h1>{name}</h1>{body}"#);
+    std::fs::write(folder.join("list.html"), page("Lamps", r#"<p><a href="lamp.html">Globe</a></p><button onclick="this.after(' More of the list')">Next</button>"#)).expect("written");
+    std::fs::write(folder.join("lamp.html"), page("Globe", r#"<p>700 lumens</p><button onclick="this.after(' Saved')">Save it</button><button onclick="this.after(' The clamp')">Next</button>"#)).expect("written");
+    let lines: [(&[&str], &str); 5] = [
+        (&[r#"tap "Globe""#, "read down 5"], "700 lumens"),
+        (&[r#"tap "Globe""#], "700 lumens"),
+        (&[r#"tap "Globe""#, r#"tap "Save it""#, "look"], "Saved"),
+        (&[r#"tap "Globe""#, r#"tap "Next""#, "look"], "The clamp"),
+        (&[r#"tap "Globe""#, r#"expect "Next""#, "look"], "700 lumens"),
+    ];
+    for (lines, expected) in lines {
+        let Some(mut phone) = open(&folder, "list.html").await else { return };
+        phone.read_front("", &Screen::default()).await.expect("a page");
+        phone.leads_slowly(Duration::from_millis(900), Duration::from_millis(900));
+        let mut team = Team::new(lines, &["harmless"]);
+        team.claude.then(&["done \"Done.\""]);
+        carry_out_on(&mut phone, "Look at the globe.", Vec::new(), None, &mut team).await;
+        assert!(team.claude.asked[1].contains(expected), "{}", team.claude.asked[1]);
+    }
+    // on a page that waits for a picture that never comes nothing shows that another one is on its way
+    let Some(mut phone) = open(&folder, "list.html").await else { return };
+    phone.is_never_done();
+    phone.read_front("", &Screen::default()).await.expect("a page");
+    phone.leads_slowly(Duration::from_millis(1500), Duration::ZERO);
+    let mut team = Team::new(&[r#"tap "Globe""#, "read down 5"], &["harmless"]);
+    team.claude.then(&["done \"Done.\""]);
+    carry_out_on(&mut phone, "Look at the globe.", Vec::new(), None, &mut team).await;
+    assert!(team.claude.asked[1].contains("700 lumens"), "{}", team.claude.asked[1]);
+    std::fs::remove_dir_all(&folder).expect("removed");
+}
+
+/// The last line of every page of a shop is the same thing. Whoever had read a list to it and went on to one of its lamps was taken for somebody who had read that page as well: nothing below the
+/// first screen was told, and that was "all there is" (Safari in a simulator, 2026-12-31).
+#[tokio::test]
+async fn what_was_read_to_its_end_is_not_the_next_page() {
+    let html = r##"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Lamps</title><nav></nav><main></main><footer>Nothing can be bought here.</footer><script>
+document.querySelector("nav").innerHTML = Array.from({ length: 30 }, (_, at) => `<a href="#">Shelf ${at}</a> `).join("");
+const show = () => document.querySelector("main").innerHTML = location.hash
+  ? `<h1>Globe</h1>${"<p>It shines.</p>".repeat(40)}<p>700 lumens</p>${"<p>Somebody likes it.</p>".repeat(40)}` : `<h1>Lamps</h1><p><a href="#globe">Globe</a></p>${"<p>Another lamp.</p>".repeat(40)}`;
+onhashchange = show; show();</script>"##;
+    let script: Script = |message| if message.contains("Globe\": ok") { &[r#"done "Read.""#] } else { &["read down 5"] };
+    let lines: Writes = Box::new(move |message| if message.contains("<read>") && !message.contains("Globe\": ok") { &[r#"tap "Globe""#, "read down 5"] } else { script(message) });
+    let Some(went) = run_page("lamps.html", html, "How bright is the globe?", lines).await else { return };
+    assert!(went.asked.last().is_some_and(|last| last.contains("700 lumens")), "{}", went.asked.join("\n---\n"));
+}
+
 /// A page may leave its lines to be drawn once somebody comes near them, and then iOS tells none of its texts. An exam of fifty questions was told as 188 buttons without a name and "the page to
 /// its end"; it was read up and down three times for its questions, 14 s, before anybody took a picture (on the phone, 2026-12-31).
 #[tokio::test]
@@ -903,6 +955,49 @@ async fn a_field_under_the_keyboard_is_brought_up() {
     let script: Script = |message| if message.contains("Sent") { &[r#"done "Done.""#] } else { &[r#"type 2 "Robin""#, r#"type 3 "Sample""#, r#"tap "Send""#, "look"] };
     let Some(went) = run_on("names.html", html, "I am Robin Sample.", script).await else { return };
     assert!(went.asked.len() == 2 && went.receipt.contains("Robin Sample"), "{}", went.asked.join("\n---\n"));
+}
+
+/// What several pages say is gathered in one answer and told together. What is written after that without having seen it is not done, neither an end nor a press on the page itself.
+#[tokio::test]
+async fn several_pages_are_read_in_one_answer() {
+    let html = r##"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Lamps</title><main></main><script>
+const lamps = { Globe: 700, Clamp: 1100, Lantern: 900 };
+const show = () => {
+  const name = decodeURIComponent(location.hash.slice(1));
+  document.querySelector("main").innerHTML = name
+    ? `<h1>${name}</h1>${"<p>It shines.</p>".repeat(40)}<p>${lamps[name]} lumens</p><button onclick="localStorage.setItem('done', JSON.stringify(['${name}'])); this.after(' Added')">Put ${name} into the basket</button>`
+    : `<h1>Lamps</h1>${Object.keys(lamps).map((name) => `<p><a href="#${name}">${name}</a></p>`).join("")}`;
+};
+onhashchange = show; show();</script>"##;
+    let all = &[r#"tap "Globe""#, "read down 5", "back", r#"tap "Clamp""#, "read down 5", "back", r#"tap "Lantern""#, "read down 5"];
+    let script: Writes = Box::new(move |message| match message {
+        _ if ["700 lumens", "1100 lumens", "900 lumens"].iter().all(|light| message.contains(light)) => &["back", r#"tap "Clamp""#, "read down 5", r#"tap "Put Clamp into the basket""#],
+        _ if message.contains("Added") => &[r#"done "It is in the basket.""#],
+        _ if message.contains("1100 lumens") => &[r#"tap "Put Clamp into the basket""#, "look"],
+        _ => all,
+    });
+    let Some(went) = run_page("lamps.html", html, "The brightest lamp into the basket.", script).await else { return };
+    // the list, the three lamps, the page on which something is pressed only once it was seen, and what came of it
+    assert!(went.asked.len() == 4 && went.receipt.contains("Clamp"), "{}", went.asked.join("\n---\n"));
+
+    let script: Script = |message| if message.contains("you had not seen yet") { &[r#"answer "Clamp.""#] } else { &[r#"tap "Globe""#, "read down 5", "back", r#"tap "Clamp""#, "read down 5", "back", r#"answer "Globe.""#] };
+    let Some(went) = run_on("lamps.html", html, "Which lamp is the brightest?", script).await else { return };
+    assert!(matches!(&went.outcome, Outcome::Answer(text) if text == "Clamp.") && went.asked[1].contains("1100 lumens"), "{:?}\n{}", went.outcome, went.asked.join("\n---\n"));
+}
+
+/// What is expected may stand further up on the page, as the number beside "Basket" does. But after something was sent only what comes on the screen shows that it was: a menu may say "Sent" all
+/// the time.
+#[tokio::test]
+async fn what_is_expected_is_looked_for_on_the_whole_page() {
+    let html = |button: &str| format!(r##"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Lamp</title><p><a href="#basket" id="basket">Basket (0)</a> <a href="#sent">Sent</a></p><h1>Lamp</h1>
+<main></main><label><input type="radio"> Forest</label><button onclick="basket.textContent = 'Basket (1)'">{button}</button><script>document.querySelector("main").innerHTML = "<p>It shines.</p>".repeat(60);</script>"##);
+    let script: Script = |message| if message.contains(r#"expect "Basket (1)": ok"#) { &[r#"done "It is in the basket.""#] } else { &[r#"tap "Forest""#, r#"tap "Add it""#, r#"expect "Basket (1)""#, "look"] };
+    let Some(went) = run_on("lamp.html", &html("Add it"), "Put the lamp into the basket.", script).await else { return };
+    assert!(went.asked.len() == 2 && went.asked[1].contains(r#"link "Basket (1)""#), "{}", went.asked.join("\n---\n"));
+
+    let script: Script = |message| if message.contains("is not on the screen") { &[r#"fail "Nobody knows.""#] } else { &[r#"tap "Send""#, r#"expect "Sent""#, r#"done "Sent.""#] };
+    let Some(went) = run_on("lamp.html", &html("Send"), "Send it.", script).await else { return };
+    assert!(matches!(went.outcome, Outcome::Failed(_)), "{:?}\n{}", went.outcome, went.asked.join("\n---\n"));
 }
 
 /// Boxes are ticked where they stand, too, but pressed twice they are as they were: one that "all of them" has ticked stays so when it is set, and one that is tapped changes. "Share" on a box may

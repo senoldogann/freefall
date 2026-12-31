@@ -338,7 +338,9 @@ impl Device for SimulatorPhone {
         for _ in 0..5 {
             let (x, y) = self.place(field).await?;
             let there = ax::look_at(&self.eyes, field).await?;
-            match there.value.chars().count() {
+            // an empty field tells its hint as what stands in it
+            let is_hint = [&there.placeholder, &there.label].contains(&&there.value);
+            match if is_hint { 0 } else { there.value.chars().count() } {
                 _ if there.value == text => return Ok(()),
                 0 if self.hand(&["fill", &x.to_string(), &y.to_string(), text]).await.is_ok() => return Ok(()),
                 0 => {}

@@ -787,6 +787,8 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         let mut first_page = self.sources.len();
         let mut explained: Vec<String> = Vec::new();
         let (mut written, mut is_told) = (lines.written(), false);
+        // a page was read that nobody has seen, and the lines went on to another one
+        let mut is_gathering = false;
         loop {
             // nothing of an answer is said before it, if it is not taken then
             let may_tell = !self.is_unseen && self.denials < MOST_DENIALS && self.task.book.missing().is_none();
@@ -826,6 +828,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                     "not ended yet, because this was no action line and nothing came of it: {}\nIf a step was meant by it, write that step alone on its line. Everything that was ok before is done and must not be repeated. If nothing is missing, write only done.",
                     explained.join("\n")
                 )),
+                Ok(action) if is_gathering && !gathers(&action) => refuse("this was not done, because you had not seen yet what was read before it"),
                 Ok(action) => {
                     (self.notify)(Event::Starting { what: narrate(&action, &seen), doing: doing(&action) });
                     named = by_name(&line, &action, &seen);
@@ -894,7 +897,22 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                     walk.end = Some(*outcome);
                     return Ok(walk);
                 }
-                Ok(Next::Read(_)) => return Ok(walk),
+                Ok(Next::Read(_)) => {
+                    // What several pages say is told together: each of ten lamps had a thought of 1.4 s of its own (a shop in a simulator, 2026-12-31)
+                    tokio::select! {
+                        biased;
+                        _ = self.task.stopped.wait_for(|stopped| *stopped) => {
+                            walk.end = Some(Outcome::Stopped);
+                            return Ok(walk);
+                        }
+                        () = lines.read_ahead() => {}
+                    }
+                    is_gathering = lines.coming().await.is_some_and(|line| self.leads_on(line));
+                    if !is_gathering {
+                        lines.close()?;
+                        return Ok(walk);
+                    }
+                }
                 Ok(Next::Pictured { pictures, .. }) => {
                     walk.pictures = pictures;
                     return Ok(walk);
@@ -928,6 +946,16 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         }
     }
 
+    /// Whether this line leaves the page, so that it may follow what nobody has seen yet. Whatever is pressed on the page itself may depend on what stands there.
+    fn leads_on(&self, line: &str) -> bool {
+        let is_link = |name: &str| self.now.items.iter().chain(&self.out).any(|item| item.role == Role::Link && screen::is_named(item, name));
+        match action::parse(line) {
+            Ok(Action::Back | Action::Home | Action::Open { .. } | Action::Find { .. }) => true,
+            Ok(Action::Tap(Aim::Name(name))) => is_link(&name),
+            _ => false,
+        }
+    }
+
     /// `lines` are those after this one. `is_alone`: nothing before it is told to him together with what comes of it.
     async fn take(&mut self, action: Action, seen: &Screen, lines: &mut Lines<'_, M>, is_alone: bool) -> Result<Next, Stop> {
         let wrote_at = self.wrote_at.take();
@@ -935,6 +963,9 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             return refuse("nobody can enter the phone now, so this line does not work");
         }
         let is_way_out = matches!(action, Action::Open { .. } | Action::Find { .. } | Action::Deed(_) | Action::Home | Action::Fail(_) | Action::Done(_) | Action::Answer(_));
+        if !is_way_out {
+            self.let_it_come().await?;
+        }
         if !is_way_out && !self.task.limits.allow_app(&self.now.bundle_id) {
             return refuse(format!("the owner closed {} to you; go to another app", self.now.app));
         }
@@ -1129,6 +1160,12 @@ fn not_here(action: &Action, has_web: bool, has_plans: bool) -> Option<Both> {
 
 fn now() -> jiff::civil::DateTime {
     crate::clock::now()
+}
+
+/// What may be done while nobody has seen yet what was read: going from page to page, and reading.
+fn gathers(action: &Action) -> bool {
+    let goes = matches!(action, Action::Open { .. } | Action::Find { .. } | Action::Tap(_) | Action::Back | Action::Home | Action::Scroll(_) | Action::Top);
+    goes || matches!(action, Action::ReadOn(..) | Action::PictureOn(_) | Action::Look | Action::Picture | Action::Wait | Action::Expect(_))
 }
 
 /// A line that speaks of an item by its number, with the name the item had.
