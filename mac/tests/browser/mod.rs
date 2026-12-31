@@ -453,13 +453,13 @@ impl Eyes {
             PREVIOUS | NEXT | KEYBOARD | ALERT => Value::Bool(false),
             id if (calendar::START..calendar::END).contains(&id) => {
                 let Some(mut calendar) = lock(&self.shared.state).calendar.take() else { return Ok(None) };
-                match calendar.press(id) {
+                let stays = match calendar.press(id) {
                     Pressed::NotThere => return Ok(None),
-                    Pressed::Closes => return Ok(Some(true)),
-                    Pressed::Stays => {}
+                    Pressed::Closes => false,
+                    Pressed::Stays => true,
                     Pressed::Writes(value) => self.write(calendar.field, &value).await?,
-                }
-                lock(&self.shared.state).calendar = Some(calendar);
+                };
+                lock(&self.shared.state).calendar = stays.then_some(calendar);
                 Value::Null
             }
             id if (CHOICES..ICONS).contains(&id) => {
@@ -478,10 +478,8 @@ impl Eyes {
                 }
                 if let (Some(kind), Some(value)) = (answer["calendar"]["kind"].as_str(), answer["calendar"]["value"].as_str()) {
                     let calendar = Calendar::open(id, kind, value);
-                    if value.is_empty() {
-                        self.write(id, &calendar.value()).await?;
-                    }
-                    lock(&self.shared.state).calendar = Some(calendar);
+                    let stays = !value.is_empty() || self.write(id, &calendar.value()).await?;
+                    lock(&self.shared.state).calendar = stays.then_some(calendar);
                 }
                 Value::Null
             }
@@ -489,9 +487,9 @@ impl Eyes {
         Ok(Some(answer.as_bool().unwrap_or(true)))
     }
 
-    /// Into a field for a day or a time.
-    async fn write(&self, field: u64, value: &str) -> Result<(), AxError> {
-        self.ask_page(json!({ "do": "write", "id": field, "value": value })).await.map(drop)
+    /// Into a field for a day or a time. False if that field is not there any more, and with it the calendar.
+    async fn write(&self, field: u64, value: &str) -> Result<bool, AxError> {
+        Ok(self.ask_page(json!({ "do": "write", "id": field, "value": value })).await?["gone"] != true)
     }
 
     async fn enter(&self) -> Result<(), AxError> {
@@ -596,7 +594,9 @@ impl Translator for Eyes {
                         match turned {
                             Some((_, None)) => None,
                             Some((field, Some(value))) => {
-                                self.write(field, &value).await?;
+                                if !self.write(field, &value).await? {
+                                    lock(&self.shared.state).calendar = None;
+                                }
                                 Some(true)
                             }
                             None => (self.ask_page(json!({ "do": "step", "id": id, "by": by })).await?["gone"] != true).then_some(true),

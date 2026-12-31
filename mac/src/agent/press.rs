@@ -9,6 +9,7 @@ use super::{ARRIVAL, Agent, Next, PATIENCE, QUIET, QUIET_SCROLL, Stop, doubt, mi
 use crate::ax::{self, Act, AxError, ObjectRef};
 use crate::core::action::{Aim, Direction};
 use crate::core::atlas::Step;
+use crate::core::calendar::is_moment;
 use crate::core::guard::{self, Risk};
 use crate::core::ledger::State;
 use crate::core::screen::{self, Item, Role, Screen, has_reached};
@@ -168,16 +169,24 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// Presses something that may not be pressed twice. It counts as pressed from before the phone was told, because an
     /// answer can get lost; only if the thing was gone nothing happened for sure.
     pub(super) async fn act_once(&mut self, object: ObjectRef, risk: Option<Risk>) -> Result<(), Stop> {
+        if risk.is_some() {
+            // to a press on what a page has written anew iOS says yes, and nothing happens: it would count as done
+            let is_there = ax::is_there(self.phone.eyes(), object).await;
+            // he may have said stop meanwhile
+            let may_go_on = self.make_way();
+            if may_go_on.is_err() || !matches!(is_there, Ok(true)) {
+                self.settle(risk, State::Absent)?;
+            }
+            may_go_on?;
+            if !is_there? {
+                return refuse("it is gone");
+            }
+        }
         let before = self.record.clone();
         let written = risk.map(|_| std::mem::take(&mut self.written));
         self.remember(risk);
         // what cannot be undone is written down as soon as it is known to be done, and nobody looks before that
-        let done = match risk {
-            None => self.act_and_look(object, Act::Press, QUIET).await,
-            // or a press that did nothing would count as done
-            Some(_) if !ax::is_there(self.phone.eyes(), object).await? => Err(AxError::Refused { kind: 0, error: 0 }),
-            Some(_) => ax::act(self.phone.eyes(), object, Act::Press).await,
-        };
+        let done = if risk.is_some() { ax::act(self.phone.eyes(), object, Act::Press).await } else { self.act_and_look(object, Act::Press, QUIET).await };
         if let Some(written) = written {
             self.written = written_after_press(written, &done);
         }
@@ -287,15 +296,16 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             self.bring(item.object).await?;
         }
         let before = self.now.clone();
-        self.press(item).await?;
+        if !(item.is_web && is_moment(choice)) {
+            self.press(item).await?;
+        } else if self.choose_moment(item, choice).await? {
+            return Ok(());
+        }
         let start = Instant::now();
         let mut listed = loop {
             let listed = offered(&before, &self.now);
             if let Some(chosen) = chosen(&listed, choice) {
                 return self.press(chosen).await;
-            }
-            if self.pick(item, &before, choice).await? {
-                return Ok(());
             }
             // a list that is there and stands still gets no other choices; one thing alone may be a bar that has come back
             if listed.len() > 1 || start.elapsed() >= PATIENCE {

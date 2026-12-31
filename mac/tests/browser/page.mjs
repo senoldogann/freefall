@@ -434,7 +434,7 @@ const commands = {
     return {};
   },
 
-  /// What was chosen on a calendar or its wheels.
+  /// What was chosen on a calendar or its wheels. Gone if the page has written the field anew for it, and then iOS closes them.
   async write({ id, value }) {
     const element = await node(id);
     if (!element) return { gone: true };
@@ -446,7 +446,7 @@ const commands = {
         input.dispatchEvent(new Event("change", { bubbles: true }));
       }, value),
     );
-    return {};
+    return { gone: !(await node(id)) };
   },
 
   async dialog({ accept }) {

@@ -301,7 +301,7 @@ async fn the_application_of_the_office_gets_its_number() {
         r#"type "Full name" "Robin Sample""#, r#"type "Date of birth" "1992-06-14""#, r#"type "Email" "robin@example.test""#, r#"type "Telephone" "+00 555 0100 200""#, r#"tap "Next""#,
         r#"type "Street and number" "4 Example Lane""#, r#"type "Postcode" "10000""#, r#"type "Town" "Sampleton""#, r#"type "Living there since" "2025-05-01""#,
         r#"type "Your address before that" "9 Sample Court, 10000 Sampleton""#, r#"tap "Next""#,
-        r#"type "Name of the business" "Sample Boatworks""#, r#"tap "Sole trader""#, r#"type "Start of the business" "2027-03-31""#, r#"tap "Done""#, r#"type "End of the first plan" "2029-03-31""#, r#"tap "Next""#,
+        r#"type "Name of the business" "Sample Boatworks""#, r#"tap "Sole trader""#, r#"type "Start of the business" "2027-03-31""#, r#"type "End of the first plan" "2029-03-31""#, r#"tap "Next""#,
         r#"type "Floor area you need, in square metres" "25.1""#, r#"type "Power you need, in kilowatts" "5""#, r#"tap "Yes""#, r#"type "What, and how is it stored?" "20 litres of varnish and solvent in a locked steel cabinet""#, r#"tap "Next""#,
         r#"tap "No""#, r#"tap "Next""#,
         r#"type "Grant you ask for, in euro" "4000""#, r#"type "Your own money in the business, in euro" "800""#, r#"type "Account holder" "Robin Sample""#, r#"type "IBAN" "ZZ…2617""#, r#"tap "Next""#,

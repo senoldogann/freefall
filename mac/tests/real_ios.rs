@@ -35,17 +35,22 @@ async fn open(page: &str) -> Option<SimulatorPhone> {
 async fn a_day_and_a_time_are_chosen_on_the_calendar_of_ios() {
     let page = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Trip</title><h1>Trip</h1>
 <label>Day <input id="day" type="date" value="2027-03-08"></label><label>Leaving from <input id="time" type="time" value="08:00"></label>
-<label>Way back <input id="back" type="date" value="2027-12-30"></label><label>Date of birth <input id="birth" type="date"></label>
-<button type="button" onclick="this.append(' for ' + [day, time, back, birth].map((field) => field.value).join(' '))">Search</button>"#;
+<label>Way back <input id="back" type="date" value="2027-12-30"></label><label>Date of birth <input id="birth" type="date"></label><p id="box"></p>
+<button type="button" onclick="this.append(' for ' + [day, time, back, birth, since].map((field) => field.value).join(' and '))">Search</button>
+<script>function ask(day) {
+  box.innerHTML = `<label>Living there since <input id="since" type="date" value="${day}"></label>`;
+  since.onchange = () => ask(since.value);
+}
+ask("");</script>"#;
     let Some(mut phone) = open(page).await else { return };
-    // a day in another month, a quarter of an hour that is nearer the other way round, a day behind the turn of the year and one of long ago
-    let mut team = Team::new(&[r#"set "Day" "19.5.2027""#, r#"set "Leaving from" "10:45""#, r#"set "Way back" "Jan 2, 2028""#, r#"set "Date of birth" "1985-04-07""#, r#"tap "Search""#, "look"], &["harmless"]);
+    // a day in another month, a quarter of an hour that is nearer the other way round, a day behind the turn of the year, one of long ago, and one in a field that the page writes anew each time
+    let mut team = Team::new(&[r#"set "Day" "19.5.2027""#, r#"set "Leaving from" "10:45""#, r#"set "Way back" "Jan 2, 2028""#, r#"set "Date of birth" "1985-04-07""#, r#"type "Living there since" "2025-05-01""#, r#"tap "Search""#, "look"], &["harmless"]);
     team.claude.then(&["done \"Done.\""]);
     let start = Instant::now();
     let report = carry_out_on(&mut phone, "Search for a trip.", Vec::new(), None, &mut team).await;
     let told = team.claude.asked.last().expect("asked");
     println!("{:?} after {:?}\n{told}", report.outcome, start.elapsed());
-    assert!(report.outcome == Outcome::Done("Done.".into()) && told.contains("Search for 2027-05-19 10:45 2028-01-02 1985-04-07"));
+    assert!(report.outcome == Outcome::Done("Done.".into()) && told.contains("Search for 2027-05-19 and 10:45 and 2028-01-02 and 1985-04-07 and 2025-05-01"));
 }
 
 /// Only one field is on the screen at a time, and the keyboard is up for the next one.

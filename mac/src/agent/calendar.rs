@@ -5,7 +5,7 @@ use jiff::civil::{Date, Time};
 use tokio::time::Instant;
 
 use super::press::came;
-use super::{Agent, PATIENCE, QUIET, Stop, doubt, refuse};
+use super::{Agent, PATIENCE, QUIET, Refusal, Stop, Trace, doubt, refuse};
 use crate::ax::{Act, ObjectRef};
 use crate::core::atlas::Step;
 use crate::core::calendar::{self, Calendar, shown};
@@ -16,38 +16,99 @@ use crate::ports::{Device, Mind};
 const MOST_MONTHS: i32 = 24;
 /// While a calendar slides in or out, iOS says yes to a press and does nothing.
 const MOST_PRESSES: usize = 3;
+/// And what was lost of many steps in a row is made up for.
+const MOST_ROUNDS: usize = 3;
+
+/// What has come of a press on a field for a day or a time.
+#[derive(Clone, Copy)]
+enum Opened {
+    /// A calendar or wheels of iOS.
+    Calendar,
+    /// iOS puts today into an empty field, and a page may write the field anew for that. The calendar closes with the field that it was for, and the next time it stays.
+    Nothing,
+    Other,
+}
+
+fn opened(before: &Screen, now: &Screen, field: &Item) -> Option<Opened> {
+    let came = came(before, now);
+    let is_written_anew = || now.items.iter().all(|item| item.object != field.object) && screen::relocate(field, now).is_some();
+    match () {
+        () if Calendar::read(&came).is_some() || !calendar::wheels(&came).is_empty() => Some(Opened::Calendar),
+        () if is_written_anew() => Some(Opened::Nothing),
+        // a list of the page itself, or a menu of iOS with a choice in it
+        () if came.iter().any(|item| item.is_web) || calendar::around(&came, now.frame).is_some() && came.len() > 1 => Some(Opened::Other),
+        () => None,
+    }
+}
+
+/// What lies around a calendar or wheels that have opened since `before`.
+fn around(before: &Screen, now: &Screen) -> Option<Item> {
+    calendar::around(&came(before, now), now.frame).cloned()
+}
 
 impl<D: Device, M: Mind> Agent<'_, D, M> {
-    /// Chooses what is wanted for `field` on what has opened since `before`. False if that is no calendar and no wheels, or if something else than a day or a time is wanted.
-    pub(super) async fn pick(&mut self, field: &Item, before: &Screen, wanted: &str) -> Result<bool, Stop> {
-        let (day, time) = (calendar::day(wanted), calendar::time(wanted));
-        let has_picked = match (day, time) {
-            (Some(day), _) => self.pick_day(before, day).await?,
-            (None, Some(time)) => self.pick_time(before, time).await?,
-            (None, None) => false,
-        };
-        if !has_picked {
-            return Ok(false);
+    /// Chooses a day or a time for a field of a page: opens what iOS has for it, chooses, closes it and looks whether the field says so. False if something else has opened, and is open now.
+    pub(super) async fn choose_moment(&mut self, field: &Item, wanted: &str) -> Result<bool, Stop> {
+        let says = |text: &str| (calendar::day(text), calendar::time(text));
+        let before = self.now.clone();
+        let mut field = field.clone();
+        for _ in 0..MOST_ROUNDS {
+            let has_opened = match self.press(&field).await {
+                Ok(()) => self.until(|now| opened(&before, now, &field)).await?,
+                // while the calendar of the field before slides away iOS says yes to a press, too, and nothing opens
+                Err(Stop::Refused(Refusal { trace: Trace::Unknown | Trace::Gone(_), .. })) => {
+                    self.unmoved = None;
+                    None
+                }
+                Err(stop) => return Err(stop),
+            };
+            let has_picked = match (has_opened, says(wanted)) {
+                (Some(Opened::Other), _) => return Ok(false),
+                (Some(Opened::Calendar), (Some(day), _)) => self.pick_day(&before, day).await?,
+                (Some(Opened::Calendar), (None, Some(time))) => self.pick_time(&before, time).await?,
+                _ => false,
+            };
+            if matches!(has_opened, Some(Opened::Calendar)) && !has_picked {
+                return Ok(false);
+            }
+            field = self.close(&before, &field).await?;
+            // there are languages whose days nobody here can read
+            let is_unreadable = says(&field.value) == (None, None) && field.value.contains(|letter: char| letter.is_ascii_digit());
+            if says(&field.value) == says(wanted) || has_picked && is_unreadable {
+                return Ok(true);
+            }
         }
-        let screen = self.now.frame;
-        let around = |now: &Screen| calendar::around(&came(before, now), screen).cloned();
-        self.press_until(around, |now| around(now).is_none().then_some(())).await?;
-        // the bars of Safari come back last. Until then a press does nothing, and to whoever pressed the next field they were what had opened for it
-        let has_come_back = |now: &Screen, bar: &Item| now.items.iter().any(|item| (item.role, &item.label) == (bar.role, &bar.label));
-        self.until(|now| before.items.iter().filter(|item| !item.is_web).all(|bar| has_come_back(now, bar)).then_some(())).await?;
-        let Some(now) = screen::relocate(field, &self.now).map(|field| shown(field).to_owned()) else { return Ok(true) };
-        let says = (calendar::day(&now), calendar::time(&now));
-        if says == (None, None) || says == (day, time) { Ok(true) } else { doubt(format!("it stopped at {now}")) }
+        doubt(format!("it stopped at {}", shown(&field)))
+    }
+
+    /// Closes what is open, if the page has not done so by writing its field anew, and returns the field once it can be seen again. The bars of Safari come back last: until then a press does
+    /// nothing, and to whoever pressed the next field they were what had opened for it.
+    async fn close(&mut self, before: &Screen, field: &Item) -> Result<Item, Stop> {
+        let is_back = |now: &Screen, bar: &Item| now.items.iter().any(|item| (item.role, &item.label) == (bar.role, &bar.label));
+        let is_whole = |now: &Screen| around(before, now).is_none() && before.items.iter().filter(|item| !item.is_web).all(|bar| is_back(now, bar));
+        for _ in 0..MOST_PRESSES {
+            if around(before, &self.now).is_some() {
+                self.press_until(|now| around(before, now), |now| around(before, now).is_none().then_some(())).await?;
+            }
+            if let Some(field) = self.until(|now| screen::relocate(field, now).filter(|_| is_whole(now)).cloned()).await? {
+                return Ok(field);
+            }
+        }
+        refuse("a calendar is open and did not go on; choose on it by pressing")
     }
 
     async fn pick_day(&mut self, before: &Screen, day: Date) -> Result<bool, Stop> {
-        let Some((month, head)) = Calendar::read(&came(before, &self.now)).map(|calendar| (calendar.month, calendar.head.object)) else { return Ok(false) };
         let months = |date: Date| i32::from(date.year()) * 12 + i32::from(date.month());
-        let far = months(day) - months(month);
+        let shown = |now: &Screen| Calendar::read(&came(before, now)).map(|calendar| (months(day) - months(calendar.month), calendar.head.object));
+        let Some((far, _)) = shown(&self.now) else { return Ok(false) };
         if far.abs() > MOST_MONTHS {
             self.go_to_month(before, day).await?;
-        } else {
+        }
+        // of many steps in a row some get lost while the months slide by
+        for _ in 0..MOST_ROUNDS {
+            let Some((far, head)) = shown(&self.now).filter(|(far, _)| *far != 0) else { break };
             self.step(head, far).await?;
+            self.until(|now| shown(now).filter(|(far, _)| *far == 0)).await?;
         }
         let cell = |now: &Screen| {
             let opened = came(before, now);
@@ -55,7 +116,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             calendar.days.get(usize::from(day.day().unsigned_abs()) - 1).map(|cell| (*cell).clone())
         };
         if !self.until(cell).await?.is_some_and(|cell| cell.is_selected) {
-            self.press_until(cell, |now| cell(now).filter(|cell| cell.is_selected)).await?;
+            self.press_until(cell, |now| (cell(now).is_some_and(|cell| cell.is_selected) || around(before, now).is_none()).then_some(())).await?;
         }
         Ok(true)
     }
@@ -99,8 +160,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             Some(round) => (wanted - now + round / 2).rem_euclid(round) - round / 2,
             None => wanted - now,
         };
-        // what was not carried out of so many steps is made up for once
-        for _ in 0..2 {
+        for _ in 0..MOST_ROUNDS {
             let Some(now) = stands(&self.now) else { return refuse("the wheel is gone") };
             if far(now) == 0 {
                 return Ok(());
@@ -132,7 +192,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 return Ok(found);
             }
         }
-        refuse("a calendar is open and did not go on; choose on it by pressing")
+        // what is gone cannot be pressed any more: then it has led there after all, or the page has closed it
+        find(&self.now).map_or_else(|| refuse("a calendar is open and did not go on; choose on it by pressing"), Ok)
     }
 
     /// Looks until this is there, or for as long as a page takes to follow.
