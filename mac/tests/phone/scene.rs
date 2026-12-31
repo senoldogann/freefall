@@ -8,6 +8,7 @@
 //! title Sohbetler                          what stands on it: the kind, the name, " = " and the value, " -> " and what a press does
 //! ~button Ali, Selam -> ali                on the page of results only if it was looked for
 //! [reklam, >2] *button Kapat -> -reklam    only with this flag and after two seconds; the star: it is selected
+//! key Gönder -> !gitti                     the Return key of a page with keys, which has no keyboard before this one is there; without such a line it says "Bitti"
 //! ```
 //!
 //! What a press does, one after another between ";": the name of a page, `back`, `=page` in place of this one, `later 200 page` when it comes
@@ -90,7 +91,7 @@ impl Scene {
 
     /// Lines that lead to a page that is not there, or are of no kind there is.
     pub fn dead_ends(&self) -> Vec<String> {
-        const KINDS: [&str; 16] = ["title", "text", "button", "back", "off", "link", "tab", "field", "password", "webfield", "webpassword", "search", "switch", "wheel", "image", "spinner"];
+        const KINDS: [&str; 20] = ["key", "title", "text", "button", "back", "off", "link", "tab", "field", "password", "webfield", "webpassword", "webtitle", "webtext", "webbutton", "search", "switch", "wheel", "image", "spinner"];
         let is_known = |step: &str| {
             let is_later = step.strip_prefix("later ").and_then(|rest| rest.split_once(' ')).is_some_and(|(ms, page)| ms.parse::<u64>().is_ok() && self.has_page(page));
             is_later || step.is_empty() || step.starts_with(['!', '+', '-']) || step.starts_with("say ") || step.starts_with("set ") || ["back", "clear", "unfocus", "pick", "turn"].contains(&step) || self.has_page(step.trim_start_matches('='))
@@ -149,11 +150,15 @@ fn nature(kind: &str) -> (i64, u64) {
         "password" => (50, traits::TEXT_FIELD),
         "webfield" => (49, traits::TEXT_FIELD | traits::WEB),
         "webpassword" => (50, traits::TEXT_FIELD | traits::WEB),
+        "webtitle" => (48, traits::HEADER | traits::WEB),
+        "webtext" => (48, traits::TEXT | traits::WEB),
+        "webbutton" => (9, traits::BUTTON | traits::WEB),
         "search" => (45, traits::SEARCH_FIELD),
         "switch" => (40, traits::SWITCH),
         "wheel" => (48, traits::ADJUSTABLE),
         "image" => (43, traits::IMAGE),
         "spinner" => (36, 0),
+        "key" => (20, traits::BUTTON),
         other => panic!("nothing is called {other}"),
     }
 }
@@ -235,9 +240,13 @@ impl State {
             rows.push(Row { kind, traits: nature | if is_picked { traits::SELECTED } else { 0 }, label: line.label.clone(), value, does, bar: None, twin });
         }
         rows.extend(self.said_there.get(name).into_iter().flatten().enumerate().map(|(index, said)| Row { twin: index + 100, ..super::text(said) }));
-        if page.has_keys && self.focused.is_some() {
-            rows.push(Row { kind: 19, ..super::button("", Does::Nothing) });
+        if !page.has_keys || self.focused.is_none() {
+            rows.retain(|row| row.kind != 20);
+        } else if !page.lines.iter().any(|line| line.kind == "key") {
             rows.push(Row { kind: 20, ..super::button(RETURN, Does::Script("unfocus".into())) });
+        }
+        if rows.iter().any(|row| row.kind == 20) {
+            rows.push(Row { kind: 19, ..super::button("", Does::Nothing) });
         }
         Some(rows)
     }

@@ -228,13 +228,17 @@ async fn the_text_is_read_to_its_last_line() {
 
 /// A folder with one page of the test's own, beside what every page needs.
 async fn run_on(name: &str, html: &str, words: &str, script: Script) -> Option<Went> {
+    run_page(name, html, words, Box::new(script)).await
+}
+
+async fn run_page(name: &str, html: &str, words: &str, script: Writes) -> Option<Went> {
     let folder = phone::nowhere();
     std::fs::create_dir_all(&folder).expect("a folder");
     for needed in ["page.js", "receipt.html", "style.css"] {
         std::fs::copy(pages().join(needed), folder.join(needed)).expect("copied");
     }
     std::fs::write(folder.join(name), html).expect("written");
-    let went = run_in(&folder, name, words, script).await;
+    let went = run_with(&folder, name, words, script).await;
     std::fs::remove_dir_all(&folder).expect("removed");
     went
 }
@@ -744,14 +748,17 @@ async fn a_day_and_a_time_are_chosen_with_a_line_each() {
     assert!(went.receipt.contains("2027-05-19 10:30 2028-01-02 1985-04-07"), "{}", went.receipt);
 }
 
-/// Safari says yes to a press on a list over half of which its bar lies, and opens nothing. In the search of a made-up railway that was the last of seven, and it took three thoughts more.
+/// An iPhone touches a list where it stands, and below the bar of Safari that touch is for the bar: the address opened, and three thoughts went into finding back (an exam on the phone, twice on
+/// 2026-12-31). In a simulator nothing opens at all.
 #[tokio::test]
-async fn a_list_that_the_bar_lies_over_by_half_is_opened() {
+async fn a_list_below_the_bar_of_safari_is_opened() {
     let html = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Search</title><h1>Search</h1><div style="height: 1600px"></div>
 <label style="position: absolute; top: 740px">Changes <select style="display: block; height: 41px" onchange="localStorage.setItem('done', JSON.stringify([this.value]))"><option>Direct only<option selected>Any</select></label>"#;
-    let script: Script = |message| if message.contains("= Direct only") { &[r#"done "Done.""#] } else { &[r#"set "Changes" "Direct only""#, "look"] };
-    let Some(went) = run_on("search.html", html, "Only direct trains.", script).await else { return };
-    assert!(went.asked.len() == 2 && went.receipt.contains("Direct only"), "{}", went.asked.join("\n---\n"));
+    for (lines, thoughts) in [(&[r#"set "Changes" "Direct only""#, "look"][..], 2), (&[r#"tap "Changes""#, r#"tap "Direct only""#, "look"], 2)] {
+        let script: Writes = Box::new(move |message| if message.contains("= Direct only") { &[r#"done "Done.""#] } else { lines });
+        let Some(went) = run_page("search.html", html, "Only direct trains.", script).await else { return };
+        assert!(went.asked.len() == thoughts && went.receipt.contains("Direct only"), "{}", went.asked.join("\n---\n"));
+    }
 }
 
 /// A page may write everything anew when something is chosen. What had been read of its button before was taken for a second one of the same name, so neither was pressed (two of five tasks in
