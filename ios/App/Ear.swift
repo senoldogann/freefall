@@ -28,6 +28,8 @@ final class Ear {
     /// When somebody was last heard speaking. The words come a fifth of a second later than this.
     private(set) var lastVoice = ContinuousClock.now
     private var lastSound = ContinuousClock.now
+    /// Only quiet audio received since the last voice. A stopped microphone contributes nothing.
+    private var quiet = Duration.zero
     /// The microphone gives nothing any more, not even silence: iOS stops it when headphones come or go.
     var isDeaf: Bool { .now - lastSound > .seconds(1) }
     static let voice: Float = 0.4
@@ -125,6 +127,7 @@ final class Ear {
         guard await AVAudioApplication.requestRecordPermission() else { throw Failure.notAllowed }
         let (sounds, sound) = AsyncStream<AVReadOnlyAudioPCMBuffer>.makeStream()
         (lastVoice, lastSound) = (.now, .now)
+        quiet = .zero
         (loudest, quietest) = (0, 1)
         (hearing, loss) = (.silence, nil)
         // what is said before the recognizer is ready waits in the stream
@@ -198,16 +201,27 @@ final class Ear {
         }
     }
 
-    private func count(_ loudness: Float, _ milliseconds: Double, _ pieces: Result<Int, any Error>) {
-        (level, lastSound) = (loudness, .now)
+    func count(_ loudness: Float, _ milliseconds: Double, _ pieces: Result<Int, any Error>, at now: ContinuousClock.Instant = .now) {
+        (level, lastSound) = (loudness, now)
         (loudest, quietest) = (max(loudest, loudness), min(quietest, loudness))
-        if loudness > Self.voice { lastVoice = .now }
+        if loudness > Self.voice { lastVoice = now }
+        quiet = loudness < Self.voice ? quiet + .milliseconds(milliseconds) : .zero
         switch pieces {
         case let .success(given): hearing = hearing.with(milliseconds: milliseconds, isLoud: loudness > Self.voice, given: given, isLost: false)
         case let .failure(error):
             hearing = hearing.with(milliseconds: milliseconds, isLoud: loudness > Self.voice, given: 0, isLost: true)
             loss = loss ?? error
         }
+    }
+
+    func isOver(isEmpty: Bool, isClear: Bool, since lastWord: ContinuousClock.Instant, patience: Duration, at now: ContinuousClock.Instant) -> Bool {
+        var sinceWord = now - lastWord
+        // A late correction still gets a quarter second. Count earlier silence only after a voice beyond
+        // the opening tap (Hearing.loud), and only as far as both the audio and the clock agree.
+        if !isEmpty, !isClear, hearing.loud > 0, hearing.lost == 0, lastSound - lastWord >= .milliseconds(250) {
+            sinceWord = max(sinceWord, min(quiet, lastSound - lastVoice))
+        }
+        return Ending(isEmpty: isEmpty, isClear: isClear, sinceWord: sinceWord, sinceVoice: now - lastVoice, isQuiet: level < Self.voice, patience: patience).isOver
     }
 
     /// The whole sentence out of the first reading of every piece, out of the second ones, and so on.
