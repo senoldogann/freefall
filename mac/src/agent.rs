@@ -27,7 +27,7 @@ use crate::abilities::{self, Deed, Work};
 use crate::afar;
 use crate::ax::{self, AxError, Element, ObjectRef};
 use crate::brain::BrainError;
-use crate::core::action::{self, Action, Aim, Unreadable};
+use crate::core::action::{self, Action, Aim, Direction, Unreadable};
 use crate::core::agreed::Agreed;
 use crate::core::atlas::{self, Atlas, Said, Told};
 use crate::core::catalog::{App, Catalog};
@@ -411,6 +411,8 @@ pub struct Agent<'a, D, M> {
     read_last: Vec<String>,
     /// What can be pressed further up or down on this page, where it was seen before: the phone brings it back by itself.
     out: Vec<screen::Item>,
+    /// The last thing in this direction of a page that was read to its end and not gone to.
+    end: Option<(Direction, ObjectRef)>,
     /// How often a page that was still loading had to be waited for.
     unfinished: usize,
     /// What of the vault he was asked about.
@@ -580,7 +582,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     fn new(phone: &'a mut D, catalog: &'a Catalog, task: Task<'a, M>, now: Screen, notify: &'a (dyn Fn(Event) + Sync)) -> Self {
         let said = task.facts.iter().chain(&task.his).fold(Said::new(&[task.request, task.words]), |said, text| said.and(text));
         Self {
-            phone, catalog: catalog.clone(), has_asked_for_apps: false, fresh_apps: None, sources: Vec::new(), task, record: Record::default(), now, panel: None, is_unseen: false, moving: None, early: None, left_writing: None, has_changed_something: false, pressed_on: None, is_just_opened: false, unmoved: None, passed: Passed::default(), read_last: Vec::new(), out: Vec::new(), unfinished: 0, opened: Vec::new(), agreed: None, did_last: None, switched: Vec::new(), gap: None, came_from: None, refusals: Vec::new(), was_for_good: false, failed: None, written: Vec::new(),
+            phone, catalog: catalog.clone(), has_asked_for_apps: false, fresh_apps: None, sources: Vec::new(), task, record: Record::default(), now, panel: None, is_unseen: false, moving: None, early: None, left_writing: None, has_changed_something: false, pressed_on: None, is_just_opened: false, unmoved: None, passed: Passed::default(), read_last: Vec::new(), out: Vec::new(), end: None, unfinished: 0, opened: Vec::new(), agreed: None, did_last: None, switched: Vec::new(), gap: None, came_from: None, refusals: Vec::new(), was_for_good: false, failed: None, written: Vec::new(),
             trail: Vec::new(), way: Vec::new(), was_harmless: false, denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), people: Vec::new(), strangers: Vec::new(), searches: Vec::new(), said, steps: Vec::new(), notify,
         }
     }

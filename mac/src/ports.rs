@@ -51,8 +51,8 @@ pub trait Device: Sized {
         crate::watch::turn(self.eyes(), object, from, wanted)
     }
     /// Reads on from the page `now`, page by page.
-    fn read_on(&mut self, owner: &str, now: Screen, direction: Direction, pages: usize, most: usize) -> impl Future<Output = Result<Pages, PhoneError>> {
-        crate::watch::read_on(self, owner, now, direction, pages, most)
+    fn read_on(&mut self, owner: &str, now: Screen, direction: Direction, pages: usize, most: usize, end: Option<ObjectRef>) -> impl Future<Output = Result<Pages, PhoneError>> {
+        crate::watch::read_on(self, owner, now, direction, pages, most, end)
     }
     /// Opens an app and returns when it is in front, or with `NotInFront` after a while if something else is.
     fn go_to(&mut self, bundle_id: &str, link: Option<&str>) -> impl Future<Output = Result<(), PhoneError>> {

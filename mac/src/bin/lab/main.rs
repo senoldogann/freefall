@@ -456,7 +456,7 @@ async fn run(phone: &mut Phone, what: &str, rest: &str) -> Outcome<String> {
         "read-down" => {
             let now = freefall::agent::shown(phone, ax::read_front(phone.eyes(), &Default::default()).await?, "");
             let start = Instant::now();
-            let read = phone.read_on("", now, Direction::Down, rest.parse()?, 24_000).await?;
+            let read = phone.read_on("", now, Direction::Down, rest.parse()?, 24_000, None).await?;
             format!("{} lines, {} letters in {:.0} ms, {}, {} to press out of sight", read.found.len(), read.found.iter().map(String::len).sum::<usize>(), ms(start), if read.is_all { "all of it" } else { "not all of it" }, read.left.len())
         }
         // reach:<screens>: goes down so many screens and then asks for one thing of each of them by itself, without scrolling back: how long until it stands on the screen, and
@@ -473,7 +473,7 @@ async fn run(phone: &mut Phone, what: &str, rest: &str) -> Outcome<String> {
                     passed.push((at, item.clone()));
                 }
                 let start = Instant::now();
-                now = phone.read_on("", now, Direction::Down, 1, usize::MAX).await?.now;
+                now = phone.read_on("", now, Direction::Down, 1, usize::MAX, None).await?.now;
                 lines += &format!("\n     screen {}: {:.0} ms, {} items", at + 1, ms(start), now.items.len());
             }
             for (at, item) in passed.iter().rev().step_by(2).chain(passed.iter().step_by(2)) {

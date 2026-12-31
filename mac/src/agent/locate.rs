@@ -270,6 +270,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if is_searched_for && finds_nothing(&self.now) {
             return Ok(Sought::Nowhere);
         }
+        if let Some(sought) = self.ask_the_page(name).await? {
+            return Ok(sought);
+        }
         let before = self.now.clone();
         let Descent { found, pages, has_ended } = self.search_further_down(name).await?;
         if let Some(item) = found {
@@ -295,6 +298,34 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         self.scroll_to_top().await?;
         Ok(without(has_ended))
+    }
+
+    /// A page of the web is asked at once for what stands below the screen and above it, and the phone brings back what is called so. Scrolling for a name took up to 5 s, and in
+    /// vain where it stood above the place at which the page was (2026-12-31). `None` where a page cannot be asked.
+    async fn ask_the_page(&mut self, name: &str) -> Result<Option<Sought>, Stop> {
+        if !self.now.items.iter().any(|item| item.is_web) {
+            return Ok(None);
+        }
+        let mut bottom = None;
+        for direction in [Direction::Down, Direction::Up] {
+            let Some(end) = self.look_beyond(direction, 0, None).await?.end else { return Ok(None) };
+            if let Some(item) = self.bring_back(name).await? {
+                return Ok(Some(Sought::Here(item)));
+            }
+            bottom = bottom.or(Some(end));
+        }
+        let out = Screen { items: self.out.clone(), ..Screen::default() };
+        if let Found::Several(items) = screen::find_to_press(name, &out) {
+            let names: Vec<String> = items.iter().take(6).map(|item| format!("\"{}\"", item.label)).collect();
+            return refuse(format!("several things fit, none of them on the screen: {}. Read them with read down 5 or read up 5, and then use the number", names.join(", ")));
+        }
+        // a list may load more for whoever comes to its end
+        let is_all = self.look_beyond(Direction::Down, 1, bottom).await?.is_all;
+        if let Some(item) = self.bring_back(name).await? {
+            return Ok(Some(Sought::Here(item)));
+        }
+        self.scroll_to_top().await?;
+        Ok(Some(if is_all { Sought::Nowhere } else { Sought::NotSoFar }))
     }
 
     async fn search_further_down(&mut self, name: &str) -> Result<Descent, Stop> {

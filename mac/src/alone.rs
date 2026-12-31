@@ -326,16 +326,16 @@ pub async fn perform<D: Device>(phone: &mut D, op: BridgeOp, last_app: &str) -> 
                 Err(e) => map_ax_error(e),
             }
         }
-        BridgeOp::ReadOn { direction, pages, most, asks_for_code } => {
+        BridgeOp::ReadOn { direction, pages, most, asks_for_code, end } => {
             let owner = if asks_for_code { "doğrulama kodu" } else { "" };
             let now = match phone.read_front(owner, &Screen::default()).await {
                 Ok(now) => now,
                 Err(e) => return map_ax_error(e),
             };
-            match read_on(phone, owner, now, direction, pages, most).await {
-                Ok(Pages { found, now, is_all, has_gap, left }) => {
+            match read_on(phone, owner, now, direction, pages, most, end).await {
+                Ok(Pages { found, now, is_all, has_gap, left, end }) => {
                     let secrets = now.items.iter().chain(&left).map(|item| item.object).filter(|object| phone.is_secret(*object)).collect();
-                    BridgeReply::Read { found, screen: now, secrets, is_all, has_gap, left }
+                    BridgeReply::Read { found, screen: now, secrets, is_all, has_gap, left, end }
                 }
                 Err(e) => BridgeReply::Error { text: e.to_string() },
             }
