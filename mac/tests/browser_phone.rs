@@ -759,8 +759,8 @@ async fn what_is_called_by_its_name_is_found_anywhere_on_a_page() {
     let numbers: Vec<usize> = read.split("Line ").skip(1).filter_map(|rest| rest.split('.').next()?.parse().ok()).collect();
     // but for those that are on the screen, which are told there
     assert!(numbers.first() == Some(&1) && numbers.windows(2).all(|two| two[1] > two[0]) && numbers.len() > 150, "{numbers:?}");
-    // only for the last name somebody went to the end, to see whether more comes there
-    assert!(went.pushes <= 1, "{}", went.pushes);
+    // and nobody scrolled for a name, not even for the last one
+    assert_eq!(went.pushes, 0);
 }
 
 /// A converter on the web put the cursor into its field by itself, and what was written there went nowhere (on the phone, 2026-12-31).

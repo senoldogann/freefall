@@ -301,11 +301,11 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.task.numbers.note(&self.now.numbers);
     }
 
-    /// Learns what stands further down or up on a page of the web, of which whoever thinks is told nothing. With no `pages` nothing on the screen moves.
-    pub(super) async fn look_beyond(&mut self, direction: Direction, pages: usize, end: Option<ObjectRef>) -> Result<Pages, Stop> {
+    /// Learns what stands further down or up on a page of the web, of which whoever thinks is told nothing. Nothing on the screen moves.
+    pub(super) async fn look_beyond(&mut self, direction: Direction) -> Result<Pages, Stop> {
         let is_hurried = self.read_what_came().await?;
         self.turn_page();
-        let read = match self.phone.read_on(self.task.words, self.now.clone(), direction, pages, MOST_LOOKED_THROUGH, end).await {
+        let read = match self.phone.read_on(self.task.words, self.now.clone(), direction, 0, MOST_LOOKED_THROUGH, None).await {
             Ok(read) => read,
             // whoever looks for something there scrolls for it then
             Err(PhoneError::Ax(_)) => return Ok(Pages::default()),

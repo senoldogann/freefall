@@ -42,6 +42,8 @@ pub(super) enum Sought {
     Here(Item),
     /// It was looked through from its top to its end.
     Nowhere,
+    /// The same of a page of the web, as much of it as there is by now: a list may load more for whoever comes to its end.
+    NotLoaded,
     /// Nobody saw the end of it, or what stands above.
     NotSoFar,
 }
@@ -116,18 +118,19 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 if may_go_back && let Some(item) = self.further_back(name, |_, _| true).await? {
                     return Ok(item);
                 }
-                let has_seen_all = match self.search(name).await? {
+                let sought = match self.search(name).await? {
                     Sought::Here(item) => return Ok(item),
-                    Sought::Nowhere => true,
-                    Sought::NotSoFar => false,
+                    sought => sought,
                 };
                 self.only_in_other_order(name)?;
-                if !has_seen_all {
-                    // and its map does not learn that it is missing
-                    return missing(format!("there is no \"{name}\" on the part of this page that was looked through, and the page goes on. If it should be there, use the app's own search, or read down 5"));
+                let nearest = screen::nearest(name, self.now.items.iter().chain(&self.out)).map(|item| format!("; nearest to it is \"{}\"", item.label)).unwrap_or_default();
+                // of what may still come its map does not learn that it is missing
+                match sought {
+                    Sought::NotSoFar => return missing(format!("there is no \"{name}\" on the part of this page that was looked through, and the page goes on. If it should be there, use the app's own search, or read down 5")),
+                    Sought::NotLoaded => return missing(format!("there is no \"{name}\" on this page, not even further down{nearest}. Only a list may load more for whoever reads it to its end: if this is one, read down 5")),
+                    Sought::Here(_) | Sought::Nowhere => {}
                 }
                 self.steps.push(Step::Missed(name.clone()));
-                let nearest = screen::nearest(name, self.now.items.iter().chain(&self.out)).map(|item| format!("; nearest to it is \"{}\"", item.label)).unwrap_or_default();
                 missing(format!("there is no \"{name}\" on this page, not even further down{nearest}"))
             }
         }
@@ -146,7 +149,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if item.role != Role::Title || !item.is_web {
             return Ok(item);
         }
-        self.look_beyond(Direction::Down, 0, None).await?;
+        self.look_beyond(Direction::Down).await?;
         Ok(self.bring_back(name).await?.unwrap_or(item))
     }
 
@@ -318,26 +321,21 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if !self.now.items.iter().any(|item| item.is_web) {
             return Ok(None);
         }
-        let mut bottom = None;
         for direction in [Direction::Down, Direction::Up] {
-            let Some(end) = self.look_beyond(direction, 0, None).await?.end else { return Ok(None) };
+            if self.look_beyond(direction).await?.end.is_none() {
+                return Ok(None);
+            }
             if let Some(item) = self.bring_back(name).await? {
                 return Ok(Some(Sought::Here(item)));
             }
-            bottom = bottom.or(Some(end));
         }
         let out = Screen { items: self.out.clone(), ..Screen::default() };
         if let Found::Several(items) = screen::find_to_press(name, &out) {
             let names: Vec<String> = items.iter().take(6).map(|item| format!("\"{}\"", item.label)).collect();
             return missing(format!("several things fit, none of them on the screen: {}. Read them with read down 5 or read up 5, and then use the number", names.join(", ")));
         }
-        // a list may load more for whoever comes to its end
-        let is_all = self.look_beyond(Direction::Down, 1, bottom).await?.is_all;
-        if let Some(item) = self.bring_back(name).await? {
-            return Ok(Some(Sought::Here(item)));
-        }
-        self.scroll_to_top().await?;
-        Ok(Some(if is_all { Sought::Nowhere } else { Sought::NotSoFar }))
+        // whether more comes at its end is seen only there: to go there and back took 3 of 4.6 s, and of 737 names on the phone it found none (2026-12-31)
+        Ok(Some(Sought::NotLoaded))
     }
 
     async fn search_further_down(&mut self, name: &str) -> Result<Descent, Stop> {
