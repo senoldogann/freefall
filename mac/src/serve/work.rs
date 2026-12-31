@@ -344,7 +344,8 @@ impl Service {
                             if let Some(app) = app { tell(app, ToApp::Order { id, order }) }
                         }
                     },
-                    Some(Question { text, reply }) = lookups.recv() => {
+                    // Claude Code's search tells nothing before its end, so there is no opening here
+                    Some(Question { text, reply, .. }) = lookups.recv() => {
                         let begun = ahead.take();
                         let is_taken = begun.as_ref().is_some_and(|ahead| ahead.started.elapsed() < STILL_TRUE && fold(&text) == fold(&ahead.words));
                         if let Some(ahead) = &begun {

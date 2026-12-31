@@ -209,7 +209,7 @@ pub struct Report {
 /// Where the next line comes from.
 enum Lines<'a, M> {
     Known(std::vec::IntoIter<String>),
-    /// With the line that somebody has looked at before its turn, or what went wrong with it.
+    /// With the line that was read ahead of its turn, or what went wrong with it.
     Model(&'a mut M, Option<Result<Option<String>, BrainError>>),
 }
 
@@ -224,16 +224,30 @@ impl<M: Mind> Lines<'_, M> {
         }
     }
 
-    /// The line after this one, as soon as it is written. It stays the next one, and whoever stops waiting for it loses nothing.
+    /// Reads one line ahead of its turn, as soon as it is written. It stays the next one, and so does what went wrong with it; whoever stops waiting here loses nothing.
+    async fn read_ahead(&mut self) {
+        if let Self::Model(brain, ahead) = self
+            && ahead.is_none()
+        {
+            *ahead = Some(brain.next_line().await);
+        }
+    }
+
+    /// The line after this one.
     async fn coming(&mut self) -> Option<&str> {
+        self.read_ahead().await;
         match self {
             Self::Known(lines) => lines.as_slice().first().map(String::as_str),
-            Self::Model(brain, ahead) => {
-                if ahead.is_none() {
-                    *ahead = Some(brain.next_line().await);
-                }
-                ahead.as_ref()?.as_ref().ok()?.as_deref()
-            }
+            Self::Model(_, ahead) => ahead.as_ref()?.as_ref().ok()?.as_deref(),
+        }
+    }
+
+    /// Whether no line comes any more.
+    async fn is_over(&mut self) -> bool {
+        self.read_ahead().await;
+        match self {
+            Self::Known(lines) => lines.as_slice().is_empty(),
+            Self::Model(_, ahead) => matches!(ahead, Some(Ok(None))),
         }
     }
 
@@ -317,7 +331,7 @@ pub enum Event {
     Shown { screen: String },
     /// iOS waits for the owner's face to sign in to this site or app.
     Look { place: String },
-    /// The opening of a long answer, said while the rest of it is written (`action::opening`).
+    /// The opening of a long answer, said while the rest of it is written (`action::opening`, and `web::opening` of what was looked up).
     Opening { text: String },
 }
 
@@ -786,7 +800,9 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                     (self.notify)(Event::Starting { what: narrate(&action, &seen), doing: doing(&action) });
                     named = by_name(&line, &action, &seen);
                     is_deed = !matches!(action, Action::Look | Action::Picture | Action::Wait | Action::Expect(_));
-                    self.take(action, &seen, &mut lines).await
+                    // what is looked up now is all that he hears, if nothing comes after it
+                    let is_alone = said.is_empty() && self.parts.is_empty() && self.task.book.missing().is_none();
+                    self.take(action, &seen, &mut lines, is_alone).await
                 }
                 // whoever does otherwise than what is remembered sometimes explains that first; his way follows all the same
                 Err(Unreadable::Talk(words)) if walk.results.is_empty() => {
@@ -873,8 +889,8 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         }
     }
 
-    /// `lines`: what comes after this one.
-    async fn take(&mut self, action: Action, seen: &Screen, lines: &mut Lines<'_, M>) -> Result<Next, Stop> {
+    /// `lines` are those after this one. `is_alone`: nothing before it is told to him together with what comes of it.
+    async fn take(&mut self, action: Action, seen: &Screen, lines: &mut Lines<'_, M>, is_alone: bool) -> Result<Next, Stop> {
         if !self.phone.is_in_reach() && !afar::works_without_screen(&action) {
             return refuse("nobody can enter the phone now, so this line does not work");
         }
@@ -915,8 +931,8 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             Action::Deed(Deed { work: Work::Tell(Command::Copy(text)), .. }) if !self.phone.is_in_reach() => return self.hand_over(Order::Copy { text }).await,
             Action::Open { app, link } if !self.phone.is_in_reach() => return self.visit(&app, link.as_deref()).await,
             Action::Find { app, words } if !self.phone.is_in_reach() => return self.visit_results(&app, &words).await,
-            Action::Web(question) if question == prompt::AS_HE_SAID => return self.look_up(self.task.request).await,
-            Action::Web(question) => return self.look_up(&question).await,
+            Action::Web(question) if question == prompt::AS_HE_SAID => return self.look_up(self.task.request, is_alone.then_some(lines)).await,
+            Action::Web(question) => return self.look_up(&question, is_alone.then_some(lines)).await,
             Action::Open { app, link: Some(link) } => return self.open_at(&app, &link).await,
             Action::Open { app, link: None } => self.open(&app, None).await?,
             Action::Find { app, words } => self.find(&app, &words).await?,
