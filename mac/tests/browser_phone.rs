@@ -29,7 +29,7 @@ use freefall::seal::Seal;
 use freefall::store::{Layouts, Passing, Plans};
 use futures_util::StreamExt;
 use phone::request::{Team, carry_out_on};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::mpsc;
 
 /// What it writes for what it is told.
 type Script = fn(&str) -> &'static [&'static str];
@@ -113,7 +113,7 @@ async fn run_at(mut phone: BrowserPhone, start: &str, words: &str, script: Write
     let (catalog, seal) = (phone::catalog(), Seal::new(&[7; 32]));
     let (mut plans, mut layouts) = (Plans::load_from(&phone::nowhere(), &seal).expect("no plans"), Layouts::load_from(&phone::nowhere(), &seal).expect("nothing kept"));
     let (mut jobs, mut mind) = (Passing::default(), Scripted { script, asked: Vec::new(), coming: Vec::new(), pictures: Vec::new() });
-    let (_stop, stopped) = watch::channel(false);
+    let stopped = phone.stop.subscribe();
     let (owner, mut questions) = mpsc::unbounded_channel();
     let task = Task {
         numbers: &mut Numbers::default(),
@@ -524,11 +524,11 @@ fn lines_on(pictures: &[Vec<u8>]) -> BTreeSet<usize> {
 /// As measured on the iPhone on 2026-12-31, in Safari with a PDF.
 const ON_THE_PHONE: Pace = Pace {
     made: Duration::from_millis(200), came: Duration::from_millis(50), shrunk: Duration::from_millis(50), finger: Duration::from_millis(300),
-    answer: Duration::ZERO, is_one_by_one: false, is_forgetful: false, breaks_at: 0,
+    answer: Duration::ZERO, is_one_by_one: false, is_forgetful: false, breaks_at: 0, stops_at: 0,
 };
 
 /// Has a document of so many sheets pictured to its end, and signs it there.
-async fn pictured(sheets: usize, pace: Pace) -> Option<Went> {
+async fn sent_through(sheets: usize, pace: Pace) -> Option<Went> {
     let folder = phone::nowhere();
     std::fs::create_dir_all(&folder).expect("a folder");
     std::fs::copy(pages().join("receipt.html"), folder.join("receipt.html")).expect("copied");
@@ -540,7 +540,12 @@ async fn pictured(sheets: usize, pace: Pace) -> Option<Went> {
         None => None,
     };
     std::fs::remove_dir_all(&folder).expect("removed");
-    let went = went?;
+    went
+}
+
+/// The same, and looks whether every line is on a picture.
+async fn pictured(sheets: usize, pace: Pace) -> Option<Went> {
+    let went = sent_through(sheets, pace).await?;
     let lines: BTreeSet<usize> = lines_on(&went.pictures).into_iter().filter(|line| *line < sheets * 20).collect();
     println!("--- {sheets} sheets: {} pictures given, {:?}, {} of {} lines, {:.2?}", went.pictures.len(), went.deeds, lines.len(), sheets * 20, went.takes);
     let missing: Vec<usize> = (0..sheets * 20).filter(|line| !lines.contains(line)).collect();
@@ -591,6 +596,15 @@ async fn a_picture_that_breaks_off_leaves_its_screen_where_it_was() {
     let Some(went) = pictured(6, Pace { breaks_at: 3, ..ON_THE_PHONE }).await else { return };
     assert!(went.asked[1].contains("2 pictures come with this") && went.asked[1].contains("no picture can be taken now"), "{}", went.asked[1]);
     assert_eq!(went.asked.len(), 3, "{}", went.asked.join("\n---\n"));
+}
+
+/// He says "dur" when a finger is on its way already. It lifts where it wanted to, and nothing is pictured, moved or thought about after it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_document_goes_on_no_further_once_he_has_stopped_it() {
+    let Some(went) = sent_through(6, Pace { stops_at: 3, ..ON_THE_PHONE }).await else { return };
+    assert_eq!((&went.outcome, went.deeds.pictures), (&Outcome::Stopped, 3));
+    assert!(went.deeds.fingers <= 3 && went.deeds.ahead > 0, "{:?}", went.deeds);
+    assert!(went.asked.len() == 1 && went.pictures.is_empty() && !went.receipt.contains("Signed"), "{}", went.asked.join("\n---\n"));
 }
 
 #[tokio::test]

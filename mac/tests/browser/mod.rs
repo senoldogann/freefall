@@ -22,7 +22,7 @@ use freefall::ports::Device;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout};
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
 
 use crate::phone::{Fate, HOME, SimulatedPhone, World, catalog};
 use calendar::{Calendar, Pressed};
@@ -218,6 +218,8 @@ pub struct Pace {
     pub is_forgetful: bool,
     /// The line breaks while this picture comes, counted from 1.
     pub breaks_at: usize,
+    /// He says "dur" while this one comes.
+    pub stops_at: usize,
 }
 
 /// What was done with the page.
@@ -232,6 +234,8 @@ pub struct Deeds {
 pub struct BrowserPhone {
     pub pace: Pace,
     pub deeds: Deeds,
+    /// With this he stops what is being done.
+    pub stop: watch::Sender<bool>,
     /// How many bytes the last picture had.
     pictured: usize,
     eyes: Eyes,
@@ -681,7 +685,7 @@ impl BrowserPhone {
         let shared = Arc::new(Shared { page: tokio::sync::Mutex::new(page), state: Mutex::new(state) });
         let eyes = Eyes { shared, others: Arc::new(world.phone(&Fate::new(&[]))), questions: AtomicUsize::new(0) };
         eyes.ask_page(json!({ "do": "go", "url": start })).await.map_err(|error| error.to_string())?;
-        Ok(Self { pace: Pace::default(), deeds: Deeds::default(), pictured: 0, eyes, others: world.phone(&Fate::new(&[])), secrets: Mutex::default(), engine })
+        Ok(Self { pace: Pace::default(), deeds: Deeds::default(), stop: watch::Sender::new(false), pictured: 0, eyes, others: world.phone(&Fate::new(&[])), secrets: Mutex::default(), engine })
     }
 
     /// Puts the pages of the arena into the state with which this part of a task begins. Says why, if nobody has written that down.
@@ -767,6 +771,9 @@ impl BrowserPhone {
         tokio::time::sleep(self.pace.made.saturating_sub(begun.elapsed())).await;
         let bytes = whole.len();
         let _ = made.send(bytes);
+        if number == self.pace.stops_at {
+            self.stop.send_replace(true);
+        }
         tokio::time::sleep(self.pace.came).await;
         if number == self.pace.breaks_at {
             return Err(PhoneError::Missing("camera"));
