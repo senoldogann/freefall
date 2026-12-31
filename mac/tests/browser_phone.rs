@@ -20,7 +20,9 @@ use freefall::core::atlas::{Atlas, Told};
 use freefall::core::guard::{Limits, Mode};
 use freefall::core::inquiry::Inquiry;
 use freefall::core::job::{self, Job};
+use freefall::core::action::Direction;
 use freefall::core::numbers::Numbers;
+use freefall::core::screen::{self, Screen};
 use freefall::jobs::Book;
 use freefall::ports::{Device, Mind};
 use freefall::seal::Seal;
@@ -645,6 +647,29 @@ async fn a_page_that_was_read_at_once_is_not_read_once_more_over_a_line() {
         // before: 9, with one look more after each reading
         assert!(asked.len() <= 7, "{asked:?}");
     }
+}
+
+/// What a page has said of a text in its first answer is not asked for once more: for 600 things that took 1.5 of 2.4 s (on the phone, 2026-12-31). The hint of a field is in no such
+/// answer, so it is still asked for.
+#[tokio::test]
+async fn a_long_page_is_told_in_a_few_answers() {
+    let lines: String = (1..=400).map(|line| format!("<p>Line {line} of it.</p>")).collect();
+    let page = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Long</title>
+<h1>A long page</h1>LINES<h2>At the end</h2><a href="long.html">Once more</a><input placeholder="As in your passport">"#;
+    let folder = phone::nowhere();
+    std::fs::create_dir_all(&folder).expect("a folder");
+    std::fs::write(folder.join("long.html"), page.replace("LINES", &lines)).expect("written");
+    let opened = open(&folder, "long.html").await;
+    std::fs::remove_dir_all(&folder).expect("removed");
+    let Some(mut phone) = opened else { return };
+    let now = phone.read_front("", &Screen::default()).await.expect("a page");
+    let before = phone.whereabouts().questions;
+    let read = phone.read_on("", now.clone(), Direction::Down, 1, 240_000, None).await.expect("all of it");
+    let questions = phone.whereabouts().questions - before;
+    let told = [screen::lines(&now), read.found].concat().join("\n");
+    let unseen: Vec<usize> = (1..=400).filter(|line| !told.contains(&format!("Line {line} of it."))).collect();
+    assert!(unseen.is_empty() && told.contains("As in your passport") && told.contains(r#"link "Once more""#) && told.contains(r#"title "At the end""#), "{unseen:?}\n{told}");
+    assert!(questions < 80, "{questions} questions");
 }
 
 /// A novel has half a million letters, and in pieces of 24,000 it took 21 thoughts on the phone (2026-12-31).

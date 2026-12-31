@@ -420,6 +420,7 @@ async fn run(phone: &mut Phone, what: &str, rest: &str) -> Outcome<String> {
                 lines += &format!("\n     by the process of the page: {told} in {:.0} ms", ms(start));
             }
             let is_seen = |y: f64| (0.0..height).contains(&y);
+            let middle = |stop: &ax::Node| stop.frame.map(|frame| frame.center().1);
             let kinds = |all: Vec<String>| {
                 let mut counted = std::collections::BTreeMap::new();
                 all.into_iter().for_each(|kind| *counted.entry(kind).or_insert(0) += 1);
@@ -427,16 +428,16 @@ async fn run(phone: &mut Phone, what: &str, rest: &str) -> Outcome<String> {
             };
             let shown: Vec<_> = usual.iter().filter(|element| element.object.pid != root.pid && element.children.is_empty() && is_seen(element.frame.center().1)).collect();
             let missing = shown.iter().filter(|element| !stops.iter().any(|stop| stop.object == Some(element.object)));
-            let more = stops.iter().filter(|stop| stop.y.is_some_and(is_seen) && !usual.iter().any(|element| stop.object == Some(element.object)));
+            let more = stops.iter().filter(|stop| middle(stop).is_some_and(is_seen) && !usual.iter().any(|element| stop.object == Some(element.object)));
             lines += &format!(
                 "\n     {} above the screen, {} below, {} without a place; of {} that the usual reading shows there missing: {}; on the screen and not in the usual reading: {}",
-                stops.iter().filter(|stop| stop.y.is_some_and(|y| y < 0.0)).count(), stops.iter().filter(|stop| stop.y.is_some_and(|y| y >= height)).count(),
-                stops.iter().filter(|stop| stop.y.is_none()).count(), shown.len(),
+                stops.iter().filter(|stop| middle(stop).is_some_and(|y| y < 0.0)).count(), stops.iter().filter(|stop| middle(stop).is_some_and(|y| y >= height)).count(),
+                stops.iter().filter(|stop| stop.frame.is_none()).count(), shown.len(),
                 kinds(missing.map(|element| format!("type {} traits {:x}", element.kind, element.traits)).collect()), kinds(more.map(|stop| format!("traits {:x}", stop.traits)).collect()),
             );
             let start = Instant::now();
-            let objects = stops.iter().filter_map(|stop| stop.object).collect::<Vec<_>>();
-            match ax::read_these(phone.eyes(), root, objects).await {
+            let asked = stops.iter().filter_map(|stop| Some(ax::Stop { object: stop.object?, letters: 0, told: None })).collect::<Vec<_>>();
+            match ax::read_these(phone.eyes(), root, asked).await {
                 Ok(page) => {
                     let took = ms(start);
                     let off = page.elements.iter().skip(1).filter(|element| !is_seen(element.frame.center().1));
@@ -447,6 +448,22 @@ async fn run(phone: &mut Phone, what: &str, rest: &str) -> Outcome<String> {
                         silent += usize::from(element.label.is_empty() && element.value.is_empty());
                     }
                     lines += &format!("\n     each of them asked as usual: {} in {took:.0} ms; off the screen {all}, of these {without_a_place} without a place and {silent} without a word", page.elements.len() - 1);
+                    // what came with the first answer beside what each of them says when it is asked
+                    let pairs: Vec<_> = stops.iter().filter_map(ax::Node::told).filter_map(|told| page.elements.iter().find(|element| element.object == told.object).map(|element| (told, element))).collect();
+                    let differ = |what: &str, is_other: &dyn Fn(&ax::Element, &ax::Element) -> bool| format!("{what} {}", pairs.iter().filter(|(told, element)| is_other(told, element)).count());
+                    let near = |a: f64, b: f64| (a - b).abs() < 1.0;
+                    lines += &format!(
+                        "\n     of these {} are known already; other than when asked: {}\n     still to be asked: {}",
+                        pairs.len(),
+                        [
+                            differ("label", &|told, element| told.label != element.label), differ("value", &|told, element| told.value != element.value),
+                            differ("traits", &|told, element| told.traits != element.traits),
+                            differ("place", &|told, element| !near(told.frame.x, element.frame.x) || !near(told.frame.y, element.frame.y) || !near(told.frame.height, element.frame.height)),
+                            differ("a hint", &|_, element| !element.placeholder.is_empty()), differ("the cursor", &|_, element| element.is_focused), differ("things in it", &|_, element| !element.children.is_empty()),
+                            differ("a kind of its own", &|_, element| ![0, 42, 43, 48].contains(&element.kind)),
+                        ].join(", "),
+                        kinds(stops.iter().filter(|stop| stop.told().is_none()).map(|stop| format!("traits {:x}", stop.traits)).collect()),
+                    );
                 }
                 Err(error) => lines += &format!("\n     refused after {:.0} ms: {error}", ms(start)),
             }

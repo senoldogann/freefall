@@ -223,11 +223,28 @@ pub struct Node {
     pub object: Option<ObjectRef>,
     pub parent: Option<usize>,
     pub depth: usize,
-    /// Its middle, in points from the top of the screen.
-    pub y: Option<f64>,
-    /// How much it has to say.
-    pub letters: usize,
+    pub label: String,
+    pub value: String,
+    /// In points of the screen, also where it lies off it.
+    pub frame: Option<Rect>,
     pub traits: u64,
+}
+
+impl Node {
+    /// How much it has to say.
+    fn letters(&self) -> usize {
+        self.label.trim().len() + self.value.trim().len()
+    }
+
+    /// The thing itself, where nothing more can be known of it: a text, a link or a heading that is nothing else besides. Whatever has any other trait may have a hint, a choice or a
+    /// secret, of which this answer does not say anything.
+    pub fn told(&self) -> Option<Element> {
+        const PLAIN: u64 = traits::TEXT | traits::LINK | traits::HEADER;
+        const BESIDES: u64 = traits::IMAGE | traits::WEB | traits::SELECTED | traits::DISABLED;
+        let (object, frame) = self.object.zip(self.frame)?;
+        let is_plain = self.traits & PLAIN != 0 && self.traits & !(PLAIN | BESIDES) == 0;
+        is_plain.then(|| Element { label: self.label.clone(), value: self.value.clone(), frame, traits: self.traits, ..blank(object) })
+    }
 }
 
 /// All of them, each after the one it is in.
@@ -240,7 +257,7 @@ pub fn nodes(answer: &Data) -> Vec<Node> {
             Some(Data::Map(told)) => told.iter().find(|(key, _)| key.int() == Some(number.into())).map(|(_, value)| value),
             _ => None,
         };
-        let letters = |number: i64| told(number).map_or(0, |value| value.text().trim().len());
+        let text = |number: i64| told(number).map(Data::text).unwrap_or_default();
         if let Some(Data::List(children)) = field("UIAccessibilitySnapshotKeyChildren") {
             stack.extend(children.iter().rev().map(|child| (child, Some(nodes.len()), depth + 1)));
         }
@@ -248,11 +265,12 @@ pub fn nodes(answer: &Data) -> Vec<Node> {
             object: field("UIAccessibilitySnapshotKeyElement").and_then(Data::object),
             parent,
             depth,
-            y: match told(native::FRAME) {
-                Some(Data::Rect(_, y, _, height)) => Some(y + height / 2.0),
+            label: text(native::LABEL),
+            value: text(native::VALUE),
+            frame: match told(native::FRAME) {
+                Some(Data::Rect(x, y, width, height)) => Some(Rect { x: *x, y: *y, width: *width, height: *height }),
                 _ => None,
             },
-            letters: letters(native::LABEL) + letters(native::VALUE),
             traits: told(native::TRAITS).and_then(Data::int).unwrap_or_default() as u64,
         });
     }
@@ -262,7 +280,7 @@ pub fn nodes(answer: &Data) -> Vec<Node> {
 /// What VoiceOver would stop at: whatever has a name or can be used and has nothing of that kind in it.
 pub fn stops(nodes: &[Node]) -> impl Iterator<Item = &Node> {
     const USED: u64 = traits::BUTTON | traits::LINK | traits::SEARCH_FIELD | traits::ADJUSTABLE | traits::TEXT_FIELD | traits::SWITCH;
-    let counts = |node: &Node| node.letters > 0 || node.traits & USED != 0;
+    let counts = |node: &Node| node.letters() > 0 || node.traits & USED != 0;
     let holds: HashSet<usize> = nodes.iter().filter(|node| counts(node)).flat_map(|node| std::iter::successors(node.parent, |at| nodes[*at].parent)).collect();
     nodes.iter().enumerate().filter(move |(at, node)| counts(node) && !holds.contains(at)).map(|(_, node)| node)
 }
@@ -273,18 +291,34 @@ pub async fn webs(translator: &impl Translator, root: ObjectRef) -> Result<Vec<O
     Ok(app.iter().filter_map(|node| node.object).filter(|object| object.pid != root.pid).collect())
 }
 
-/// What stands on such a page from its beginning to its end, also what lies off the screen, in order and with how much each of them says. `None` if another process has a part in
-/// it, of which this answer says nothing.
-pub async fn stops_of(translator: &impl Translator, web: ObjectRef) -> Result<Option<Vec<(ObjectRef, usize)>>, AxError> {
-    let page = nodes(&snapshot(translator, web, &[native::LABEL, native::VALUE, native::TRAITS, native::FRAME]).await?);
-    let processes: HashSet<i64> = page.iter().skip(1).filter_map(|node| node.object).map(|object| object.pid).collect();
-    Ok((processes.len() < 2).then(|| stops(&page).filter_map(|node| Some((node.object?, node.letters))).collect()))
+/// One of the things that stand on a page.
+#[derive(Debug, Clone)]
+pub struct Stop {
+    pub object: ObjectRef,
+    /// How much it has to say.
+    pub letters: usize,
+    /// What is known of it already.
+    pub told: Option<Element>,
 }
 
-/// These things of the app `root` in the order given, as if the screen were so long that all of them stood on it.
-pub async fn read_these(translator: &impl Translator, root: ObjectRef, objects: Vec<ObjectRef>) -> Result<Page, AxError> {
+/// What stands on such a page from its beginning to its end, also what lies off the screen, in order. `None` if another process has a part in it, of which this answer says nothing.
+pub async fn stops_of(translator: &impl Translator, web: ObjectRef) -> Result<Option<Vec<Stop>>, AxError> {
+    let page = nodes(&snapshot(translator, web, &[native::LABEL, native::VALUE, native::TRAITS, native::FRAME]).await?);
+    let processes: HashSet<i64> = page.iter().skip(1).filter_map(|node| node.object).map(|object| object.pid).collect();
+    Ok((processes.len() < 2).then(|| stops(&page).filter_map(|node| Some(Stop { object: node.object?, letters: node.letters(), told: node.told() })).collect()))
+}
+
+/// These things of the app `root` in the order given, as if the screen were so long that all of them stood on it. Only what is not known yet is asked for: to have each text of a page
+/// told once more took 1.5 of the 2.4 s of 600 things (on the phone, 2026-12-31).
+pub async fn read_these(translator: &impl Translator, root: ObjectRef, stops: Vec<Stop>) -> Result<Page, AxError> {
     let (top, bundle_id) = tokio::try_join!(look_at(translator, root), bundle_id(translator, root))?;
-    let looks: Vec<Result<Element, AxError>> = futures_util::stream::iter(objects.into_iter().map(|object| look_at(translator, object))).buffered(MOST_AT_ONCE).collect().await;
+    let look = |stop: Stop| async move {
+        match stop.told {
+            Some(element) => Ok(element),
+            None => look_at(translator, stop.object).await,
+        }
+    };
+    let looks: Vec<Result<Element, AxError>> = futures_util::stream::iter(stops.into_iter().map(look)).buffered(MOST_AT_ONCE).collect().await;
     // what went away meanwhile is not there any more
     let looks: Vec<Element> = looks.into_iter().filter(|look| !matches!(look, Err(AxError::Refused { .. }))).collect::<Result<_, _>>()?;
     let edge = |of: fn(&Rect) -> f64, pick: fn(f64, f64) -> f64| looks.iter().map(|element| of(&element.frame)).fold(of(&top.frame), pick);

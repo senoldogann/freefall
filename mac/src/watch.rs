@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 use tracing::info;
 
-use crate::ax::{self, Act, AxError, ObjectRef, Translator};
+use crate::ax::{self, Act, AxError, ObjectRef, Stop, Translator};
 use crate::core::action::Direction;
 use crate::core::numbers::Noted;
 use crate::core::screen::{self, Item, Screen};
@@ -273,27 +273,27 @@ async fn read_web<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction
     let is_seen = |object: &ObjectRef| now.items.iter().any(|item| item.object == *object);
     let mut web = None;
     for shown in ax::webs(phone.eyes(), root).await? {
-        if let Some(stops) = way_of(phone, shown, direction).await?.filter(|stops| stops.iter().any(|(object, _)| is_seen(object))) {
+        if let Some(stops) = way_of(phone, shown, direction).await?.filter(|stops| stops.iter().any(|stop| is_seen(&stop.object))) {
             web = Some((shown, stops));
             break;
         }
     }
     let Some((web, mut stops)) = web else { return Ok(None) };
-    let place = |stops: &[(ObjectRef, usize)], object: ObjectRef| stops.iter().position(|(stop, _)| *stop == object);
+    let place = |stops: &[Stop], object: ObjectRef| stops.iter().position(|stop| stop.object == object);
     let mut read = Pages { now: now.clone(), ..Pages::default() };
     // what the bar of a browser lies over is not on the screen, and the lines below the bar are: up to the first gap all is known. An answer of an exam that lay there was "not on this
     // page" (on the phone, 2026-12-31)
-    let first = stops.iter().position(|(object, _)| is_seen(object)).unwrap_or_default();
-    let gap = first + stops[first..].iter().take_while(|(object, _)| is_seen(object)).count();
+    let first = stops.iter().position(|stop| is_seen(&stop.object)).unwrap_or_default();
+    let gap = first + stops[first..].iter().take_while(|stop| is_seen(&stop.object)).count();
     // and whoever has seen the last thing of a page asks for what comes behind it
     let mut last = end.and_then(|end| place(&stops, end)).unwrap_or(gap.saturating_sub(1));
     let is_at_end = last + 1 == stops.len();
     if is_at_end && pages == 0 {
-        read.end = Some(stops[last].0);
+        read.end = Some(stops[last].object);
     }
     for _ in 0..if is_at_end { pages.min(MOST_ROUNDS) } else { 1 } {
         if is_at_end {
-            let at = stops[last].0;
+            let at = stops[last].object;
             read.now = with_numbers(go_to(phone, owner, &read.now, at).await?, &read.now.numbers);
             let Pushed { page, has_moved, .. } = push(phone, owner, &read.now, direction).await?;
             if has_moved {
@@ -310,28 +310,28 @@ async fn read_web<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction
         }
         let found_ms = ms();
         let mut letters: usize = read.found.iter().map(String::len).sum();
-        let to = last + stops[last + 1..].iter().take_while(|(_, more)| {
+        let to = last + stops[last + 1..].iter().take_while(|stop| {
             let has_room = letters <= most;
-            letters += more;
+            letters += stop.letters;
             has_room
         }).count();
         // with what stands before it on the page, because what is written beside a number says whether it may be told
         let beside = if direction == Direction::Down { last.saturating_sub(BESIDE)..=to } else { last..=(to + BESIDE).min(stops.len() - 1) };
-        let objects = stops[beside].iter().map(|(object, _)| *object);
-        let page = ax::read_these(phone.eyes(), root, if direction == Direction::Down { objects.collect() } else { objects.rev().collect() }).await?;
+        let these = stops[beside].iter().cloned();
+        let page = ax::read_these(phone.eyes(), root, if direction == Direction::Down { these.collect() } else { these.rev().collect() }).await?;
         let whole = crate::agent::shown(phone, page, owner);
-        let new: HashSet<ObjectRef> = stops[last + 1..=to].iter().map(|(object, _)| *object).filter(|object| !is_seen(object)).collect();
+        let new: HashSet<ObjectRef> = stops[last + 1..=to].iter().map(|stop| stop.object).filter(|object| !is_seen(object)).collect();
         let more: Vec<Item> = whole.items.into_iter().filter(|item| new.contains(&item.object)).collect();
         let read_ms = ms() - found_ms;
         let found = screen::lines(&Screen { items: more.clone(), ..Screen::default() });
         read.found = if direction == Direction::Down { [std::mem::take(&mut read.found), found].concat() } else { [found, std::mem::take(&mut read.found)].concat() };
         let has_room = to + 1 == stops.len();
-        let next = if has_room || pages == 0 { read.now.clone() } else { go_to(phone, owner, &read.now, stops[to].0).await? };
+        let next = if has_room || pages == 0 { read.now.clone() } else { go_to(phone, owner, &read.now, stops[to].object).await? };
         info!(things = stops.len(), read = to - last, letters, found_ms, read_ms, moved_ms = ms() - found_ms - read_ms, "read at once");
         read.left = screen::out_of_sight(&read.left, &Screen { items: [std::mem::take(&mut read.now.items), more].concat(), ..Screen::default() }, &next);
         read.now = with_numbers(with_numbers(next, &whole.numbers), &read.now.numbers);
         last = to;
-        read.end = has_room.then(|| stops[to].0);
+        read.end = has_room.then(|| stops[to].object);
         if !has_room {
             break;
         }
@@ -344,7 +344,7 @@ async fn read_web<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction
 }
 
 /// The things of a page in the order in which somebody comes by them who goes this way.
-async fn way_of<D: Device>(phone: &mut D, web: ObjectRef, direction: Direction) -> Result<Option<Vec<(ObjectRef, usize)>>, PhoneError> {
+async fn way_of<D: Device>(phone: &mut D, web: ObjectRef, direction: Direction) -> Result<Option<Vec<Stop>>, PhoneError> {
     let mut stops = ax::stops_of(phone.eyes(), web).await?;
     if direction == Direction::Up && let Some(stops) = &mut stops {
         stops.reverse();
