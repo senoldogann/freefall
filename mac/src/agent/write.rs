@@ -61,6 +61,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.written.push(text.to_owned());
         // what a search suggests comes in by itself
         self.now = self.glance().await?;
+        self.wrote_at = Some(Instant::now());
         self.is_unseen = true;
         Ok(())
     }

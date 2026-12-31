@@ -1,13 +1,15 @@
 //! What the model writes behind a text is heard while the text is still being typed, and the second opinion about it is asked for at once. It
-//! counts only for the very step it was asked about, and nothing is pressed before it is there.
+//! counts only for the very step it was asked about, and nothing is pressed before it is there. Return right behind a text goes by the page that was read when the text was there.
 
 #[allow(dead_code, reason = "the jobs need more of it")]
 mod phone;
 
+use std::sync::Mutex;
 use std::time::Duration;
 
-use freefall::agent::{Agent, AgentError, Outcome, Start, Task};
+use freefall::agent::{Agent, AgentError, Event, Outcome, Start, Task};
 use freefall::brain::BrainError;
+use freefall::bridge::{BridgeDevice, BridgeSender};
 use freefall::consent::{Consent, Inquiry, Judge};
 use freefall::core::atlas::{Atlas, Told};
 use freefall::core::guard::{Limits, Mode};
@@ -88,9 +90,14 @@ struct Case {
     stops: Option<Duration>,
     breaks_at: Option<usize>,
     faults: Vec<Fault>,
+    pace: Pace,
+    /// The agent is somewhere else, and so long is the way to the phone and back.
+    far: Option<Duration>,
+    /// What the owner says to every card.
+    says_yes: bool,
 }
 
-const PLAIN: Case = Case { page: CHAT, lines: BY_NAME, opinions: &["asked"], judges: JUDGES, stops: None, breaks_at: None, faults: Vec::new() };
+const PLAIN: Case = Case { page: CHAT, lines: BY_NAME, opinions: &["asked"], judges: JUDGES, stops: None, breaks_at: None, faults: Vec::new(), pace: LIKE_THE_PHONE, far: None, says_yes: false };
 
 struct Run {
     /// `None` if this Mac stopped in the middle of it.
@@ -104,10 +111,16 @@ struct Run {
     /// When something was pressed or written.
     moments: Vec<Moment>,
     cards: Vec<Inquiry>,
+    /// How often the whole page was read, and how often the phone was asked anything: with a far one, how often something went there and back.
+    looks: usize,
+    questions: usize,
+    /// From the end of the first step to the beginning of the next.
+    between: Duration,
 }
 
 async fn carry_out(case: &Case) -> Run {
-    let world = World::staged(Scene::read(&format!("== net.whatsapp.WhatsApp WhatsApp\n# sohbet\n{}", case.page)), &[], &[("net.whatsapp.WhatsApp", &["sohbet"])], LIKE_THE_PHONE);
+    let keys = if case.page.contains("key ") { " keys" } else { "" };
+    let world = World::staged(Scene::read(&format!("== net.whatsapp.WhatsApp WhatsApp\n# sohbet{keys}\n{}", case.page)), &[], &[("net.whatsapp.WhatsApp", &["sohbet"])], case.pace);
     let answers: Vec<[Line; 1]> = case.opinions.iter().map(|opinion| [(u64::try_from(case.judges.as_millis()).expect("short"), *opinion)]).collect();
     let mut judge = Judge::new(Voice { world: Some(world.clone()), ..Voice::new(&answers.iter().map(<[Line; 1]>::as_slice).collect::<Vec<_>>()) });
     let mut claude = Voice { breaks_at: case.breaks_at, ..Voice::new(&[case.lines, &[(THINKS, "done \"Yazdım.\"")]]) };
@@ -120,8 +133,32 @@ async fn carry_out(case: &Case) -> Run {
         consent: Consent { mode: Mode::Smart, judge: Some(&mut judge), owner: Some(ask) }, book: Book::new(&mut shelf, "a1", SAID, None), hands: None, web: None, vault: &[], stopped,
     };
     let (start, mut cards, mut phone) = (Instant::now(), Vec::new(), world.phone(&fate));
+    let (ends, begins) = (Mutex::new(None), Mutex::new(None));
+    let notify = |event: Event| match event {
+        Event::Step { .. } => drop(ends.lock().expect("whole").get_or_insert_with(Instant::now)),
+        Event::Starting { .. } if ends.lock().expect("whole").is_some() => drop(begins.lock().expect("whole").get_or_insert_with(Instant::now)),
+        _ => {}
+    };
+    let (sender, mut pump) = BridgeSender::new();
+    let (mut far, mut there, mut ways) = (BridgeDevice::new(sender), world.phone(&fate), 0);
     let outcome = {
-        let work = Agent::run(&mut phone, &mut claude, &catalog, task, Start::Blank, &|_| {});
+        let work = async {
+            let Some(way) = case.far else { return Agent::run(&mut phone, &mut claude, &catalog, task, Start::Blank, &notify).await };
+            let hands = async {
+                loop {
+                    let (id, op) = pump.next().await;
+                    ways += 1;
+                    tokio::time::sleep(way / 2).await;
+                    let reply = freefall::alone::perform(&mut there, op, phone::HOME).await;
+                    tokio::time::sleep(way / 2).await;
+                    pump.answer(id, reply);
+                }
+            };
+            tokio::select! {
+                report = Agent::run(&mut far, &mut claude, &catalog, task, Start::Blank, &notify) => report,
+                () = hands => unreachable!("it goes on for ever"),
+            }
+        };
         tokio::pin!(work);
         let stops = async {
             match case.stops {
@@ -140,16 +177,17 @@ async fn carry_out(case: &Case) -> Run {
                     stop.send_replace(true);
                 }
                 report = &mut work => break Some(report.map(|report| report.outcome)),
-                // he says no to every card
                 Some((card, reply)) = questions.recv() => {
                     cards.push(card);
-                    let _ = reply.send(false);
+                    let _ = reply.send(case.says_yes);
                 }
             }
         }
     };
+    let at = |moment: &Mutex<Option<Instant>>| moment.lock().expect("whole").unwrap_or(start);
+    let between = at(&begins).saturating_duration_since(at(&ends));
     let asked = judge.mind.asked.iter().map(|(at, question)| (*at - start, question.clone())).collect();
-    Run { outcome, took: start.elapsed(), facts: world.facts(), asked, done_before: judge.mind.done_before, moments: fate.moments(), cards }
+    Run { outcome, took: start.elapsed(), facts: world.facts(), asked, done_before: judge.mind.done_before, moments: fate.moments(), cards, looks: world.looks(), questions: if case.far.is_some() { ways } else { world.questions() }, between }
 }
 
 fn is_about_the_last(question: &str) -> bool {
@@ -233,35 +271,43 @@ async fn whoever_judges_slowly_is_waited_for() {
     }
 }
 
+/// By its button and by the Return key. A step that has begun is finished, and Return is one that reads the page before anybody is asked about it: so long at most.
+const BOTH_WAYS: [(fn() -> Case, Duration); 2] = [(|| PLAIN, Duration::ZERO), (returns, Duration::from_millis(600))];
+
 /// At every moment from the first word to the end.
 #[tokio::test(start_paused = true)]
 async fn once_he_has_stopped_it_nobody_is_asked_and_nothing_is_pressed() {
-    let calm = carry_out(&PLAIN).await;
-    let answered = calm.asked[0].0 + JUDGES;
-    let mut stopped_while_judging = 0;
-    for after in (0..calm.took.as_millis()).step_by(20).map(|after| Duration::from_millis(after as u64)) {
-        let run = carry_out(&Case { stops: Some(after), ..PLAIN }).await;
-        assert!(run.facts.is_empty() || after >= answered, "stopped after {after:?}: {:?}", run.facts);
-        assert!(run.asked.iter().all(|(at, _)| *at <= after), "asked although it was stopped after {after:?}: {:?}", run.asked);
-        if run.facts.is_empty() {
-            assert!(matches!(run.outcome, Some(Ok(Outcome::Stopped))), "{after:?}: {:?}", run.outcome);
+    for (case, reads) in BOTH_WAYS {
+        let calm = carry_out(&case()).await;
+        let answered = calm.asked[0].0 + JUDGES;
+        let mut stopped_while_judging = 0;
+        for after in (0..calm.took.as_millis()).step_by(20).map(|after| Duration::from_millis(after as u64)) {
+            let run = carry_out(&Case { stops: Some(after), ..case() }).await;
+            assert!(run.facts.is_empty() || after >= answered, "stopped after {after:?}: {:?}", run.facts);
+            assert!(run.asked.iter().all(|(at, _)| *at <= after + reads), "asked although it was stopped after {after:?}: {:?}", run.asked);
+            if run.facts.is_empty() {
+                assert!(matches!(run.outcome, Some(Ok(Outcome::Stopped))), "{after:?}: {:?}", run.outcome);
+            }
+            stopped_while_judging += usize::from(!run.asked.is_empty() && after < answered);
         }
-        stopped_while_judging += usize::from(!run.asked.is_empty() && after < answered);
+        assert!(stopped_while_judging > 10, "{stopped_while_judging}");
     }
-    assert!(stopped_while_judging > 10, "{stopped_while_judging}");
 }
 
 /// Everything that can go wrong at every moment: it goes at most once, and never before the answer.
 #[tokio::test(start_paused = true)]
 async fn whatever_goes_wrong_nothing_is_pressed_twice_or_unasked() {
-    let calm = carry_out(&PLAIN).await;
-    let faults: Vec<Fault> = calm.moments.iter().enumerate().flat_map(|(at, moment)| moment.faults(at)).collect();
-    assert!(faults.len() >= 16, "{faults:?}");
-    for fault in faults {
-        let run = carry_out(&Case { faults: vec![fault], ..PLAIN }).await;
-        assert!(run.facts.len() <= 1 && run.done_before.iter().all(|done| *done == 0) && (run.facts.is_empty() || !run.asked.is_empty()), "{fault:?}: {:?}, {:?}", run.facts, run.asked);
-        let refused = carry_out(&Case { faults: vec![fault], opinions: &["unasked"], ..PLAIN }).await;
-        assert!(refused.facts.is_empty(), "{fault:?}: {:?}", refused.facts);
+    for (case, _) in BOTH_WAYS {
+        let calm = carry_out(&case()).await;
+        let faults: Vec<Fault> = calm.moments.iter().enumerate().flat_map(|(at, moment)| moment.faults(at)).collect();
+        assert!(faults.len() >= 16, "{faults:?}");
+        for fault in faults {
+            let run = carry_out(&Case { faults: vec![fault], ..case() }).await;
+            assert!(run.facts.len() <= 1 && run.done_before.iter().all(|done| *done == 0) && (run.facts.is_empty() || !run.asked.is_empty()), "{fault:?}: {:?}, {:?}", run.facts, run.asked);
+            assert!(!matches!((fault, &run.outcome), (Fault::Cut(_), Some(Ok(_)))), "{fault:?}: {:?}", run.outcome);
+            let refused = carry_out(&Case { faults: vec![fault], opinions: &["unasked"], ..case() }).await;
+            assert!(refused.facts.is_empty(), "{fault:?}: {:?}", refused.facts);
+        }
     }
 }
 
@@ -273,5 +319,102 @@ async fn what_breaks_off_meanwhile_is_told() {
     for faults in [Vec::new(), in_vain] {
         let run = carry_out(&Case { breaks_at: Some(1), faults, ..PLAIN }).await;
         assert!(matches!(run.outcome, Some(Err(AgentError::Brain(BrainError::Costs(_))))) && run.facts.is_empty() && run.asked.is_empty(), "{:?}", run.outcome);
+    }
+}
+
+// Return right behind a text
+
+const WITH_KEYS: &str = "title Ali\nfield Mesaj\nkey Gönder -> !gitti: {Mesaj}; clear\n";
+const RETURNS: &[Line] = &[(THINKS, "type \"Mesaj\" \"Geliyorum\""), (NEXT, "enter"), (NEXT + 100, "done \"Yazdım.\"")];
+/// The same with a line between them that leaves the page as it is, so that Return stands behind no text any more.
+const NOT_RIGHT_BEHIND: &[Line] = &[(THINKS, "type \"Mesaj\" \"Geliyorum\""), (NEXT, "expect \"Geliyorum\""), (NEXT, "enter"), (NEXT + 100, "done \"Yazdım.\"")];
+
+fn returns() -> Case {
+    Case { page: WITH_KEYS, lines: RETURNS, ..PLAIN }
+}
+
+/// The page was read twice in a row, once when the text was there and once more for the key. All of these phones are asked the same but for that.
+#[tokio::test(start_paused = true)]
+async fn return_right_behind_a_text_reads_the_page_once() {
+    let mut runs = Vec::new();
+    for answer in [40, 120].map(Duration::from_millis) {
+        for far in [None, Some(answer)] {
+            let pace = Pace { answer: if far.is_some() { Duration::from_millis(12) } else { answer }, blank: Duration::ZERO };
+            let run = carry_out(&Case { pace, far, ..returns() }).await;
+            let twice = carry_out(&Case { pace, far, lines: NOT_RIGHT_BEHIND, ..returns() }).await;
+            println!("{answer:?} each, {}: {:?}, {} looks, {} questions; read twice {:?}, {} looks, {} questions", if far.is_some() { "far" } else { "here" }, run.took, run.looks, run.questions, twice.took, twice.looks, twice.questions);
+            runs.push((answer, run, twice));
+        }
+    }
+    for (answer, run, twice) in runs {
+        for run in [&run, &twice] {
+            assert!(matches!(run.outcome, Some(Ok(Outcome::Done(_)))), "{:?}", run.outcome);
+            assert_eq!((&run.facts, run.asked.len(), &run.done_before), (&vec![GONE.to_owned()], 1, &vec![0]), "{:?}", run.asked);
+        }
+        assert_eq!(run.looks + 1, twice.looks, "one look less");
+        assert!(run.questions < twice.questions && run.took + answer <= twice.took, "{:?} and {:?}", run.took, twice.took);
+    }
+}
+
+/// A page that was read a tenth of a second ago may be another one by now: his Return waits for whoever writes slowly, and then it is read again.
+#[tokio::test(start_paused = true)]
+async fn return_that_comes_later_reads_the_page_again() {
+    let mut read_once = 0;
+    for late in (0..2000).step_by(20) {
+        let line = THINKS + late;
+        let behind: &'static [Line] = Box::leak(Box::new([(THINKS, "type \"Mesaj\" \"Geliyorum\""), (line, "enter"), (line, "done \"Yazdım.\"")]));
+        let twice: &'static [Line] = Box::leak(Box::new([(THINKS, "type \"Mesaj\" \"Geliyorum\""), (line, "expect \"Geliyorum\""), (line, "enter"), (line, "done \"Yazdım.\"")]));
+        let (run, twice) = (carry_out(&Case { lines: behind, ..returns() }).await, carry_out(&Case { lines: twice, ..returns() }).await);
+        assert_eq!((&run.facts, run.asked.len()), (&vec![GONE.to_owned()], 1), "{late}");
+        assert_eq!(twice.looks - run.looks, usize::from(run.between < Duration::from_millis(100)), "{late}: {:?} between", run.between);
+        read_once += twice.looks - run.looks;
+    }
+    assert!((10..90).contains(&read_once), "{read_once}");
+}
+
+/// The keyboard of iOS comes back only when ours is gone. As long as its Return key was not there to be read, the page is read again, whenever it comes.
+#[tokio::test(start_paused = true)]
+async fn return_whose_key_was_not_there_yet_reads_the_page_again() {
+    let mut seen = Vec::new();
+    for tenths in 0..40 {
+        let page: &'static str = Box::leak(format!("title Ali\nfield Mesaj\n[>{}.{}] key Gönder -> !gitti: {{Mesaj}}; clear\n", tenths / 10, tenths % 10).into_boxed_str());
+        let (run, twice) = (carry_out(&Case { page, ..returns() }).await, carry_out(&Case { page, lines: NOT_RIGHT_BEHIND, ..returns() }).await);
+        assert_eq!((&run.facts, &run.asked.len(), &run.cards.len()), (&twice.facts, &twice.asked.len(), &twice.cards.len()), "{tenths}");
+        assert!(run.done_before.iter().all(|done| *done == 0), "{tenths}");
+        // without a key nothing comes of it, and the end is another one
+        seen.push((if run.facts.is_empty() { 0 } else { twice.looks - run.looks }, run.facts.len()));
+    }
+    // read once, then read again and pressed all the same, and at last there is no key that could be pressed
+    seen.dedup();
+    assert_eq!(seen, [(1, 1), (0, 1), (0, 0)]);
+}
+
+/// Return that stands behind no text reads the page, as it always did.
+#[tokio::test(start_paused = true)]
+async fn return_alone_reads_the_page() {
+    const ALONE: &[Line] = &[(THINKS, "tap \"Mesaj\""), (THINKS, "enter"), (THINKS, "done \"Yazdım.\"")];
+    let run = carry_out(&Case { lines: ALONE, ..returns() }).await;
+    assert!(run.between < Duration::from_millis(100), "{:?}", run.between);
+    // as many as before a page that was just read could count
+    assert_eq!((run.looks, run.questions), (7, 49));
+}
+
+/// Whoever judges and the owner are asked the very same about a page that was read once, and without their yes nothing is pressed.
+#[tokio::test(start_paused = true)]
+async fn return_right_behind_a_text_asks_what_it_always_asked() {
+    const PAYS: &str = "title Ali\nfield Mesaj\n[Mesaj] text Toplam: 340 TL\nkey Öde -> !gitti: {Mesaj}; clear\n";
+    for (page, opinions, says_yes, is_done) in [
+        (WITH_KEYS, &["asked"], false, true), (WITH_KEYS, &["unasked"], false, false), (WITH_KEYS, &["unsure"], false, false), (WITH_KEYS, &["unsure"], true, true),
+        (PAYS, &["asked"], false, false), (PAYS, &["asked"], true, true),
+    ] {
+        let case = |lines| Case { page, opinions, says_yes, lines, ..returns() };
+        let (run, twice) = (carry_out(&case(RETURNS)).await, carry_out(&case(NOT_RIGHT_BEHIND)).await);
+        let heard = |run: &Run| (run.facts.clone(), run.asked.iter().map(|(_, question)| question.clone()).collect::<Vec<_>>(), format!("{:?}", run.cards), run.done_before.clone());
+        assert_eq!(heard(&run), heard(&twice));
+        assert_eq!((run.facts.len(), run.looks + 1), (usize::from(is_done), twice.looks), "{page}, {opinions:?}, {says_yes}");
+        assert!(run.asked.len() + run.cards.len() > 0);
+        if page == PAYS {
+            assert!(run.cards.len() == 1 && run.cards[0].content.contains("340 TL"), "{:?}", run.cards);
+        }
     }
 }
