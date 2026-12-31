@@ -4,22 +4,24 @@
 #[allow(dead_code, reason = "jobs.rs needs the rest of it")]
 mod phone;
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use freefall::afar::{Afar, work_without_screen};
 use freefall::agent::{Hands, Outcome};
 use freefall::ax::{ObjectRef, Rect};
 use freefall::brain::{Brain, Thinker};
 use freefall::bridge::{BridgeDevice, BridgeOp, BridgeReply, BridgeSender};
-use freefall::core::action::kind;
+use freefall::core::action::{Direction, kind};
 use freefall::core::order::Order;
 use freefall::core::prompt::{self, OUT_OF_REACH, Surroundings, View};
 use freefall::core::screen::{Item, Role, Screen};
+use freefall::ports::Device;
 use phone::request::{Team, carry_out_on};
+use phone::World;
 use phone::scene::Scene;
 use tokio::sync::mpsc;
 
-const QUICK: phone::Pace = phone::Pace { answer: std::time::Duration::from_millis(12), blank: std::time::Duration::ZERO };
+const QUICK: phone::Pace = phone::Pace { answer: Duration::from_millis(12), blank: Duration::ZERO };
 
 /// Our app on the phone, which does everything it is told and says so.
 fn app() -> (Hands, mpsc::UnboundedReceiver<Order>) {
@@ -169,10 +171,14 @@ async fn bridge_device_reads_and_types_over_a_call() {
 }
 
 /// So long a question takes to the phone and back over mobile data.
-const ROUND_TRIP: std::time::Duration = std::time::Duration::from_millis(80);
+const ROUND_TRIP: Duration = Duration::from_millis(80);
 
 /// A phone that another program plays, at the end of a long line. Returns how it went, how long it took and how often it was asked.
-async fn over_a_long_line(world: &phone::World, said: &str, known: &[&str], thought: &'static [&'static str]) -> (Outcome, std::time::Duration, usize) {
+async fn over_a_long_line(world: &World, said: &str, known: &[&str], thought: &'static [&'static str]) -> (Outcome, Duration, usize) {
+    over_a_line(ROUND_TRIP, world, said, known, &mut Team::new(thought, &["asked"])).await
+}
+
+async fn over_a_line(round_trip: Duration, world: &World, said: &str, known: &[&str], team: &mut Team) -> (Outcome, Duration, usize) {
     let (sender, mut pump) = BridgeSender::new();
     let (mut device, asked) = (BridgeDevice::new(sender), std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0)));
     let (mut own, count) = (world.phone(&phone::Fate::new(&[])), asked.clone());
@@ -180,15 +186,14 @@ async fn over_a_long_line(world: &phone::World, said: &str, known: &[&str], thou
         loop {
             let (id, op) = pump.next().await;
             count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            tokio::time::sleep(ROUND_TRIP / 2).await;
+            tokio::time::sleep(round_trip / 2).await;
             let reply = freefall::alone::perform(&mut own, op, "com.apple.springboard").await;
-            tokio::time::sleep(ROUND_TRIP / 2).await;
+            tokio::time::sleep(round_trip / 2).await;
             pump.answer(id, reply);
         }
     });
     let start = tokio::time::Instant::now();
-    let mut team = Team::new(thought, &["asked"]);
-    let report = carry_out_on(&mut device, said, known.iter().map(|line| (*line).to_owned()).collect(), None, &mut team).await;
+    let report = carry_out_on(&mut device, said, known.iter().map(|line| (*line).to_owned()).collect(), None, team).await;
     there.abort();
     (report.outcome, start.elapsed(), asked.load(std::sync::atomic::Ordering::Relaxed))
 }
@@ -259,12 +264,167 @@ async fn a_step_costs_few_round_trips() {
 /// What the Mac has read after a press is the first of the two looks that have to agree, wherever the second one is taken. A page takes 60 ms as on the phone.
 #[tokio::test(start_paused = true)]
 async fn a_page_that_holds_still_is_not_looked_at_once_more() {
-    let world = phone::World::paced(phone::Pace { answer: std::time::Duration::from_millis(20), blank: std::time::Duration::ZERO });
+    let world = phone::World::paced(phone::Pace { answer: Duration::from_millis(20), blank: Duration::ZERO });
     let known = ["open \"mobiletimer\"", "tap \"Alarmlar\"", "open \"Preferences\"", "tap \"Genel\"", "tap \"Hakkında\"", "look"];
     let (outcome, took, _) = over_a_long_line(&world, "Oraya git", &known, &["done \"Açık.\""]).await;
     println!("three presses and a look: {} readings, {} ms", world.looks(), took.as_millis());
     // 6 readings and 1,900 ms before
     assert_eq!((outcome, world.looks()), (Outcome::Done("Açık.".into()), 5));
+}
+
+/// A list that has more after a while, twice.
+fn growing() -> World {
+    let rows = |from: usize, when: &str| (from..from + 20).map(|row| format!("{when}text Haber {row} böyle\n")).collect::<String>();
+    let news = format!("== com.apple.mobiletimer Saat\n# ana\ntitle Haberler\n{}{}{}", rows(0, ""), rows(20, "[>0.8] "), rows(40, "[>1.6] "));
+    World::staged(Scene::read(&news), &[], &[], SLOW)
+}
+
+fn lines(count: usize) -> Vec<String> {
+    (0..count).map(|line| format!("Satır {line} böyle")).collect()
+}
+
+fn chat() -> World {
+    let world = World::paced(SLOW);
+    world.write_to_each_other("Ali", lines(60));
+    world
+}
+
+fn article() -> World {
+    let world = World::paced(SLOW);
+    world.publish(lines(70));
+    world
+}
+
+/// A page takes the phone 60 ms, as the real one.
+const SLOW: phone::Pace = phone::Pace { answer: Duration::from_millis(20), blank: Duration::ZERO };
+
+/// What was read on until it holds still is what whoever thinks gets, without another look at it.
+#[tokio::test(start_paused = true)]
+async fn a_page_that_was_read_on_is_not_read_once_more() {
+    type Case = (&'static str, fn() -> World, &'static [&'static [&'static str]], &'static str, usize);
+    const SITE: &str = "open \"mobilesafari\" at \"https://ornek.fi/kosullar\"";
+    let cases: [Case; 4] = [
+        ("a chat, to its end", chat, &[&["open \"WhatsApp\"", "tap \"Ali\"", "read down 8"], &["answer \"Tamam.\""]], "Satır 59 böyle", 9),
+        ("a long text, to its end", article, &[&[SITE, "read down 9"], &["answer \"Tamam.\""]], "Satır 69 böyle", 6),
+        ("the same in three pieces", article, &[&[SITE, "read down 3"], &["read down 3"], &["read down 9"], &["answer \"Tamam.\""]], "Satır 69 böyle", 12),
+        ("a list that grows, three times", growing, &[&["open \"Saat\"", "read down 9"], &["read down 9"], &["read down 9"], &["answer \"Tamam.\""]], "Haber 59 böyle", 12),
+    ];
+    // before: 11, 8, 16 and 16 questions
+    for (what, world, thoughts, last, most) in cases {
+        for round_trip in [40, 120] {
+            let (world, mut team) = (world(), Team::new(thoughts[0], &["asked"]));
+            thoughts[1..].iter().for_each(|lines| team.claude.then(lines));
+            let (outcome, took, asked) = over_a_line(Duration::from_millis(round_trip), &world, "ornek.fi/kosullar sayfasını ve gerisini oku", &[], &mut team).await;
+            println!("{what}, {round_trip} ms: {asked} questions, {} readings, {} ms", world.looks(), took.as_millis());
+            assert_eq!((outcome, team.claude.asked.len()), (Outcome::Answer("Tamam.".into()), thoughts.len()), "{what}: {:?}", team.claude.asked);
+            assert!(team.claude.asked.iter().any(|message| message.contains(last)), "{what}: {:?}", team.claude.asked);
+            assert!(asked <= most, "{what}: {asked} questions instead of {most}");
+        }
+    }
+}
+
+/// Forty lines and a button at the end; with the flag `soru` a question lies over them.
+fn asking() -> World {
+    let rows = (0..40).map(|row| format!("[!soru] text Haber {row} böyle\n")).collect::<String>();
+    let page = format!("== com.apple.mobiletimer Saat\n# ana\n{rows}[!soru] button Devam -> !devam\n[soru] title Konum istiyor\n[soru] button Tamam -> !tamam; -soru\n");
+    World::staged(Scene::read(&page), &[], &[], SLOW)
+}
+
+/// Reads the list of `asking` to its end over a line on which `answered` says what the phone answers to the reading, and what happens then. Returns what whoever thinks was told.
+async fn reads_on(world: &World, thoughts: &[&'static [&'static str]], answered: impl Fn(BridgeReply, &World) -> BridgeReply + Send + 'static) -> (Outcome, Vec<String>) {
+    let (sender, mut pump) = BridgeSender::new();
+    let (mut device, mut own, there) = (BridgeDevice::new(sender), world.phone(&phone::Fate::new(&[])), world.clone());
+    let line = tokio::spawn(async move {
+        loop {
+            let (id, op) = pump.next().await;
+            let is_reading = matches!(op, BridgeOp::ReadOn { .. });
+            let reply = freefall::alone::perform(&mut own, op, "").await;
+            pump.answer(id, if is_reading { answered(reply, &there) } else { reply });
+        }
+    });
+    let mut team = Team::new(&["open \"Saat\"", "read down 9"], &["harmless"]);
+    thoughts.iter().for_each(|lines| team.claude.then(lines));
+    let report = carry_out_on(&mut device, "Haberleri oku ve devam et", Vec::new(), None, &mut team).await;
+    line.abort();
+    (report.outcome, team.claude.asked)
+}
+
+/// Where the phone does not say that the page holds still, as an app from before does not, or where it could not read on, it is looked at once more.
+#[tokio::test(start_paused = true)]
+async fn a_page_that_may_be_another_one_is_read_again() {
+    let unsure = |mut reply: BridgeReply, world: &World| {
+        world.raise("soru");
+        let BridgeReply::Read { is_still, .. } = &mut reply else { panic!("it was not read on") };
+        assert!(std::mem::take(is_still), "the end of a list that nobody touches holds still");
+        reply
+    };
+    let broken = |_: BridgeReply, world: &World| {
+        world.raise("soru");
+        BridgeReply::Error { text: "the reader is stuck".into() }
+    };
+    type Answered = Box<dyn Fn(BridgeReply, &World) -> BridgeReply + Send>;
+    let cases: [(&str, Answered); 2] = [("unsure", Box::new(unsure)), ("broken", Box::new(broken))];
+    for (what, answered) in cases {
+        let (outcome, asked) = reads_on(&asking(), &[&["answer \"Tamam.\""]], answered).await;
+        assert_eq!(outcome, Outcome::Answer("Tamam.".into()), "{what}");
+        let (_, screen) = asked[1].split_once("<screen>").expect("a screen");
+        assert!(screen.contains("Konum istiyor") && !screen.contains("Haber"), "{what}: {}", asked[1]);
+    }
+}
+
+/// What comes up in the moment after the reading is found out before anything is pressed on the page below it, as while somebody thinks.
+#[tokio::test(start_paused = true)]
+async fn what_comes_up_right_after_the_reading_is_not_pressed_through() {
+    let world = asking();
+    let came_up = |reply: BridgeReply, world: &World| {
+        world.raise("soru");
+        reply
+    };
+    let (outcome, asked) = reads_on(&world, &[&["tap \"Devam\""], &["tap \"Tamam\"", "tap \"Devam\""], &["done \"Oldu.\""]], came_up).await;
+    assert_eq!((outcome, world.facts()), (Outcome::Done("Oldu.".into()), vec!["tamam".to_owned(), "devam".to_owned()]), "{asked:?}");
+    assert!(asked[2].contains("Konum istiyor"), "{}", asked[2]);
+}
+
+/// A question that comes up in the middle of the reading is the page that whoever thinks gets.
+#[tokio::test(start_paused = true)]
+async fn what_comes_up_during_the_reading_is_told() {
+    let world = asking();
+    let there = world.clone();
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        there.raise("soru");
+    });
+    let (outcome, asked) = reads_on(&world, &[&["tap \"Tamam\"", "done \"Oldu.\""]], |reply, _| reply).await;
+    assert_eq!((outcome, world.facts()), (Outcome::Done("Oldu.".into()), vec!["tamam".to_owned()]), "{asked:?}");
+    let (read, screen) = asked[1].split_once("<screen>").expect("a screen");
+    assert!(read.contains("Haber 12 böyle") && screen.contains("Konum istiyor"), "{}", asked[1]);
+}
+
+/// What was read until the line broke is kept, and the page is not said to be the one that is there.
+#[tokio::test(start_paused = true)]
+async fn a_reading_that_broke_off_does_not_know_its_page() {
+    let world = asking();
+    let fate = phone::Fate::new(&[]);
+    let mut phone = world.phone(&fate);
+    phone.open("com.apple.mobiletimer", None).await.expect("open");
+    let first = phone.read_front("", &Screen::default()).await.expect("a page");
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        fate.cut();
+    });
+    let read = phone.read_on("", first, Direction::Down, 9, 24_000, None).await.expect("what was read until then");
+    assert!(!read.found.is_empty() && !read.is_all && !read.is_still, "{read:?}");
+}
+
+/// What lies over an app is not what is read on, so it is looked at afterwards as before.
+#[tokio::test(start_paused = true)]
+async fn a_panel_is_looked_at_after_the_reading() {
+    let mut team = Team::new(&["open \"Saat\"", "show controls", "read down 3"], &["harmless"]);
+    team.claude.then(&["answer \"Tamam.\""]);
+    let report = carry_out_on(&mut asking().phone(&phone::Fate::new(&[])), "Denetim merkezini oku", Vec::new(), None, &mut team).await;
+    assert_eq!(report.outcome, Outcome::Answer("Tamam.".into()));
+    let (_, screen) = team.claude.asked[1].split_once("<screen>").expect("a screen");
+    assert!(screen.contains("Denetim Merkezi") && !screen.contains("Haber"), "{}", team.claude.asked[1]);
 }
 
 /// A page with three wheels, as for a pause between exercises.
@@ -338,7 +498,7 @@ async fn claude_does_what_can_be_done_and_says_what_cannot() {
     for some in REQUESTS.chunks(5) {
         let answers = some.iter().map(|(said, _)| async move {
             let mut claude = Brain::start(&Thinker::plan(freefall::core::provider::SONNET), &prompt::SYSTEM);
-            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+            tokio::time::sleep(Duration::from_secs(3)).await;
             let start = Instant::now();
             claude.ask(&prompt::opening(said, "Turkish", &[], &[], &Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], before: "", maps: "", view: View::Nothing }), None).await.expect("asked");
             let (mut lines, mut first) = (Vec::new(), 0);

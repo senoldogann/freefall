@@ -222,6 +222,11 @@ impl Fate {
         self.is_cut.load(Ordering::SeqCst)
     }
 
+    /// The connection to the phone breaks now.
+    pub fn cut(&self) {
+        self.is_cut.store(true, Ordering::SeqCst);
+    }
+
     pub fn is_silent(&self) -> bool {
         self.is_silent.load(Ordering::SeqCst)
     }
@@ -889,7 +894,10 @@ impl World {
 
     /// From now on the pages of the scene show what they show with this flag.
     pub fn raise(&self, flag: &str) {
-        lock(&self.0).flags.insert(flag.to_owned());
+        let mut state = lock(&self.0);
+        state.flags.insert(flag.to_owned());
+        // a page that is shorter now is not left where it has ended
+        state.scrolled = state.scrolled.min(state.rows().len().saturating_sub(ROWS_ON_A_PAGE));
     }
 
     /// Something that happened outside of the pages.

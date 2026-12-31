@@ -156,8 +156,8 @@ pub enum BridgeReply {
     /// Without a screen if nothing was done or nothing could be read after it.
     Acted { was_done: bool, screen: Option<Screen>, secrets: Vec<ObjectRef>, is_still: bool },
     Panel { screen: Option<Screen>, secrets: Vec<ObjectRef> },
-    /// An app from before 2026-12-31 does not say what can be pressed on the pages that were left.
-    Read { found: Vec<String>, screen: Screen, secrets: Vec<ObjectRef>, is_all: bool, #[serde(default)] has_gap: bool, #[serde(default, skip_serializing_if = "Vec::is_empty")] left: Vec<Item>, #[serde(default, skip_serializing_if = "Option::is_none")] end: Option<ObjectRef> },
+    /// An app from before 2026-12-31 does not say what can be pressed on the pages that were left, nor whether the last one holds still.
+    Read { found: Vec<String>, screen: Screen, secrets: Vec<ObjectRef>, is_all: bool, #[serde(default)] has_gap: bool, #[serde(default, skip_serializing_if = "Vec::is_empty")] left: Vec<Item>, #[serde(default, skip_serializing_if = "Option::is_none")] end: Option<ObjectRef>, #[serde(default)] is_still: bool },
     Ax { response: Response },
     /// What a wheel shows after it was turned.
     Turned { value: String },
@@ -406,9 +406,9 @@ impl Device for BridgeDevice {
 
     async fn read_on(&mut self, owner: &str, _now: Screen, direction: Direction, pages: usize, most: usize, end: Option<ObjectRef>) -> Result<Pages, PhoneError> {
         decode(self.sender.call(BridgeOp::ReadOn { direction, pages, most, asks_for_code: conceal::asks_for_code(owner), end }).await, ax_bridge, |reply| {
-            let BridgeReply::Read { found, screen, secrets, is_all, has_gap, left, end } = reply else { return None };
+            let BridgeReply::Read { found, screen, secrets, is_all, has_gap, left, end, is_still } = reply else { return None };
             self.record_secrets(secrets);
-            Some(Pages { found, now: screen, is_all, has_gap, left, end })
+            Some(Pages { found, now: screen, is_all, has_gap, left, end, is_still })
         })
     }
 
