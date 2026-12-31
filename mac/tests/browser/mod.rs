@@ -242,6 +242,11 @@ fn object(id: u64) -> ObjectRef {
     ObjectRef { pid: PID, id, is_app: id == ROOT }
 }
 
+/// The numbers of a page are larger than all others.
+fn is_of_the_page(id: u64) -> bool {
+    id > 2 * ICONS
+}
+
 /// One thing that is not of the page, or of the page once its frame is on the screen.
 fn element(id: u64, kind: i64, traits: u64, label: &str, value: &str, [x, y, width, height]: [f64; 4]) -> Element {
     Element { label: label.into(), value: value.into(), kind, traits, frame: freefall::ax::Rect { x, y, width, height }, ..freefall::ax::blank(object(id)) }
@@ -464,8 +469,9 @@ impl Eyes {
             id => {
                 lock(&self.shared.state).address = None;
                 let answer = self.ask_page(json!({ "do": "press", "id": id })).await?;
+                // iOS says yes to a press on what the page has written anew since, and nothing happens
                 if answer["gone"] == true {
-                    return Ok(None);
+                    return Ok(Some(true));
                 }
                 if let Some(choices) = answer["picker"].as_array() {
                     lock(&self.shared.state).choices = Some(Choices::new(id, choices.clone()));
@@ -568,7 +574,9 @@ impl Translator for Eyes {
                     let children = state.shown.iter().map(|element| reference(element.object.id, false)).collect();
                     vec![(33, Data::Text(name.into())), (21, Data::Rect(0.0, 0.0, WIDTH, HEIGHT)), (61, Data::Int(2)), (9, Data::List(children))]
                 } else {
-                    let Some(element) = state.shown.iter().chain(&state.page).find(|element| element.object.id == id) else { return answer(1, Data::Null) };
+                    let known = state.shown.iter().chain(&state.page).find(|element| element.object.id == id).cloned();
+                    // of what a page has written anew since iOS tells nothing, and calls that no error
+                    let Some(element) = known.or_else(|| is_of_the_page(id).then(|| element(id, 0, 0, "", "", [0.0; 4]))) else { return answer(1, Data::Null) };
                     let frame = element.frame;
                     vec![
                         (33, Data::Text(element.label.clone())), (53, Data::Text(element.value.clone())), (42, Data::Text(element.placeholder.clone())),
@@ -611,7 +619,7 @@ impl Translator for Eyes {
                     }
                     11 => {
                         lock(&self.shared.state).is_old = true;
-                        (self.ask_page(json!({ "do": "show", "id": id })).await?["gone"] != true).then_some(true)
+                        Some(self.ask_page(json!({ "do": "show", "id": id })).await?["gone"] != true)
                     }
                     _ => Some(false),
                 };

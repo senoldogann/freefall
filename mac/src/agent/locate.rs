@@ -2,9 +2,11 @@
 
 use std::time::Duration;
 
+use futures_util::future::join_all;
 use tokio::time::Instant;
 
-use super::{ARRIVAL, Agent, PATIENCE, QUIET, QUIET_SCROLL, Stop, missing, refuse};
+use super::{ARRIVAL, Agent, PATIENCE, QUIET, QUIET_SCROLL, Refusal, Stop, Trace, missing, refuse};
+use crate::ax::{self, AxError, ObjectRef};
 use crate::core::action::{Aim, Direction};
 use crate::core::atlas::Step;
 use crate::core::calendar;
@@ -137,11 +139,36 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
     }
 
+    /// Whether what a line named was gone when it was to be pressed, because something else took its place: results that of the list in which it stood, or the same thing written anew. By its name
+    /// it is found once more then.
+    pub(super) async fn has_made_way<T>(&mut self, aim: &Aim, tried: &Result<T, Stop>) -> Result<bool, Stop> {
+        let Err(Stop::Refused(Refusal { trace: Trace::Gone(object), .. })) = tried else { return Ok(false) };
+        if matches!(aim, Aim::Number(_)) {
+            return Ok(false);
+        }
+        self.now = self.glance().await?;
+        // what is still there may have been pressed all the same
+        Ok(!self.now.items.iter().any(|item| item.object == *object))
+    }
+
     /// What was seen further up or down on this page under this name, if it was one thing only.
     async fn bring_back(&mut self, name: &str) -> Result<Option<Item>, Stop> {
-        let out = Screen { items: self.out.clone(), ..Screen::default() };
-        let Found::One(item) = screen::find_to_press(name, &out) else { return Ok(None) };
-        if self.bring(item.object).await? { self.appears(name, GLIMPSE).await } else { Ok(None) }
+        loop {
+            let out = Screen { items: self.out.clone(), ..Screen::default() };
+            let meant: Vec<ObjectRef> = match screen::find_to_press(name, &out) {
+                Found::None => return Ok(None),
+                Found::One(item) if self.bring(item.object).await? => return self.appears(name, GLIMPSE).await,
+                Found::One(item) => vec![item.object],
+                Found::Several(items) => items.iter().map(|item| item.object).collect(),
+            };
+            // what a page has written anew since stands there twice: as it was, and as it is
+            let is_there = join_all(meant.iter().map(|object| ax::is_there(self.phone.eyes(), *object))).await.into_iter().collect::<Result<Vec<bool>, AxError>>()?;
+            let gone: Vec<ObjectRef> = meant.into_iter().zip(is_there).filter(|(_, is_there)| !is_there).map(|(object, _)| object).collect();
+            if gone.is_empty() {
+                return Ok(None);
+            }
+            self.out.retain(|item| !gone.contains(&item.object));
+        }
     }
 
     /// A heading cannot be pressed, and on a page of the web the button at the end of a form is often called like the heading above it. While only the heading was on the screen, it was

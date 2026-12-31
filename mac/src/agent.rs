@@ -965,17 +965,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             Action::Find { app, words } => self.find(&app, &words).await?,
             Action::Tap(aim) => {
                 let tapped = self.tap(&aim, seen, was_just_opened).await;
-                let Err(Stop::Refused(Refusal { trace: Trace::Gone(object), .. })) = &tapped else { return tapped };
-                if matches!(aim, Aim::Number(_)) {
-                    return tapped;
-                }
-                self.now = self.glance().await?;
-                // what is still there may have been pressed all the same
-                if self.now.items.iter().any(|item| item.object == *object) {
-                    return tapped;
-                }
-                // results took the place of the list it stood in: by its name it is found among them
-                return self.tap(&aim, seen, false).await;
+                return if self.has_made_way(&aim, &tapped).await? { self.tap(&aim, seen, false).await } else { tapped };
             }
             Action::Hold(aim) => {
                 let item = self.locate(&aim, seen, was_just_opened).await?;
@@ -995,7 +985,13 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 if item.role.takes_text() {
                     self.write(&item, &value, seen, lines).await?
                 } else if numbers::masks(&value).is_empty() {
-                    self.set(&item, &value).await?
+                    let set = self.set(&item, &value).await;
+                    if self.has_made_way(&aim, &set).await? {
+                        let item = self.locate(&aim, seen, false).await?;
+                        self.set(&item, &value).await?;
+                    } else {
+                        set?;
+                    }
                 } else {
                     return refuse(number::NOT_THIS_WAY);
                 }

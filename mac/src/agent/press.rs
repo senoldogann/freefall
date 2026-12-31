@@ -78,7 +78,14 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         self.steps.push(Step::Pressed(on_map));
         self.leave_trail(item);
-        if self.stir(QUIET).await? || item.role.takes_value() || item.role.takes_text() || item.is_selected {
+        if self.stir(QUIET).await? {
+            return Ok(());
+        }
+        // a page that has written it anew just before knows nothing of the press
+        if risk.is_none() && item.is_web && !ax::is_there(self.phone.eyes(), item.object).await? {
+            return miss(item.object);
+        }
+        if item.role.takes_value() || item.role.takes_text() || item.is_selected {
             return Ok(());
         }
         self.unmoved = Some((item.role, item.label.clone()));
@@ -165,7 +172,12 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let written = risk.map(|_| std::mem::take(&mut self.written));
         self.remember(risk);
         // what cannot be undone is written down as soon as it is known to be done, and nobody looks before that
-        let done = if risk.is_some() { ax::act(self.phone.eyes(), object, Act::Press).await } else { self.act_and_look(object, Act::Press, QUIET).await };
+        let done = match risk {
+            None => self.act_and_look(object, Act::Press, QUIET).await,
+            // or a press that did nothing would count as done
+            Some(_) if !ax::is_there(self.phone.eyes(), object).await? => Err(AxError::Refused { kind: 0, error: 0 }),
+            Some(_) => ax::act(self.phone.eyes(), object, Act::Press).await,
+        };
         if let Some(written) = written {
             self.written = written_after_press(written, &done);
         }
@@ -509,9 +521,13 @@ fn offered(before: &Screen, now: &Screen) -> Vec<Item> {
     came(before, now).into_iter().filter(|item| !item.role.takes_text() && item.frame.height < now.frame.height / 3.0).collect()
 }
 
-/// "Vagon 5" is "Vagon 5, sessiz" where no other choice begins so.
+/// "Vagon 5" is "Vagon 5, sessiz" where no other choice begins so, and "Direct" is "Direct only" in a list that is there as a whole.
 fn chosen<'a>(listed: &'a [Item], choice: &str) -> Option<&'a Item> {
-    let mut beginning = listed.iter().filter(|item| item.label.split_once(',').is_some_and(|(name, _)| fold(name) == fold(choice)));
+    /// A longer one may go on where nobody sees it: under "United States" come its islands, too.
+    const MOST_ROWS: usize = 6;
+    let wanted = fold(choice);
+    let is_begun = |item: &Item| listed.len() <= MOST_ROWS && !wanted.trim().is_empty() && fold(&item.label).starts_with(&wanted);
+    let mut beginning = listed.iter().filter(|item| is_begun(item) || item.label.split_once(',').is_some_and(|(name, _)| fold(name) == wanted));
     listed.iter().find(|item| screen::is_named(item, choice)).or_else(|| beginning.next().filter(|_| beginning.next().is_none()))
 }
 
@@ -541,15 +557,27 @@ mod tests {
         }
     }
 
+    fn rows(labels: &[&str]) -> Vec<Item> {
+        let row = |(at, label): (usize, &&str)| Item {
+            object: ObjectRef { pid: 1, id: at as u64, is_app: false }, role: Role::Button, label: (*label).to_owned(), value: String::new(), whole: None, is_selected: false, is_enabled: true, is_focused: false, is_web: false,
+            frame: ax::Rect { x: 40.0, y: 44.0 * at as f64, width: 250.0, height: 44.0 },
+        };
+        labels.iter().enumerate().map(row).collect()
+    }
+
+    #[test]
+    fn a_choice_is_known_by_its_beginning_where_all_of_them_are_in_sight() {
+        let is = |labels: &[&str], choice: &str| chosen(&rows(labels), choice).map(|item| item.label.clone());
+        assert_eq!(is(&["Direct only", "At most 1", "Any"], "Direct").as_deref(), Some("Direct only"));
+        assert_eq!(is(&["1 adult", "2 adults", "10 adults"], "1").as_deref(), Some("1 adult"));
+        assert_eq!(is(&["Standard", "Standard with insurance"], "Standard").as_deref(), Some("Standard"));
+        for (labels, choice) in [(&["Economy Light", "Economy Flex", "Business"][..], "Economy"), (&["Any", "At most 1"], ""), (&["United Kingdom", "United States Minor Outlying Islands", "Uruguay", "Uzbekistan", "Vanuatu", "Vatican City", "Venezuela"], "United States")] {
+            assert_eq!(is(labels, choice), None, "{choice}");
+        }
+    }
+
     #[test]
     fn a_list_in_the_order_of_the_alphabet_tells_where_something_is() {
-        let rows = |labels: &[&str]| {
-            let row = |(at, label): (usize, &&str)| Item {
-                object: ObjectRef { pid: 1, id: at as u64, is_app: false }, role: Role::Button, label: (*label).to_owned(), value: String::new(), whole: None, is_selected: false, is_enabled: true, is_focused: false, is_web: false,
-                frame: ax::Rect { x: 40.0, y: 44.0 * at as f64, width: 250.0, height: 44.0 },
-            };
-            labels.iter().enumerate().map(row).collect::<Vec<Item>>()
-        };
         use Direction::{Down, Up};
         let countries = rows(&["Choose a country", "Afghanistan", "Albania", "Algeria", "Andorra", "Angola"]);
         assert_eq!(place_in(&countries, "Turkey"), Place::Further(Down, true));

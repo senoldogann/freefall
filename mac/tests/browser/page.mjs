@@ -390,6 +390,8 @@ const commands = {
   },
 
   async press({ id }) {
+    // for a page of a test that writes itself anew at the worst moment
+    await page.evaluate(() => window.justBeforeAPress?.());
     const element = await node(id);
     if (!element) return { gone: true };
     const options = await element.evaluate((node) => {

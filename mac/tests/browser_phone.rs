@@ -754,6 +754,49 @@ async fn a_list_that_the_bar_lies_over_by_half_is_opened() {
     assert!(went.asked.len() == 2 && went.receipt.contains("Direct only"), "{}", went.asked.join("\n---\n"));
 }
 
+/// A page may write everything anew when something is chosen. What had been read of its button before was taken for a second one of the same name, so neither was pressed (two of five tasks in
+/// the simulator, 2026-12-31).
+#[tokio::test]
+async fn a_button_that_a_page_has_written_anew_is_one() {
+    let html = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Delivery</title><h1>Delivery</h1>
+<div style="height: 720px"></div><label><input type="radio" onchange="drawButton()"> Morning</label><div style="height: 1700px"></div><div id="below"></div>
+<script>function drawButton() {
+  const button = document.createElement("button");
+  button.append("Continue");
+  button.onclick = () => { localStorage.setItem("done", JSON.stringify(["went on"])); button.append(", done"); };
+  below.replaceChildren(button);
+}
+drawButton();</script>"#;
+    let script: Script = |message| if message.contains("Continue, done") {
+        &[r#"done "Done.""#]
+    } else if message.contains("<read>") {
+        &["scroll down", r#"tap "Morning""#, r#"tap "Continue""#, "look"]
+    } else {
+        &["read down 9"]
+    };
+    let Some(went) = run_on("delivery.html", html, "In the morning, please.", script).await else { return };
+    assert!(went.asked.len() == 3 && went.receipt.contains("went on"), "{}", went.asked.join("\n---\n"));
+}
+
+/// iOS says yes to a press on a thing that the page has written anew just before, and nothing happens. It was told as "nothing changed", and whoever thinks had to think again.
+#[tokio::test]
+async fn what_a_page_writes_anew_just_before_a_press_is_pressed_all_the_same() {
+    let html = r##"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Shop</title><h1>Shop</h1><div id="bar"></div>
+<script>const [note, done] = [(line) => { done.push(line); localStorage.setItem("done", JSON.stringify(done)); document.querySelector("h1").textContent = `Shop, ${done.length} done`; }, []];
+function drawBar() {
+  bar.innerHTML = `<a href="#basket">Basket (2)</a> <label>Size <select><option>Small<option selected>Large</select></label>`;
+  bar.querySelector("a").onclick = () => note("basket opened");
+  bar.querySelector("select").onchange = (event) => note(event.target.value);
+}
+drawBar();
+// before the first press on each of them
+let presses = 0;
+window.justBeforeAPress = () => { if ([1, 3].includes(++presses)) drawBar(); };</script>"##;
+    let script: Script = |message| if message.contains("2 done") { &[r#"done "Done.""#] } else { &[r#"tap "Basket""#, r#"set "Size" "Small""#, "look"] };
+    let Some(went) = run_on("shop.html", html, "Look into the basket, and take the small one.", script).await else { return };
+    assert!(went.asked.len() == 2 && went.receipt.contains("basket opened") && went.receipt.contains("Small"), "{}\n{}", went.receipt, went.asked.join("\n---\n"));
+}
+
 /// Where only one field is on the screen, whatever is to be written goes there, however it is called, and a field for a day is none for whoever types. So a day that belonged further down would
 /// have been written over the name.
 #[tokio::test]
