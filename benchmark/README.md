@@ -27,6 +27,30 @@ are forms of the British government, a regulation in Turkish, a calculator, the 
 `cargo test --features live-eval --test arena the_tasks_on_pages_of_others -- --ignored --nocapture`. There is no receipt; the examiner reads what the last pages said. These pages belong to others: ask them rarely, one run at a time, and expect
 them to change. The mathematics paper (P13) is a PDF, which this browser only downloads: it is said to be not run, and can be tried on a phone alone.
 
+### On the iPhone
+
+Fourteen of the sixteen, on an iPhone 17 Pro Max with iOS 27.2, in its own Safari, with Claude Sonnet, asked in Turkish from the Mac at home and without a sound, on 31 December 2026 between four and seven in the morning. The time is from the last word of
+the request to the whole answer. Each answer was held against `right_when` by the agent that also writes this program, and by nobody else. P01 and P02 are orders and wait for the owner's own yes.
+
+| Task | Time | Right | First run, before what it showed was mended |
+|---|---:|---|---|
+| P03, practice theory test, 50 questions | 134.9 s | 50 of 50 | 143 s, 50 of 50 (30 December) |
+| P04, a novel of 82,000 words and twelve questions | 48.6 s | 12 of 12, all eleven chapters | 123.8 s, 12 of 12 |
+| P05, two redundancy payments | 16.3 s | all | |
+| P06, three visas | 69.6 s | all | 95.8 s, all |
+| P07, Turkish practice test, 50 questions | 148.8 s | 50 of 50 | |
+| P08, a regulation in Turkish, with sums | 12.6 s | all | |
+| P09, a converter of units | 115.1 s | all | 197.5 s, all |
+| P10, open data of a city | 83.0 s | all but a link to the licence, which is only named | |
+| P11, examples in the documentation of Python | 21.4 s | all | 31.7 s, all |
+| P12, six books on three shelves | 58.1 s | all | 64.6 s, all |
+| P13, a mathematics paper as a PDF | 35.0 s | 36 of 36, four with their workings | 48.7 s, 36 of 36 |
+| P14, a guide to pictures of W3C | 113.5 s | all | |
+| P15, a chronicle of Voyager | 25.7 s | all | |
+| P16, four decisions by WCAG | 97.3 s | all | |
+
+P07 was done once more, 50 of 50 in 172.5 s, and a third time somebody took the phone in the middle of it.
+
 ## Long plans, with the iPhone's own apps
 
 `phone-tasks.json` has ten tasks that are read in Notes, Calendar and Reminders and end in appointments, reminders and an answer: a slip that supersedes its draft, a budget of which a part is promised already, a start that only looks free. In two of them the right end is a

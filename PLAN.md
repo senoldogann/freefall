@@ -18,10 +18,10 @@ What was proved, part by part, is in [docs/proofs.md](docs/proofs.md); a letter 
 - **Hard tasks,** 2026-12-30, on a phone made of a browser and not on an iPhone, with Claude Sonnet, one run each (`benchmark/README.md`): purchases under five conditions, journeys, plans in two parts, three exams of
   forty questions each, a course, a novel of 25,000 words told with twenty-five things from it. All 40 tasks that are not kept back for the end were right by the evening, the last two once an account
   number that no model may see could be put where it belongs (#302). On public pages that nobody made for it (`benchmark/others.json`, #299) 15 of 15 were right once what they showed was mended: two orders in shops for practising, a book of 82,000 words, two
-  practice tests for drivers, forms of a government, a regulation, open data. The sixteenth is a PDF and waits for the phone.
+  practice tests for drivers, forms of a government, a regulation, open data. The sixteenth is a PDF, which only the phone shows.
   Ten long plans over Notes, Calendar and Reminders (`benchmark/phone-tasks.json`), on the simulated phone: 20 of 20, 18 s in the median. Twelve hard requests on a phone that speaks English
   (`mac/tests/life-english`): done in one go instead of in parts, 17 instead of 28 s (H11).
-  **On the iPhone itself: the official practice theory test for drivers of the United Kingdom, 50 of 50 in 143 s; a novel of 82,000 words summed up and twelve questions about it answered, all right, in 49 s.**
+  **On the iPhone itself: fourteen of the sixteen on public pages, 2026-12-31, among them the practice theory test of the United Kingdom, 50 of 50 in 135 s, a Turkish one, 50 of 50 in 149 s, a novel of 82,000 words with twelve questions, all right in 49 s, and a PDF without text, 36 of 36 in 35 s.** The other two are orders and wait for the owner's own yes.
 - **Built, and not or hardly tried on the phone:** the vault, photos and files in a request, jobs of several parts without the Mac, a plan whose time comes while the phone is locked, Siri (#280), a plan for a
   place (#285), the app without the tunnel for a free account (#279).
 
@@ -41,7 +41,7 @@ owner's stand over all of it: the computer goes (2026-12-28), and no overenginee
    image is taken off once, to see that it comes back by itself.
 4. **Long requests are faster.** Ten thoughts of 1.1 to 1.4 s are most of the time. The way of a similar request from before halves them: 56 instead of 123 in the
    exam. On long pages it is not the thinking: on the iPhone one `read down` took 8 s and a press further up 5 s (2026-12-30). The press is solved (H10), and so is the reading: a novel
-   of 82,000 words in 48.6 s, twelve of twelve questions right (H15, 2026-12-31). Open: both on mobile data, the exam once more, and whether it is us that makes the phone stutter.
+   of 82,000 words in 48.6 s, twelve of twelve questions right (H15, 2026-12-31). Forms and long lists of the web are filled in (H16). Open: all of it on mobile data, and whether it is us that makes the phone stutter.
 5. **He is heard.** After every request he can go on talking for half a minute without a call, and what was said is not forgotten (his wish of 2026-12-31, V4). "Hey ajan" once more right after an
    answer, a soft voice, AirPods, English words in Turkish sentences, and nobody else taken for him (#204). Ten calls of each,
    counted in the log. From 2027-01-03 on, `pauses` in the log says whether the second of silence after a complete sentence can be halved: below 1 in 50 it can.
