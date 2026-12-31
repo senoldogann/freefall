@@ -1,6 +1,6 @@
 //! One request on the simulated phone, with whoever thinks and whoever judges played by the test.
 
-use freefall::agent::{Agent, Hands, Report, Start, Task};
+use freefall::agent::{Agent, Event, Hands, Report, Start, Task};
 use freefall::brain::BrainError;
 use freefall::consent::{AskOwner, Consent, Judge};
 use freefall::core::atlas::{Atlas, Told};
@@ -89,5 +89,10 @@ pub async fn carry_out_on(phone: &mut impl Device, said: &str, known: Vec<String
         request: said, words: said, plans: &mut plans, layouts, facts: Vec::new(), before: String::new(), way: String::new(), atlas, told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known, limits: Limits { may_change: true, apps: None },
         consent: Consent { mode: Mode::Smart, judge: Some(judge), owner: owner.clone() }, book: Book::new(&mut no_jobs, "a1", said, None), hands, web: web.clone(), vault: &[], stopped,
     };
-    Agent::run(phone, claude, &catalog(), task, Start::Blank, &|_| {}).await.expect("the phone is there")
+    let tell = |event: Event| {
+        if let (Event::Step { named, ms, problem, .. }, true) = (event, std::env::var("REPLAY").is_ok()) {
+            println!("{ms:>6.0} ms {named} | {}", problem.unwrap_or_default());
+        }
+    };
+    Agent::run(phone, claude, &catalog(), task, Start::Blank, &tell).await.expect("the phone is there")
 }

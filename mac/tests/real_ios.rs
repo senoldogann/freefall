@@ -9,6 +9,7 @@ mod phone;
 #[allow(dead_code, reason = "arena.rs needs the rest of it")]
 mod simulator;
 
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use freefall::agent::Outcome;
@@ -73,6 +74,33 @@ async fn a_long_form_is_filled_in_with_the_keyboard_of_ios() {
     println!("{:?} after {:?}\n{told}", report.outcome, start.elapsed());
     // wherever the page stands now
     assert!(phone.said().await.expect("a page").contains("Form of Robin robin@example.test 1985-04-07"));
+}
+
+/// The lines of an earlier run in the arena once more, without a model, to see how long each of them takes: REPLAY names the notes of that run, TASK the task.
+#[tokio::test]
+#[ignore = "wants a simulator and the notes of a run"]
+async fn the_lines_of_a_run_again() {
+    let (Ok(notes), Ok(task)) = (std::env::var("REPLAY"), std::env::var("TASK")) else { return };
+    let notes: &'static str = std::fs::read_to_string(notes).expect("the notes").leak();
+    // what was done between two thoughts was written in one
+    let lines = notes.split(" thought, ").skip(1).map(|between| between.lines().filter_map(line_of).collect::<Vec<_>>());
+    let plans: Vec<&'static [&'static str]> = lines.filter(|lines| !lines.is_empty()).map(|lines| &*lines.leak()).collect();
+    let mut phone = SimulatorPhone::start(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../benchmark/arena"), None).await.expect("a simulator with Safari");
+    phone.prepare(&task, 1).await.expect("the task");
+    let mut team = Team::new(plans[0], &["harmless"]);
+    plans[1..].iter().for_each(|lines| team.claude.then(lines));
+    team.claude.then(&["done \"Done.\""]);
+    let start = Instant::now();
+    let report = carry_out_on(&mut phone, "Do the same once more.", Vec::new(), None, &mut team).await;
+    println!("{:?} after {:?}", report.outcome, start.elapsed());
+}
+
+/// The line of a step in the notes of a run, if it was carried out: `14.4 tap "A1": ok, 832 ms`.
+fn line_of(note: &'static str) -> Option<&'static str> {
+    let (at, step) = note.split_once(' ')?;
+    let (line, _) = step.strip_suffix(" ms")?.rsplit_once(": ok, ")?;
+    at.parse::<f64>().ok()?;
+    Some(line.trim_end_matches(" (chosen after looking at the page)"))
 }
 
 /// For whoever wants to know how iOS tells of something: `DO="open https://…; press Day; show; up Ay; show"`, each on what is called so.

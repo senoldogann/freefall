@@ -146,6 +146,21 @@ impl SimulatorPhone {
         Ok(())
     }
 
+    /// Puts the pages of the arena into the state with which this part of a task begins, and opens the first.
+    pub async fn prepare(&mut self, task: &str, part: usize) -> Result<(), String> {
+        self.show(&format!("reset.html?task={task}&stage={part}")).await?;
+        // there is nothing to reset where a part goes on with what the one before has left
+        if self.awaited(&["Reset everything", "To where it begins"]).await? == "Reset everything" {
+            self.press("Reset everything").await?;
+            self.awaited(&["Done. Everything is as at the start."]).await?;
+        }
+        self.press("To where it begins").await?;
+        while self.said().await?.contains("To where it begins") {
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+        Ok(())
+    }
+
     /// Waits for one of these words to stand on the page, and says for which.
     pub async fn awaited<'a>(&self, names: &[&'a str]) -> Result<&'a str, String> {
         let start = Instant::now();
