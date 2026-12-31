@@ -104,21 +104,22 @@ pub(super) fn parts(name: &str) -> (Vec<String>, bool) {
     (words, is_page)
 }
 
-/// Whether this is what somebody means. "Kamera" does not mean the page "Kamera ayarları", but "Pil Sağlığı ayarları" means "Pil
-/// Sağlığı". What is his he may call so: "pil sağlığım".
-pub(super) fn is_meant(name: &str, said: &str) -> bool {
-    let ((name, needs_word), (said, has_word)) = (parts(name), parts(said));
+/// Whether this is what somebody means, by the `parts` of what he said. "Kamera" does not mean the page "Kamera ayarları", but
+/// "Pil Sağlığı ayarları" means "Pil Sağlığı". What is his he may call so: "pil sağlığım".
+pub(super) fn is_meant(name: &str, (said, has_word): &(Vec<String>, bool)) -> bool {
+    let (name, needs_word) = parts(name);
     // only Turkish hangs something on a name
     let is_it = match Language::now() {
-        Language::Turkish => endings::is_form_of(&said, &name, false),
-        Language::English => said == name,
+        Language::Turkish => endings::is_form_of(said, &name, false),
+        Language::English => *said == name,
     };
-    (has_word || !needs_word) && is_it
+    (*has_word || !needs_word) && is_it
 }
 
 /// The page that is called so, and the app it belongs to.
 fn find(said: &str) -> Option<(&'static App, &'static Page)> {
-    ALL.into_iter().find_map(|app| app.pages.iter().find(|page| page.names().iter().any(|name| is_meant(name, said))).map(|page| (app, page)))
+    let said = parts(said);
+    ALL.into_iter().find_map(|app| app.pages.iter().find(|page| page.names().iter().any(|name| is_meant(name, &said))).map(|page| (app, page)))
 }
 
 /// Whether such a page is there. An app of Apple's can be removed.

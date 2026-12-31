@@ -4,6 +4,7 @@
 //! to carry out, where `*1` stands for what the first star was. Its steps pass the same rules as any other step.
 //! Somebody the owner calls "annem" is looked up under the name the phone has for her. What he has told wins over a habit.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use jiff::civil::DateTime;
@@ -482,12 +483,49 @@ fn is_dictated(line: &str) -> bool {
 /// "Ali'ye güzel bir doğum günü mesajı yazar mısın" and "yazsana" ask for a text and do not dictate it, so nothing is written then
 /// that nobody has thought about.
 pub fn recall(habits: &[Habit], said: &str, names: &[Name]) -> Option<(String, Vec<String>)> {
-    let said = words(said);
-    let order = said.iter().rfind(|word| !word.is_courtesy);
     let language = Language::now();
-    let fits = habits.iter().filter(|habit| habit.language == language).filter_map(|habit| {
-        let pattern = wanted(&habit.pattern);
-        let stars: Vec<Star> = matches(&pattern, &said)?.into_iter().enumerate().map(|(index, star)| if is_written(&habit.lines, index, &star) { Star { text: star.dictated.clone(), ..star } } else { star }).collect();
+    best(habits.iter().filter(|habit| habit.language == language).map(|habit| (habit, Cow::Owned(wanted(&habit.pattern)))), &words(said), names)
+}
+
+/// What somebody said, read once for all the habits it is compared with.
+pub struct Said(Vec<Word>);
+
+impl Said {
+    pub fn new(said: &str) -> Self {
+        Self(words(said))
+    }
+}
+
+/// A habit that never changes, with its pattern read once: those that everybody has are asked for at every word he says.
+pub struct Fixed {
+    habit: Habit,
+    pattern: Vec<Word>,
+}
+
+impl Fixed {
+    pub fn new(habit: Habit) -> Self {
+        // which words say nothing depends on the language
+        let pattern = habit.language.within(|| wanted(&habit.pattern));
+        Self { habit, pattern }
+    }
+
+    /// The same as `literal_words` of its pattern.
+    pub fn weight(&self) -> usize {
+        weight(&self.pattern)
+    }
+}
+
+/// `recall` for habits that never change.
+pub fn recall_fixed(habits: &[Fixed], said: &Said, names: &[Name]) -> Option<(String, Vec<String>)> {
+    let language = Language::now();
+    best(habits.iter().filter(|fixed| fixed.habit.language == language).map(|fixed| (&fixed.habit, Cow::Borrowed(&fixed.pattern[..]))), &said.0, names)
+}
+
+/// Of these habits, each with the words of its pattern, the one that is meant.
+fn best<'a>(habits: impl Iterator<Item = (&'a Habit, Cow<'a, [Word]>)>, said: &[Word], names: &[Name]) -> Option<(String, Vec<String>)> {
+    let order = said.iter().rfind(|word| !word.is_courtesy);
+    let fits = habits.filter_map(|(habit, pattern)| {
+        let stars: Vec<Star> = matches(&pattern, said)?.into_iter().enumerate().map(|(index, star)| if is_written(&habit.lines, index, &star) { Star { text: star.dictated.clone(), ..star } } else { star }).collect();
         let (last, order) = (pattern.last()?, order?);
         let is_asked = last.said != "*" && (order.is_asked || endings::is_coaxing_for(&order.plain, &last.plain));
         let is_composed = is_asked && stars.iter().enumerate().any(|(index, star)| is_written(&habit.lines, index, star));
@@ -496,7 +534,7 @@ pub fn recall(habits: &[Habit], said: &str, names: &[Name]) -> Option<(String, V
     // what he said himself once is more certain than what somebody thought he might say
     let (_, habit, known, stars) = fits.max_by_key(|(weight, habit, ..)| (*weight, habit.of.is_none(), habit.last))?;
     let lines: Vec<String> = habit.lines.iter().map(|line| fill(line, if is_dictated(line) { &stars } else { &known })).collect();
-    let is_thought_up = |line: &String| written(line).iter().any(|text| is_made_up(text, &said, names));
+    let is_thought_up = |line: &String| written(line).iter().any(|text| is_made_up(text, said, names));
     match lines.iter().position(is_thought_up) {
         None => Some((habit.pattern.clone(), lines)),
         // the way there is known all the same, and only the text has to be thought of
