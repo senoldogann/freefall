@@ -17,6 +17,7 @@ use crate::watch::{Looked, Wait};
 
 /// So long after somebody was led away from a page he wrote on, that page is still leaving. iOS lets no finger press anything
 /// meanwhile, but we can: a new note that was opened after 450 ms took no text any more, after 700 ms it did (2026-12-25).
+/// Nothing is waited for once a page of the web has made way (`has_made_way`).
 const WRITTEN_PAGE_LEAVES: Duration = Duration::from_millis(750);
 
 /// So long a page that is not there yet is waited for before the model is asked again, which takes about two seconds itself. In 20 long requests on the
@@ -37,6 +38,16 @@ const NOTES: &str = "com.apple.mobilenotes";
 /// Whether everything of `old` can still be read on `new`, next to more.
 fn contains_page(new: &Screen, old: &Screen) -> bool {
     !old.items.is_empty() && new.items.len() > old.items.len() && old.items.iter().all(|item| new.items.iter().any(|other| other.label == item.label))
+}
+
+/// Whether the page of the web that was written on is gone already. A browser does not slide one page over another, so then there is nothing left to hit by
+/// mistake. While anything of it can still be read, as behind "Sending", it is waited for like any other: without that, a form of three steps on one page sent
+/// two of them empty and said it was done (browser phone, 2026-12-31). The heading has to be another one too, for a page that only draws itself anew.
+fn has_made_way(old: &Screen, new: &Screen) -> bool {
+    guard::is_browser(&old.bundle_id)
+        && old.items.iter().any(|item| item.is_focused && item.is_web && item.role.takes_text())
+        && headings(old) != headings(new)
+        && !old.items.iter().filter(|item| item.is_web).any(|item| new.items.iter().any(|other| other.object == item.object))
 }
 
 /// The value next to a name; some rows read "iOS Sürümü, 27.2" as one label.
@@ -119,7 +130,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             if !screen::reads_the_same(&screen, &self.now) {
                 let is_writing = |screen: &Screen| screen.items.iter().any(|item| item.is_focused && item.role.takes_text() && item.role != Role::Search);
                 // for a moment both pages can be read
-                if is_writing(&self.now) && (!is_writing(&screen) || headings(&screen) != headings(&self.now)) {
+                if is_writing(&self.now) && (!is_writing(&screen) || headings(&screen) != headings(&self.now)) && !has_made_way(&self.now, &screen) {
                     self.left_writing = Some(since);
                 }
                 let from = std::mem::replace(&mut self.now, screen);

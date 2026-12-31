@@ -163,6 +163,8 @@ struct State {
     address: Option<String>,
     /// The field of the page that has the cursor.
     focused: Option<u64>,
+    /// So long the way to the phone and back takes, as over a line: ANSWER_MS=40. Otherwise only as long as the browser.
+    lag: Duration,
 }
 
 pub struct Shared {
@@ -173,8 +175,6 @@ pub struct Shared {
 pub struct Eyes {
     shared: Arc<Shared>,
     others: Arc<SimulatedPhone>,
-    /// How long each question about the screen takes, as over a line: ANSWER_MS=40. Otherwise only as long as the browser.
-    takes: Duration,
     questions: AtomicUsize,
 }
 
@@ -442,6 +442,14 @@ impl Eyes {
         (state.is_old, state.choices, state.is_menu_open, state.address) = (true, None, false, None);
     }
 
+    /// Every question to the phone and every finger is on the way for so long.
+    async fn travel(&self) {
+        let lag = lock(&self.shared.state).lag;
+        if !lag.is_zero() {
+            tokio::time::sleep(lag).await;
+        }
+    }
+
     fn is_elsewhere(&self) -> bool {
         ![SAFARI, HOME].contains(&lock(&self.shared.state).front.as_str())
     }
@@ -450,9 +458,7 @@ impl Eyes {
 impl Translator for Eyes {
     async fn ask(&self, request: Request) -> Result<Response, AxError> {
         self.questions.fetch_add(1, Ordering::Relaxed);
-        if !self.takes.is_zero() {
-            tokio::time::sleep(self.takes).await;
-        }
+        self.travel().await;
         if self.is_elsewhere() {
             return self.others.eyes().ask(request).await;
         }
@@ -540,9 +546,10 @@ impl BrowserPhone {
     pub async fn open_at(folder: &Path, start: &str, net: Net) -> Result<Self, String> {
         let (page, engine) = Page::start(folder, net).await?;
         let world = World::new();
-        let state = State { front: SAFARI.into(), is_old: true, ..State::default() };
+        let lag = Duration::from_millis(std::env::var("ANSWER_MS").ok().and_then(|ms| ms.parse().ok()).unwrap_or_default());
+        let state = State { front: SAFARI.into(), is_old: true, lag, ..State::default() };
         let shared = Arc::new(Shared { page: tokio::sync::Mutex::new(page), state: Mutex::new(state) });
-        let eyes = Eyes { shared, others: Arc::new(world.phone(&Fate::new(&[]))), takes: Duration::from_millis(std::env::var("ANSWER_MS").ok().and_then(|ms| ms.parse().ok()).unwrap_or_default()), questions: AtomicUsize::new(0) };
+        let eyes = Eyes { shared, others: Arc::new(world.phone(&Fate::new(&[]))), questions: AtomicUsize::new(0) };
         eyes.ask_page(json!({ "do": "go", "url": start })).await.map_err(|error| error.to_string())?;
         Ok(Self { eyes, others: world.phone(&Fate::new(&[])), secrets: Mutex::default(), engine })
     }
@@ -553,6 +560,13 @@ impl BrowserPhone {
         let asked = self.eyes.ask_page(json!({ "do": "prepare", "task": task, "stage": stage })).await;
         lock(&self.eyes.shared.state).is_old = true;
         asked.map(drop).map_err(|error| error.to_string())
+    }
+
+    /// From now on the phone is at least this far away, as one on mobile data is.
+    #[allow(dead_code, reason = "only the phone without a model is ever far away")]
+    pub fn answers_after(&self, lag: Duration) {
+        let mut state = lock(&self.eyes.shared.state);
+        state.lag = state.lag.max(lag);
     }
 
     pub fn whereabouts(&self) -> Whereabouts {
@@ -575,6 +589,7 @@ impl BrowserPhone {
     }
 
     async fn tell(&self, question: Value) -> Result<Value, PhoneError> {
+        self.eyes.travel().await;
         lock(&self.eyes.shared.state).is_old = true;
         self.eyes.ask_page(question).await.map_err(broken)
     }

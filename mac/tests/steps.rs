@@ -759,3 +759,32 @@ async fn a_step_right_behind_a_sentence_is_taken() {
     let report = carry_out(&world, "Saatte ikinci sayfayı aç", Vec::new(), &mut team).await;
     assert_eq!((report.outcome, report.thoughts, world.page().as_str()), (Outcome::Done("Açtım.".into()), 3, "iki"));
 }
+
+/// So long it takes from the text that is written to the press on the next page.
+async fn written_and_left(app: &str, field: &str, leaving: &str) -> Duration {
+    let scene = format!("== {app}\n# yaz\ntitle Yeni\n{field} Metin\nbutton Kaydet -> {leaving}\n# liste\ntitle Liste\nbutton Arşiv -> !açıldı\n");
+    let world = World::staged(Scene::read(&scene), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let open = format!("open \"{}\"", app.split_once(' ').expect("an id and a name").1);
+    let lines = [&*open.leak(), "type \"Metin\" \"süt\"", "tap \"Kaydet\"", "tap \"Arşiv\"", "done \"Oldu.\""];
+    let mut team = Team::new(lines.to_vec().leak(), &["harmless"]);
+    team.claude.then(&["done \"Oldu.\""]);
+    let start = tokio::time::Instant::now();
+    let report = carry_out(&world, "Yaz, kaydet ve arşivi aç", Vec::new(), &mut team).await;
+    assert_eq!((report.outcome, world.facts()), (Outcome::Done("Oldu.".into()), vec!["açıldı".to_owned()]), "{:?}", team.claude.asked);
+    start.elapsed()
+}
+
+/// A written page of an app is still sliding away for a moment, and a note that was opened meanwhile took no text. A page of the web that has made way is not
+/// (a form of a shop waited 0.75 s for nothing, 2026-12-31). One that is still there, as behind "Sending", is waited for, and so is a web text inside an app.
+#[tokio::test(start_paused = true)]
+async fn only_a_web_page_that_has_made_way_is_not_waited_for() {
+    const SAFARI: &str = "com.apple.mobilesafari Safari";
+    let native = written_and_left("com.apple.mobilenotes Notlar", "field", "liste").await;
+    let web = written_and_left(SAFARI, "webfield", "liste").await;
+    let staying = written_and_left(SAFARI, "webfield", "say Gönderiliyor; unfocus; later 300 liste").await;
+    let inside_an_app = written_and_left("com.apple.mobilemail Mail", "webfield", "liste").await;
+    println!("app {native:?}, web {web:?}, web that stays {staying:?}, web text in an app {inside_an_app:?}");
+    assert!(native >= web + Duration::from_millis(500), "an app {native:?}, a page of the web {web:?}");
+    assert!(staying >= native, "a page that stays {staying:?}, an app {native:?}");
+    assert!(inside_an_app + Duration::from_millis(50) >= native, "a web text in an app {inside_an_app:?}, an app {native:?}");
+}

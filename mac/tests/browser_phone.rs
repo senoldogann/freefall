@@ -94,7 +94,13 @@ async fn run_in(folder: &Path, start: &str, words: &str, script: Script) -> Opti
 }
 
 async fn run_with(folder: &Path, start: &str, words: &str, script: Writes) -> Option<Went> {
+    run_far(folder, start, words, script, Duration::ZERO).await
+}
+
+/// The same with the phone this far away.
+async fn run_far(folder: &Path, start: &str, words: &str, script: Writes, lag: Duration) -> Option<Went> {
     let mut phone = open(folder, start).await?;
+    phone.answers_after(lag);
     let (catalog, seal) = (phone::catalog(), Seal::new(&[7; 32]));
     let (mut plans, mut layouts) = (Plans::load_from(&phone::nowhere(), &seal).expect("no plans"), Layouts::load_from(&phone::nowhere(), &seal).expect("nothing kept"));
     let (mut jobs, mut mind) = (Passing::default(), Scripted { script, asked: Vec::new(), coming: Vec::new(), pictures: Vec::new() });
@@ -152,17 +158,19 @@ async fn the_lines_of_a_run_again() {
     run_in(&arena, "index.html", "Do the same once more.", script).await;
 }
 
+/// A purchase over three forms, each on a page of its own.
+const PURCHASE: Script = |_| {
+    &[
+        r#"tap "Add Blue mug""#, r#"tap "Add Blue mug""#, r#"tap "Add Clay teapot""#, r#"tap "Basket""#, r#"tap "Go to checkout""#,
+        r#"type "Name" "Robin Sample""#, r#"type "City" "Kerrin""#, r#"tap "Continue to delivery""#, r#"tap "Express delivery""#,
+        r#"tap "Continue to the last step""#, r#"tap "Pay 57 euros""#, r#"expect "Your order is placed""#, r#"done "Bought.""#,
+    ]
+};
+
 #[tokio::test]
 async fn something_is_bought_in_the_shop() {
-    let script: Script = |_| {
-        &[
-            r#"tap "Add Blue mug""#, r#"tap "Add Blue mug""#, r#"tap "Add Clay teapot""#, r#"tap "Basket""#, r#"tap "Go to checkout""#,
-            r#"type "Name" "Robin Sample""#, r#"type "City" "Kerrin""#, r#"tap "Continue to delivery""#, r#"tap "Express delivery""#,
-            r#"tap "Continue to the last step""#, r#"tap "Pay 57 euros""#, r#"expect "Your order is placed""#, r#"done "Bought.""#,
-        ]
-    };
     let words = "Buy two blue mugs and the clay teapot for Robin Sample in Kerrin, express delivery, and pay.";
-    let Some(went) = run("shop.html", words, script).await else { return };
+    let Some(went) = run("shop.html", words, PURCHASE).await else { return };
     assert!(matches!(went.outcome, Outcome::Done(_)), "{:?}\n{}", went.outcome, went.asked.join("\n---\n"));
     assert!(went.receipt.contains("Order placed: 2 x Blue mug, 1 x Clay teapot. Express delivery. To Robin Sample, Kerrin. Total 57 euros."), "{}", went.receipt);
 }
@@ -180,6 +188,14 @@ async fn the_quiz_is_answered_to_its_end() {
     let Some(went) = run("quiz.html", "Answer all six questions of this quiz and hand it in.", script).await else { return };
     assert!(matches!(went.outcome, Outcome::Done(_)), "{:?}\n{}", went.outcome, went.asked.join("\n---\n"));
     assert!(went.receipt.contains("Quiz handed in: 6 of 6 right."), "{}", went.receipt);
+}
+
+/// Over mobile data every answer of the phone takes more than a tenth of a second.
+#[tokio::test]
+async fn a_purchase_over_several_forms_is_done_on_a_phone_that_is_far_away() {
+    let Some(went) = run_far(&pages(), "shop.html", "Buy two blue mugs and the clay teapot for Robin Sample in Kerrin, express delivery, and pay.", Box::new(PURCHASE), Duration::from_millis(120)).await else { return };
+    assert!(matches!(went.outcome, Outcome::Done(_)), "{:?}\n{}", went.outcome, went.asked.join("\n---\n"));
+    assert!(went.receipt.contains("Order placed: 2 x Blue mug, 1 x Clay teapot. Express delivery. To Robin Sample, Kerrin. Total 57 euros."), "{}", went.receipt);
 }
 
 #[tokio::test]
@@ -264,6 +280,50 @@ async fn patterns_of_real_pages_are_done_by_their_names() {
         (!is_right).then(|| format!("{name}: {:?}, kept: {:?}\n{}\n", went.outcome, went.receipt, told.chars().take(700).collect::<String>()))
     }).buffer_unordered(5).filter_map(std::future::ready).collect().await;
     assert!(wrong.is_empty(), "{} do not work:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// Three steps under the same names on one page that writes itself anew: for a moment after its button the old step is still there, with another word on the
+/// button, or drawn anew with what was typed.
+const FORM_IN_STEPS: &str = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Form</title>
+<main></main>
+<script>
+function note(line) { localStorage.setItem("done", JSON.stringify([...JSON.parse(localStorage.getItem("done") ?? "[]"), line])) }
+let step = 1;
+const main = document.querySelector("main"), field = () => main.querySelector("input");
+function show() { main.innerHTML = step > 3 ? "<p>All sent.</p>" : `<h1>Step ${step} of 3</h1><label>Answer <input></label><button onclick="send(this)">Continue</button>` }
+function send(button) {
+  const typed = field().value;
+  note(`step ${step} got '${typed}'`);
+  if (REDRAWN) { show(); field().value = typed; button = main.querySelector("button") }
+  button.textContent = "Sending";
+  setTimeout(() => { step++; show() }, TAKES);
+}
+show();
+</script>"#;
+
+/// The first of these lost what was meant for its second and third step when no page of the web was waited for, and said that it was done (2026-12-31).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_form_in_steps_on_one_page_gets_every_answer_in_its_own_step() {
+    const LINES: &[&str] = &[r#"type "Answer" "one""#, r#"tap "Continue""#, r#"type "Answer" "two""#, r#"tap "Continue""#, r#"type "Answer" "three""#, r#"tap "Continue""#, r#"expect "All sent.""#, r#"done "Sent.""#];
+    // goes on with the step that is on the screen, as whoever thinks does
+    let script: Script = |message| {
+        let step = ["Step 1 of 3", "Step 2 of 3", "Step 3 of 3", "All sent."].iter().enumerate().filter_map(|(step, title)| message.rfind(title).map(|at| (at, step))).max();
+        step.map_or(&["look"], |(_, step)| &LINES[2 * step..])
+    };
+    for (redrawn, takes, lag) in [("false", 400, 0), ("false", 800, 40), ("true", 400, 0)] {
+        let page = FORM_IN_STEPS.replace("REDRAWN", redrawn).replace("TAKES", &takes.to_string());
+        let folder = phone::nowhere();
+        std::fs::create_dir_all(&folder).expect("a folder");
+        for needed in ["page.js", "receipt.html", "style.css"] {
+            std::fs::copy(pages().join(needed), folder.join(needed)).expect("copied");
+        }
+        std::fs::write(folder.join("steps.html"), page).expect("written");
+        let went = run_far(&folder, "steps.html", "Do the three steps.", Box::new(script), Duration::from_millis(lag)).await;
+        std::fs::remove_dir_all(&folder).expect("removed");
+        let Some(went) = went else { return };
+        assert!(matches!(went.outcome, Outcome::Done(_)), "{redrawn} {takes} {lag}: {:?}\n{}", went.outcome, went.asked.join("\n---\n"));
+        assert_eq!(went.receipt, "Receipt\nstep 1 got 'one'\nstep 2 got 'two'\nstep 3 got 'three'", "{redrawn} {takes} {lag}");
+    }
 }
 
 /// Pages of the test's own that lead to each other, beside what every page needs. The first one is opened.
