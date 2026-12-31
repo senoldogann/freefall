@@ -65,7 +65,7 @@ public struct FollowUp: Equatable, Sendable {
     ]
 
     /// With these he wants no more to be listened to.
-    private static let ends: Set<String> = ["dinleme", "beni dinleme", "artık dinleme", "dinlemeyi bırak", "dinlemeyi kes", "mikrofonu kapat", "sus"]
+    private static let ends: Set<String> = ["dur", "dinleme", "beni dinleme", "artık dinleme", "dinlemeyi bırak", "dinlemeyi kes", "mikrofonu kapat", "sus"]
 
     public static func isFarewell(_ said: String) -> Bool {
         let words = said.lowercased(with: Locale(identifier: "tr_TR")).split { !$0.isLetter }.map(String.init)

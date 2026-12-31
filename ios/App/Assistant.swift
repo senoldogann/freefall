@@ -1223,6 +1223,7 @@ final class Assistant {
             }
             var lastLook = ContinuousClock.now
             var (isDisturbed, isDeaf) = (false, false)
+            var asked: [ContinuousClock.Instant] = []
             while !hasEnded, !Task.isCancelled, !isOver(since: lastNews, patience: patience) {
                 if isListeningOn, .now - lastLook > Self.betweenLooks {
                     lastLook = .now
@@ -1247,6 +1248,10 @@ final class Assistant {
                 } else if let since = voiceSince {
                     voiceStretches.append((from: since, to: .now))
                     voiceSince = nil
+                } else if let said = voiceStretches.last, asked.last != said.to, case let now = ContinuousClock.now,
+                    LateWord.isMissing(from: now - said.from, to: now - said.to, lastWord: lastWordAt.map { now - $0 }, asked: asked.count) {
+                    asked.append(said.to)
+                    Task { await ear.askForWords() }
                 }
                 try? await Task.sleep(for: .milliseconds(20))
             }
