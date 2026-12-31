@@ -178,8 +178,10 @@ owner's phone, not in a simulator and not in the head.
       hour go along with what he says next: what the phone answered by itself, what failed and why, what a job came to. It ends at once when a video begins, the phone is locked, a call comes in or he says
       thanks. The microphone cannot be opened again behind another app, so it stays open for up to five minutes of work. Since 29 December the owner had gone on speaking in 10 of the 28 times it listened on
       for five seconds. With the real Claude, 2026-12-31, on 64 talks of three to six exchanges that somebody wrote without knowing what the model is told: about the last thing 16 of 16, about an earlier one
-      14 of 16, about something else 16 of 16, and none of the 16 remarks to other people was acted upon. Open, on the phone: ten talks, an evening with
-      a television, AirPods put in and taken out in the middle.
+      14 of 16, about something else 16 of 16, and none of the 16 remarks to other people was acted upon. On the phone, silently, 2026-12-31:
+      thirteen talks, 33 sentences, a voice's in the place of his. The first round found three wrong of fourteen, and once they were mended the others were right: an alarm moved without naming it and taken back,
+      the time in New York, the way to the second of three places, sums that go on from one another. A remark to his mother was left alone and cost nothing of the half minute. "Dur" is written down after 0.5 instead
+      of 5.8 s. Open: his own voice in a loud room, an evening with a television, AirPods put in and taken out in the middle, a call that comes in.
 - [ ] V3 Foreign names sound right. 28 names were found by letting dictation judge several spellings each; "Claude", "Gemini",
       "Reddit" and "Teams" were not recognised in any. Proof: heard by the owner.
 
