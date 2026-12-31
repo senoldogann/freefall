@@ -344,8 +344,7 @@ impl Service {
                             if let Some(app) = app { tell(app, ToApp::Order { id, order }) }
                         }
                     },
-                    // Claude Code's search tells nothing before its end, so there is no opening here
-                    Some(Question { text, reply, .. }) = lookups.recv() => {
+                    Some(Question { text, opening, reply }) = lookups.recv() => {
                         let begun = ahead.take();
                         let is_taken = begun.as_ref().is_some_and(|ahead| ahead.started.elapsed() < STILL_TRUE && fold(&text) == fold(&ahead.words));
                         if let Some(ahead) = &begun {
@@ -353,9 +352,9 @@ impl Service {
                         }
                         if let Some(ahead) = begun.filter(|_| is_taken) {
                             // what was refused as private is not asked again word for word; the thought can still write a question of its own
-                            tokio::spawn(async move { reply.send(ahead.answer().await.map_err(|error| error.to_string())) });
+                            tokio::spawn(async move { reply.send(ahead.answer(opening).await.map_err(|error| error.to_string())) });
                         } else if let Some(searcher) = &mut self.talk.searcher {
-                            let answer = searcher.look_up(text);
+                            let answer = searcher.look_up_aloud(text, opening);
                             tokio::spawn(async move { reply.send(answer.await.map_err(|error| error.to_string())) });
                         }
                     },

@@ -297,7 +297,13 @@ impl Brain {
         }
     }
 
-    /// What its tool brought, before it says anything about it. Only Claude has one.
+    /// A Claude Code that says what this script prints.
+    #[cfg(test)]
+    pub(crate) fn played(script: &str) -> Self {
+        Self::Claude(claude::ClaudeCode::played(script))
+    }
+
+    /// What its tools bring, one after the other, before it says anything about it. Only Claude has some.
     pub async fn found(&mut self) -> Result<Option<String>, BrainError> {
         match self {
             Self::Claude(claude) => claude.found().await,
@@ -306,6 +312,11 @@ impl Brain {
             Self::Other(_) => Ok(None),
             Self::Nobody { why } => Err(BrainError::Start(std::io::Error::other(why.clone()))),
         }
+    }
+
+    /// Whether they are to bring something more.
+    pub fn is_searching(&self) -> bool {
+        matches!(self, Self::Claude(claude) if claude.is_searching())
     }
 
     /// The whole answer, for whoever has no use for half of it.
