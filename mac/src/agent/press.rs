@@ -6,7 +6,7 @@ use tokio::time::Instant;
 
 use super::permit::Pressed;
 use super::{ARRIVAL, Agent, Next, PATIENCE, QUIET, QUIET_SCROLL, Stop, doubt, miss, refuse};
-use crate::ax::{self, Act, AxError, ObjectRef};
+use crate::ax::{self, Act, AxError, ObjectRef, traits};
 use crate::core::action::{Aim, Direction};
 use crate::core::atlas::Step;
 use crate::core::calendar::is_moment;
@@ -59,6 +59,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// model insists after it was told that nothing happened. Nothing is ever pressed twice by itself.
     pub(super) async fn press(&mut self, item: &Item) -> Result<(), Stop> {
         self.may_press(item)?;
+        let item = &self.above_the_bar(item).await?;
         self.let_written_page_leave().await;
         self.wait_for_what_it_confirms(stakes::name_of(item)).await?;
         self.task.book.passes(&self.now);
@@ -292,9 +293,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if fold(item.full_value()) == fold(choice) {
             return Ok(());
         }
-        if self.is_under_a_bar(item) {
-            self.bring(item.object).await?;
-        }
+        // before anybody looks what has opened for it
+        let item = &self.above_the_bar(item).await?;
         let before = self.now.clone();
         if !(item.is_web && is_moment(choice)) {
             self.press(item).await?;
@@ -352,12 +352,20 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         refuse(format!("\"{}\" is open now and has no \"{choice}\", only: {}. Tap the one that is meant", item.label, names.join(", ")))
     }
 
-    /// Safari says yes to a press on a list or on a field for a day over half of which its bar lies, and opens nothing (simulator with iOS 27.2, 2026-12-31).
-    fn is_under_a_bar(&self, item: &Item) -> bool {
+    /// iOS presses a button of a page wherever it is, and touches whatever is none, as a list or a field for a day, where it stands. Below the bar of Safari that touch is for the bar: on the phone
+    /// it opened the address, twice in an exam, and it may as well go back; in a simulator nothing opens (iOS 27.2, 2026-12-31). So such a thing is brought up first, which takes 40 ms.
+    async fn above_the_bar(&mut self, item: &Item) -> Result<Item, Stop> {
         /// The bar begins so far above its buttons.
         const EDGE: f64 = 16.0;
-        let is_bar = |other: &Item| !other.is_web && other.frame.y > self.now.frame.height / 2.0;
-        item.is_web && self.now.items.iter().any(|other| is_bar(other) && other.frame.y - EDGE < item.frame.y + item.frame.height)
+        const PRESSED_ANYWHERE: u64 = traits::BUTTON | traits::LINK | traits::SWITCH;
+        let is_bar = |other: &&Item| !other.is_web && other.frame.y > self.now.frame.height / 2.0;
+        let is_below = item.is_web && self.now.items.iter().filter(is_bar).any(|other| other.frame.y - EDGE < item.frame.y + item.frame.height);
+        if !is_below || ax::look_at(self.phone.eyes(), item.object).await?.traits & PRESSED_ANYWHERE != 0 {
+            return Ok(item.clone());
+        }
+        self.bring(item.object).await?;
+        self.now = self.glance().await?;
+        Ok(self.now.items.iter().find(|now| now.object == item.object).unwrap_or(item).clone())
     }
 
     /// Moves a list that lies over the page by a part of itself. A menu of iOS does not do so when it is asked, only for a finger, and that has to stay on it: beside it one would

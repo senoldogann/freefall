@@ -436,12 +436,7 @@ impl Eyes {
                 state.is_menu_open = !state.is_menu_open;
                 Value::Null
             }
-            ADDRESS => {
-                self.ask_page(json!({ "do": "blur" })).await?;
-                let mut state = lock(&self.shared.state);
-                state.address = Some(state.address.clone().unwrap_or_else(|| state.url.clone()));
-                Value::Null
-            }
+            ADDRESS => self.open_address().await?,
             DONE => {
                 lock(&self.shared.state).address = None;
                 self.ask_page(json!({ "do": "blur" })).await?["moved"].clone()
@@ -473,6 +468,9 @@ impl Eyes {
                 if answer["gone"] == true {
                     return Ok(Some(true));
                 }
+                if answer["bar"] == true {
+                    self.open_address().await?;
+                }
                 if let Some(choices) = answer["picker"].as_array() {
                     lock(&self.shared.state).choices = Some(Choices::new(id, choices.clone()));
                 }
@@ -485,6 +483,13 @@ impl Eyes {
             }
         };
         Ok(Some(answer.as_bool().unwrap_or(true)))
+    }
+
+    async fn open_address(&self) -> Result<Value, AxError> {
+        self.ask_page(json!({ "do": "blur" })).await?;
+        let mut state = lock(&self.shared.state);
+        state.address = Some(state.address.clone().unwrap_or_else(|| state.url.clone()));
+        Ok(Value::Null)
     }
 
     /// Into a field for a day or a time. False if that field is not there any more, and with it the calendar.
