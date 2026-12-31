@@ -28,6 +28,11 @@ pub fn now() -> DateTime {
     }
 }
 
+/// How far his clock is ahead of UTC.
+pub fn ahead_of_utc() -> SignedDuration {
+    AHEAD.lock().unwrap_or_else(PoisonError::into_inner).unwrap_or_else(|| Zoned::now().offset().into())
+}
+
 /// How far a clock that shows `told` is ahead of one that shows `utc`. `None` if no time zone explains it.
 fn ahead(told: DateTime, utc: DateTime) -> Option<SignedDuration> {
     let seconds = utc.duration_until(told).as_secs();

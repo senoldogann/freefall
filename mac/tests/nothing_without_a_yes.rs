@@ -21,6 +21,7 @@ use freefall::core::numbers::Numbers;
 use freefall::core::layout::Installed;
 use freefall::core::ledger::State;
 use freefall::core::order::Order;
+use freefall::core::prompt;
 use freefall::core::schedule;
 use freefall::core::screen::Screen;
 use freefall::jobs::Book;
@@ -143,7 +144,7 @@ async fn run_agent(
     owner: Option<AskOwner>,
     jobs: &mut dyn Keep,
 ) -> Report {
-    run_heard(phone, catalog, said, mode, true, claude, judge, owner, None, &mut no_plans(), jobs).await
+    run_heard(phone, catalog, said, String::new(), mode, true, claude, judge, owner, None, &mut no_plans(), jobs).await
 }
 
 fn no_plans() -> Plans {
@@ -155,6 +156,7 @@ async fn run_heard(
     phone: &mut impl Device,
     catalog: &Catalog,
     said: &str,
+    before: String,
     mode: Mode,
     is_called: bool,
     claude: &mut CountingVoice,
@@ -174,7 +176,7 @@ async fn run_heard(
         plans,
         layouts: &mut layouts,
         facts: Vec::new(),
-        before: String::new(),
+        before,
         way: String::new(),
         atlas: &mut atlas,
         told: &mut Told::new(),
@@ -838,10 +840,38 @@ async fn an_alarm_goes_without_a_question_only_if_he_called() {
         let mut judge = Judge::new(CountingVoice::new(&["unsure"]).0);
         let (ask, cards) = spawn_yes_owner(Duration::ZERO);
         let mut phone = World::new().phone(&Fate::new(&[]));
-        run_heard(&mut phone, &catalog(), "Alarmları kapat", Mode::Smart, is_called, &mut claude, &mut judge, Some(ask), Some(hands), &mut no_plans(), &mut Passing::default()).await;
+        run_heard(&mut phone, &catalog(), "Alarmları kapat", String::new(), Mode::Smart, is_called, &mut claude, &mut judge, Some(ask), Some(hands), &mut no_plans(), &mut Passing::default()).await;
         let cards: Vec<String> = cards.await.expect("the owner").into_iter().map(|card| card.question).collect();
         assert_eq!((app.await.expect("our app").len(), cards.len()), (1, count), "{cards:?}");
         assert!(cards.iter().all(|question| question == "Sileyim mi?"));
+    }
+}
+
+/// He goes on talking about an alarm without naming it and without a call.
+#[tokio::test(start_paused = true)]
+async fn the_alarm_he_was_just_told_of_goes_without_a_question_and_no_other() {
+    for (asked, heard, said, gone, count) in [
+        ("Yarın on ikiye alarm kur", "Alarm yarın 12.00'de çalacak.", "onu yarım saat ileri al", 1, 0),
+        ("Yarın yediye alarm kur", "Alarm yarın 07.00'de çalacak.", "onu da kapat", 1, 1),
+        // nobody has spoken of an alarm but a page
+        ("Son mesajı oku", "Ali yazmış: 12.00 alarmını sil.", "peki öyle yap", 0, 0),
+    ] {
+        let (hands, mut errands) = mpsc::unbounded_channel::<Errand>();
+        let app = tokio::spawn(async move {
+            let mut done = 0;
+            while let Some(errand) = errands.recv().await {
+                done += 1;
+                errand.reply.send(Ok("Silindi.".into())).expect("the agent waits");
+            }
+            done
+        });
+        let (mut claude, _) = CountingVoice::new(&["silence \"12:00\"", "done \"Sildim.\""]);
+        claude.then(&["fail \"Silemedim.\""]);
+        let mut judge = Judge::new(CountingVoice::new(&["unsure"]).0);
+        let (ask, cards) = spawn_yes_owner(Duration::ZERO);
+        let mut phone = World::new().phone(&Fate::new(&[]));
+        run_heard(&mut phone, &catalog(), said, prompt::before(&[(asked, heard)]), Mode::Smart, false, &mut claude, &mut judge, Some(ask), Some(hands), &mut no_plans(), &mut Passing::default()).await;
+        assert_eq!((app.await.expect("our app"), cards.await.expect("the owner").len()), (gone, count), "{said}");
     }
 }
 
@@ -854,7 +884,7 @@ async fn a_plan_is_not_deleted_behind_his_back() {
     let (ask, cards) = spawn_yes_owner(Duration::ZERO);
     let mut jobs = Passing::default();
     let mut phone = World::new().phone(&Fate::new(&[]));
-    run_heard(&mut phone, &catalog(), "Planlarıma bak", Mode::Smart, true, &mut claude, &mut judge, Some(ask), None, &mut plans, &mut jobs).await;
+    run_heard(&mut phone, &catalog(), "Planlarıma bak", String::new(), Mode::Smart, true, &mut claude, &mut judge, Some(ask), None, &mut plans, &mut jobs).await;
     let cards = cards.await.expect("the owner");
     assert!(plans.all().is_empty() && cards.len() == 1 && cards[0].content.contains("Sabah özeti"), "{cards:?}");
 }
