@@ -19,6 +19,9 @@ E is practice, not part of the hard score; its two held-out prompts are likewise
 
 `mac/tests/arena.rs` has the real agent of Freefall do the tasks on a phone made of a browser, and an examiner (Claude Opus) compares the receipt and the answer with `right_when` and, for a text to be read, with `answers/keys.json`. It prints a verdict for each run and says what is missing. This finds mistakes; it is not a measurement of a phone. `AGENTS.md` has the command.
 
+All forty tasks that are not kept back, asked in Turkish with Claude Sonnet 5.6 on the morning of 31 December 2026: 39 right, in the middle after 52.5 s and 21 thoughts. In C03 an exam was handed in with one of its forty questions wrong. Two were right only when they were
+done again: A04 stopped after two of its parts and showed two mistakes of ours (#365), and B04 had left one detail out. Each was done once otherwise, so this says what can be done and not how reliably.
+
 ## Pages of others
 
 Whoever makes the pages himself also makes them easy without knowing it. So `others.json` has sixteen tasks on public pages that nobody made for Freefall, nine of them written by somebody who had not seen how it works. Two are orders in shops for

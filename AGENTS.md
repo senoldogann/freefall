@@ -52,7 +52,8 @@ passed on the phone.
 
 - First time on a Mac: `tools/setup.sh`, with the phone on a cable; `tools/test-setup.sh` tries it without a Mac. It writes `tools/local.env` with `FREEFALL_PHONE=<UDID>`, `FREEFALL_MODEL=<iPhone18,2>` and `FREEFALL_TEAM=<team id>`.
   With another Apple account also `FREEFALL_APP=<org.example.freefall>`, an identifier of its own: Apple gives `dev.freefall.app` to one team only.
-- Mac: `tools/build-mac.sh` builds and signs; `cd mac && cargo test`, `cargo clippy --all-targets`.
+- Mac: `tools/build-mac.sh` builds and signs; `tools/test-mac.sh` runs all tests of `mac/` in about three minutes, `tools/test-mac.sh engine` those of the agent in the app, one full
+  run at a time on a Mac; `cd mac && cargo clippy --all-targets`.
 - Hard tasks on a phone made of a browser, without the phone: `cd mac && NODE_PATH=$(npm root -g) cargo test --features live-eval --test arena -- --ignored --nocapture`, with Node, Playwright and `npx playwright install webkit`; `ONLY=A01` names a task, `OUT=folder` keeps all that happened. The tasks and how a run is judged: `benchmark/README.md`. `--test browser_phone` is the same without a model.
 - App: `tools/build-app.sh` builds and installs a debug build; `cd ios/Reflex && swift test`.
 - While the phone is away: `FAR=1 tools/build-app.sh`, `tools/build-mac.sh`, then `tools/deliver.sh` puts both on phone and Mac over
@@ -108,6 +109,7 @@ passed on the phone.
   twice. `mac/tests/jobs.rs` breaks every moment of a job; it belongs to every change of agent, runner and ledger,
   there with `PAIRS=40`: by default only four pairs of faults are tried for each job.
 - Never scan accessibility attributes blindly: it crashes SpringBoard and wedges `axauditd`.
-- Tests at night: `freefall rehearse silent` mutes test builds and writes what would have been heard to a file; `aloud` ends it.
+- Tests at night: `freefall rehearse silent` mutes test builds and writes what would have been heard to a file; `aloud` ends it once the app is connected. Look whether it did (`isSilent` in the
+  app's own preferences): an app that had stayed mute put a question to the owner that nobody heard (2026-12-31).
 - What the owner says, reads or writes never goes into a log. `FREEFALL_TRACE=1` is for tests only.
 - The passcode is only in the Keychain. It is typed once; after a refusal it is not tried again.
