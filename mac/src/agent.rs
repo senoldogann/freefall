@@ -60,6 +60,11 @@ pub use proof::Proof;
 const MOST_IN_VAIN: usize = 12;
 /// A task ends after so many looks, whatever it got to: whoever presses on and on on a page that moves by itself must stop some time.
 const MOST_CALLS: usize = 400;
+/// So many answers in a row without any line that could be a step, and whoever thinks is not asked again. On 2026-12-30 a model of another provider wrote
+/// nothing but sentences eight and ten times in a row, about a second each, and none of these requests was done; until then no request in the log that was done had three of them in a row.
+const MOST_WITHOUT_A_STEP: usize = 3;
+/// What it reads after such an answer. The lines stand inside a sentence, so one who says it back presses and answers nothing.
+const NO_STEP: &str = "No action line came, so nothing was done. Write only action lines, each on its own line and without any sentence around it, such as tap 3 or tap \"Name\", look, done \"text\", answer \"text\" or fail \"reason\".";
 /// Stands under the page of the last look, so that a request that got stuck is not just over: he hears where it stands, and what he can do himself
 /// he does, and it goes on after him.
 pub(crate) const LAST_LOOK: &str = "\nThis is the last look. Write one line and nothing after it: done only if all of it is done; need hand \"...\", or need with another KIND, if the owner can take the next step himself, and you go on after him; else fail. Say in it to him, in a few plain words of his language (\"sen\" and not \"siz\"), how far it came and what is missing.";
@@ -634,6 +639,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         }
         let mut pictures: Vec<Vec<u8>> = Vec::new();
         let (mut done, mut in_vain) = (HashSet::new(), 0);
+        let mut without_a_step = 0;
         let mut is_last = false;
         let mut thoughts = 0;
         loop {
@@ -654,6 +660,11 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             if is_last {
                 return Ok(self.report(Outcome::Failed(say!("{thoughts} kez baktım, tamamlayamadım", "I looked {thoughts} times and couldn't finish")), thoughts, is_out_of_date));
             }
+            without_a_step = if walk.results.is_empty() { without_a_step + 1 } else { 0 };
+            if without_a_step == MOST_WITHOUT_A_STEP {
+                let why = say!("Seçtiğin yapay zekâ üst üste üç kez adım yazmadı, o yüzden durdum.", "The AI you chose wrote no step three times in a row, so I stopped.");
+                return Ok(self.report(Outcome::Failed(why), thoughts, is_out_of_date));
+            }
             self.rest().await?;
             self.survey();
             // of the page that is there now, and not of the one the model saw
@@ -673,7 +684,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 false => {}
             }
             if walk.results.is_empty() {
-                walk.results.push("Answer with action lines.".into());
+                walk.results.push(NO_STEP.into());
             }
             let (shown, maps) = (screen::render(&self.now), self.new_maps(""));
             let view = if self.phone.is_in_reach() { View::Screen(&shown) } else { View::Nothing };
