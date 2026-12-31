@@ -1,11 +1,12 @@
 //! The switches of the app Ayarlar that people ask for, and whether an app may send notifications. The page opens, the switch is
 //! turned and looked at once more, and the owner is back where he was.
 
+use std::sync::LazyLock;
 use std::time::Duration;
 
 use tokio::time::Instant;
 
-use super::pages::{PAGE, is_meant, parts};
+use super::pages::{Name, Names, PAGE};
 use super::{Ability, Deed, Lines, Saying, Trouble, Work, spoken};
 use crate::ax::{self, Act, AxError};
 use crate::core::action::all_quoted;
@@ -141,10 +142,16 @@ fn name_and_state(rest: &str) -> Option<(String, bool)> {
     }
 }
 
+static NAMES: LazyLock<Names<&'static Switch>> = LazyLock::new(|| Names::of(SWITCHES.iter().map(|switch| (switch, switch.turkish, switch.english))));
+
 /// Whoever says "Bluetooth ayarları" means the page and not the switch.
 pub fn switch(said: &str) -> Option<&'static Switch> {
-    let said = parts(said);
-    SWITCHES.iter().find(|switch| !said.1 && switch.names().iter().any(|name| is_meant(name, &said)))
+    let language = Language::now();
+    let said = Name::read(said, language);
+    if said.is_page {
+        return None;
+    }
+    NAMES.find(&said, language)
 }
 
 /// So long a page may take to show its switches.
@@ -251,8 +258,14 @@ async fn find<D: Device>(process: i64, phone: &D, patience: Duration, is_it: imp
 }
 
 #[cfg(test)]
+pub(super) fn every_name() -> impl Iterator<Item = &'static str> {
+    SWITCHES.iter().flat_map(|switch| switch.turkish.iter().chain(switch.english)).copied()
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
+    use crate::abilities::pages::as_before;
 
     /// Whoever adds one is told here what does not fit.
     #[test]
@@ -260,6 +273,34 @@ mod tests {
         let is_it_alone = |one: &Switch| !one.names().is_empty() && one.names().iter().all(|name| switch(name).is_some_and(|found| found.names() == one.names()));
         for language in [Language::Turkish, Language::English] {
             assert!(language.within(|| SWITCHES.iter().all(is_it_alone)));
+        }
+    }
+
+    #[test]
+    fn a_switch_is_found_as_it_was_when_every_name_was_read_each_time() {
+        let which = |found: Option<&Switch>| found.map(|switch| (switch.turkish, switch.english));
+        let before = |said: &str| {
+            let (_, is_page) = as_before::parts(said);
+            SWITCHES.iter().find(|switch| !is_page && switch.names().iter().any(|name| as_before::is_meant(name, said)))
+        };
+        for language in [Language::Turkish, Language::English] {
+            language.within(|| {
+                for said in as_before::sentences() {
+                    assert_eq!(which(switch(&said)), which(before(&said)), "{language:?} {said:?}");
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn a_switch_is_found_the_same_the_thousandth_time_and_after_200_words() {
+        let long = "komşunun köpeği ".repeat(100);
+        for _ in 0..1000 {
+            assert_eq!(switch("Wi-Fi'ı").map(|switch| switch.turkish[0]), Some("Wi-Fi"));
+            assert!(switch("komşunun köpeğini").is_none());
+        }
+        for said in [long.clone(), format!("{long}ayarları"), format!("{long}Bluetooth"), format!("Bluetooth {long}")] {
+            assert!(switch(&said).is_none(), "{said}");
         }
     }
 
