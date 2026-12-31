@@ -323,6 +323,22 @@ async fn a_page_that_was_read_on_is_not_read_once_more() {
     }
 }
 
+/// A list of an app is not told as a whole, so a name is scrolled for there as ever: down to its end, and back to its top.
+#[tokio::test(start_paused = true)]
+async fn a_name_on_a_page_of_an_app_is_scrolled_for() {
+    let rows = |from: usize| (from..from + 30).map(|row| format!("text Haber {row} böyle\n")).collect::<String>();
+    let page = format!("== com.apple.mobiletimer Saat\n# ana\n{}button Devam -> oteki\n{}# oteki\ntitle Öteki sayfa\n", rows(0), rows(30));
+    for (lines, questions) in [(&["open \"Saat\"", "tap \"Devam\"", "expect \"Öteki sayfa\"", "done \"Oldu.\""][..], 13), (&["open \"Saat\"", "tap \"Hiçbir yerde\"", "done \"Oldu.\""], 19)] {
+        let (world, mut team) = (World::staged(Scene::read(&page), &[], &[], SLOW), Team::new(Box::leak(lines.to_vec().into_boxed_slice()), &["harmless"]));
+        team.claude.then(&["done \"Yok.\""]);
+        let (outcome, took, asked) = over_a_line(Duration::from_millis(40), &world, "Devam et", &[], &mut team).await;
+        println!("{outcome:?}: {asked} questions, {} readings, {} ms", world.looks(), took.as_millis());
+        let is_there = lines.len() == 4;
+        assert_eq!((outcome, asked), (Outcome::Done(if is_there { "Oldu." } else { "Yok." }.into()), questions), "{:?}", team.claude.asked);
+        assert!(is_there || team.claude.asked[1].contains("there is no \"Hiçbir yerde\" on this page, not even further down") && team.claude.asked[1].contains("\"Haber 0 böyle\""), "{:?}", team.claude.asked);
+    }
+}
+
 /// Forty lines and a button at the end; with the flag `soru` a question lies over them.
 fn asking() -> World {
     let rows = (0..40).map(|row| format!("[!soru] text Haber {row} böyle\n")).collect::<String>();

@@ -373,14 +373,31 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if !self.now.items.iter().any(|item| item.is_web) {
             return Ok(None);
         }
-        for direction in [Direction::Down, Direction::Up] {
-            let has_seen_all = self.look_beyond(direction).await?.end.is_some();
-            if let Some(item) = self.bring_back(name).await? {
-                return Ok(Some(Sought::Here(item)));
+        let below = self.look_through(name).await?;
+        let out = Screen { items: self.out.clone(), ..Screen::default() };
+        if let Some(item) = self.bring_back(name).await? {
+            return Ok(Some(Sought::Here(item)));
+        }
+        // what is brought back moves the page, and if it does not come after all, or was written anew meanwhile, what was read before that says nothing any more
+        let is_changed = out.items.iter().any(|item| self.out.iter().all(|left| left.object != item.object));
+        let is_tried = is_changed || matches!(screen::find_to_press(name, &out), Found::One(_));
+        if below.end.is_none() {
+            return Ok(None);
+        }
+        let has_seen_all = match below.above.filter(|_| !is_tried) {
+            Some(above) => {
+                let is_all = above.is_all;
+                self.went_by_above(above);
+                is_all
             }
-            if !has_seen_all {
-                return Ok(None);
-            }
+            // an app from before looks one way at a time
+            None => self.look_beyond(Direction::Up).await?.end.is_some(),
+        };
+        if let Some(item) = self.bring_back(name).await? {
+            return Ok(Some(Sought::Here(item)));
+        }
+        if !has_seen_all {
+            return Ok(None);
         }
         let out = Screen { items: self.out.clone(), ..Screen::default() };
         if let Found::Several(items) = screen::find_to_press(name, &out) {

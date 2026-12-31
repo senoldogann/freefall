@@ -54,6 +54,10 @@ pub trait Device: Sized {
     fn read_on(&mut self, owner: &str, now: Screen, direction: Direction, pages: usize, most: usize, end: Option<ObjectRef>) -> impl Future<Output = Result<Pages, PhoneError>> {
         crate::watch::read_on(self, owner, now, direction, pages, most, end)
     }
+    /// Looks on a page of the web for what is called `name`, below the screen and then above it.
+    fn look_through(&mut self, owner: &str, now: Screen, most: usize, name: &str) -> impl Future<Output = Result<Pages, PhoneError>> {
+        crate::watch::look_through(self, owner, now, most, name)
+    }
     /// Opens an app and returns when it is in front, or with `NotInFront` after a while if something else is.
     fn go_to(&mut self, bundle_id: &str, link: Option<&str>) -> impl Future<Output = Result<(), PhoneError>> {
         async move {

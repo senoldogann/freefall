@@ -19,7 +19,7 @@ use crate::core::layout::Installed;
 use crate::core::screen::{Item, Screen, has_reached};
 use crate::phone::{PhoneError, Spot};
 use crate::ports::Device;
-use crate::watch::{self, Looked, Pages, Until, Wait};
+use crate::watch::{self, Above, Looked, Pages, Until, Wait};
 
 /// Serializable form of `ax::Request` (`params` uses `String` keys instead of `&'static str`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -93,8 +93,9 @@ pub enum BridgeOp {
     /// that one step only.
     AxAsk { request: WireRequest, #[serde(default, skip_serializing_if = "Option::is_none")] turning: Option<Turning> },
     ReopenEyes,
-    /// Reads on from the page in front, at most so many pages and letters.
-    ReadOn { direction: Direction, pages: usize, most: usize, asks_for_code: bool, #[serde(default, skip_serializing_if = "Option::is_none")] end: Option<ObjectRef> },
+    /// Reads on from the page in front, at most so many pages and letters. With a `name` a page of the web is looked through for it, below the screen and then above it. An app from
+    /// before that looks below only, and is asked once more for what stands above.
+    ReadOn { direction: Direction, pages: usize, most: usize, asks_for_code: bool, #[serde(default, skip_serializing_if = "Option::is_none")] end: Option<ObjectRef>, #[serde(default, skip_serializing_if = "Option::is_none")] name: Option<String> },
     Open { bundle_id: String, link: Option<String> },
     /// The same, answered when it is in front.
     GoTo { bundle_id: String, link: Option<String> },
@@ -157,7 +158,7 @@ pub enum BridgeReply {
     Acted { was_done: bool, screen: Option<Screen>, secrets: Vec<ObjectRef>, is_still: bool },
     Panel { screen: Option<Screen>, secrets: Vec<ObjectRef> },
     /// An app from before 2026-12-31 does not say what can be pressed on the pages that were left, nor whether the last one holds still.
-    Read { found: Vec<String>, screen: Screen, secrets: Vec<ObjectRef>, is_all: bool, #[serde(default)] has_gap: bool, #[serde(default, skip_serializing_if = "Vec::is_empty")] left: Vec<Item>, #[serde(default, skip_serializing_if = "Option::is_none")] end: Option<ObjectRef>, #[serde(default)] is_still: bool, #[serde(default)] untold: Untold },
+    Read { found: Vec<String>, screen: Screen, secrets: Vec<ObjectRef>, is_all: bool, #[serde(default)] has_gap: bool, #[serde(default, skip_serializing_if = "Vec::is_empty")] left: Vec<Item>, #[serde(default, skip_serializing_if = "Option::is_none")] end: Option<ObjectRef>, #[serde(default)] is_still: bool, #[serde(default)] untold: Untold, #[serde(default, skip_serializing_if = "Option::is_none")] above: Option<Above> },
     Ax { response: Response },
     /// What a wheel shows after it was turned.
     Turned { value: String },
@@ -322,6 +323,14 @@ impl BridgeDevice {
         }
     }
 
+    async fn read(&self, op: BridgeOp) -> Result<Pages, PhoneError> {
+        decode(self.sender.call(op).await, ax_bridge, |reply| {
+            let BridgeReply::Read { found, screen, secrets, is_all, has_gap, left, end, is_still, untold, above } = reply else { return None };
+            self.record_secrets(secrets);
+            Some(Pages { found, now: screen, is_all, has_gap, left, end, is_still, untold, above, ..Pages::default() })
+        })
+    }
+
     pub async fn bring_back(&self) -> Result<(), PhoneError> {
         self.sender.call(BridgeOp::BringBack).await.map(drop)
     }
@@ -405,11 +414,11 @@ impl Device for BridgeDevice {
     }
 
     async fn read_on(&mut self, owner: &str, _now: Screen, direction: Direction, pages: usize, most: usize, end: Option<ObjectRef>) -> Result<Pages, PhoneError> {
-        decode(self.sender.call(BridgeOp::ReadOn { direction, pages, most, asks_for_code: conceal::asks_for_code(owner), end }).await, ax_bridge, |reply| {
-            let BridgeReply::Read { found, screen, secrets, is_all, has_gap, left, end, is_still, untold } = reply else { return None };
-            self.record_secrets(secrets);
-            Some(Pages { found, now: screen, is_all, has_gap, left, end, is_still, untold })
-        })
+        self.read(BridgeOp::ReadOn { direction, pages, most, asks_for_code: conceal::asks_for_code(owner), end, name: None }).await
+    }
+
+    async fn look_through(&mut self, owner: &str, _now: Screen, most: usize, name: &str) -> Result<Pages, PhoneError> {
+        self.read(BridgeOp::ReadOn { direction: Direction::Down, pages: 0, most, asks_for_code: conceal::asks_for_code(owner), end: None, name: Some(name.to_owned()) }).await
     }
 
     async fn go_to(&mut self, bundle_id: &str, link: Option<&str>) -> Result<(), PhoneError> {
@@ -582,6 +591,21 @@ mod tests {
         let reply = BridgeReply::Ax { response: Response { kind: 1, notification: 0, error: 0, result } };
         let line = serde_json::to_string(&serde_json::json!({ "type": "bridge_result", "id": 7, "reply": reply })).expect("written");
         assert_eq!(serde_json::from_str::<FromApp>(&line).expect("read"), FromApp::BridgeResult { id: 7, reply: Box::new(reply) });
+    }
+
+    /// Neither side has to know what the other has learned since.
+    #[test]
+    fn a_reading_is_understood_by_an_app_and_a_mac_from_before() {
+        let op = |name: Option<String>| BridgeOp::ReadOn { direction: Direction::Down, pages: 0, most: 9, asks_for_code: false, end: None, name };
+        let line = r#"{"op":"read_on","direction":"down","pages":0,"most":9,"asks_for_code":false}"#;
+        assert_eq!(serde_json::from_str::<BridgeOp>(line).expect("read"), op(None));
+        assert_eq!(serde_json::to_string(&op(None)).expect("written"), line);
+        // what is not known is passed over, as an app from before does with the name
+        assert_eq!(serde_json::from_str::<BridgeOp>(&line.replace('}', r#","later":1}"#)).expect("read"), op(None));
+        let line = serde_json::json!({ "kind": "read", "found": [], "screen": Screen::default(), "secrets": [], "is_all": false });
+        let reply = serde_json::from_value::<BridgeReply>(line).expect("read");
+        assert!(matches!(reply, BridgeReply::Read { above: None, .. }));
+        assert!(serde_json::to_value(&reply).expect("written").get("above").is_none());
     }
 
     #[test]

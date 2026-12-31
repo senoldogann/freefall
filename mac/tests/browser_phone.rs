@@ -11,10 +11,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use browser::{BrowserPhone, Net};
+use browser::{BrowserPhone, Mishap, Net};
 use freefall::agent::{Agent, Event, Outcome, Proof, Start, Task};
 use freefall::brain::BrainError;
-use freefall::bridge::{BridgeDevice, BridgeSender};
+use freefall::bridge::{BridgeDevice, BridgeOp, BridgeReply, BridgeSender};
 use freefall::consent::{Consent, Judge};
 use freefall::core::atlas::{Atlas, Told};
 use freefall::core::guard::{Limits, Mode};
@@ -882,6 +882,180 @@ async fn what_is_called_by_its_name_is_found_anywhere_on_a_page() {
     assert!(numbers.first() == Some(&1) && numbers.windows(2).all(|two| two[1] > two[0]) && numbers.len() > 150, "{numbers:?}");
     // and nobody scrolled for a name, not even for the last one
     assert_eq!(went.pushes, 0);
+}
+
+/// A long page that opens in its middle, so nobody has seen yet what stands above. What was pressed is kept.
+fn opens_in_its_middle() -> String {
+    let lines = |from: usize| (from..from + 60).map(|number| format!("<p>Line {number}. It goes on and on.</p>")).collect::<String>();
+    let button = |name: &str, kept: &str| format!(r#"<button onclick="localStorage.setItem('done', JSON.stringify(['{kept}'])); this.after(' It is pressed.')">{name}</button>"#);
+    [
+        r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Long</title><h1>A long page</h1>"#,
+        &button("Beginning", "Beginning"), &button("Twin", "Twin above"), &lines(1), "<h2 id=\"middle\">The middle</h2>", &lines(61), &button("Twin", "Twin below"), &button("Ending", "Ending"),
+        "<script>history.scrollRestoration = 'manual'; middle.scrollIntoView()</script>",
+    ].concat()
+}
+
+/// Where the phone that is asked for a name is, and what is wrong with it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Way {
+    /// Every answer of it takes this long.
+    Asked,
+    /// It reads for itself, and only what it has read takes this long.
+    OverALine,
+    /// The same with an app from before a name could be sent along.
+    OverALineToAnOldApp,
+}
+
+struct Sought {
+    outcome: Outcome,
+    receipt: String,
+    told: String,
+    snapshots: usize,
+    /// How often the phone was sent to read on, over a line.
+    readings: usize,
+    pushes: u64,
+}
+
+/// Presses `name` on the page that opens in its middle. `None` where there is no browser.
+async fn press_in_the_middle(name: &'static str, way: Way, ms: u64, mishap: Option<Mishap>) -> Option<Sought> {
+    let folder = phone::nowhere();
+    std::fs::create_dir_all(&folder).expect("a folder");
+    for needed in ["page.js", "receipt.html", "style.css"] {
+        std::fs::copy(pages().join(needed), folder.join(needed)).expect("copied");
+    }
+    std::fs::write(folder.join("long.html"), opens_in_its_middle()).expect("written");
+    let mut own = open(&folder, "long.html").await?;
+    if let Some(mishap) = mishap {
+        own.suffers(mishap);
+    }
+    let lines: &'static [&'static str] = Box::leak(Box::new([&*Box::leak(format!("tap \"{name}\"").into_boxed_str()), "done \"Done.\""]));
+    let mut team = Team::new(lines, &["harmless"]);
+    team.claude.then(&["fail \"It is not there.\""]);
+    let (lag, begun) = (Duration::from_millis(ms), std::time::Instant::now());
+    let (report, own, readings) = if way == Way::Asked {
+        own.answers_after(lag);
+        (carry_out_on(&mut own, "Press it.", Vec::new(), None, &mut team).await, own, 0)
+    } else {
+        let (sender, mut pump) = BridgeSender::new();
+        let mut phone = BridgeDevice::new(sender);
+        let (end, mut ended) = tokio::sync::oneshot::channel::<()>();
+        let there = tokio::spawn(async move {
+            let mut readings = 0;
+            loop {
+                let (id, op) = tokio::select! { next = pump.next() => next, _ = &mut ended => return (own, readings) };
+                readings += usize::from(matches!(op, BridgeOp::ReadOn { .. }));
+                // as it comes to the phone, where an old app does not know what a name is for
+                let mut line = serde_json::to_value(&op).expect("written");
+                if way == Way::OverALineToAnOldApp {
+                    line.as_object_mut().expect("an object").remove("name");
+                }
+                tokio::time::sleep(lag / 2).await;
+                let reply = freefall::alone::perform(&mut own, serde_json::from_value(line).expect("read"), "").await;
+                let reply = serde_json::from_value(serde_json::to_value(reply).expect("written")).expect("read");
+                tokio::time::sleep(lag / 2).await;
+                pump.answer(id, reply);
+            }
+        });
+        let report = carry_out_on(&mut phone, "Press it.", Vec::new(), None, &mut team).await;
+        let _ = end.send(());
+        let (own, readings) = there.await.expect("the phone");
+        (report, own, readings)
+    };
+    let (took, at) = (begun.elapsed(), own.whereabouts());
+    let receipt = own.receipt().await.expect("a receipt");
+    std::fs::remove_dir_all(&folder).expect("removed");
+    println!("{name}, {way:?}, {ms} ms, {mishap:?}: {} snapshots, {readings} readings, {} questions, {} pushes, {} ms", at.snapshots, at.questions, at.pushes, took.as_millis());
+    Some(Sought { outcome: report.outcome, receipt, told: team.claude.asked[1..].concat(), snapshots: at.snapshots, readings, pushes: at.pushes })
+}
+
+/// Below the screen and above it the same page was asked for all over again, although nothing had moved: three answers of the phone, one after the other, for each name
+/// that stands further up or nowhere (2026-12-31).
+#[tokio::test]
+async fn a_page_is_told_once_for_whoever_looks_below_and_above() {
+    let mut counted = Vec::new();
+    for way in [Way::Asked, Way::OverALine] {
+        for ms in [40, 120] {
+            let Some(above) = press_in_the_middle("Beginning", way, ms, None).await else { return };
+            assert!(above.receipt.contains("Beginning") && matches!(above.outcome, Outcome::Done(_)), "{:?} {}", above.outcome, above.told);
+            let nowhere = press_in_the_middle("Nowhere to be found", way, ms, None).await.expect("the same browser");
+            assert!(nowhere.told.contains(r#"there is no "Nowhere to be found" on this page, not even further down"#), "{}", nowhere.told);
+            counted.extend([above, nowhere].map(|sought| (way, ms, sought.snapshots, sought.readings, sought.pushes)));
+        }
+    }
+    // the app and the page in it, once each; before, twice each, and two readings over a line
+    let wrong: Vec<_> = counted.iter().filter(|(way, _, snapshots, readings, pushes)| (*snapshots, *readings, *pushes) != (2, usize::from(*way == Way::OverALine), 0)).collect();
+    assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+/// What stands below goes first, and what is called the same above it does not make two of it. Nobody looks above then.
+#[tokio::test]
+async fn of_two_of_the_same_name_the_one_below_is_pressed() {
+    for way in [Way::Asked, Way::OverALine, Way::OverALineToAnOldApp] {
+        let Some(twin) = press_in_the_middle("Twin", way, 0, None).await else { return };
+        assert!(twin.receipt.contains("Twin below") && matches!(twin.outcome, Outcome::Done(_)), "{way:?}: {} {}", twin.receipt, twin.told);
+        assert_eq!(twin.snapshots, 2, "{way:?}");
+    }
+}
+
+/// An app from before does not look above by itself, so it is asked for that as before.
+#[tokio::test]
+async fn an_app_from_before_is_asked_twice() {
+    let Some(above) = press_in_the_middle("Beginning", Way::OverALineToAnOldApp, 0, None).await else { return };
+    assert!(above.receipt.contains("Beginning"), "{}", above.told);
+    assert_eq!((above.snapshots, above.readings), (4, 2));
+    let nowhere = press_in_the_middle("Nowhere to be found", Way::OverALineToAnOldApp, 0, None).await.expect("the same browser");
+    assert!(nowhere.told.contains("on this page, not even further down"), "{}", nowhere.told);
+    assert_eq!((nowhere.snapshots, nowhere.readings), (4, 2));
+}
+
+/// What a keyboard lies over is not on the screen, so nobody could tell where above begins. It is scrolled there, as ever.
+#[tokio::test]
+async fn under_a_keyboard_no_page_is_looked_through() {
+    let folder = phone::nowhere();
+    std::fs::create_dir_all(&folder).expect("a folder");
+    std::fs::write(folder.join("field.html"), r#"<!doctype html><meta charset="utf-8"><title>Form</title><label>Name <input id="field"></label><p>A line.</p><button>Send</button>"#).expect("written");
+    let opened = open(&folder, "field.html").await;
+    std::fs::remove_dir_all(&folder).expect("removed");
+    let Some(mut phone) = opened else { return };
+    let now = phone.read_front("", &Screen::default()).await.expect("a page");
+    let field = now.items.iter().find(|item| item.is_web && item.role.takes_text()).expect("the field").object;
+    freefall::ax::act(phone.eyes(), field, freefall::ax::Act::Press).await.expect("pressed");
+    let now = phone.read_front("", &now).await.expect("a page");
+    assert!(now.keyboard_top.is_some());
+    let read = phone.look_through("", now, 60_000, "Send").await.expect("nothing");
+    assert_eq!((read.end, read.above, phone.whereabouts().snapshots), (None, None, 0));
+}
+
+/// What is written into a password above the screen is told to nobody, and whoever asked knows which field it is.
+#[tokio::test]
+async fn a_password_above_the_screen_stays_on_the_phone() {
+    let lines: String = (1..=60).map(|line| format!("<p>Line {line} of it.</p>")).collect();
+    let page = format!(r#"<!doctype html><meta charset="utf-8"><title>Account</title><label>Password <input type="password" value="hunter2-secret"></label>{lines}<h2 id="middle">The middle</h2>{lines}<script>history.scrollRestoration = 'manual'; middle.scrollIntoView()</script>"#);
+    let folder = phone::nowhere();
+    std::fs::create_dir_all(&folder).expect("a folder");
+    std::fs::write(folder.join("account.html"), page).expect("written");
+    let opened = open(&folder, "account.html").await;
+    std::fs::remove_dir_all(&folder).expect("removed");
+    let Some(mut own) = opened else { return };
+    // as a Mac of today writes it; the field of an older one has no name in it
+    let asked = r#"{"op":"read_on","direction":"down","pages":0,"most":60000,"asks_for_code":false,"name":"Password"}"#;
+    let reply = freefall::alone::perform(&mut own, serde_json::from_str(asked).expect("an op"), "").await;
+    assert!(!serde_json::to_string(&reply).expect("written").contains("hunter2"));
+    let BridgeReply::Read { secrets, above: Some(above), .. } = reply else { panic!("{reply:?}") };
+    let field = above.left.iter().find(|item| item.role.takes_text()).expect("the field");
+    assert!(above.is_all && secrets.contains(&field.object), "{above:?}");
+}
+
+/// A page that is loaded anew in the middle has other things on it, and nothing is looked for among the old ones. A reader that breaks off is replaced, and the name is scrolled for.
+#[tokio::test]
+async fn nothing_is_looked_for_on_a_page_that_has_gone_meanwhile() {
+    for way in [Way::Asked, Way::OverALine, Way::OverALineToAnOldApp] {
+        for mishap in [Mishap::Reload, Mishap::BreakOff] {
+            let Some(above) = press_in_the_middle("Beginning", way, 0, Some(mishap)).await else { return };
+            assert!(above.receipt.contains("Beginning") && matches!(above.outcome, Outcome::Done(_)), "{way:?} {mishap:?}: {:?} {}", above.outcome, above.told);
+            assert_eq!(above.pushes > 0, matches!(mishap, Mishap::BreakOff), "{way:?} {mishap:?}");
+        }
+    }
 }
 
 /// A converter on the web put the cursor into its field by itself, and what was written there went nowhere (on the phone, 2026-12-31).
