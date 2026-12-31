@@ -113,7 +113,7 @@ passed on the phone.
   twice. `mac/tests/jobs.rs` breaks every moment of a job; it belongs to every change of agent, runner and ledger,
   there with `PAIRS=40`: by default only four pairs of faults are tried for each job.
 - Never scan accessibility attributes blindly: it crashes SpringBoard and wedges `axauditd`.
-- Tests at night: `freefall rehearse silent` mutes test builds and writes what would have been heard to a file; `aloud` ends it once the app is connected. Look whether it did (`isSilent` in the
-  app's own preferences): an app that had stayed mute put a question to the owner that nobody heard (2026-12-31).
+- Tests at night: `freefall rehearse silent` mutes test builds for twenty minutes and writes what would have been heard to a file; say it again before each request of a long test. `aloud` ends it
+  at once if the app is connected (`silentUntil` in the app's own preferences). It ended only that way until 2026-12-31, and an app that had stayed mute put a question to the owner that nobody heard.
 - What the owner says, reads or writes never goes into a log. `FREEFALL_TRACE=1` is for tests only.
 - The passcode is only in the Keychain. It is typed once; after a refusal it is not tried again.

@@ -224,6 +224,17 @@ struct WithoutMacTests {
         }
     }
 
+    @Test("a silence for tests that nobody has ended is over after a while")
+    func silenceEnds() throws {
+        let isSilent = Loudspeaker.isSilent
+        defer { Loudspeaker.isSilent = isSilent }
+        Loudspeaker.isSilent = true
+        let end = try #require(UserDefaults.standard.object(forKey: Loudspeaker.silentUntil) as? Date)
+        #expect((60...3600).contains(end.timeIntervalSinceNow))
+        UserDefaults.standard.set(Date.now.addingTimeInterval(-1), forKey: Loudspeaker.silentUntil)
+        #expect(!Loudspeaker.isSilent)
+    }
+
     @Test("what a job has read is told, and not written down")
     func jobResult() throws {
         let job = #"{"type":"job","job":{"id":"3","request":"Örnek iş","steps":[]}}"#

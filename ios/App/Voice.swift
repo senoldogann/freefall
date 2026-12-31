@@ -190,9 +190,6 @@ actor Loudspeaker {
         guard !engine.isRunning else { return }
         try engine.connectNode(player, to: leveler, format: format)
         try engine.connectNode(leveler, to: engine.mainMixerNode, format: format)
-        #if DEBUG
-        engine.mainMixerNode.outputVolume = Self.isSilent ? 0 : 1
-        #endif
         try engine.start()
     }
 
@@ -228,6 +225,8 @@ actor Loudspeaker {
     func begin() throws -> Int {
         if !engine.isRunning { try openAlone() }
         #if DEBUG
+        // a silence may have ended while the engine ran
+        engine.mainMixerNode.outputVolume = Self.isSilent ? 0 : 1
         Self.spoken.withLock { $0 = Data() }
         #endif
         let answer = state.withLock {
@@ -267,11 +266,14 @@ actor Loudspeaker {
     }
 
     #if DEBUG
-    /// For tests at night: nothing is heard, and what would have been heard is in a file.
+    /// For tests at night: nothing is heard, and what would have been heard is in a file. It ends by itself, because whoever forgets to end it leaves an app that says nothing any more, not even
+    /// a question to its owner. A test that takes longer says it once more.
     static var isSilent: Bool {
-        get { UserDefaults.standard.bool(forKey: "isSilent") }
-        set { UserDefaults.standard.set(newValue, forKey: "isSilent") }
+        get { (UserDefaults.standard.object(forKey: silentUntil) as? Date).map { $0 > .now } ?? false }
+        set { UserDefaults.standard.set(newValue ? Date.now.addingTimeInterval(longestSilence) : nil, forKey: silentUntil) }
     }
+    static let silentUntil = "silentUntil"
+    private static let longestSilence: TimeInterval = 20 * 60
     private static let spoken = Mutex(Data())
     #endif
 }
