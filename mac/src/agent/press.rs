@@ -43,10 +43,7 @@ const SENDS: Both = both("Gönder", "Send");
 impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// Presses what a line speaks of, whatever that takes.
     pub(super) async fn tap(&mut self, aim: &Aim, seen: &Screen, may_go_back: bool) -> Result<Next, Stop> {
-        let item = match self.known_answer(aim, seen) {
-            Some(answer) => answer,
-            None => self.locate(aim, seen, may_go_back).await?,
-        };
+        let item = self.locate(aim, seen, may_go_back).await?;
         if let Some(offer) = self.offer_behind(&item) {
             self.sign_in(&item, &offer).await?;
             // whatever stands on the page now, nobody may go on without having seen it
@@ -63,13 +60,6 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// model insists after it was told that nothing happened. Nothing is ever pressed twice by itself.
     pub(super) async fn press(&mut self, item: &Item) -> Result<(), Stop> {
         self.may_press(item)?;
-        if item.is_answer {
-            if self.mark(item).await? {
-                return Ok(());
-            }
-            self.bring(item.object).await?;
-        }
-        self.read_what_was_marked().await?;
         let item = &self.above_the_bar(item).await?;
         self.let_written_page_leave().await;
         if !item.is_answer {
@@ -257,7 +247,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.did(object, done).await
     }
 
-    async fn did<T>(&mut self, object: ObjectRef, done: Result<T, AxError>) -> Result<T, Stop> {
+    pub(super) async fn did<T>(&mut self, object: ObjectRef, done: Result<T, AxError>) -> Result<T, Stop> {
         match done {
             Ok(did) => Ok(did),
             Err(AxError::Refused { .. }) => miss(object),
@@ -278,12 +268,11 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if !item.role.takes_value() {
             return refuse(format!("a {} has no value to set; tap it instead", item.role.name()));
         }
-        if item.is_answer && !has_reached("1", value) {
-            return refuse("one of several answers has no value to set but 1; choose another one instead");
-        }
-        // what an answer says of itself is from before the last one was marked
-        if !item.is_answer && has_reached(&item.value, value) {
+        if has_reached(&item.value, value) {
             return Ok(());
+        }
+        if item.is_answer && !has_reached("1", value) {
+            return refuse("one of several answers cannot be taken back; choose another one instead");
         }
         self.has_changed_something = true;
         if item.role == Role::Switch {

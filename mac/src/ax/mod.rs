@@ -465,14 +465,18 @@ pub async fn look_at(translator: &impl Translator, object: ObjectRef) -> Result<
     Ok(element(object, &ask(translator, request).await?.result))
 }
 
-/// Whether this still stands somewhere. To a press on what a page of the web has written anew since iOS says yes, and nothing happens; asked what it is, it tells neither a name nor a trait nor a
-/// place (simulator with iOS 27.2, 2026-12-31).
-pub async fn is_there(translator: &impl Translator, object: ObjectRef) -> Result<bool, AxError> {
+/// The same, or None if it stands nowhere any more. To a press on what a page of the web has written anew since iOS says yes, and nothing happens; asked what it is, it tells neither a name nor a
+/// trait nor a place (simulator with iOS 27.2, 2026-12-31).
+pub async fn standing(translator: &impl Translator, object: ObjectRef) -> Result<Option<Element>, AxError> {
     match look_at(translator, object).await {
-        Ok(element) => Ok(element.traits != 0 || !element.label.is_empty() || element.frame != Rect::default()),
-        Err(AxError::Refused { .. }) => Ok(false),
+        Ok(element) => Ok(Some(element).filter(|element| element.traits != 0 || !element.label.is_empty() || element.frame != Rect::default())),
+        Err(AxError::Refused { .. }) => Ok(None),
         Err(error) => Err(error),
     }
+}
+
+pub async fn is_there(translator: &impl Translator, object: ObjectRef) -> Result<bool, AxError> {
+    Ok(standing(translator, object).await?.is_some())
 }
 
 /// More elements than any screen has; a page that lists more is cut there.

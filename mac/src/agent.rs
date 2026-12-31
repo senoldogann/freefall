@@ -443,8 +443,8 @@ pub struct Agent<'a, D, M> {
     panel: Option<Place>,
     /// The screen changed since the model saw it or since its result was checked.
     is_unseen: bool,
-    /// Answers were marked since the page was read (`answer`).
-    has_marked: bool,
+    /// The answer that was marked last, if the page was not read since (`answer`).
+    marked: Option<screen::Item>,
     /// The last step still shows its effect. Whoever needs all of the page has to let it come to rest; whoever needs
     /// one thing on it can go on as soon as that is there.
     moving: Option<Moving>,
@@ -642,7 +642,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     fn new(phone: &'a mut D, catalog: &'a Catalog, task: Task<'a, M>, now: Screen, notify: &'a (dyn Fn(Event) + Sync)) -> Self {
         let said = task.facts.iter().chain(&task.his).fold(Said::new(&[task.request, task.words]), |said, text| said.and(text));
         Self {
-            phone, catalog: catalog.clone(), has_asked_for_apps: false, fresh_apps: None, sources: Vec::new(), task, record: Record::default(), now, panel: None, is_unseen: false, has_marked: false, moving: None, early: None, left_writing: None, has_changed_something: false, pressed_on: None, is_just_opened: false, unmoved: None, passed: Passed::default(), read_last: Vec::new(), read_at: None, wrote_at: None, touched: None, out: Vec::new(), end: None, unfinished: 0, opened: Vec::new(), agreed: None, did_last: None, switched: Vec::new(), gap: None, came_from: None, refusals: Vec::new(), was_for_good: false, failed: None, written: Vec::new(),
+            phone, catalog: catalog.clone(), has_asked_for_apps: false, fresh_apps: None, sources: Vec::new(), task, record: Record::default(), now, panel: None, is_unseen: false, marked: None, moving: None, early: None, left_writing: None, has_changed_something: false, pressed_on: None, is_just_opened: false, unmoved: None, passed: Passed::default(), read_last: Vec::new(), read_at: None, wrote_at: None, touched: None, out: Vec::new(), end: None, unfinished: 0, opened: Vec::new(), agreed: None, did_last: None, switched: Vec::new(), gap: None, came_from: None, refusals: Vec::new(), was_for_good: false, failed: None, written: Vec::new(),
             trail: Vec::new(), way: Vec::new(), was_harmless: false, denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), people: Vec::new(), strangers: Vec::new(), searches: Vec::new(), said, steps: Vec::new(), notify,
         }
     }
@@ -767,7 +767,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     async fn walk(&mut self, mut lines: Lines<'_, M>) -> Result<Walk, AgentError> {
         let seen = self.now.clone();
         (self.notify)(Event::Shown { screen: screen::render(&self.now) });
-        self.is_unseen = false;
+        (self.is_unseen, self.marked) = (false, None);
         let mut asked = matches!(lines, Lines::Model(..)).then(Instant::now);
         if asked.is_some() {
             (self.notify)(Event::Starting { what: say!("Düşünüyorum", "Thinking"), doing: Doing::Thinking });
@@ -960,10 +960,18 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             return refuse(number::NOT_THIS_WAY);
         }
         let was_just_opened = std::mem::take(&mut self.is_just_opened);
-        match action {
-            // each of them sees to it itself
-            Action::Tap(_) | Action::Set(..) | Action::Look | Action::Picture => {}
-            _ => self.read_what_was_marked().await?,
+        let marks = match &action {
+            Action::Tap(aim) => Some(aim),
+            Action::Set(aim, value) if screen::has_reached("1", value) => Some(aim),
+            _ => None,
+        };
+        if let Some(aim) = marks
+            && self.mark(aim, seen).await?
+        {
+            return Ok(Next::Line);
+        }
+        if !matches!(action, Action::Look | Action::Picture) {
+            self.read_what_was_marked().await?;
         }
         match action {
             Action::Deed(Deed { work: Work::Tell(Command::Copy(text)), .. }) if !self.phone.is_in_reach() => return self.hand_over(Order::Copy { text }).await,
@@ -992,10 +1000,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             }
             Action::Fill(aim, entry, part) => self.fill(&aim, &entry, &part, seen, was_just_opened).await?,
             Action::Set(aim, value) => {
-                let item = match self.known_answer(&aim, seen) {
-                    Some(answer) => answer,
-                    None => self.locate(&aim, seen, was_just_opened).await?,
-                };
+                let item = self.locate(&aim, seen, was_just_opened).await?;
                 if item.role.takes_text() {
                     self.write(&item, &value, seen, lines).await?
                 } else if numbers::masks(&value).is_empty() {

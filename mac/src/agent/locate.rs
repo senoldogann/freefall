@@ -35,7 +35,7 @@ pub(super) const LONGEST_SEARCH: Duration = Duration::from_millis(2500);
 
 /// Whether nothing came and nothing went since the last press, so that at most something was selected. On the web no page slides over another one: there a clock may be
 /// written anew every second and "saved" may come below an answer, as long as all that can be pressed is still there.
-fn stays_in_place(before: &Screen, now: &Screen) -> bool {
+pub(super) fn stays_in_place(before: &Screen, now: &Screen) -> bool {
     let missing = |one: &Screen, other: &Screen| one.items.iter().filter(|item| other.items.iter().all(|there| there.object != item.object)).cloned().collect::<Vec<_>>();
     missing(before, now).iter().all(|item| item.is_web && item.role.is_passive()) && missing(now, before).iter().all(|item| item.is_web)
 }
