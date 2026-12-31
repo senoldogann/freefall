@@ -47,7 +47,8 @@ jobs:
       !cancelled() && (needs.changes.result == 'failure' || needs.changes.outputs.mac == 'true' ||
       inputs.part == 'all' || inputs.part == 'mac')
     runs-on: xcode-27
-    timeout-minutes: 20
+    # it takes twenty by now, and two runs that had passed everything were stopped at their end (2026-12-31)
+    timeout-minutes: 35
     defaults:
       run:
         working-directory: mac
