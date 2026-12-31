@@ -61,7 +61,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// Something else is on the screen now, and nobody has seen it yet.
     fn turn_away(&mut self) {
         let blank = Screen { frame: self.now.frame, ..Screen::default() };
-        self.moving = Some(Moving { from: std::mem::replace(&mut self.now, blank), since: Instant::now(), awaited: None });
+        self.moving = Some(Moving { from: std::mem::replace(&mut self.now, blank), since: Instant::now(), awaited: None, is_tick: false });
         self.is_unseen = true;
     }
 }

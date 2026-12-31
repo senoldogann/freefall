@@ -94,7 +94,14 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                     Found::One(item) => !item.role.is_passive(),
                     Found::Several(_) => true,
                 };
+                let is_ticked = self.moving.as_ref().is_some_and(|moving| moving.is_tick);
                 if !is_for_good && !is_here && let Some(item) = self.bring_back(name).await? {
+                    return Ok(item);
+                }
+                // Nor is anything on its way where something was only ticked. Some pages write everything anew for that, and what stands further up and down has to be asked for once more: it was
+                // waited for 0.9 s each time (five times in a shopping plan on the phone, 2026-12-31)
+                let asked = if is_ticked && !is_for_good && !is_here { self.ask_the_page(name).await? } else { None };
+                if let Some(Sought::Here(item)) = asked {
                     return Ok(item);
                 }
                 // on a page that whoever thinks has seen at rest, and on which nothing was done since, nothing is on its way
@@ -128,10 +135,13 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 if may_go_back && let Some(item) = self.further_back(name, |_, _| true).await? {
                     return Ok(item);
                 }
-                let sought = match self.search(name).await? {
-                    Sought::Here(item) => return Ok(item),
-                    sought => sought,
+                let sought = match asked {
+                    Some(sought) => sought,
+                    None => self.search(name).await?,
                 };
+                if let Sought::Here(item) = sought {
+                    return Ok(item);
+                }
                 self.only_in_other_order(name)?;
                 let nearest = screen::nearest(name, self.now.items.iter().chain(&self.out)).map(|item| format!("; nearest to it is \"{}\"", item.label)).unwrap_or_default();
                 // of what may still come its map does not learn that it is missing

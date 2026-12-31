@@ -66,7 +66,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.steps.push(Step::Turned);
         self.leave_trail(&item);
         // as after any other press: a sum may be written anew for it, or another page come, before the next thing is pressed
-        (self.moving, self.is_unseen, self.unmoved) = (Some(Moving { from: self.now.clone(), since: Instant::now(), awaited: None }), true, None);
+        (self.moving, self.is_unseen, self.unmoved) = (Some(Moving { from: self.now.clone(), since: Instant::now(), awaited: None, is_tick: true }), true, None);
         self.ticked = Some(Item { value: says, ..item });
         Ok(true)
     }
@@ -75,11 +75,13 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// for the one before.
     pub(super) async fn read_what_was_ticked(&mut self) -> Result<(), Stop> {
         let Some(ticked) = self.ticked.take() else { return Ok(()) };
+        let now = self.glance().await?;
+        // to read it takes a part of the time that it is given
         if let Some(moving) = &self.moving {
             tokio::time::sleep(QUIET_IN_PLACE.saturating_sub(moving.since.elapsed())).await;
         }
         if ax::is_there(self.phone.eyes(), ticked.object).await? {
-            self.now = self.glance().await?;
+            self.now = now;
         } else if self.written_anew(&ticked, |again| again.value == ticked.value).await?.is_none() {
             return refuse("the page has gone on by itself after the answer before, so this did not happen: go on from what is there now");
         }
