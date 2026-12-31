@@ -22,11 +22,13 @@ pub struct Voice {
     pub asked: Vec<String>,
     /// Whether a picture came with each thing that was asked.
     pub pictures: Vec<bool>,
+    /// How long it takes until it has answered.
+    pub takes: std::time::Duration,
 }
 
 impl Voice {
     pub fn new(lines: &'static [&'static str]) -> Self {
-        Self { answers: vec![lines], at: 0, asked: Vec::new(), pictures: Vec::new() }
+        Self { answers: vec![lines], at: 0, asked: Vec::new(), pictures: Vec::new(), takes: std::time::Duration::ZERO }
     }
 
     pub fn then(&mut self, lines: &'static [&'static str]) {
@@ -39,6 +41,9 @@ impl Mind for Voice {
         self.asked.push(message.to_owned());
         self.pictures.push(picture.is_some());
         self.at = 0;
+        if !self.takes.is_zero() {
+            tokio::time::sleep(self.takes).await;
+        }
         Ok(())
     }
 

@@ -8,6 +8,7 @@ use std::time::Duration;
 use std::sync::atomic::Ordering;
 
 use freefall::agent::{Errand, Outcome};
+use freefall::core::action::{self, Unreadable};
 use freefall::core::atlas::Step;
 use freefall::core::habit;
 use freefall::web::{Found, Question, Source};
@@ -787,4 +788,51 @@ async fn only_a_web_page_that_has_made_way_is_not_waited_for() {
     assert!(native >= web + Duration::from_millis(500), "an app {native:?}, a page of the web {web:?}");
     assert!(staying >= native, "a page that stays {staying:?}, an app {native:?}");
     assert!(inside_an_app + Duration::from_millis(50) >= native, "a web text in an app {inside_an_app:?}, an app {native:?}");
+}
+
+/// A sentence about what it is going to do, and no line that does it.
+const PROSE: &[&str] = &["Şimdi Saat uygulamasını açacağım."];
+
+/// On 2026-12-30 a model of another provider wrote nothing but sentences eight and ten times in a row, and was asked until it gave up itself.
+#[tokio::test(start_paused = true)]
+async fn whoever_writes_no_step_three_times_is_not_asked_a_fourth() {
+    let world = World::new();
+    let mut team = Team::new(PROSE, &["harmless"]);
+    team.claude.takes = Duration::from_millis(1200);
+    let start = tokio::time::Instant::now();
+    let report = carry_out(&world, "Saat uygulamasını aç", Vec::new(), &mut team).await;
+    let took = start.elapsed();
+    println!("{} thoughts, {:.1} s", report.thoughts, took.as_secs_f64());
+    assert_eq!((report.thoughts, team.claude.asked.len(), world.facts()), (3, 3, Vec::<String>::new()));
+    assert!(took >= Duration::from_millis(3600) && took < Duration::from_secs(4), "{took:?}");
+    assert_eq!(report.outcome, Outcome::Failed("Seçtiğin yapay zekâ üst üste üç kez adım yazmadı, o yüzden durdum.".into()));
+    // it is shown what a line looks like, and the page
+    assert!(team.claude.asked[1].starts_with("No action line came") && team.claude.asked[1].contains("tap \"Name\"") && team.claude.asked[1].contains("<screen>"), "{}", team.claude.asked[1]);
+}
+
+/// Said back as it stands, what it is shown is no step and no answer.
+#[tokio::test(start_paused = true)]
+async fn what_shows_a_step_is_none_when_it_is_said_back() {
+    let mut team = Team::new(PROSE, &["harmless"]);
+    carry_out(&World::new(), "Saat uygulamasını aç", Vec::new(), &mut team).await;
+    let hint = team.claude.asked[1].lines().next().expect("a first line");
+    assert!(matches!(action::parse(hint), Err(Unreadable::Talk(_))) && action::unglued(hint).is_none(), "{hint}");
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_step_after_sentences_is_carried_out_and_they_are_counted_anew() {
+    // twice no step, then one, again and again: nine thoughts, and never three in a row without a step
+    let mut team = Team::new(PROSE, &["harmless"]);
+    for lines in [PROSE, &["Açıyorum.", "open \"Saat\"", "look"], PROSE, PROSE, &["look"], PROSE, PROSE, &["done \"Açtım.\""]] {
+        team.claude.then(lines);
+    }
+    let report = carry_out(&World::new(), "Saat uygulamasını aç", Vec::new(), &mut team).await;
+    assert_eq!((report.outcome, report.thoughts), (Outcome::Done("Açtım.".into()), 9), "{:?}", team.claude.asked);
+    // a line that was meant as a step and cannot be read is answered with why, and is not one of them either
+    let mut team = Team::new(PROSE, &["harmless"]);
+    for lines in [PROSE, &["tap now"], PROSE, PROSE, &["done \"Açtım.\""]] {
+        team.claude.then(lines);
+    }
+    let report = carry_out(&World::new(), "Saat uygulamasını aç", Vec::new(), &mut team).await;
+    assert_eq!((report.outcome, report.thoughts), (Outcome::Done("Açtım.".into()), 6), "{:?}", team.claude.asked);
 }
