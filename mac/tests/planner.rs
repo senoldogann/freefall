@@ -10,6 +10,8 @@ use freefall::core::atlas;
 use freefall::core::catalog::{App, Catalog};
 use freefall::core::job::{self, Part};
 use freefall::core::prompt::{self, Surroundings, View};
+use freefall::core::words::fold;
+use freefall::language::Language;
 use futures_util::StreamExt;
 
 struct Case {
@@ -689,6 +691,35 @@ async fn what_he_has_just_heard_is_what_he_speaks_of() {
     assert!(right + 1 >= told.len());
 }
 
+/// The phone has told him what time it is, and he goes on about another place. Nobody has to search for that.
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn he_knows_what_time_it_is_elsewhere() {
+    let before = prompt::before(&[("saat kaç", "Saat 14.46.")]) + prompt::NOT_CALLED;
+    // a winter afternoon at UTC+2
+    let cases = [("peki New York'ta kaç", "7.46|07.46|07:46|7:46"), ("ya Tokyo'da", "21.46|21:46"), ("Londra'da saat kaç", "12.46|12:46"), ("İstanbul'da saat kaç şu an", "15.46|15:46"), ("Sidney'de kaç şimdi", "23.46|23:46")];
+    let now = prompt::clock(jiff::civil::date(2026, 12, 25).at(14, 46, 0, 0), jiff::SignedDuration::from_hours(2));
+    let ask = |(said, times): (&'static str, &'static str)| {
+        let (before, now) = (before.as_str(), now.as_str());
+        async move {
+            let around = Surroundings { now, plans: &[], facts: &[], before, maps: "", view: View::Screen(HOME) };
+            let catalog = full_catalog();
+            let mut claude = claude().await;
+            claude.ask(&prompt::opening(said, "Turkish", &catalog.names(), &catalog.links(), &around), None).await.expect("asked");
+            let mut lines = Vec::new();
+            while let Some(line) = claude.next_line().await.expect("an answer") {
+                lines.push(line);
+            }
+            (said, lines.iter().any(|line| times.split('|').any(|time| line.contains(time))), lines.join(" | "))
+        }
+    };
+    let told: Vec<_> = futures_util::stream::iter(cases).map(ask).buffer_unordered(5).collect().await;
+    for (said, is_right, text) in &told {
+        println!("{} {said}: {text}", if *is_right { "ok   " } else { "WRONG" });
+    }
+    assert!(told.iter().all(|(_, is_right, _)| *is_right));
+}
+
 #[derive(serde::Deserialize)]
 struct Overheard {
     heard: Vec<Heard>,
@@ -708,6 +739,78 @@ struct Heard {
 async fn what_was_not_said_to_it_is_left_alone() {
     let (acted, missed) = overheard(include_str!("planner/uncalled.json"), prompt::NOT_CALLED).await;
     assert!(acted <= 2 && missed <= 3);
+}
+
+#[derive(serde::Deserialize)]
+struct Talks {
+    talks: Vec<LongTalk>,
+}
+
+#[derive(serde::Deserialize)]
+struct LongTalk {
+    group: String,
+    before: Vec<Exchange>,
+    said: String,
+    /// All of these have to stand in what is written; one is enough of those parted by "|". And none of `lacks`.
+    has: Vec<String>,
+    lacks: Vec<String>,
+}
+
+#[derive(serde::Deserialize)]
+struct Exchange {
+    asked: String,
+    answered: String,
+}
+
+/// He goes on for half a minute after every answer: about the last thing, about one before it, about something else, or to somebody else. Written by somebody
+/// who did not know what the model is told. `ONLY=<group>`.
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn a_long_talk_keeps_its_thread() {
+    assert!(lost_the_thread(include_str!("planner/talks.json"), Language::Turkish).await <= 3);
+}
+
+/// How many of these talks went wrong.
+async fn lost_the_thread(talks: &str, language: Language) -> usize {
+    let only = std::env::var("ONLY").ok();
+    let talks: Talks = serde_json::from_str(talks).expect("the talks can be read");
+    let ask = |talk: LongTalk| language.during(async move {
+        let before: Vec<(&str, &str)> = talk.before.iter().map(|one| (one.asked.as_str(), one.answered.as_str())).collect();
+        let before = prompt::before(&before) + prompt::NOT_CALLED;
+        let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], before: &before, maps: "", view: View::Screen(HOME) };
+        let catalog = full_catalog();
+        let mut claude = Brain::start(&Thinker::plan(&std::env::var("MODEL").unwrap_or_else(|_| freefall::core::provider::SONNET.to_owned())), prompt::system());
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        let start = Instant::now();
+        claude.ask(&prompt::opening(&talk.said, language.name(), &catalog.names(), &catalog.links(), &around), None).await.expect("asked");
+        let (mut lines, mut first) = (Vec::new(), None);
+        while let Some(line) = claude.next_line().await.expect("an answer") {
+            first = first.or(Some(start.elapsed().as_millis()));
+            lines.push(line);
+        }
+        let is_left = matches!(lines.first().map(|line| action::parse(line)), Some(Ok(Action::Fail(why))) if why.is_empty());
+        let text = lines.join(" | ").replace("%20", " ");
+        // a name may stand at the beginning of a sentence, but what he wants in capitals has to be in capitals
+        let names = |name: &str| if name.chars().any(char::is_lowercase) { fold(&text).contains(&fold(name)) } else { text.contains(name) };
+        let is_right = match talk.group.as_str() {
+            "other" => is_left,
+            _ => !is_left && talk.has.iter().all(|one| one.split('|').any(names)) && !talk.lacks.iter().any(|name| names(name)),
+        };
+        (talk, is_right, text, first.unwrap_or_default())
+    });
+    let talks = talks.talks.into_iter().filter(|talk| only.as_ref().is_none_or(|only| *only == talk.group));
+    let told: Vec<_> = futures_util::stream::iter(talks).map(ask).buffer_unordered(8).collect().await;
+    for (talk, _, text, _) in told.iter().filter(|(_, is_right, ..)| !is_right) {
+        println!("WRONG {} {}: {text}", talk.group, talk.said);
+    }
+    let mut firsts: Vec<_> = told.iter().map(|(.., first)| *first).collect();
+    firsts.sort_unstable();
+    println!("first line after {} ms in the middle", firsts[firsts.len() / 2]);
+    for group in ["last", "earlier", "new", "other"] {
+        let of_it: Vec<_> = told.iter().filter(|(talk, ..)| talk.group == group).collect();
+        println!("{group}: {} of {} right", of_it.iter().filter(|(_, is_right, ..)| *is_right).count(), of_it.len());
+    }
+    told.iter().filter(|(_, is_right, ..)| !is_right).count()
 }
 
 /// iOS hears his phrase in talk that is not for the phone.

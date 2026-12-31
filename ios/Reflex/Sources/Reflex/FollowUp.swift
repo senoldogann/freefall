@@ -1,16 +1,16 @@
 import Foundation
 
-/// After an answer Freefall goes on listening for a moment, so that the next request needs no call. iOS does not always hear the call a second
-/// time (2026-12-27, research_notes/2026-12-26-apple.md).
+/// After every request Freefall goes on listening for half a minute, so that the next one needs no call: he goes on talking, about the same thing or
+/// about another, and without a word it ends by itself.
 public struct FollowUp: Equatable, Sendable {
     /// He lets it. In a room full of people it hears all of them.
     var isWanted: Bool
     /// He said it, and did not write it or plan it long ago. Whoever writes may not want to be heard.
     var wasSpoken: Bool
-    /// How often he has gone on without a call since the last one, and whether nothing came of it this time. A television would otherwise be answered
-    /// again and again.
+    /// How often he has gone on without a call since the last one, and how many of the last ones came to nothing or were not said to us. A television
+    /// would otherwise be answered again and again.
     var count: Int
-    var wasInVain: Bool
+    var inVain: Int
     /// A job goes on, or is waiting for him.
     var hasJob: Bool
     /// Whoever speaks to a locked phone may be somebody else.
@@ -20,18 +20,33 @@ public struct FollowUp: Equatable, Sendable {
     /// Music or a video, perhaps what he has just asked for: its words are not his, and it would become quieter under an open microphone.
     var isOtherSoundPlaying: Bool
 
-    public init(isWanted: Bool, wasSpoken: Bool, count: Int, wasInVain: Bool, hasJob: Bool, isLocked: Bool, isJudgeThere: Bool, isOtherSoundPlaying: Bool) {
-        (self.isWanted, self.wasSpoken, self.count, self.wasInVain) = (isWanted, wasSpoken, count, wasInVain)
+    public init(isWanted: Bool, wasSpoken: Bool, count: Int, inVain: Int, hasJob: Bool, isLocked: Bool, isJudgeThere: Bool, isOtherSoundPlaying: Bool) {
+        (self.isWanted, self.wasSpoken, self.count, self.inVain) = (isWanted, wasSpoken, count, inVain)
         (self.hasJob, self.isLocked, self.isJudgeThere, self.isOtherSoundPlaying) = (hasJob, isLocked, isJudgeThere, isOtherSoundPlaying)
     }
 
     /// After so many he calls again.
-    static let most = 5
+    static let most = 20
+    static let mostInVain = 3
 
-    public var isDue: Bool { isWanted && wasSpoken && count < Self.most && !(count > 0 && wasInVain) && !hasJob && !isLocked && isJudgeThere && !isOtherSoundPlaying }
+    public var isDue: Bool { wasSpoken && count < Self.most && inVain < Self.mostInVain && isJudgeThere && mayStay }
 
-    /// How long he has to begin. Alexa waits five seconds and Google eight; every second more is one in which others are heard.
-    public static let patience = Duration.seconds(5)
+    /// Whether the microphone may stay open that was opened for it. The line to whoever judges may break and be back before he speaks.
+    public var mayStay: Bool { isWanted && !hasJob && !isLocked && !isOtherSoundPlaying }
+
+    /// How long he has to begin (his wish, 2026-12-31). Alexa waits five seconds and Google eight.
+    public static let patience = Duration.seconds(30)
+    /// So long he has at least after what may have been his call.
+    static let afterACall = Duration.seconds(8)
+    /// For less nobody opens the microphone.
+    static let leastPatience = Duration.seconds(2)
+
+    /// How long he still has after something that came to nothing. What others say in the room does not make it longer, or it would never end.
+    /// `passed`: since the last answer that was his. Nil: his time is over.
+    public static func left(after passed: Duration, said: String) -> Duration? {
+        let left = max(patience - passed, mayBeCall(said) ? afterACall : .zero)
+        return left < leastPatience ? nil : left
+    }
 
     /// A press so soon after the first word is iOS that has heard him call, and that word was the call.
     static let timeOfACall = Duration.milliseconds(1_500)
@@ -49,8 +64,11 @@ public struct FollowUp: Equatable, Sendable {
         "tamam", "tamamdır", "teşekkür", "teşekkürler", "ederim", "sağ", "ol", "sağol", "eyvallah", "yok", "hayır", "bu", "kadar", "yeter", "gerek", "çok",
     ]
 
+    /// With these he wants no more to be listened to.
+    private static let ends: Set<String> = ["dur", "dinleme", "beni dinleme", "artık dinleme", "dinlemeyi bırak", "dinlemeyi kes", "mikrofonu kapat", "sus"]
+
     public static func isFarewell(_ said: String) -> Bool {
         let words = said.lowercased(with: Locale(identifier: "tr_TR")).split { !$0.isLetter }.map(String.init)
-        return !words.isEmpty && words.allSatisfy(farewells.contains)
+        return !words.isEmpty && words.allSatisfy(farewells.contains) || ends.contains(words.joined(separator: " "))
     }
 }

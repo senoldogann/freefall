@@ -63,11 +63,14 @@ pub(super) struct Wish<'a> {
 impl Wish<'_> {
     /// Planned work and individual job parts are independent of the owner's conversation.
     pub(super) fn recent<'a>(&self, talk: &'a super::talk::Conversation) -> Option<(&'a str, &'a str)> {
-        if self.is_watched && self.share.is_none() { talk.just_now() } else { None }
+        if self.is_talk() { talk.just_now() } else { None }
     }
 
+    /// He has said it just now.
+    pub(super) fn is_talk(&self) -> bool { self.is_watched && self.share.is_none() }
+
     /// He called for it with a phrase, which iOS hears in other talk, too.
-    pub(super) fn by_phrase(&self, talk: &super::talk::Conversation) -> bool { self.is_watched && self.share.is_none() && self.is_called && talk.by_phrase }
+    pub(super) fn by_phrase(&self, talk: &super::talk::Conversation) -> bool { self.is_talk() && self.is_called && talk.by_phrase }
 }
 
 /// The part of a job that a wish is about.
@@ -176,7 +179,7 @@ impl Service {
     #[allow(clippy::too_many_arguments)]
     async fn have_it_done<D: Device>(&mut self, wish: &Wish<'_>, guess: Option<Guess>, page: Option<&Screen>, way: Option<Habit>, phone: &mut D, mut pump: Option<&mut Pump>, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
         // plans have nothing to do with what was just talked about
-        if !(wish.is_watched && wish.share.is_none()) && self.talk.last_used.is_some() {
+        if !wish.is_talk() && self.talk.last_used.is_some() {
             self.talk.start_over();
         }
         if self.judge.as_mut().is_some_and(|judge| !judge.mind.is_there()) {
@@ -280,13 +283,8 @@ impl Service {
         // with a guess they were told already
         let facts = if is_ahead { Vec::new() } else { self.keeper.tell(wish.request, is_following, now().date()) };
         // what was planned, and a part of a job, is not about what he has just heard
-        let earlier = prompt::before(wish.recent(&self.talk).as_slice());
-        let before = earlier.clone()
-            + match wish.is_called {
-                false => prompt::NOT_CALLED,
-                true if wish.by_phrase(&self.talk) => prompt::BY_PHRASE,
-                true => "",
-            };
+        let earlier = if wish.is_talk() { self.talk.said_before() } else { String::new() };
+        let before = earlier.clone() + prompt::doubt(wish.is_called, wish.by_phrase(&self.talk));
         let consent = Consent { mode, judge: self.judge.as_mut(), owner: (app.is_some() && wish.is_watched).then_some(ask) };
         let (hands, mut orders) = mpsc::unbounded_channel();
         let (web, mut lookups) = mpsc::unbounded_channel();
@@ -416,6 +414,9 @@ impl Service {
         // where nobody asked Claude, he has heard nothing that could go on
         if is_ahead || outcome.as_ref().map_or(true, |report| report.thoughts > 0) {
             self.talk.last_used = Some(Instant::now());
+            if wish.is_talk() {
+                self.talk.lately.told(true);
+            }
         }
         // what is known without a thought is said again as fast, and starting the phone anew ends the line by itself
         let is_deed = matches!(from, Some(From::Ability | From::App | From::Page | From::Memory));

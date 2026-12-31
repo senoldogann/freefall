@@ -1,7 +1,7 @@
 //! What is the same whether the phone is at hand or out of reach: what the app tells that needs no screen, and what comes from
 //! within this Mac while nobody waits for it.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use tokio::sync::mpsc;
 use tracing::info;
@@ -82,8 +82,15 @@ impl Service {
             }
             FromApp::Stop { id } => self.runner.stop(&mut self.jobs, &id)?,
             FromApp::Note { text } => info!(text, "app note"),
-            FromApp::Answered { has_changed } => {
-                (self.talk.before, self.told_at) = (None, Some(Instant::now()));
+            FromApp::Answered { has_changed, words, answer, ago } => {
+                self.told_at = Some(Instant::now());
+                if words.is_empty() {
+                    // an older app does not say what it was, and what stands here is not the last thing any more
+                    self.talk.lately.clear();
+                }
+                if let Some(at) = Instant::now().checked_sub(Duration::from_secs(ago.into())) {
+                    self.talk.lately.heard(&words, &answer, at);
+                }
                 // what broke off may be just that, in other words
                 if has_changed {
                     self.runner.give_way(&mut self.jobs, now())?;
