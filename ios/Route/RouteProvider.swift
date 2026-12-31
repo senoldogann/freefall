@@ -143,7 +143,7 @@ final class RouteProvider: NEPacketTunnelProvider, @unchecked Sendable {
             guard let self else { return }
             var back: [Data] = []
             for packet in packets {
-                if let exchanged = Self.exchanged(packet) { back.append(exchanged) } else { Self.send(packet) }
+                if let exchanged = TurnRound.exchanged(packet) { back.append(exchanged) } else { Self.send(packet) }
             }
             if !back.isEmpty { packetFlow.writePackets(back, withProtocols: Array(repeating: NSNumber(value: AF_INET), count: back.count)) }
             turnAround()
@@ -155,13 +155,6 @@ final class RouteProvider: NEPacketTunnelProvider, @unchecked Sendable {
             guard let start = bytes.baseAddress else { return }
             tailnet_out(UnsafeMutableRawPointer(mutating: start), bytes.count)
         }
-    }
-
-    /// The checksums stay right, because they are sums and do not care about the order. Nil: it goes somewhere else.
-    static func exchanged(_ packet: Data) -> Data? {
-        let bytes = [UInt8](packet)
-        guard bytes.count >= 20, bytes[0] >> 4 == 4, bytes[9] == UInt8(IPPROTO_TCP), bytes[16..<20].elementsEqual([10, 7, 0, 1]) else { return nil }
-        return Data(bytes[..<12] + bytes[16..<20] + bytes[12..<16] + bytes[20...])
     }
 
     /// Comes on a thread of Go, which has no autorelease pool, and Apple's library leaves every packet in one. Without this one the tunnel grew by

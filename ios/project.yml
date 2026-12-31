@@ -188,6 +188,7 @@ targets:
       - Route/Known.swift
       - Route/Diary.swift
       - Route/DeveloperImage.swift
+      - Route/TurnRound.swift
       - RouteWire
     dependencies:
       - target: Freefall
