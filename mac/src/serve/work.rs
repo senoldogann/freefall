@@ -257,6 +257,7 @@ impl Service {
             }
             // where the time goes may be read there, but not what was done
             Event::Step { line, ms, problem, .. } => info!(kind = action::kind(&line), ms = ms.round(), fits = problem.is_none(), why = problem.as_deref().map(reason::word), "step"),
+            Event::Shown { screen } if is_traced => info!(lines = screen.lines().count(), "page\n{screen}"),
             Event::Shown { screen } => info!(lines = screen.lines().count(), "page"),
             }
         };

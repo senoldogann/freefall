@@ -1,6 +1,6 @@
-//! What iOS opens for a day or a time on a page: a calendar or wheels, as our reader is told of them on a Turkish iPhone (simulator with iOS 27.2, 2026-12-31). The month is one thing that goes
-//! on when it is asked to, and the buttons below it, "Sıfırla" and "Bitti", are not told at all: a press beside it closes it. What is chosen stands in the field at once, and a field without a
-//! value gets today or now as soon as it is pressed. No calendar minds the first and the last day that a page allows (WebKit, `WKDateTimeInputControl.mm`).
+//! What iOS opens for a day or a time on a page: a calendar or wheels, as our reader is told of them on a Turkish iPhone with iOS 27.2 (2026-12-31). The month is one thing that goes on when it is
+//! asked to. What is chosen stands in the field at once, and a field without a value gets today or now as soon as it is pressed. No calendar minds the first and the last day that a page allows
+//! (WebKit, `WKDateTimeInputControl.mm`). In a simulator the buttons below it are not told (`tests/real_ios.rs`).
 
 use freefall::ax::{Element, traits};
 use jiff::civil::{Date, Time, date, time};
@@ -19,8 +19,8 @@ const MONTH: u64 = 21;
 const YEAR: u64 = 22;
 const HOUR: u64 = 23;
 const MINUTE: u64 = 24;
-const BAR: u64 = 25;
-const AROUND: u64 = 26;
+const RESET: u64 = 25;
+const DONE: u64 = 26;
 /// The first day of the month has the number after this one.
 const DAYS: u64 = 50;
 
@@ -70,7 +70,7 @@ impl Calendar {
 
     pub fn elements(&self) -> Vec<Element> {
         let wheel = |id: u64, value: &str, x: f64| element(id, 39, traits::ADJUSTABLE | 1 << 19, "", value, [x, 294.0, 100.0, 291.0]);
-        let mut all = vec![element(AROUND, 0, 0, "açılır pencereyi kapat", "", [0.0, 0.0, super::WIDTH, super::HEIGHT])];
+        let mut all = Vec::new();
         match self.asks {
             Asks::Day { chosen, shown, is_on_wheels } => {
                 let month = MONTHS[usize::from(shown.month().unsigned_abs()) - 1];
@@ -91,13 +91,15 @@ impl Calendar {
             }
             Asks::Time(time) => all.extend([wheel(HOUR, &format!("Saat {:02}", time.hour()), 152.0), wheel(MINUTE, &format!("{:02} dakika", time.minute()), 260.0)]),
         }
-        all.push(element(BAR, 24, 0, "Araç Çubuğu", "", [20.0, 630.0, 332.0, 48.0]));
+        let button = |id: u64, label: &str, x: f64| element(id, 9, traits::BUTTON, label, "", [x, 635.0, 60.0, 38.0]);
+        all.extend([button(RESET, "Sıfırla", 50.0), button(DONE, "Bitti", 300.0)]);
         all
     }
 
     pub fn press(&mut self, id: u64) -> Pressed {
         match (id, &mut self.asks) {
-            (AROUND, _) => return Pressed::Closes,
+            (DONE, _) => return Pressed::Closes,
+            (RESET, _) => return Pressed::Writes(String::new()),
             (HEAD, Asks::Day { is_on_wheels, .. }) => *is_on_wheels = !*is_on_wheels,
             (day, Asks::Day { chosen, shown, is_on_wheels: false }) if (1..=shown.days_in_month().unsigned_abs().into()).contains(&day.wrapping_sub(DAYS)) => {
                 *chosen = shown.saturating_add((day - DAYS - 1).cast_signed().days());
