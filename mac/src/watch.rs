@@ -191,6 +191,8 @@ pub struct Pages {
     pub left: Vec<Item>,
     /// The last thing of a page that was read to its end and not gone to: some have more for whoever comes there.
     pub end: Option<ObjectRef>,
+    /// The page at which it ended was seen to hold still, and nothing went wrong after that. If not, that is not known.
+    pub is_still: bool,
 }
 
 /// The longest wait for a page that was pushed on to change, and to come to rest.
@@ -210,18 +212,21 @@ pub async fn read_on<D: Device>(phone: &mut D, owner: &str, now: Screen, directi
     }
     let mut read = Pages { now, ..Pages::default() };
     for _ in 0..pages {
-        let next = match push(phone, owner, &read.now, direction).await {
-            Ok(Some(pushed)) => pushed,
-            Ok(None) => {
-                read.is_all = true;
+        let Pushed { page: Looked { screen: next, is_still }, by_finger, has_moved } = match push(phone, owner, &read.now, direction).await {
+            Ok(pushed) => pushed,
+            // what was read until then is worth something, and whoever goes on finds out what is wrong
+            Err(_) if !read.found.is_empty() => {
+                read.is_still = false;
                 return Ok(read);
             }
-            // what was read until then is worth something, and whoever goes on finds out what is wrong
-            Err(_) if !read.found.is_empty() => return Ok(read),
             Err(error) => return Err(error),
         };
-        let Pushed { screen, by_finger } = next;
-        let next = with_numbers(screen, &read.now.numbers);
+        read.is_still = is_still;
+        if !has_moved {
+            read.is_all = true;
+            return Ok(read);
+        }
+        let next = with_numbers(next, &read.now.numbers);
         let (came, overlaps) = screen::came(&read.now, &next);
         // a list that is asked goes on by a page and leaves nothing out, also where no line is on both
         read.has_gap |= by_finger && !overlaps && !came.is_empty();
@@ -269,14 +274,16 @@ async fn read_web<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction
         if is_at_end {
             let at = stops[last].0;
             read.now = with_numbers(go_to(phone, owner, &read.now, at).await?, &read.now.numbers);
-            if let Some(Pushed { screen, .. }) = push(phone, owner, &read.now, direction).await? {
-                read.now = with_numbers(screen, &read.now.numbers);
+            let Pushed { page, has_moved, .. } = push(phone, owner, &read.now, direction).await?;
+            if has_moved {
+                read.now = with_numbers(page.screen, &read.now.numbers);
             }
             let Some(grown) = way_of(phone, web, direction).await? else { break };
             let Some(still) = place(&grown, at) else { break };
             (stops, last) = (grown, still);
             if last + 1 == stops.len() {
                 read.is_all = true;
+                read.is_still = page.is_still;
                 break;
             }
         }
@@ -308,6 +315,10 @@ async fn read_web<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction
             break;
         }
     }
+    // the reading took a while, and here a look is no way over the line
+    if pages > 0 && !read.is_all {
+        read.is_still = phone.read_front(owner, &read.now).await.is_ok_and(|after| stands_still(&read.now, &after));
+    }
     Ok((read.is_all || read.end.is_some() || !read.found.is_empty()).then_some(read))
 }
 
@@ -337,14 +348,21 @@ async fn go_to<D: Device>(phone: &mut D, owner: &str, now: &Screen, object: Obje
 /// So many things before the first new one are looked at with it.
 const BESIDE: usize = 12;
 
-/// A page that was moved, and how.
-struct Pushed {
-    screen: Screen,
-    by_finger: bool,
+/// Whether everything of the page is where it was when it was looked at before, and nothing more is on its way.
+fn stands_still(before: &Screen, after: &Screen) -> bool {
+    after.items == before.items && !after.items.is_empty() && !after.is_loading
 }
 
-/// The next page once it holds still, `None` if there is none. Reading is nearly half of a long request (27 of 66 s, 2026-12-31), so the log tells where the time of each push goes.
-async fn push<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction: Direction) -> Result<Option<Pushed>, PhoneError> {
+/// What came of pushing a page on: the next one once it holds still, or after a while.
+struct Pushed {
+    page: Looked,
+    by_finger: bool,
+    /// If not, there is nothing more, and `page` is the same one. It is still if everything on it stands where it stood.
+    has_moved: bool,
+}
+
+/// Reading is nearly half of a long request (27 of 66 s, 2026-12-31), so the log tells where the time of each push goes.
+async fn push<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction: Direction) -> Result<Pushed, PhoneError> {
     let begun = Instant::now();
     let ms = || begun.elapsed().as_millis() as u64;
     let unlike = Until::of(Wait::ForChange(PUSHED), now);
@@ -361,15 +379,17 @@ async fn push<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction: Di
         // where the phone knows no list, a finger may still move the page
         let (start, end) = finger(now, direction);
         phone.slide(start, end).await?;
-        if !changed(&look_until(phone, owner, now, &unlike).await?.screen) {
+        let after = look_until(phone, owner, now, &unlike).await?.screen;
+        if !changed(&after) {
             info!(lines = now.items.len(), pushed, end_ms = ms(), "nothing more in that direction");
-            return Ok(None);
+            let is_still = stands_still(now, &after);
+            return Ok(Pushed { page: Looked { screen: after, is_still }, by_finger, has_moved: false });
         }
     }
     let moved_ms = ms();
-    let screen = look_until(phone, owner, now, &Until::of(Wait::ForRest(COMES_TO_REST), now)).await?.screen;
-    info!(lines = screen.items.len(), by_finger, moved_ms, rest_ms = ms() - moved_ms, "pushed on");
-    Ok(Some(Pushed { screen, by_finger }))
+    let page = look_until(phone, owner, now, &Until::of(Wait::ForRest(COMES_TO_REST), now)).await?;
+    info!(lines = page.screen.items.len(), by_finger, moved_ms, rest_ms = ms() - moved_ms, "pushed on");
+    Ok(Pushed { page, by_finger, has_moved: true })
 }
 
 /// What is pushed to move the page: it holds most of the screen, not the bar above or below it.

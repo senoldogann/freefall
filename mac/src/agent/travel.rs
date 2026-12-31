@@ -127,10 +127,14 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     async fn read_what_came(&mut self) -> Result<bool, Stop> {
         // what he said yes to was all of a page, not what is left of it
         self.agreed = None;
-        if self.moving.is_some() && (self.now.items.is_empty() || self.passed.is_unread()) {
+        if self.is_unread() {
             self.rest().await?;
         }
         Ok(self.did_last.take().is_some_and(|since| since.elapsed() < WRITES_ITS_SUM))
+    }
+
+    fn is_unread(&self) -> bool {
+        self.moving.is_some() && (self.now.items.is_empty() || self.passed.is_unread())
     }
 
     /// Moves by a page. The phone says itself when a list has ended; where it knows no list, a finger may still move
@@ -211,8 +215,12 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     pub(super) async fn read_on(&mut self, direction: Direction, pages: usize) -> Result<String, Stop> {
         let is_seen = !self.is_unseen;
         let start = tokio::time::Instant::now();
+        // whoever has just seen it come to rest has read it
+        let is_read = self.is_unread() && self.rest().await?;
         let is_hurried = self.read_what_came().await?;
-        self.rest().await?;
+        if !is_read {
+            self.rest().await?;
+        }
         tracing::info!(rest_ms = start.elapsed().as_millis() as u64, "read from here");
         // of a page that was seen, only what was cut is still to be given, and not again what the last reading gave whole
         let here = if is_seen { screen::cut_lines(&self.now).into_iter().filter(|line| !self.read_last.contains(line)).collect() } else { screen::lines(&self.now) };
@@ -229,6 +237,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         };
         self.steps.push(Step::Scrolled);
         self.went_by(&read, is_hurried);
+        // what lies over the page is not read by this
+        self.read_at = (read.is_still && self.panel.is_none()).then(Instant::now);
         let Pages { found, is_all, has_gap, end, .. } = read;
         self.read_last = [here.as_slice(), found.as_slice()].concat();
         self.end = end.map(|end| (direction, end));

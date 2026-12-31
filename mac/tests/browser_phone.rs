@@ -8,11 +8,13 @@ mod phone;
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use browser::{BrowserPhone, Net};
 use freefall::agent::{Agent, Event, Outcome, Start, Task};
 use freefall::brain::BrainError;
+use freefall::bridge::{BridgeDevice, BridgeSender};
 use freefall::consent::{Consent, Judge};
 use freefall::core::atlas::{Atlas, Told};
 use freefall::core::guard::{Limits, Mode};
@@ -23,6 +25,7 @@ use freefall::ports::{Device, Mind};
 use freefall::seal::Seal;
 use freefall::store::{Layouts, Passing, Plans};
 use futures_util::StreamExt;
+use phone::request::{Team, carry_out_on};
 use tokio::sync::{mpsc, watch};
 
 /// What it writes for what it is told.
@@ -540,6 +543,40 @@ for (const how of ["scrollIntoView", "scrollBy"]) { const scroll = Element.proto
     assert!(wrong.is_empty(), "never told, or read twice: {wrong:?}");
     // the page as it was, then all that came at its end, and an end that is certain
     assert!(went.asked.len() <= 4, "{}", went.asked.len());
+}
+
+/// The same where the phone reads for itself and answers over a line: what it has read and seen to stand still is not asked for once more, whether the page stayed where it is
+/// or was gone to its end.
+#[tokio::test]
+async fn a_page_that_was_read_at_once_is_not_read_once_more_over_a_line() {
+    for round_trip in [40, 120] {
+        let Some(mut own) = open(&pages(), "text.html").await else { return };
+        let (sender, mut pump) = BridgeSender::new();
+        let (mut phone, asked) = (BridgeDevice::new(sender), Arc::new(Mutex::new(Vec::new())));
+        let (line, noted) = (Duration::from_millis(round_trip / 2), asked.clone());
+        let there = tokio::spawn(async move {
+            loop {
+                let (id, op) = pump.next().await;
+                noted.lock().expect("nobody fell").push(op.name());
+                tokio::time::sleep(line).await;
+                let reply = freefall::alone::perform(&mut own, op, "").await;
+                tokio::time::sleep(line).await;
+                pump.answer(id, reply);
+            }
+        });
+        let mut team = Team::new(&["read down 5"], &["harmless"]);
+        team.claude.then(&["read down 5"]);
+        team.claude.then(&["answer \"Read.\""]);
+        let start = std::time::Instant::now();
+        let report = carry_out_on(&mut phone, "Read this book to its end.", Vec::new(), None, &mut team).await;
+        there.abort();
+        let asked = asked.lock().expect("nobody fell").clone();
+        println!("a page of the web, read and asked for more, {round_trip} ms: {} questions, {} ms: {asked:?}", asked.len(), start.elapsed().as_millis());
+        assert_eq!(report.outcome, Outcome::Answer("Read.".into()));
+        assert!(team.claude.asked[1].contains("its last word is LANTERN"), "{}", team.claude.asked[1]);
+        // before: 9, with one look more after each reading
+        assert!(asked.len() <= 7, "{asked:?}");
+    }
 }
 
 /// A novel has half a million letters, and in pieces of 24,000 it took 21 thoughts on the phone (2026-12-31).
