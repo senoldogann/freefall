@@ -223,6 +223,8 @@ final class Ear {
         } catch {
             guard case .closed = error, UIApplication.shared.applicationState == .background else { throw error }
             try? await Task.sleep(for: Self.beforeSecondTry)
+            // whoever has stopped it meanwhile wants none any more
+            guard !Task.isCancelled else { throw error }
             try await microphone.open(takeSession, take)
             Timing.mark("microphone at the second try")
         }

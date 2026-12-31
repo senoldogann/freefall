@@ -146,12 +146,12 @@ impl Service {
         let made = |report: &Report| jobs::made_of(&self.jobs, wish.id, wish.words, !wish.is_watched, &report.outcome, now());
         let Some(job) = outcome.as_ref().ok().and_then(made) else {
             self.runner.step_aside(now());
-            // of what nobody called for nobody knows then whether it was for us
-            let is_unjudged = !wish.is_called && outcome.as_ref().is_ok_and(|report| matches!(report.outcome, Outcome::Stopped));
+            // if it was stopped or whoever thinks was not there, nobody knows whether something that he has not called for was for us
+            let is_judged = wish.is_called || outcome.as_ref().is_ok_and(|report| !matches!(report.outcome, Outcome::Stopped));
             let result = self.told(outcome)?;
             // what was not said to us has no answer
             if wish.is_talk()
-                && !is_unjudged
+                && is_judged
                 && let ToApp::Done { text } | ToApp::Answer { text } | ToApp::Failed { text } = &result
             {
                 self.talk.lately.heard(wish.words, text, Instant::now());
@@ -544,7 +544,7 @@ mod tests {
     #[test]
     fn what_the_phone_did_meanwhile_is_heard_afterwards_and_stops_nothing() {
         for has_changed in [true, false] {
-            let answered = FromApp::Answered { has_changed, words: "saat kaç".into(), answer: "On dört otuz.".into() };
+            let answered = FromApp::Answered { has_changed, words: "saat kaç".into(), answer: "On dört otuz.".into(), ago: 0 };
             assert!(comes_next(&answered) && !ends_the_work(&answered));
         }
         assert!(ends_the_work(&FromApp::Stop { id: "1".into() }));

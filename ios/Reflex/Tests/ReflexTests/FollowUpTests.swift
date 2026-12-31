@@ -26,10 +26,16 @@ struct FollowUpTests {
         #expect(!other.isDue)
     }
 
-    @Test func aVideoAJobOrTheLockEndsItAtOnceAndABrokenLineDoesNot() {
-        for change in [\FollowUp.hasJob, \.isLocked, \.isOtherSoundPlaying] {
+    @Test(arguments: [Order.agenda(day: .distantPast), .alarms, .person("annem"), .near("eczane"), .copy("a"), .timer(seconds: 60)])
+    func whatIsPrivateIsNotToldForWordsThatMayBeForSomebodyElse(order: Order) {
+        #expect(!order.needsNoCall)
+        #expect(Order.answer("4").needsNoCall && Order.weather(day: .distantPast, place: nil).needsNoCall)
+    }
+
+    @Test func aVideoAJobTheLockOrTheSwitchEndsItAtOnceAndABrokenLineDoesNot() {
+        for change in [\FollowUp.hasJob, \.isLocked, \.isOtherSoundPlaying, \.isWanted] {
             var other = Self.usual
-            other[keyPath: change] = true
+            other[keyPath: change].toggle()
             #expect(!other.mayStay)
         }
         var alone = Self.usual

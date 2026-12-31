@@ -121,6 +121,9 @@ pub enum FromApp {
         words: String,
         #[serde(default)]
         answer: String,
+        /// So many seconds before this was sent, because no Mac was there.
+        #[serde(default)]
+        ago: u32,
     },
     /// What came of `ToApp::Order`: what to tell the owner, or why it did not work.
     Did { id: String, #[serde(flatten)] receipt: Receipt },
@@ -797,6 +800,9 @@ mod tests {
         assert_eq!(read(r#"{"type":"hearing","text":"saat"}"#), Some(FromApp::Hearing { text: "saat".into(), by_phrase: false, is_called: true }), "an app from before");
         assert_eq!(read(r#"{"type":"consent","about":"Göndereyim mi?\nAli, WhatsApp\nGeliyorum","is_given":true}"#), Some(FromApp::Consent { about: "Göndereyim mi?\nAli, WhatsApp\nGeliyorum".into(), is_given: true }));
         assert_eq!(read(r#"{"type":"stop","id":"a1"}"#), Some(FromApp::Stop { id: "a1".into() }));
+        assert_eq!(read(r#"{"type":"answered","has_changed":true}"#), Some(FromApp::Answered { has_changed: true, words: String::new(), answer: String::new(), ago: 0 }), "an app from before");
+        assert_eq!(read(r#"{"type":"answered","has_changed":false,"words":"saat kaç","answer":"14.30","ago":60}"#), Some(FromApp::Answered { has_changed: false, words: "saat kaç".into(), answer: "14.30".into(), ago: 60 }));
+        assert_eq!(read(r#"{"type":"hearing","text":"onu sekize al","is_called":false}"#), Some(FromApp::Hearing { text: "onu sekize al".into(), by_phrase: false, is_called: false }));
         assert_eq!(read(r#"{"type":"place","address":"100.64.0.42"}"#), Some(FromApp::Place { address: Ipv4Addr::new(100, 64, 0, 42), port: None }), "an app from before");
         assert_eq!(read(r#"{"type":"place","address":"100.64.0.42","port":58104}"#), Some(FromApp::Place { address: Ipv4Addr::new(100, 64, 0, 42), port: Some(58104) }));
         assert_eq!(read(r#"{"type":"step_aside"}"#), Some(FromApp::StepAside));

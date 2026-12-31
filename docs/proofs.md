@@ -177,7 +177,8 @@ owner's phone, not in a simulator and not in the head.
 - [~] V4 The talk goes on. After every request that was spoken he is listened to for half a minute more, also after one that failed and after a job of several parts, and the last six things of half an
       hour go along with what he says next: what the phone answered by itself, what failed and why, what a job came to. It ends at once when a video begins, the phone is locked, a call comes in or he says
       thanks. The microphone cannot be opened again behind another app, so it stays open for up to five minutes of work. Since 29 December the owner had gone on speaking in 10 of the 28 times it listened on
-      for five seconds. With the real Claude, 2026-12-31, on 64 talks of three to six exchanges that somebody wrote without knowing what the model is told: TALKS. Open, on the phone: ten talks, an evening with
+      for five seconds. With the real Claude, 2026-12-31, on 64 talks of three to six exchanges that somebody wrote without knowing what the model is told: about the last thing 16 of 16, about an earlier one
+      14 of 16, about something else 16 of 16, and none of the 16 remarks to other people was acted upon. Open, on the phone: ten talks, an evening with
       a television, AirPods put in and taken out in the middle.
 - [ ] V3 Foreign names sound right. 28 names were found by letting dictation judge several spellings each; "Claude", "Gemini",
       "Reddit" and "Teams" were not recognised in any. Proof: heard by the owner.

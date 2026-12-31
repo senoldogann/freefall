@@ -313,13 +313,13 @@ final class Assistant {
         NotificationCenter.default.addObserver(forName: AVAudioSession.didBecomeInactiveNotification, object: nil, queue: .main) { [weak self] note in
             let context = note.userInfo?[AVAudioSession.deactivationContextKey] as? AVAudioSession.DeactivationContext
             guard context?.interruptionContext != nil else { return }
-            MainActor.assumeIsolated { self?.soundTaken() }
+            MainActor.assumeIsolated { self?.cutOff(by: "another app has the sound") }
         }
         NotificationCenter.default.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
             // opening the microphone changes the way of the sound by itself, with AirPods above all, so only a device that is gone counts
             let reason = (note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt).flatMap(AVAudioSession.RouteChangeReason.init)
             guard reason == .oldDeviceUnavailable else { return }
-            MainActor.assumeIsolated { self?.soundTaken() }
+            MainActor.assumeIsolated { self?.cutOff(by: "headphones are gone") }
         }
         // when the first of them comes iOS may still say that it is open
         for (name, isLocked) in [(UIApplication.protectedDataWillBecomeUnavailableNotification, true), (UIApplication.protectedDataDidBecomeAvailableNotification, false)] {
@@ -330,6 +330,8 @@ final class Assistant {
                     if !isLocked { self?.mind.look() }
                     // whoever finds the locked phone must not agree to what its owner was asked
                     if isLocked, let self, self.isAskedHere, self.phase == .asking { self.reply(false) }
+                    // what nobody called for is not heard to its end then
+                    if isLocked, let self, self.isListeningOn || self.phase == .listening && self.followUps > 0 { self.cutOff(by: "the lock") }
                     if isLocked {
                         self?.vault.close()
                         self?.vault.shut()
@@ -350,10 +352,10 @@ final class Assistant {
         }
     }
 
-    /// A call, an alarm, Siri or a recording of another app came in between, or the headphones are gone.
-    private func soundTaken() {
+    /// A call, an alarm, Siri or a recording of another app came in between, the headphones are gone, or the phone was locked.
+    private func cutOff(by what: String) {
         let cut = talk.whenCutOff
-        if cut != .nothing { link.send(.note("the sound was taken away: \(cut)")) }
+        if cut != .nothing { link.send(.note("cut off, \(what): \(cut)")) }
         switch cut {
         case .nothing: return
         case .unspoken: mouth.hush()
@@ -1320,7 +1322,7 @@ final class Assistant {
         isClear = order.map(Self.endsEarly) ?? false
         // what the phone does by itself nobody need think about. Without a call it may not be meant for us: then somebody thinks ahead, but nothing opens
         // before all of it is said
-        if order.map({ followUps > 0 && !$0.changesNothing }) ?? true {
+        if order.map({ followUps > 0 && !$0.needsNoCall }) ?? true {
             link.send(.hearing(text, byPhrase: byPhrase, isCalled: followUps == 0))
             if followUps == 0 { here.hears(text, mode: trust.current(at: .now).mode) }
         }
@@ -1396,7 +1398,7 @@ final class Assistant {
             return finish(.failed, localized("Telefon kilitli. Kilidini açıp yeniden söyle."))
         }
         // what may have been said to somebody else is judged first, unless nothing comes of it
-        guard let order, followUps == 0 || order.changesNothing else { return passOn() }
+        guard let order, followUps == 0 || order.needsNoCall else { return passOn() }
         guard hands.can(order) else { return passOn(order, nil) }
         here.forget()
         // it asks before it deletes, and only what is being worked on can ask
@@ -1408,7 +1410,7 @@ final class Assistant {
                 let result = try await hands.carryOut(order, for: .owner)
                 guard !Task.isCancelled else { return }
                 phase = .working
-                let done = ToMac.ByItself(words: heard, answer: result, hasChanged: !order.changesNothing)
+                let done = ToMac.ByItself(words: heard, answer: result, at: .now, hasChanged: !order.changesNothing)
                 finish(.landed, result)
                 if link.isConnected { link.send(.answered(done)) } else { unheard = (unheard + [done]).suffix(Turn.mostBefore) }
                 link.send(.note("done by itself in \((clock.now - start) / .milliseconds(1)) ms"))
@@ -1549,7 +1551,7 @@ final class Assistant {
                 return false
             }
             // it goes on by itself, whatever was done since
-            unheard = unheard.map { ToMac.ByItself(words: $0.words, answer: $0.answer, hasChanged: false) }
+            unheard = unheard.map { ToMac.ByItself(words: $0.words, answer: $0.answer, at: $0.at, hasChanged: false) }
             waitAgain(for: left)
         case .drop:
             (stopped, self.left) = (left.id.uuidString, nil)
@@ -1840,7 +1842,8 @@ final class Assistant {
             if let task = message.task, task == here.request, task == errand?.id.uuidString { goesOn = task }
             look(at: message.job)
         case .rests:
-            // it stands in the book now, with the card that he sees, and he may want anything else meanwhile
+            // it stands in the book now, with the card that he sees, and he may want anything else meanwhile, or nothing for hours
+            ear.release()
             errand = nil
             waiting?.cancel()
             if shownJob == nil, !phase.isBusy || phase == .working { _ = returnToJob() }
@@ -2147,6 +2150,7 @@ final class Assistant {
     /// What the Mac has forgotten is not to be read here either.
     private func forget(_ forgotten: Forgotten) {
         past = Turn.leaving(past, after: [forgotten])
+        unheard.removeAll { forgotten.concerns($0.words) || forgotten.concerns($0.answer) }
         trails.forget(forgotten)
         trails.keep(turns: past.map(\.id))
         if isPastUnread {

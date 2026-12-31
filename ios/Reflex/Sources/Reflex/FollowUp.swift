@@ -29,10 +29,10 @@ public struct FollowUp: Equatable, Sendable {
     static let most = 20
     static let mostInVain = 3
 
-    public var isDue: Bool { isWanted && wasSpoken && count < Self.most && inVain < Self.mostInVain && isJudgeThere && mayStay }
+    public var isDue: Bool { wasSpoken && count < Self.most && inVain < Self.mostInVain && isJudgeThere && mayStay }
 
     /// Whether the microphone may stay open that was opened for it. The line to whoever judges may break and be back before he speaks.
-    public var mayStay: Bool { !hasJob && !isLocked && !isOtherSoundPlaying }
+    public var mayStay: Bool { isWanted && !hasJob && !isLocked && !isOtherSoundPlaying }
 
     /// How long he has to begin (his wish, 2026-12-31). Alexa waits five seconds and Google eight.
     public static let patience = Duration.seconds(30)

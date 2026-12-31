@@ -37,7 +37,7 @@ public enum Order: Equatable, Sendable {
     case forgetPlace(String)
     case undo
 
-    /// Whether nothing is different afterwards. Only that the phone does for words that may have been said to somebody else.
+    /// Whether nothing is different afterwards.
     public var changesNothing: Bool {
         switch self {
         case .agenda, .weather, .near, .fact, .answer, .exchange, .chance, .alarms, .person: true
@@ -52,6 +52,10 @@ public enum Order: Equatable, Sendable {
         case .near, .agenda, .alarms, .silence, .visit, .copy, .person, .here, .watch, .forgetPlace, .undo: false
         }
     }
+
+    /// Whether it is done at once for words that may have been said to somebody else: nothing comes of it, and nobody hears anything of the owner's.
+    /// "Yarın ne var" may be what a visitor asks him.
+    public var needsNoCall: Bool { changesNothing && isHarmless }
 }
 
 extension Order {

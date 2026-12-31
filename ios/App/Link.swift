@@ -16,7 +16,8 @@ enum ToMac: Encodable {
     struct ByItself: Equatable {
         let words: String
         let answer: String
-        var hasChanged: Bool
+        let at: Date
+        let hasChanged: Bool
     }
 
     case hello(nonce: String, isPaired: Bool, hasIntroduction: Bool)
@@ -100,6 +101,8 @@ enum ToMac: Encodable {
             try fields.encode(done.hasChanged, forKey: .hasChanged)
             try fields.encode(done.words, forKey: .words)
             try fields.encode(done.answer, forKey: .answer)
+            // it may have waited for the Mac
+            try fields.encode(Int(max(0, Date.now.timeIntervalSince(done.at))), forKey: .ago)
         case let .consent(isGiven, question):
             try fields.encode("consent", forKey: .type)
             try fields.encode(question, forKey: .about)
