@@ -444,7 +444,7 @@ async fn run(phone: &mut Phone, what: &str, rest: &str) -> Outcome<String> {
                 kinds(missing.map(|element| format!("type {} traits {:x}", element.kind, element.traits)).collect()), kinds(more.map(|stop| format!("traits {:x}", stop.traits)).collect()),
             );
             let start = Instant::now();
-            let asked = stops.iter().filter_map(|stop| Some(ax::Stop { object: stop.object?, letters: 0, told: None })).collect::<Vec<_>>();
+            let asked = stops.iter().filter_map(|stop| Some(ax::Stop { object: stop.object?, letters: 0, told: None, frame: stop.frame })).collect::<Vec<_>>();
             match ax::read_these(phone.eyes(), root, asked).await {
                 Ok(page) => {
                     let took = ms(start);

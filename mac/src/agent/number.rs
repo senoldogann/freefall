@@ -49,7 +49,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             self.now = self.glance().await?;
             let Some(again) = screen::relocate(&item, &self.now).cloned() else { return refuse("the field is gone") };
             let again = self.with_its_address(again).await?;
-            if self.now.bundle_id != app || numbers::place(&self.now, again.is_web) != place {
+            // the keyboard may have come up meanwhile, and then nobody is told the address: only the field itself tells then that it is still this page
+            let is_same = again.object == item.object || numbers::place(&self.now, again.is_web) == place;
+            if !is_same || numbers::has_left(&self.now, &app, place.as_ref()) {
                 return refuse("the page changed while the owner was asked, so nothing was written");
             }
             again
@@ -60,6 +62,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.survey();
         let on_map = self.on_map(&item);
         self.said = std::mem::take(&mut self.said).and(text);
+        let before = self.now.clone();
         let field = self.focus(&item).await?;
         let is_same = |one: &Item| one.object == field && one.is_focused && one.role == item.role && one.label == item.label;
         if numbers::has_left(&self.now, &app, place.as_ref()) || !self.now.items.iter().any(is_same) {
@@ -75,6 +78,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.written.push(text.to_owned());
         self.now = self.glance_on(QUIET).await?;
         self.is_unseen = true;
+        self.is_covered(&item, &before);
         match written {
             Err(PhoneError::NotTyped) => doubt("the number did not arrive in the field; go back to the page where it stands, read it once more and try again"),
             written => Ok(written?),

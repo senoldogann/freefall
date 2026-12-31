@@ -214,16 +214,17 @@ impl SimulatorPhone {
     /// Where a thing of the page stands once it is in sight and holds still.
     async fn place(&self, object: ObjectRef) -> Result<(f64, f64), PhoneError> {
         let screen = self.size().await?;
-        let mut last = Rect::default();
+        let (mut last, mut was_brought) = (Rect::default(), false);
         for _ in 0..20 {
             let frame = ax::look_at(&self.eyes, object).await?.frame;
-            // over the keyboard, which takes the lower half
-            let is_in_sight = (screen.height * 0.08..screen.height * 0.55).contains(&frame.center().1);
-            if is_in_sight && frame == last {
+            // over the keyboard, which takes the lower half, unless the page ends there and the keyboard is still to come
+            let lowest = if was_brought { 0.88 } else { 0.55 };
+            if frame == last && (screen.height * 0.08..screen.height * lowest).contains(&frame.center().1) {
                 return Ok(frame.center());
             }
             if frame == last {
                 ax::act(&self.eyes, object, ax::Act::ScrollToVisible).await?;
+                was_brought = true;
             }
             last = frame;
             tokio::time::sleep(Duration::from_millis(250)).await;
@@ -333,15 +334,27 @@ impl Device for SimulatorPhone {
     }
 
     async fn paste(&mut self, _typing: (), field: ObjectRef, text: &str) -> Result<(), PhoneError> {
-        // the helper writes where a finger can reach, and an iPhone wherever the cursor is
-        for _ in 0..3 {
+        // The helper writes where a finger can reach, and an iPhone wherever the cursor is. Letters get lost now and then where the Mac is busy, so each step is looked at before the next one
+        for _ in 0..5 {
             let (x, y) = self.place(field).await?;
-            // letters get lost now and then where the Mac is busy. It replaces what is there, so once more does no harm
-            if self.hand(&["fill", &x.to_string(), &y.to_string(), text]).await.is_ok() {
-                return Ok(());
+            let there = ax::look_at(&self.eyes, field).await?;
+            match there.value.chars().count() {
+                _ if there.value == text => return Ok(()),
+                0 if self.hand(&["fill", &x.to_string(), &y.to_string(), text]).await.is_ok() => return Ok(()),
+                0 => {}
+                // a light simulator has no keyboard with which the helper could empty a field: a finger puts the cursor behind what is there, and that is taken back letter by letter
+                letters => {
+                    self.hand(&["press", &(there.frame.x + there.frame.width - 6.0).to_string(), &y.to_string()]).await?;
+                    drop(self.hand(&["type", &"\u{8}".repeat(letters)]).await);
+                }
             }
         }
         Err(PhoneError::NotTyped)
+    }
+
+    async fn write_numbers(&mut self, field: ObjectRef, text: &str, ids: &[u64]) -> Result<(), PhoneError> {
+        let whole = lock(&self.secrets).whole(text, ids).ok_or(PhoneError::NotTyped)?;
+        self.paste((), field, &whole).await
     }
 
     async fn take_back(&mut self, _typing: ()) -> Result<(), PhoneError> {

@@ -577,6 +577,19 @@ async fn the_lists_and_the_search_of_a_checkout_are_filled_in_with_a_line_each()
     }
 }
 
+/// What stands further down on a page that has just come is asked for at once. The one before it may have a button of the same name, and may still be there, with or without a word that the next
+/// one is on its way: that button is not meant.
+#[tokio::test]
+async fn a_button_further_down_is_the_one_of_the_page_that_comes() {
+    let page = |step: &str, more: &str| format!(r#"<title>{step}</title><h1>{step}</h1>{more}<div style="height: 1500px"></div><button type="button" onclick="note('{step}'); this.append(', done')">Continue</button>"#);
+    for says in ["", "this.after(' Loading');"] {
+        let first = page("First step", &format!(r##"<p><a href="#" onclick="{says} setTimeout(() => (location.href = 'second.html'), 300)">Next step</a></p>"##));
+        let script: Script = |message| if message.contains("Continue, done") { &[r#"done "Done.""#] } else { &[r#"tap "Next step""#, r#"tap "Continue""#, "look"] };
+        let Some(went) = run_through(&[("first.html", &first), ("second.html", &page("Second step", ""))], "Do both steps.", script).await else { return };
+        assert!(went.asked.len() == 2 && went.receipt.contains("Second step") && !went.receipt.contains("First step"), "{says}: {}\n{}", went.receipt, went.asked.join("\n---\n"));
+    }
+}
+
 /// Whoever writes "press this and read on" cannot know that the page that comes is a short one. All of it stands on the screen then, and it is not pushed on to see whether more comes.
 #[tokio::test]
 async fn a_page_that_stands_on_the_screen_as_a_whole_is_not_pushed_on() {
@@ -627,6 +640,54 @@ for (const how of ["scrollIntoView", "scrollBy"]) { const scroll = Element.proto
     assert!(wrong.is_empty(), "never told, or read twice: {wrong:?}");
     // the page as it was, then all that came at its end, and an end that is certain
     assert!(went.asked.len() <= 4, "{}", went.asked.len());
+}
+
+/// Many pages keep a bar on the screen wherever they are, first or last of all that stands on them. The one at the end was gone to for more of the list, which moves nothing; and from the one at
+/// the top on everything above the screen was read once more.
+#[tokio::test]
+async fn a_bar_that_stays_on_the_screen_is_neither_the_beginning_nor_the_end_of_a_page() {
+    const SHOP: &str = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Lamps</title>
+<header style="position: sticky; top: 0; background: white"><a href="lamps.html">Shop</a></header><h1>Lamps</h1><main></main><nav style="position: fixed; bottom: 0; background: white"><a href="lamps.html">Basket</a></nav>
+<script>
+const more = () => { const from = document.querySelectorAll("p").length + 1; document.querySelector("main").insertAdjacentHTML("beforeend", Array.from({ length: 30 }, (_, at) => `<p>Lamp ${from + at}. It shines.</p>`).join("")) };
+more(); let left = 2;
+const near = () => { if (left && innerHeight + scrollY > document.body.scrollHeight - 200) { left--; more() } };
+for (const how of ["scrollIntoView", "scrollBy"]) { const scroll = Element.prototype[how]; Element.prototype[how] = function (...by) { scroll.apply(this, by); near() } }
+</script>"#;
+    let script: Script = |message| if ["That is all there is.", "nothing more in that direction"].iter().any(|end| message.contains(end)) { &[r#"done "Read.""#] } else { &["read down 5"] };
+    let Some(went) = run_on("lamps.html", SHOP, "Which lamps are there?", script).await else { return };
+    let (told, read) = (went.asked.concat(), went.asked.iter().flat_map(|message| message.split("<read>").skip(1).filter_map(|rest| rest.split("</read>").next())).collect::<String>());
+    let wrong: Vec<_> = (1..=90).map(|lamp| format!("Lamp {lamp}. ")).filter(|lamp| !told.contains(lamp) || read.matches(lamp).count() > 1).collect();
+    assert!(wrong.is_empty() && went.asked.len() <= 4, "never told, or read twice: {wrong:?}\n{}", went.asked.join("\n---\n"));
+
+    let html = SHOP.replace("left = 2", "left = 0").replace("length: 30", "length: 90");
+    let script: Script = |message| if message.contains("<read>") { &[r#"done "Read.""#] } else if message.contains("scroll down: ok") { &["read down 5"] } else { &["scroll down", "scroll down", "look"] };
+    let Some(went) = run_on("lamps.html", &html, "What comes further down?", script).await else { return };
+    let read = went.asked.last().and_then(|message| message.split("<read>").nth(1)).unwrap_or_default();
+    assert!(read.contains("Lamp 90. ") && !read.contains("Lamp 2. "), "{}", went.asked.join("\n---\n"));
+}
+
+/// With its bars small Safari does not go to the top for a touch above. What stands there is brought up instead, and that is quicker, too.
+#[tokio::test]
+async fn a_page_goes_to_its_top_whatever_the_bars_show() {
+    let html = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Story</title><h1>The beginning</h1><main></main><script>document.querySelector("main").innerHTML = Array.from({ length: 90 }, (_, at) => `<p>Line ${at}.</p>`).join("");</script>"#;
+    let script: Script = |message| match message {
+        _ if message.contains("scroll top: ok") => &[r#"done "Read.""#],
+        _ if message.contains("pictures come with this") => &["scroll top", "look"],
+        _ => &["picture down 3"],
+    };
+    let Some(went) = run_on("story.html", html, "Go back to the beginning.", script).await else { return };
+    assert!(went.asked.last().is_some_and(|last| last.contains(r#"title "The beginning""#)), "{}", went.asked.join("\n---\n"));
+}
+
+/// What was read further down and is called just so is meant, and not what is only called something like it on the screen: the one was pressed for the other, or nobody knew which.
+#[tokio::test]
+async fn a_name_that_stands_further_down_is_not_taken_for_another_one_on_the_screen() {
+    let html = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Months</title><h1>Months</h1><button onclick="add('moved')">Move Oct–Dec down</button><p><button onclick="add('emptied')">Hide every month</button></p>
+<div style="height: 1500px"></div><p><label><input type="checkbox" onchange="add('Oct')"> Oct</label></p><p><button onclick="add('hidden')">Hide</button></p><script>const done = [], add = (what) => { done.push(what); localStorage.setItem("done", JSON.stringify(done)); };</script>"#;
+    let script: Script = |message| if message.contains("look: ok") { &[r#"done "Done.""#] } else if message.contains("<read>") { &[r#"tap "Oct""#, "scroll top", r#"tap "Hide""#, "look"] } else { &["read down 9"] };
+    let Some(went) = run_on("months.html", html, "Tick October and hide it.", script).await else { return };
+    assert!(["Oct", "hidden"].iter().all(|done| went.receipt.contains(done)) && !["moved", "emptied"].iter().any(|done| went.receipt.contains(done)), "{}\n{}", went.receipt, went.asked.join("\n---\n"));
 }
 
 /// The same where the phone reads for itself and answers over a line: what it has read and seen to stand still is not asked for once more, whether the page stayed where it is
@@ -799,6 +860,49 @@ async fn a_list_that_did_not_open_is_pressed_once_more() {
     let script: Script = |message| if message.contains("= Large") { &[r#"done "Done.""#] } else { &[r#"set "Size" "Large""#, "look"] };
     let Some(went) = run_on("size.html", html, "A large one.", script).await else { return };
     assert!(went.asked.len() == 2 && went.receipt.contains("Large"), "{}", went.asked.join("\n---\n"));
+}
+
+/// Nobody knows how the lines of a list are called before it is open: "2" is "Slot 2" where only one has that number. And what a short one does not have nobody looks for with a finger,
+/// which chooses the line on which it is lifted (an exam in a simulator, 2026-12-31: 10.7 s, and the list was closed after it).
+#[tokio::test]
+async fn a_short_list_is_read_and_not_searched() {
+    let html = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Talks</title><h1>Talks</h1>
+<label>Evin <select onchange="localStorage.setItem('done', JSON.stringify([this.value]))"><option>Choose<option>Slot 5<option>Slot 2<option>Slot 4</select></label>"#;
+    let script: Script = |message| if message.contains("= Slot 2") { &[r#"done "Done.""#] } else { &[r#"set "Evin" "2""#, "look"] };
+    let Some(went) = run_on("talks.html", html, "Evin speaks second.", script).await else { return };
+    assert!(went.asked.len() == 2 && went.receipt.contains("Slot 2"), "{}", went.asked.join("\n---\n"));
+
+    let script: Script = |message| match message {
+        _ if message.contains("= Slot 4") => &[r#"done "Done.""#],
+        _ if message.contains("Tap the one that is meant") => &[r#"tap "Slot 4""#, "look"],
+        _ => &[r#"set "Evin" "3""#],
+    };
+    let start = std::time::Instant::now();
+    let Some(went) = run_on("talks.html", html, "Evin speaks third.", script).await else { return };
+    assert!(went.asked.len() == 3 && went.receipt.contains("Slot 4") && start.elapsed().as_secs() < 8, "{:?}\n{}", start.elapsed(), went.asked.join("\n---\n"));
+}
+
+/// A page may write its lists anew when a field before them is left, and that happens just as the list is touched. The buttons it wrote with them were taken for the lines of the list, and for
+/// 10.5 s somebody looked for "0.8" among them (an exam in a simulator, 2026-12-31).
+#[tokio::test]
+async fn a_list_that_is_written_anew_when_it_is_touched_is_opened_all_the_same() {
+    let html = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Graph</title><h1>Graph</h1>
+<label>Your answer <input onchange="draw()"></label><div id="below"></div>
+<script>const draw = () => { below.innerHTML = `<label>4–8 min <select onchange="localStorage.setItem('done', JSON.stringify([this.value]))"><option>Choose<option>0.9<option>0.8</select></label><p><button>Previous page</button><button>Next page</button>`; }; draw();</script>"#;
+    let script: Script = |message| if message.contains("= 0.8") { &[r#"done "Done.""#] } else { &[r#"type "Your answer" "4""#, r#"set "4–8 min" "0.8""#, "look"] };
+    let Some(went) = run_on("graph.html", html, "Fill it in.", script).await else { return };
+    assert!(went.asked.len() == 2 && went.receipt.contains("0.8"), "{}", went.asked.join("\n---\n"));
+}
+
+/// Of a page under the keyboard iOS tells nothing. The next field of a form was called gone then, where whoever wrote both lines named it by its number (a form in a simulator, 2026-12-31).
+#[tokio::test]
+async fn a_field_under_the_keyboard_is_brought_up() {
+    let html = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Names</title><h1>Names</h1>
+<p><input aria-label="First name" id="first"></p><div style="height: 480px"></div><p><input aria-label="Last name" id="last"></p>
+<button onclick="localStorage.setItem('done', JSON.stringify([first.value + ' ' + last.value])); this.after(' Sent')">Send</button>"#;
+    let script: Script = |message| if message.contains("Sent") { &[r#"done "Done.""#] } else { &[r#"type 2 "Robin""#, r#"type 3 "Sample""#, r#"tap "Send""#, "look"] };
+    let Some(went) = run_on("names.html", html, "I am Robin Sample.", script).await else { return };
+    assert!(went.asked.len() == 2 && went.receipt.contains("Robin Sample"), "{}", went.asked.join("\n---\n"));
 }
 
 /// Boxes are ticked where they stand, too, but pressed twice they are as they were: one that "all of them" has ticked stays so when it is set, and one that is tapped changes. "Share" on a box may

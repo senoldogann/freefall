@@ -516,6 +516,8 @@ pub struct Agent<'a, D, M> {
     misfits: usize,
     /// What our app said. It counts like something that was read.
     told: Vec<String>,
+    /// What stood on every page that was shown in this request, and what was read of it further on.
+    shown: Vec<String>,
     /// Whom the owner means by the names he said, once the phone has told.
     people: Vec<(String, String)>,
     /// Those of them whom his contacts do not know: the app is searched once for them, and its list is not gone through.
@@ -647,7 +649,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         let said = task.facts.iter().chain(&task.his).fold(Said::new(&[task.request, task.words]), |said, text| said.and(text));
         Self {
             phone, catalog: catalog.clone(), has_asked_for_apps: false, fresh_apps: None, sources: Vec::new(), task, record: Record::default(), now, panel: None, is_unseen: false, ticked: None, under_list: None, moving: None, early: None, left_writing: None, has_changed_something: false, pressed_on: None, is_just_opened: false, unmoved: None, passed: Passed::default(), read_last: Vec::new(), read_at: None, wrote_at: None, touched: None, out: Vec::new(), end: None, unfinished: 0, opened: Vec::new(), agreed: None, did_last: None, switched: Vec::new(), gap: None, came_from: None, refusals: Vec::new(), was_for_good: false, failed: None, written: Vec::new(),
-            trail: Vec::new(), way: Vec::new(), was_harmless: false, denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), people: Vec::new(), strangers: Vec::new(), searches: Vec::new(), said, steps: Vec::new(), notify,
+            trail: Vec::new(), way: Vec::new(), was_harmless: false, denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), shown: Vec::new(), people: Vec::new(), strangers: Vec::new(), searches: Vec::new(), said, steps: Vec::new(), notify,
         }
     }
 
@@ -771,6 +773,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     async fn walk(&mut self, mut lines: Lines<'_, M>) -> Result<Walk, AgentError> {
         let seen = self.now.clone();
         (self.notify)(Event::Shown { screen: screen::render(&self.now) });
+        self.shown.push(screen::lines(&self.now).join("\n"));
         (self.is_unseen, self.ticked) = (false, None);
         let mut asked = matches!(lines, Lines::Model(..)).then(Instant::now);
         if asked.is_some() {

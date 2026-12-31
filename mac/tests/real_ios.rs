@@ -13,6 +13,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use freefall::agent::Outcome;
+use freefall::phone::Spot;
 use freefall::ax::{self, Act, Element};
 use freefall::ports::Device;
 use phone::request::{Team, carry_out_on};
@@ -74,6 +75,28 @@ async fn a_long_form_is_filled_in_with_the_keyboard_of_ios() {
     println!("{:?} after {:?}\n{told}", report.outcome, start.elapsed());
     // wherever the page stands now
     assert!(phone.said().await.expect("a page").contains("Form of Robin robin@example.test 1985-04-07"));
+}
+
+/// What stands in a field already is replaced, and what was read further down is called by its own name there. The bars of Safari are small once a finger has moved the page.
+#[tokio::test]
+#[ignore = "wants a simulator"]
+async fn a_field_is_written_over_and_the_page_goes_to_its_top() {
+    let page = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Money</title><h1 id="heading">Money</h1><label>Own money <input id="own" inputmode="decimal" value="0"></label>
+<main></main><label>Name <input id="who" value="Robin"></label><button type="button" onclick="heading.append(' of ' + own.value + ' from ' + who.value)">Send</button><footer></footer>
+<script>for (const part of ["main", "footer"]) document.querySelector(part).innerHTML = Array.from({ length: 40 }, (_, at) => `<p>Line ${at} of the ${part}.</p>`).join("");</script>"#;
+    let Some(mut phone) = open(page).await else { return };
+    for _ in 0..2 {
+        phone.slide(Spot { x: 0.5, y: 0.7 }, Spot { x: 0.5, y: 0.3 }).await.expect("a finger");
+    }
+    let mut team = Team::new(&["scroll top", "look"], &["harmless"]);
+    team.claude.then(&[r#"type "Own money" "800""#, r#"type "Name" "Asha""#, r#"tap "Send""#, "look"]);
+    team.claude.then(&["done \"Done.\""]);
+    let start = Instant::now();
+    let report = carry_out_on(&mut phone, "Fill in this form.", Vec::new(), None, &mut team).await;
+    let at_the_top = &team.claude.asked[1];
+    println!("{:?} after {:?}\n{at_the_top}\n{}", report.outcome, start.elapsed(), team.claude.asked.last().expect("asked"));
+    let said = phone.said().await.expect("a page");
+    assert!(at_the_top.contains(r#"title "Money""#) && said.contains("Money of 800 from Asha"), "{said}");
 }
 
 /// The lines of an earlier run in the arena once more, without a model, to see how long each of them takes: REPLAY names the notes of that run, TASK the task.

@@ -46,7 +46,7 @@ struct Scenario {
 
 const FORM: &str = "open \"Safari\" at \"https://www.ornek.fi/iletisim\"";
 
-const SCENARIOS: [Scenario; 19] = [
+const SCENARIOS: [Scenario; 20] = [
     Scenario {
         said: "Yarın Oulu'da hava nasılsa ornek.fi'deki formdan Ali'ye ve Ayşe'ye yaz",
         plan: &["part 1 \"Oulu'nun yarınki havası\" in \"Hava Durumu\" gives hava", "part 2 \"{it} kişisine yarınki havayı yaz: {hava}\" each \"Ali\" \"Ayşe\" in \"Safari\" sends proof \"{it}: {hava}\""],
@@ -206,6 +206,19 @@ const SCENARIOS: [Scenario; 19] = [
         plan: &["open \"Safari\" at \"https://www.ornek.fi/randevu\"", "tap \"Yer Ayırt\"", "done \"Yerini ayırttım.\""],
         parts: &[("ornek.fi'den yarın 10'a", &["open \"Safari\" at \"https://www.ornek.fi/randevu\"", "tap \"Yer Ayırt\"", "done \"Yerini ayırttım.\""])],
         facts: &["randevu: 10:00"],
+    },
+    // what a later part needs stood on a page that is gone by the time it is handed on, as a sum does that is shown only before the yes to it
+    Scenario {
+        said: "iOS sürümümle pil sağlığımı aynı nota yaz",
+        plan: &["part 1 \"iOS sürümüyle pil sağlığı\" in \"Ayarlar\" gives surum pil", "part 2 \"Telefon başlıklı nota {surum} ve {pil} yaz\" in \"Notlar\" proof \"Telefon\" \"{surum}\" \"{pil}\""],
+        parts: &[
+            (
+                "iOS sürümüyle pil sağlığı",
+                &["open \"Ayarlar\" at \"prefs:root=General&path=About\"", "look", "open \"Ayarlar\" at \"prefs:root=BATTERY_USAGE\"", "look", "keep surum \"27.2\"", "keep pil \"%96\"", "done \"Sürüm 27.2, pil %96.\""],
+            ),
+            ("Telefon başlıklı nota", &["open \"Notlar\"", "tap \"Yeni Not\"", "type \"Metin\" \"Telefon, 27.2, %96\"", "done \"Notu yazdım.\""]),
+        ],
+        facts: &["not: Telefon, 27.2, %96"],
     },
 ];
 
@@ -1108,6 +1121,7 @@ jobs! {
     somebody_stands_twice_in_a_list 15
     a_long_note_is_written_once 16
     two_notes_are_found_and_deleted 17
+    what_stood_on_the_page_before_is_handed_on 19
 }
 
 /// A part that a habit does is guarded like any other.
