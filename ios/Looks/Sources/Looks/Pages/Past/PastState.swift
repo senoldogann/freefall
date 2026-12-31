@@ -79,23 +79,24 @@ public struct PastState: Equatable, Sendable {
         if distance == 1 { return localized("Dün") }
         let isThisYear = calendar.isDate(day, equalTo: now, toGranularity: .year)
         guard Language.now == .turkish else { return day.formatted(isThisYear ? style(in: calendar).month(.wide).day().weekday(.wide) : style(in: calendar).month(.wide).day().year()) }
-        return written(day, as: isThisYear ? "d MMMM EEEE" : "d MMMM yyyy", in: calendar)
+        return written(day, as: isThisYear ? dayOfThisYear : dayOfAnotherYear, in: calendar)
     }
 
     /// "09.38"
     static func time(of date: Date, in calendar: Calendar) -> String {
-        Language.now == .turkish ? written(date, as: "HH.mm", in: calendar) : date.formatted(style(in: calendar).hour().minute())
+        Language.now == .turkish ? written(date, as: clock, in: calendar) : date.formatted(style(in: calendar).hour().minute())
     }
 
     private static func style(in calendar: Calendar) -> Date.FormatStyle { Date.FormatStyle(locale: Language.now.locale, calendar: calendar, timeZone: calendar.timeZone) }
 
-    private static func written(_ date: Date, as pattern: String, in calendar: Calendar) -> String {
-        let formatter = DateFormatter()
-        formatter.calendar = calendar
-        formatter.timeZone = calendar.timeZone
-        formatter.locale = Locale(identifier: "tr_TR")
-        formatter.dateFormat = pattern
-        return formatter.string(from: date)
+    /// "HH.mm", "d MMMM EEEE" and "d MMMM yyyy"
+    private static let clock: Date.FormatString = "\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)).\(minute: .twoDigits)"
+    private static let dayOfThisYear: Date.FormatString = "\(day: .defaultDigits) \(month: .wide) \(weekday: .wide)"
+    private static let dayOfAnotherYear: Date.FormatString = "\(day: .defaultDigits) \(month: .wide) \(year: .padded(4))"
+
+    /// Not with a `DateFormatter`: one made for every row is slow, and Foundation keeps the one behind such a style, by zone and calendar.
+    private static func written(_ date: Date, as pattern: Date.FormatString, in calendar: Calendar) -> String {
+        date.formatted(.verbatim(pattern, locale: Language.turkish.locale, timeZone: calendar.timeZone, calendar: calendar))
     }
 }
 
