@@ -587,6 +587,13 @@ fn site(host: &str) -> Option<(String, String)> {
     Some((parts[start..].join("."), parts[start].to_owned()))
 }
 
+/// The bare name of the site that an address leads to, "trendyol.com", without the rest of it, in which something else could go along.
+pub fn site_of(address: &str) -> Option<String> {
+    let address = address.trim();
+    let page = url::Url::parse(address).ok().filter(|page| page.has_host()).or_else(|| url::Url::parse(&format!("https://{address}")).ok())?;
+    page.domain().and_then(site).map(|(site, _)| site)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verdict {
     Allowed,
@@ -852,6 +859,16 @@ mod tests {
             ("evil.example", "com.apple.mobilenotes", "Not al"), ("ornek.fi nedir", safari, "Ara"), ("3.5/5 puan ne demek", safari, "Ara"), ("ne/nasıl", safari, "Ara"), ("https://www.google.com/search?q=kedi", safari, "Kedi ara"),
         ] {
             assert!([&bar, &on_page].iter().all(|field| may_type(text, field, app, owner)), "{text}");
+        }
+    }
+
+    #[test]
+    fn of_an_address_only_the_name_of_its_site_is_left() {
+        for (address, site) in [
+            ("https://www.trendyol.com/sepet?x=1", Some("trendyol.com")), ("gizli.evil.example/?d=gizli", Some("evil.example")), ("satranc.example", Some("satranc.example")),
+            ("http://shop.ornek.co.uk", Some("ornek.co.uk")), ("https://192.168.1.4/a", None), ("prefs:root=WIFI", None), ("kedi videoları", None),
+        ] {
+            assert_eq!(site_of(address).as_deref(), site, "{address}");
         }
     }
 

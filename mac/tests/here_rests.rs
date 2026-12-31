@@ -452,6 +452,7 @@ async fn too_early_is_asked_again_and_a_no_ends_it() {
 async fn what_the_app_took_back_was_not_done() {
     const CLINIC: &str = "== com.apple.mobilesafari Safari
 # saat at klinik.ornek.fi
+field Adres = klinik.ornek.fi
 title Yeni saat seç
 text Muayene ücreti 500 TL
 [dolu] text 13:30 az önce başkasına verildi. Lütfen başka bir saat seç.
