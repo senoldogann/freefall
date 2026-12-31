@@ -1008,12 +1008,13 @@ async fn an_app_from_before_is_asked_twice() {
     assert_eq!((nowhere.snapshots, nowhere.readings), (4, 2));
 }
 
-/// What a keyboard lies over is not on the screen, so nobody could tell where above begins. It is scrolled there, as ever.
+/// With the keyboard up a page is looked through as well, and what the keyboard lies over is found.
 #[tokio::test]
-async fn under_a_keyboard_no_page_is_looked_through() {
+async fn under_a_keyboard_a_page_is_looked_through_as_well() {
     let folder = phone::nowhere();
     std::fs::create_dir_all(&folder).expect("a folder");
-    std::fs::write(folder.join("field.html"), r#"<!doctype html><meta charset="utf-8"><title>Form</title><label>Name <input id="field"></label><p>A line.</p><button>Send</button>"#).expect("written");
+    let lines: String = (1..=30).map(|line| format!("<p>Line {line} of it.</p>")).collect();
+    std::fs::write(folder.join("field.html"), format!(r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Form</title><label>Name <input id="field"></label>{lines}<button>Send</button>"#)).expect("written");
     let opened = open(&folder, "field.html").await;
     std::fs::remove_dir_all(&folder).expect("removed");
     let Some(mut phone) = opened else { return };
@@ -1021,9 +1022,13 @@ async fn under_a_keyboard_no_page_is_looked_through() {
     let field = now.items.iter().find(|item| item.is_web && item.role.takes_text()).expect("the field").object;
     freefall::ax::act(phone.eyes(), field, freefall::ax::Act::Press).await.expect("pressed");
     let now = phone.read_front("", &now).await.expect("a page");
-    assert!(now.keyboard_top.is_some());
-    let read = phone.look_through("", now, 60_000, "Send").await.expect("nothing");
-    assert_eq!((read.end, read.above, phone.whereabouts().snapshots), (None, None, 0));
+    assert!(now.keyboard_top.is_some() && now.items.iter().all(|item| item.label != "Send"));
+    let below = phone.look_through("", now.clone(), 60_000, "Send").await.expect("read");
+    assert!(below.left.iter().any(|item| item.label == "Send") && below.end.is_some(), "{below:?}");
+    // it is there by itself, so nobody looks above
+    assert_eq!((below.above, phone.whereabouts().snapshots), (None, 2));
+    let nowhere = phone.look_through("", now, 60_000, "Nowhere").await.expect("read");
+    assert_eq!((nowhere.above.map(|above| above.is_all), phone.whereabouts().snapshots), (Some(true), 4));
 }
 
 /// What is written into a password above the screen is told to nobody, and whoever asked knows which field it is.

@@ -158,6 +158,12 @@ impl Element {
     pub fn has(&self, traits: u64) -> bool {
         self.traits & traits != 0
     }
+
+    /// Whether it still stands somewhere. Asked for what a page of the web has written anew since, iOS tells neither a name nor a trait nor a place, and calls that no error
+    /// (simulator with iOS 27.2, 2026-12-31).
+    fn is_there(&self) -> bool {
+        self.traits != 0 || !self.label.is_empty() || self.frame != Rect::default()
+    }
 }
 
 async fn ask(translator: &impl Translator, request: Request) -> Result<Response, AxError> {
@@ -429,7 +435,8 @@ pub async fn read_these(translator: &impl Translator, root: ObjectRef, stops: Ve
         looks(translator, &stops, |_| true).await
     };
     // what went away meanwhile is not there any more
-    let looks: Vec<Element> = looks.into_iter().filter(|look| !matches!(look, Err(AxError::Refused { .. }))).collect::<Result<_, _>>()?;
+    let is_gone = |look: &Result<Element, AxError>| look.as_ref().map_or_else(|error| matches!(error, AxError::Refused { .. }), |element| !element.is_there());
+    let looks: Vec<Element> = looks.into_iter().filter(|look| !is_gone(look)).collect::<Result<_, _>>()?;
     let edge = |of: fn(&Rect) -> f64, pick: fn(f64, f64) -> f64| looks.iter().map(|element| of(&element.frame)).fold(of(&top.frame), pick);
     let (above, under) = (edge(|frame| frame.y, f64::min), edge(|frame| frame.y + frame.height, f64::max));
     let top = Element { frame: Rect { y: above, height: under - above, ..top.frame }, children: Vec::new(), ..top };
@@ -463,11 +470,10 @@ pub async fn look_at(translator: &impl Translator, object: ObjectRef) -> Result<
     Ok(element(object, &ask(translator, request).await?.result))
 }
 
-/// Whether this still stands somewhere. To a press on what a page of the web has written anew since iOS says yes, and nothing happens; asked what it is, it tells neither a name nor a trait nor a
-/// place (simulator with iOS 27.2, 2026-12-31).
+/// Whether this still stands somewhere. To a press on what a page of the web has written anew since iOS says yes, and nothing happens (simulator with iOS 27.2, 2026-12-31).
 pub async fn is_there(translator: &impl Translator, object: ObjectRef) -> Result<bool, AxError> {
     match look_at(translator, object).await {
-        Ok(element) => Ok(element.traits != 0 || !element.label.is_empty() || element.frame != Rect::default()),
+        Ok(element) => Ok(element.is_there()),
         Err(AxError::Refused { .. }) => Ok(false),
         Err(error) => Err(error),
     }
