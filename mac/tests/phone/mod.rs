@@ -335,6 +335,8 @@ struct State {
     /// How often the screen was read, and how often something was pressed or a page moved.
     looks: usize,
     presses: usize,
+    /// How often the phone was asked anything.
+    questions: usize,
     /// When our alarms ring, with the day.
     rings: Vec<jiff::civil::DateTime>,
     focused: Option<String>,
@@ -892,6 +894,11 @@ impl World {
         lock(&self.0).looks
     }
 
+    /// How often the phone was asked anything: over a network each of these is a way there and back.
+    pub fn questions(&self) -> usize {
+        lock(&self.0).questions
+    }
+
     /// How often something was pressed or a page was scrolled.
     pub fn presses(&self) -> usize {
         lock(&self.0).presses
@@ -1122,7 +1129,7 @@ impl Eyes {
                 (String::new(), frame)
             };
             vec![
-                (33, Data::Text(row.label.clone())), (53, Data::Text(row.value.clone())), (61, Data::Int(row.kind.into())), (77, Data::Int(row.traits.into())),
+                (33, Data::Text(state.running_on(&row.label))), (53, Data::Text(row.value.clone())), (61, Data::Int(row.kind.into())), (77, Data::Int(row.traits.into())),
                 (28, Data::Bool(is_focused)), (25, Data::Text(identifier)), (21, frame),
             ]
         };
@@ -1213,7 +1220,11 @@ impl Eyes {
 
 impl Translator for Eyes {
     async fn ask(&self, request: Request) -> Result<Response, AxError> {
-        let takes = lock(&self.state).pace.answer;
+        let takes = {
+            let mut state = lock(&self.state);
+            state.questions += 1;
+            state.pace.answer
+        };
         tokio::time::sleep(takes).await;
         let (kind, object) = (request.kind, request.object);
         let answer = |error: i64, result: Data| Ok(Response { kind, notification: 0, error, result });

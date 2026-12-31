@@ -272,6 +272,29 @@ async fn a_clock_on_the_last_page_does_not_keep_it_open() {
     assert!(runner.open_call(&owner.shelf).is_none() && owner.asked == 2, "{}", owner.asked);
 }
 
+/// The same on a page with little on it: there one clock was more than a few things that change, and nobody was ever asked.
+#[tokio::test]
+async fn a_clock_on_a_short_page_does_not_keep_it_open_either() {
+    let (mut runner, mut owner) = called(&ERRANDS[3]).await;
+    owner.is_done_at = Some("Siparişin alındı");
+    let at = |owner: &mut Owner, name: &str, left: i64| owner.page = screen("Biletix", &[name, "Yardım", &format!("Kalan süre 02:{left:02}")]);
+    for left in (20..60).rev() {
+        at(&mut owner, "3D Secure", left);
+        wait(&mut runner, &mut owner, 1).await;
+    }
+    // he is not done yet, and it is not looked at every second
+    assert!((1..=4).contains(&owner.asked) && runner.open_call(&owner.shelf).is_some(), "{}", owner.asked);
+    let before = owner.asked;
+    for left in (0..60).rev() {
+        at(&mut owner, "Siparişin alındı", left);
+        wait(&mut runner, &mut owner, 1).await;
+        if runner.open_call(&owner.shelf).is_none() {
+            break;
+        }
+    }
+    assert!(runner.open_call(&owner.shelf).is_none() && owner.asked == before + 2, "{} {before}", owner.asked);
+}
+
 /// The code comes late, and another part of the job goes on meanwhile. After that he is at his page again.
 #[tokio::test]
 async fn whoever_takes_the_page_for_another_part_brings_him_back() {

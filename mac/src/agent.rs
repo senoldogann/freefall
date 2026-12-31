@@ -639,7 +639,8 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                     several => brain.ask_with_pictures(&message, &several.iter().map(Vec::as_slice).collect::<Vec<_>>()).await?,
                 }
             }
-            let page = without_times(&screen::render(&self.now));
+            // as it counts for whether something was done on it before
+            let page = screen::without_times(&screen::render(&self.now));
             let mut walk = self.walk(Lines::Model(brain)).await?;
             if let Some(outcome) = walk.end {
                 return Ok(self.report(outcome, thoughts, is_out_of_date));
@@ -1022,13 +1023,6 @@ fn not_here(action: &Action, has_web: bool, has_plans: bool) -> Option<Both> {
         Action::Web(_) if !has_web => Some(both("İnternet arama aracım Mac olmadan yok, isteğini tamamlayamadım. Safari'de aramamı istersen söyle.", "I can't search the internet with the AI you chose, so I couldn't finish. I can search in Safari if you like.")),
         _ => None,
     }
-}
-
-/// A page as it counts for whether something was done on it before: a clock that runs on it, or a countdown, makes no other page of it. Other numbers
-/// stay, for they may be all that tells one page of a course from the next.
-fn without_times(page: &str) -> String {
-    let is_time = |word: &&str| word.contains(':') && word.contains(|letter: char| letter.is_numeric());
-    page.split_whitespace().filter(|word| !is_time(word)).collect::<Vec<_>>().join(" ")
 }
 
 fn now() -> jiff::civil::DateTime {

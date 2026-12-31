@@ -13,7 +13,8 @@
 //! What a press does, one after another between ";": the name of a page, `back`, `=page` in place of this one, `later 200 page` when it comes
 //! only after so many milliseconds, `+flag`, `-flag`, `!fact` that happened, `say text` that stands there from then on, `set name = value` on whichever page, `pick` to select it, `clear` to
 //! empty the fields. The flag `keys` holds while something is written. `{Name}` is what stands in that field, or what a wheel was turned to. A flag can be the name of a field that has something in it, and `none` means
-//! that nothing was found.
+//! that nothing was found. `{every 1000}` in a name is a clock that runs since the page was opened and shows something else every so many milliseconds;
+//! `{count 1000}` is a number that does the same.
 
 use std::collections::HashMap;
 
@@ -177,6 +178,25 @@ pub(super) fn key(row: &Row) -> Option<(&'static str, Data)> {
 }
 
 impl State {
+    /// A name as it reads just now. The row stays the same one while its clock runs.
+    pub(super) fn running_on(&self, label: &str) -> String {
+        let clock = label.split_once('{').and_then(|(before, rest)| {
+            let (inside, after) = rest.split_once('}')?;
+            let (what, every) = inside.split_once(' ')?;
+            Some((before, what, every, after))
+        });
+        let Some((before, what, every, after)) = clock else { return label.to_owned() };
+        let every: u128 = every.parse().expect("milliseconds");
+        let steps = self.arrived.map_or(0, |arrived| arrived.elapsed().as_millis()) / every;
+        let (seconds, hundredths) = (steps * every / 1000, steps * every / 10 % 100);
+        let shown = match what {
+            "count" => steps.to_string(),
+            _ if every < 1000 => format!("{:02}:{:02},{hundredths:02}", seconds / 60, seconds % 60),
+            _ => format!("{:02}:{:02}", seconds / 60, seconds % 60),
+        };
+        format!("{before}{shown}{after}")
+    }
+
     fn has(&self, page: &str, flag: &str) -> bool {
         (flag == "keys" && self.focused.is_some()) || self.flags.contains(flag) || self.drafts.get(&(page.to_owned(), flag.to_owned())).is_some_and(|draft| !draft.is_empty())
     }
