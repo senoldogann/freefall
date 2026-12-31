@@ -62,7 +62,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.may_press(item)?;
         let item = &self.above_the_bar(item).await?;
         self.let_written_page_leave().await;
-        self.wait_for_what_it_confirms(stakes::name_of(item)).await?;
+        if !item.is_answer {
+            self.wait_for_what_it_confirms(stakes::name_of(item)).await?;
+        }
         self.task.book.passes(&self.now);
         self.survey();
         let on_map = self.touched_on_map(item);
@@ -245,7 +247,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.did(object, done).await
     }
 
-    async fn did<T>(&mut self, object: ObjectRef, done: Result<T, AxError>) -> Result<T, Stop> {
+    pub(super) async fn did<T>(&mut self, object: ObjectRef, done: Result<T, AxError>) -> Result<T, Stop> {
         match done {
             Ok(did) => Ok(did),
             Err(AxError::Refused { .. }) => miss(object),
@@ -268,6 +270,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         if has_reached(&item.value, value) {
             return Ok(());
+        }
+        if item.is_answer && !has_reached("1", value) {
+            return refuse("one of several answers cannot be taken back; choose another one instead");
         }
         self.has_changed_something = true;
         if item.role == Role::Switch {
@@ -581,7 +586,7 @@ mod tests {
 
     fn rows(labels: &[&str]) -> Vec<Item> {
         let row = |(at, label): (usize, &&str)| Item {
-            object: ObjectRef { pid: 1, id: at as u64, is_app: false }, role: Role::Button, label: (*label).to_owned(), value: String::new(), whole: None, is_selected: false, is_enabled: true, is_focused: false, is_web: false,
+            object: ObjectRef { pid: 1, id: at as u64, is_app: false }, role: Role::Button, label: (*label).to_owned(), value: String::new(), whole: None, is_selected: false, is_enabled: true, is_focused: false, is_web: false, is_answer: false,
             frame: ax::Rect { x: 40.0, y: 44.0 * at as f64, width: 250.0, height: 44.0 },
         };
         labels.iter().enumerate().map(row).collect()

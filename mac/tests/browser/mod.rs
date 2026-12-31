@@ -278,6 +278,7 @@ fn traits_of(named: &Value) -> u64 {
         "header" => traits::HEADER,
         "entry" => traits::TEXT_FIELD,
         "toggle" => traits::SWITCH,
+        "radio" => traits::RADIO,
         "popup" => traits::POPUP,
         _ => 0,
     };

@@ -35,7 +35,7 @@ pub(super) const LONGEST_SEARCH: Duration = Duration::from_millis(2500);
 
 /// Whether nothing came and nothing went since the last press, so that at most something was selected. On the web no page slides over another one: there a clock may be
 /// written anew every second and "saved" may come below an answer, as long as all that can be pressed is still there.
-fn stays_in_place(before: &Screen, now: &Screen) -> bool {
+pub(super) fn stays_in_place(before: &Screen, now: &Screen) -> bool {
     let missing = |one: &Screen, other: &Screen| one.items.iter().filter(|item| other.items.iter().all(|there| there.object != item.object)).cloned().collect::<Vec<_>>();
     missing(before, now).iter().all(|item| item.is_web && item.role.is_passive()) && missing(now, before).iter().all(|item| item.is_web)
 }
@@ -450,7 +450,7 @@ mod tests {
     #[test]
     fn a_clock_on_a_page_of_the_web_does_not_make_it_another_page() {
         let item = |id: u64, role: Role, is_web: bool| Item {
-            object: ObjectRef { pid: 1, id, is_app: false }, role, label: format!("{id}"), value: String::new(), whole: None, is_selected: false, is_enabled: true, is_focused: false, is_web, frame: crate::ax::Rect::default(),
+            object: ObjectRef { pid: 1, id, is_app: false }, role, label: format!("{id}"), value: String::new(), whole: None, is_selected: false, is_enabled: true, is_focused: false, is_web, is_answer: false, frame: crate::ax::Rect::default(),
         };
         let page = |items: &[Item]| Screen { items: items.to_vec(), ..Screen::default() };
         let (bar, answer, clock) = (item(1, Role::Button, false), item(2, Role::Switch, true), item(3, Role::Text, true));

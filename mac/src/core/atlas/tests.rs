@@ -30,7 +30,7 @@ fn item(at: At, role: Role, label: &str, value: &str) -> Item {
         At::Below => (870.0, 88.0, 50.0),
     };
     let id = label.bytes().chain([role as u8]).fold(7, |sum: u64, byte| sum.wrapping_mul(31).wrapping_add(byte.into()));
-    Item { object: ObjectRef { pid: 1, id, is_app: false }, role, label: label.into(), value: value.into(), whole: None, is_selected: false, is_enabled: true, is_focused: false, is_web: false, frame: Rect { x: 10.0, y, width, height } }
+    Item { object: ObjectRef { pid: 1, id, is_app: false }, role, label: label.into(), value: value.into(), whole: None, is_selected: false, is_enabled: true, is_focused: false, is_web: false, is_answer: false, frame: Rect { x: 10.0, y, width, height } }
 }
 
 fn screen(app: &str, items: Vec<Item>) -> Screen {
@@ -406,7 +406,7 @@ fn tabs_that_nobody_knows_are_believed_on_another_day_and_another_page() {
 
 #[test]
 fn a_web_page_in_an_app_is_not_the_app_s() {
-    let web = |item: Item| Item { is_web: true, ..item };
+    let web = |item: Item| Item { is_web: true, is_answer: false, ..item };
     let page = [vec![title("Sepetim"), item(At::Row(0), Role::Field, "Adres", ""), button(At::Above, "Teslimat")], ["Hesap", "Sepet", "Ara"].map(|name| Item { is_selected: name == "Sepet", ..button(At::Below, name) }).to_vec()].concat();
     let shop = screen(APP, page.into_iter().map(web).chain([button(At::Above, "Kapat"), title("Sipariş")]).collect());
     let way = Walker::new("Bana bak").presses(&feed(), "Ali").sees(&shop);

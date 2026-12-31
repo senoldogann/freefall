@@ -375,4 +375,7 @@ What others cannot do: whole exams, purchases under conditions, long books, long
       (`mac/tests/real_ios.rs`, `tools/simulator-eyes.m`). Six hard tasks of the benchmark on 2026-12-31: an exam of 40 questions, 40 points in 117 s; an order in a shop whose first choice sells out at the checkout, 14 of 14 demands
       in 91 s; a shopping plan over two days, 14 of 14 in 203 s; three train tickets with seats and a card, 12 of 12 in 63 s; a train that was only asked for, 27 s; and two long readings, 57 of 58. Found that way and mended the same
       day: a day and a time are chosen with a line each (before, three thoughts more); on a long form the mail address and the day of birth were written over the name, and each line was told to be done; iOS says yes to a press on what
-      the page has written anew since, and nothing happens; it opens no list over half of which the bar of Safari lies; marks of lists were told as buttons. Open: the same on the phone.
+      the page has written anew since, and nothing happens; it opens no list over half of which the bar of Safari lies; marks of lists were told as buttons. On the
+      phone the same afternoon, silently, on the Wi-Fi at home: the exam, 40 points in 198 s and after the first mending in 131; the first day of the plan, 300.05 € with its coupon, in 78 s; the train, 17.8 and then 14.7 s; a form
+      with a day, a time, a day of next year and one of 1985, 38.5 and then 20.4 s. Only the phone showed that it tells the button that closes a calendar, which a simulator does not (#393), and that a list below the bar of Safari is
+      touched through the bar, so that the address opened (#394). Open: an order with a payment, whose card wants his yes; mobile data.

@@ -230,7 +230,7 @@ function readPage({ sight, told, keyboard }) {
     if (["checkbox", "radio"].includes(type) || ["checkbox", "radio", "switch"].includes(role)) {
       const on = tag === "INPUT" ? (node.indeterminate ? "2" : node.checked ? "1" : "0") : node.getAttribute("aria-checked") === "true" ? "1" : "0";
       const isRadio = type === "radio" || role === "radio";
-      add(node, { kind: isRadio ? "text" : "button", label: name(node), value: on, traits: [...(isRadio ? [] : ["button"]), "toggle", ...state(node)] }, from);
+      add(node, { kind: isRadio ? "text" : "button", label: name(node), value: on, traits: [isRadio ? "radio" : "button", "toggle", ...state(node)] }, from);
     } else if (tag === "SELECT") {
       add(node, { label: labelled(node), value: clean(node.selectedOptions[0]?.textContent), traits: ["popup", ...state(node)] }, from);
     } else if (type === "range" || role === "slider") {

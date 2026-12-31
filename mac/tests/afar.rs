@@ -127,9 +127,9 @@ async fn bridge_device_reads_and_types_over_a_call() {
         frame: Rect { x: 0.0, y: 0.0, width: 400.0, height: 800.0 },
         has_secret: true,
         items: vec![
-            Item { object: field, role: Role::Field, label: "Mesaj".into(), value: String::new(), whole: None, is_selected: false, is_enabled: true, is_focused: true, is_web: false, frame: Rect { x: 20.0, y: 700.0, width: 300.0, height: 40.0 } },
-            Item { object: button, role: Role::Button, label: "Gönder".into(), value: String::new(), whole: None, is_selected: false, is_enabled: true, is_focused: false, is_web: false, frame: Rect { x: 330.0, y: 700.0, width: 50.0, height: 40.0 } },
-            Item { object: secret, role: Role::Password, label: "Şifre".into(), value: String::new(), whole: None, is_selected: false, is_enabled: true, is_focused: false, is_web: false, frame: Rect { x: 20.0, y: 100.0, width: 300.0, height: 40.0 } },
+            Item { object: field, role: Role::Field, label: "Mesaj".into(), value: String::new(), whole: None, is_selected: false, is_enabled: true, is_focused: true, is_web: false, is_answer: false, frame: Rect { x: 20.0, y: 700.0, width: 300.0, height: 40.0 } },
+            Item { object: button, role: Role::Button, label: "Gönder".into(), value: String::new(), whole: None, is_selected: false, is_enabled: true, is_focused: false, is_web: false, is_answer: false, frame: Rect { x: 330.0, y: 700.0, width: 50.0, height: 40.0 } },
+            Item { object: secret, role: Role::Password, label: "Şifre".into(), value: String::new(), whole: None, is_selected: false, is_enabled: true, is_focused: false, is_web: false, is_answer: false, frame: Rect { x: 20.0, y: 100.0, width: 300.0, height: 40.0 } },
         ],
         ..Screen::default()
     };

@@ -75,6 +75,9 @@ pub struct Item {
     /// It stands on a web page, whichever app shows that. An app on the phone that is older does not say so.
     #[serde(default)]
     pub is_web: bool,
+    /// One of several answers of a page. To choose it only marks it.
+    #[serde(default)]
+    pub is_answer: bool,
     pub frame: Rect,
 }
 
@@ -265,6 +268,7 @@ fn item(element: &Element, role: Role) -> Item {
         is_enabled: !element.has(traits::DISABLED),
         is_focused: element.is_focused,
         is_web: element.has(traits::WEB),
+        is_answer: element.has(traits::WEB) && element.has(traits::RADIO),
         frame: element.frame,
     }
 }
@@ -466,6 +470,21 @@ pub fn relocate<'a>(wanted: &Item, screen: &'a Screen) -> Option<&'a Item> {
     };
     let alike = screen.items.iter().filter(|item| item.role == wanted.role && item.label == wanted.label);
     alike.min_by(|a, b| distance(a).total_cmp(&distance(b)))
+}
+
+/// The same answer on a newer reading of its page, under the same question: "Yes" stands under each of them, and some pages go on to the next one by themselves.
+pub fn same_answer<'a>(wanted: &Item, before: &Screen, now: &'a Screen) -> Option<&'a Item> {
+    let asked = question(wanted, before);
+    let alike = Screen { items: now.items.iter().filter(|item| item.is_answer && question(item, now) == asked).cloned().collect(), ..Screen::default() };
+    let object = relocate(wanted, &alike)?.object;
+    now.items.iter().find(|item| item.object == object)
+}
+
+/// What stands before the answers to which this one belongs. What only counts them, such as "B)", is no question.
+fn question<'a>(answer: &Item, screen: &'a Screen) -> Option<&'a str> {
+    let at = screen.items.iter().position(|item| item.object == answer.object)?;
+    let is_answer = |label: &str| screen.items.iter().any(|item| item.is_answer && item.label == label);
+    screen.items[..at].iter().rev().map(|item| item.label.as_str()).find(|label| label.chars().filter(|c| c.is_alphanumeric()).count() > 1 && !is_answer(label))
 }
 
 /// What can be pressed and is out of sight, because the page was moved from `before` to `now`. `out`: what was so until then.
@@ -754,6 +773,24 @@ pub(crate) mod tests {
         root.frame = Rect { x: 0.0, y: 0.0, width: 440.0, height: 956.0 };
         let rows = rows.iter().enumerate().map(|(i, (kind, bits, label, value))| element(*kind, *bits, label, value, 100.0 + 60.0 * i as f64));
         encode("Ayarlar", &std::iter::once(root).chain(rows).collect::<Vec<_>>())
+    }
+
+    /// "Yes" stands under each question. On a page that has written everything anew it is looked for under its own, wherever that is now, and not where it was.
+    #[test]
+    fn an_answer_is_found_again_under_its_question_only() {
+        let answer = |label: &'static str| (9, traits::WEB | traits::RADIO | traits::SWITCH, label, "0");
+        let text = |label: &'static str| (48, traits::WEB, label, "");
+        let first = [text("Is it red?"), answer("Yes"), answer("No")];
+        let second = |question: &'static str| [text(question), text("A)"), answer("Yes"), text("Yes"), text("B)"), answer("No"), text("No")];
+        let before = page(&[&first[..], &second("Is it round?")].concat());
+        // what is said of the first answer pushes the second question down, so far that the first "Yes" is nearer now to where the second one was
+        let anew = page(&[&first[..], &[text("Right!"); 5], &second("Is it round?")].concat());
+        let gone_on = page(&[&first[..], &second("Is it heavy?")].concat());
+        for wanted in before.items.iter().filter(|item| item.is_answer).skip(2) {
+            let found = same_answer(wanted, &before, &anew).expect("it is there");
+            assert!(found.label == wanted.label && found.frame.y == wanted.frame.y + 300.0, "{found:?}");
+            assert_eq!(same_answer(wanted, &before, &gone_on), None);
+        }
     }
 
     #[test]

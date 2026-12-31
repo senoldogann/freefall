@@ -804,6 +804,100 @@ window.justBeforeAPress = () => { if ([1, 3].includes(++presses)) drawBar(); };<
     assert!(went.asked.len() == 2 && went.receipt.contains("basket opened") && went.receipt.contains("Small"), "{}\n{}", went.receipt, went.asked.join("\n---\n"));
 }
 
+/// Each answer was brought into sight and the page looked at after it, half a second for each of 81 in an exam on the phone (2026-12-31). iOS marks them where they stand, and they say so
+/// themselves. Here the page writes everything anew for each answer, or nothing, and the next page comes late.
+#[tokio::test]
+async fn the_answers_of_an_exam_are_marked_where_they_stand() {
+    let page = |draws_anew: bool| format!(r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Exam</title><div id="exam"></div>
+<script>let page = 1; const chosen = {{}};
+function draw() {{
+  exam.innerHTML = `<h1>Page ${{page}} of 2</h1>` + Array.from({{ length: 12 }}, (_, at) => at + 1).map((n) => `<h2>Question ${{page}}.${{n}}</h2>` + ["true", "false", "open"].map((word) =>
+    `<p><label><input type="radio" name="q${{n}}" value="${{word}}" ${{chosen[`${{page}}.${{n}}`] === word ? "checked" : ""}}> ${{page}}.${{n}} is ${{word}}</label></p>`).join("")).join("") + `<button type="button">Go on</button>`;
+  exam.querySelectorAll("input").forEach((input) => (input.onchange = () => {{ chosen[`${{page}}.${{input.name.slice(1)}}`] = input.value; if ({draws_anew}) draw(); }}));
+  exam.querySelector("button").onclick = () => setTimeout(() => {{ localStorage.setItem("done", JSON.stringify([JSON.stringify(chosen)])); page++; draw(); scrollTo(0, 0); }}, 300);
+}}
+draw();</script>"#);
+    // by their words, out of their order, one of them twice
+    let script: Script = |message| if message.contains("Page 3 of 2") {
+        &[r#"done "Done.""#]
+    } else if message.contains("2.12 is open") {
+        &[r#"tap "2.1 is false""#, r#"tap "2.12 is true""#, r#"set "2.6 is open" 1"#, r#"tap "Go on""#, r#"expect "Page 3 of 2""#]
+    } else if message.contains("1.12 is open") {
+        &[r#"tap "1.1 is false""#, r#"tap "1.12 is true""#, r#"tap "1.7 is open""#, r#"tap "1.1 is true""#, r#"set "1.4 is false" 1"#, r#"tap "Go on""#, "read down 9"]
+    } else {
+        &["read down 9"]
+    };
+    for draws_anew in [false, true] {
+        let Some(went) = run_on("exam.html", &page(draws_anew), "Do this exam.", script).await else { return };
+        let kept = r#"{"1.1":"true","1.12":"true","1.7":"open","1.4":"false","2.1":"false","2.12":"true","2.6":"open"}"#;
+        assert!(went.asked.len() == 4 && went.receipt.contains(kept), "{draws_anew}: {}\n{}", went.receipt, went.asked.join("\n---\n"));
+    }
+}
+
+/// "Yes" stands under each question, so whoever thinks says it by its number. Here the page writes everything anew for each answer and puts a remark under it, so that the next question stands
+/// where another one was.
+#[tokio::test]
+async fn the_same_word_is_marked_under_the_question_that_was_meant() {
+    let html = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Survey</title><div id="survey"></div>
+<script>const chosen = {};
+function draw() {
+  survey.innerHTML = "<h1>Survey</h1>" + ["red", "round", "heavy"].map((what) => `<p>Is it ${what}?</p>` + ["Yes", "No"].map((word) => `<p><label><input type="radio" name="${what}" value="${word}" ${chosen[what] === word ? "checked" : ""}> ${word}</label></p>`).join("")
+    + (chosen[what] ? "<p>Thank you for this one.</p>".repeat(3) : "")).join("") + "<button>Send</button>";
+  survey.querySelectorAll("input").forEach((input) => (input.onchange = () => { chosen[input.name] = input.value; draw(); }));
+  survey.querySelector("button").onclick = () => { localStorage.setItem("done", JSON.stringify([["red", "round", "heavy"].map((what) => chosen[what] ?? "nothing").join(" ")])); survey.innerHTML = "<h1>Sent</h1>"; };
+}
+draw();</script>"#;
+    let script: Script = |message| match () {
+        () if message.contains(r#"title "Sent""#) => &[r#"done "Done.""#],
+        () if message.contains("3 switch \"Yes\" = 0") && message.contains("10 switch \"No\" = 0") && message.contains("13 switch \"Yes\" = 0") => &["tap 3", "tap 10", "tap 13", r#"tap "Send""#],
+        () => &[r#"fail "Something is not as it was.""#],
+    };
+    let Some(went) = run_on("survey.html", html, "It is red and heavy, but not round.", script).await else { return };
+    assert!(went.receipt.ends_with("\nYes No Yes"), "{}\n{}", went.receipt, went.asked.join("\n---\n"));
+}
+
+/// Some pages go on to the next question as soon as one is answered, and there the same words are an answer to something else. Nobody has chosen that one, so nothing is pressed there: neither
+/// where the page is gone at once, nor where it goes a moment after it has marked the answer.
+#[tokio::test]
+async fn no_answer_is_given_to_a_question_that_comes_by_itself() {
+    let page = |after: &str| format!(r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Quiz</title><div id="quiz"></div>
+<script>let at = 1; const given = [];
+function draw() {{
+  quiz.innerHTML = at > 3 ? "<h1>All answered</h1>" : `<h1>Question ${{at}} of 3</h1><p>Is ${{at}} odd?</p>` + ["True", "False"].map((word) => `<p><label><input type="radio" name="q" value="${{word}}"> ${{word}}</label></p>`).join("") + "<button>Skip</button>";
+  quiz.querySelectorAll("input").forEach((input) => (input.onchange = () => give(input.value)));
+  quiz.querySelector("button").onclick = () => give("skipped");
+}}
+function give(answer) {{ given.push(answer); localStorage.setItem("done", JSON.stringify([given.join(" ")])); at++; {after}; }}
+draw();</script>"#);
+    let script: Script = |message| match () {
+        () if message.contains("All answered") => &[r#"done "Done.""#],
+        // it goes on in a moment
+        () if message.contains(" = 1\n4 text") || message.contains(" = 1\n6 text") => &["wait"],
+        () if message.contains("Question 3 of 3") => &[r#"tap "True""#],
+        () if message.contains("Question 2 of 3") => &[r#"tap "False""#],
+        // whoever has not seen that it goes on by itself
+        () if message.contains(r#"button "Skip""#) && !message.contains("does not go on") => &[r#"tap "True""#, r#"tap "Skip""#],
+        () => &[r#"tap "True""#],
+    };
+    for after in ["draw()", "setTimeout(draw, 40)"] {
+        let Some(went) = run_on("quiz.html", &page(after), "Do this quiz.", script).await else { return };
+        assert!(went.receipt.ends_with("\nTrue False True"), "{after}: {}\n{}", went.receipt, went.asked.join("\n---\n"));
+    }
+}
+
+/// What is chosen for the delivery changes what is to be paid, and pages write that a moment later. He is asked about the sum that is taken.
+#[tokio::test]
+async fn he_is_asked_about_the_sum_with_the_delivery_that_was_chosen() {
+    let html = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Checkout</title><h1>Checkout</h1><p>Lamp</p>
+<p><label><input type="radio" name="way" checked> In five days</label></p><p><label><input type="radio" name="way" onchange="setTimeout(() => (total.textContent = 'Total 49.00 €'), 300)"> Tomorrow</label></p>
+<p id="total">Total 40.00 €</p><button type="button" onclick="localStorage.setItem('done', JSON.stringify(['paid: ' + total.textContent])); this.after(' Thank you')">Pay now</button>"#;
+    let script: Script = |message| if message.contains("Thank you") { &[r#"done "Bought.""#] } else { &[r#"tap "Tomorrow""#, r#"tap "Pay now""#, r#"expect "Thank you""#, r#"done "Bought.""#] };
+    let Some(went) = run_on("checkout.html", html, "Buy the lamp, it has to be here tomorrow.", script).await else { return };
+    let asked: Vec<&str> = went.cards.iter().map(|card| card.content.as_str()).collect();
+    assert!(asked.len() == 1 && asked[0].contains("49.00") && !asked[0].contains("40.00"), "{asked:?}");
+    assert!(went.receipt.ends_with("paid: Total 49.00 €"), "{}", went.receipt);
+}
+
 /// Where only one field is on the screen, whatever is to be written goes there, however it is called, and a field for a day is none for whoever types. So a day that belonged further down would
 /// have been written over the name.
 #[tokio::test]
