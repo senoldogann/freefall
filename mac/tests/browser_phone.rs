@@ -517,8 +517,8 @@ let left = 5400; const tick = () => {{ clock.replaceChildren(`Time left: ${{left
     let Some(went) = run_on("exam.html", &exam, "Do this exam.", script).await else { return };
     let answers = ["1 no", "9 yes", "2 neither", "3 yes", "12 no", "4 no", "5 yes", "11 neither", "6 no", "handed in"];
     assert!(answers.iter().all(|answer| went.receipt.contains(answer)), "{}", went.receipt);
-    // it is read where it lies and only at its end pushed on, to see whether more comes; with a search for every answer it was pushed on 12 times
-    assert_eq!(went.pushes, 1);
+    // it is read where it lies; with a search for every answer it was pushed on 12 times
+    assert_eq!(went.pushes, 0);
 }
 
 /// A list that has more for whoever comes near its end, three times. It must not be told as all there is before that, and nothing of it twice.
@@ -532,12 +532,14 @@ const near = () => { if (left && innerHeight + scrollY > document.body.scrollHei
 // at once: how soon a page hears of being scrolled depends on what else this Mac does
 for (const how of ["scrollIntoView", "scrollBy"]) { const scroll = Element.prototype[how]; Element.prototype[how] = function (...by) { scroll.apply(this, by); near() } }
 </script>"#;
-    let script: Script = |message| if message.contains("That is all there is.") { &[r#"done "Read.""#] } else { &["read down 5"] };
+    let script: Script = |message| if ["That is all there is.", "nothing more in that direction"].iter().any(|end| message.contains(end)) { &[r#"done "Read.""#] } else { &["read down 5"] };
     let Some(went) = run_on("news.html", NEWS, "Read all the news.", script).await else { return };
     assert!(matches!(went.outcome, Outcome::Done(_)), "{:?}\n{}", went.outcome, went.asked.join("\n---\n"));
     let (told, read) = (went.asked.concat(), went.asked.iter().flat_map(|message| message.split("<read>").skip(1).filter_map(|rest| rest.split("</read>").next())).collect::<String>());
     let wrong: Vec<_> = (1..=120).map(|item| format!("Item {item}. ")).filter(|item| !told.contains(item) || read.matches(item).count() > 1).collect();
     assert!(wrong.is_empty(), "never told, or read twice: {wrong:?}");
+    // the page as it was, then all that came at its end, and an end that is certain
+    assert!(went.asked.len() <= 4, "{}", went.asked.len());
 }
 
 /// A novel has half a million letters, and in pieces of 24,000 it took 21 thoughts on the phone (2026-12-31).
@@ -545,7 +547,7 @@ for (const how of ["scrollIntoView", "scrollBy"]) { const scroll = Element.proto
 async fn a_whole_book_is_read_in_a_few_pieces() {
     let novel: String = (1..=3000).map(|number| format!("<p>Paragraph {number}. {}</p>", "It goes on for as long as they mostly do. ".repeat(4))).collect();
     let book = format!(r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Book</title><h1>Book</h1>{novel}"#);
-    let script: Script = |message| if message.contains("That is all there is.") { &[r#"done "Read.""#] } else { &["read down 100"] };
+    let script: Script = |message| if message.contains("That is the page to its end.") { &[r#"done "Read.""#] } else { &["read down 100"] };
     let Some(went) = run_on("book.html", &book, "Read this book.", script).await else { return };
     let numbers = |text: &str| text.split("Paragraph ").skip(1).filter_map(|rest| rest.split('.').next()?.parse().ok()).collect::<Vec<usize>>();
     let read: Vec<usize> = went.asked.iter().flat_map(|message| message.split("<read>").skip(1).filter_map(|rest| rest.split("</read>").next())).flat_map(numbers).collect();
@@ -554,6 +556,36 @@ async fn a_whole_book_is_read_in_a_few_pieces() {
     let told: BTreeSet<usize> = went.asked.iter().flat_map(|message| numbers(message)).collect();
     assert!(told.iter().copied().eq(1..=3000), "{} of 3000 were told", told.len());
     assert!(went.asked.len() <= 5, "{} thoughts", went.asked.len());
+}
+
+/// Scrolling for a name took up to 5 s, and in vain where it stood further up (on the phone, 2026-12-31).
+#[tokio::test]
+async fn what_is_called_by_its_name_is_found_anywhere_on_a_page() {
+    let lines = |from: usize| (from..from + 200).map(|number| format!("<p>Line {number}. It goes on and on.</p>")).collect::<String>();
+    let button = |name: &str| format!(r#"<button onclick="note('{name}'); this.after(' {name} is pressed.')">{name}</button>"#);
+    let page = [
+        r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Long</title><h1>A long page</h1>"#,
+        &button("Beginning"), &lines(1), &button("Middle"), &lines(201), "<p>", &button("Row"), "</p><p>", &button("Row"), "</p>", &button("Ending"),
+        r#"<script>const note = line => localStorage.setItem("done", JSON.stringify([...JSON.parse(localStorage.getItem("done") ?? "[]"), line]))</script>"#,
+    ].concat();
+    let script: Script = |message| if message.contains("to its top.") {
+        &[r#"tap "Row""#]
+    } else if message.contains("none of them on the screen") {
+        &[r#"tap "Nowhere to be found""#]
+    } else if message.contains(r#"there is no "Nowhere to be found" on this page"#) {
+        &[r#"done "Done.""#]
+    } else {
+        &[r#"tap "Ending""#, r#"expect "Ending is pressed.""#, r#"tap "Beginning""#, r#"expect "Beginning is pressed.""#, r#"tap "Middle""#, r#"expect "Middle is pressed.""#, "read up 100"]
+    };
+    let Some(went) = run_on("long.html", &page, "Press the ending, the beginning and the middle.", script).await else { return };
+    assert!(matches!(went.outcome, Outcome::Done(_)), "{:?}\n{}", went.outcome, went.asked.join("\n---\n"));
+    assert!(["Ending", "Beginning", "Middle"].iter().all(|name| went.receipt.contains(name)) && !went.receipt.contains("Row"), "{}", went.receipt);
+    // from the middle up, each line once and from top to bottom
+    let read = went.asked[1].split("<read>").nth(1).and_then(|rest| rest.split("</read>").next()).expect("a reading");
+    let numbers: Vec<usize> = read.split("Line ").skip(1).filter_map(|rest| rest.split('.').next()?.parse().ok()).collect();
+    assert!(numbers.first() == Some(&1) && numbers.windows(2).all(|two| two[1] == two[0] + 1) && numbers.len() > 150, "{numbers:?}");
+    // only for the last name somebody went to the end, to see whether more comes there
+    assert!(went.pushes <= 1, "{}", went.pushes);
 }
 
 /// What nobody who thinks may see is cut out of a page that is read at once as well.

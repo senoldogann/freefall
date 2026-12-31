@@ -12,6 +12,7 @@ use tracing::info;
 
 use crate::ax::{self, Act, AxError, ObjectRef, Translator};
 use crate::core::action::Direction;
+use crate::core::numbers::Noted;
 use crate::core::screen::{self, Item, Screen};
 use crate::phone::{PhoneError, Spot};
 use crate::ports::Device;
@@ -188,16 +189,20 @@ pub struct Pages {
     pub has_gap: bool,
     /// What can be pressed on the pages before the last one. The phone still knows it.
     pub left: Vec<Item>,
+    /// The last thing of a page that was read to its end and not gone to: some have more for whoever comes there.
+    pub end: Option<ObjectRef>,
 }
 
 /// The longest wait for a page that was pushed on to change, and to come to rest.
 const PUSHED: Duration = Duration::from_millis(300);
 const COMES_TO_REST: Duration = Duration::from_millis(1800);
 
-/// Goes on from the page `now`, page by page, until there is nothing more or `most` letters are read. A page of the web is read down at once.
-pub async fn read_on<D: Device>(phone: &mut D, owner: &str, now: Screen, direction: Direction, pages: usize, most: usize) -> Result<Pages, PhoneError> {
-    if direction == Direction::Down && now.keyboard_top.is_none() && now.items.iter().any(|item| item.is_web) {
-        match read_web(phone, owner, &now, most).await {
+/// Goes on from the page `now`, page by page, until there is nothing more or `most` letters are read. A page of the web is read at once.
+///
+/// `end` is the last thing of a page that was read to its end already. With no `pages` at all only a page of the web is read, and nothing on the screen moves.
+pub async fn read_on<D: Device>(phone: &mut D, owner: &str, now: Screen, direction: Direction, pages: usize, most: usize, end: Option<ObjectRef>) -> Result<Pages, PhoneError> {
+    if now.keyboard_top.is_none() && now.items.iter().any(|item| item.is_web) {
+        match read_web(phone, owner, &now, direction, pages, most, end).await {
             Ok(Some(read)) => return Ok(read),
             Ok(None) => {}
             Err(error) => info!(%error, "the page was not read at once"),
@@ -215,9 +220,8 @@ pub async fn read_on<D: Device>(phone: &mut D, owner: &str, now: Screen, directi
             Err(_) if !read.found.is_empty() => return Ok(read),
             Err(error) => return Err(error),
         };
-        let Pushed { screen: mut next, by_finger } = next;
-        // what stood on the pages before is read as much as what stands on this one
-        next.numbers.splice(0..0, std::mem::take(&mut read.now.numbers).into_iter().filter(|noted| !next.numbers.contains(noted)).collect::<Vec<_>>());
+        let Pushed { screen, by_finger } = next;
+        let next = with_numbers(screen, &read.now.numbers);
         let (came, overlaps) = screen::came(&read.now, &next);
         // a list that is asked goes on by a page and leaves nothing out, also where no line is on both
         read.has_gap |= by_finger && !overlaps && !came.is_empty();
@@ -233,70 +237,101 @@ pub async fn read_on<D: Device>(phone: &mut D, owner: &str, now: Screen, directi
     Ok(read)
 }
 
-/// So often a page of the web is read on at once where it has grown meanwhile. Whoever wants more of a page without an end says so.
-const MOST_ROUNDS: usize = 2;
+/// So often a page of the web that gets longer at its end is followed at once.
+const MOST_ROUNDS: usize = 5;
 
-/// What stands below the screen on a page of the web, read where it lies. The usual reading is told of nothing but what can be seen, so a long page had to be pushed on screen by
-/// screen: 8 s for five of them on the phone (2026-12-30). Then the last of it is brought on the screen, as if the page had been pushed on until there, and pushed on once more:
-/// some pages have more for whoever comes near their end. `None` if there is no such page or nothing below the screen.
-async fn read_web<D: Device>(phone: &mut D, owner: &str, now: &Screen, most: usize) -> Result<Option<Pages>, PhoneError> {
+/// What stands below the screen on a page of the web, or above it, read where it lies. The usual reading is told of nothing but what can be seen, so a long page had to be pushed on
+/// screen by screen: 8 s for five of them on the phone (2026-12-30). What was read to its end stays where it is, and `end` says up to where: to go there and see whether more comes
+/// took 1.5 of the 2.5 s of each reading, and of most pages that is all there is (2026-12-31). Whoever asks again from that `end` is shown what comes there. `None` if there is no
+/// such page.
+async fn read_web<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction: Direction, pages: usize, most: usize, end: Option<ObjectRef>) -> Result<Option<Pages>, PhoneError> {
     let begun = Instant::now();
     let ms = || begun.elapsed().as_millis() as u64;
     let root = ax::front_app(phone.eyes()).await?;
-    let mut known: HashSet<ObjectRef> = now.items.iter().map(|item| item.object).collect();
-    let mut read = Pages { now: now.clone(), ..Pages::default() };
+    let is_seen = |object: &ObjectRef| now.items.iter().any(|item| item.object == *object);
     let mut web = None;
     for shown in ax::webs(phone.eyes(), root).await? {
-        if let Some(stops) = ax::stops_of(phone.eyes(), shown).await?.filter(|stops| stops.iter().any(|(object, _)| known.contains(object))) {
+        if let Some(stops) = way_of(phone, shown, direction).await?.filter(|stops| stops.iter().any(|(object, _)| is_seen(object))) {
             web = Some((shown, stops));
             break;
         }
     }
     let Some((web, mut stops)) = web else { return Ok(None) };
-    for _ in 0..MOST_ROUNDS {
-        let is_known = |(object, _): &(ObjectRef, usize)| known.contains(object);
-        let (Some(first), Some(last)) = (stops.iter().position(is_known), stops.iter().rposition(is_known)) else { break };
+    let place = |stops: &[(ObjectRef, usize)], object: ObjectRef| stops.iter().position(|(stop, _)| *stop == object);
+    let mut read = Pages { now: now.clone(), ..Pages::default() };
+    // up to here it is known, and whoever has seen the last thing of a page asks for what comes behind it
+    let mut last = end.and_then(|end| place(&stops, end)).or_else(|| stops.iter().rposition(|(object, _)| is_seen(object))).unwrap_or_default();
+    let is_at_end = last + 1 == stops.len();
+    if is_at_end && pages == 0 {
+        read.end = Some(stops[last].0);
+    }
+    for _ in 0..if is_at_end { pages.min(MOST_ROUNDS) } else { 1 } {
+        if is_at_end {
+            let at = stops[last].0;
+            read.now = with_numbers(go_to(phone, owner, &read.now, at).await?, &read.now.numbers);
+            if let Some(Pushed { screen, .. }) = push(phone, owner, &read.now, direction).await? {
+                read.now = with_numbers(screen, &read.now.numbers);
+            }
+            let Some(grown) = way_of(phone, web, direction).await? else { break };
+            let Some(still) = place(&grown, at) else { break };
+            (stops, last) = (grown, still);
+            if last + 1 == stops.len() {
+                read.is_all = true;
+                break;
+            }
+        }
         let found_ms = ms();
         let mut letters: usize = read.found.iter().map(String::len).sum();
-        let fits = stops[last + 1..].iter().take_while(|(_, more)| {
+        let to = last + stops[last + 1..].iter().take_while(|(_, more)| {
             let has_room = letters <= most;
             letters += more;
             has_room
         }).count();
-        // with what stands before it, because what is written beside a number says whether it may be told
-        let page = ax::read_these(phone.eyes(), root, stops[first.max(last.saturating_sub(BESIDE))..=last + fits].iter().map(|(object, _)| *object).collect()).await?;
+        // with what stands before it on the page, because what is written beside a number says whether it may be told
+        let beside = if direction == Direction::Down { last.saturating_sub(BESIDE)..=to } else { last..=(to + BESIDE).min(stops.len() - 1) };
+        let objects = stops[beside].iter().map(|(object, _)| *object);
+        let page = ax::read_these(phone.eyes(), root, if direction == Direction::Down { objects.collect() } else { objects.rev().collect() }).await?;
         let whole = crate::agent::shown(phone, page, owner);
+        let new: HashSet<ObjectRef> = stops[last + 1..=to].iter().map(|(object, _)| *object).collect();
+        let more: Vec<Item> = whole.items.into_iter().filter(|item| new.contains(&item.object)).collect();
         let read_ms = ms() - found_ms;
-        known.extend(stops[..=last].iter().map(|(object, _)| *object));
-        let below: Vec<Item> = whole.items.into_iter().filter(|item| !known.contains(&item.object)).collect();
-        let Some(end) = below.last().map(|item| item.object) else { break };
-        if !ax::act(phone.eyes(), end, Act::ScrollToVisible).await? {
+        let found = screen::lines(&Screen { items: more.clone(), ..Screen::default() });
+        read.found = if direction == Direction::Down { [std::mem::take(&mut read.found), found].concat() } else { [found, std::mem::take(&mut read.found)].concat() };
+        let has_room = to + 1 == stops.len();
+        let next = if has_room || pages == 0 { read.now.clone() } else { go_to(phone, owner, &read.now, stops[to].0).await? };
+        info!(things = stops.len(), read = to - last, letters, found_ms, read_ms, moved_ms = ms() - found_ms - read_ms, "read at once");
+        read.left = screen::out_of_sight(&read.left, &Screen { items: [std::mem::take(&mut read.now.items), more].concat(), ..Screen::default() }, &next);
+        read.now = with_numbers(with_numbers(next, &whole.numbers), &read.now.numbers);
+        last = to;
+        read.end = has_room.then(|| stops[to].0);
+        if !has_room {
             break;
-        }
-        look_until(phone, owner, &read.now, &Until::of(Wait::ForChange(PUSHED), &read.now)).await?;
-        let mut next = look_until(phone, owner, &read.now, &Until::of(Wait::ForRest(COMES_TO_REST), &read.now)).await?.screen;
-        known.extend(below.iter().map(|item| item.object));
-        let has_room = last + fits + 1 == stops.len();
-        if has_room && let Some(Pushed { screen, .. }) = push(phone, owner, &next, Direction::Down).await? {
-            next = screen;
-        }
-        info!(things = stops.len(), read = fits, letters, found_ms, read_ms, moved_ms = ms() - found_ms - read_ms, "read at once");
-        known.extend(stops[..=last + fits].iter().map(|(object, _)| *object));
-        let numbers: Vec<_> = read.now.numbers.iter().chain(&whole.numbers).filter(|noted| !next.numbers.contains(noted)).cloned().collect();
-        next.numbers.splice(0..0, numbers);
-        read.found.extend(screen::lines(&Screen { items: below.clone(), ..Screen::default() }));
-        read.left = screen::out_of_sight(&read.left, &Screen { items: [std::mem::take(&mut read.now.items), below].concat(), ..Screen::default() }, &next);
-        read.is_all = has_room && next.items.iter().all(|item| !item.is_web || known.contains(&item.object));
-        read.now = next;
-        if read.is_all || !has_room {
-            break;
-        }
-        match ax::stops_of(phone.eyes(), web).await? {
-            Some(grown) => stops = grown,
-            None => break,
         }
     }
-    Ok((!read.found.is_empty()).then_some(read))
+    Ok((read.is_all || read.end.is_some() || !read.found.is_empty()).then_some(read))
+}
+
+/// The things of a page in the order in which somebody comes by them who goes this way.
+async fn way_of<D: Device>(phone: &mut D, web: ObjectRef, direction: Direction) -> Result<Option<Vec<(ObjectRef, usize)>>, PhoneError> {
+    let mut stops = ax::stops_of(phone.eyes(), web).await?;
+    if direction == Direction::Up && let Some(stops) = &mut stops {
+        stops.reverse();
+    }
+    Ok(stops)
+}
+
+/// With what is known of the numbers that stood on the pages before: they are read as much as those on this one.
+fn with_numbers(mut screen: Screen, before: &[Noted]) -> Screen {
+    let more: Vec<Noted> = before.iter().filter(|noted| !screen.numbers.contains(noted)).cloned().collect();
+    screen.numbers.splice(0..0, more);
+    screen
+}
+
+/// The screen with this thing of a page on it, once the page has come to rest.
+async fn go_to<D: Device>(phone: &mut D, owner: &str, now: &Screen, object: ObjectRef) -> Result<Screen, PhoneError> {
+    ax::act(phone.eyes(), object, Act::ScrollToVisible).await?;
+    look_until(phone, owner, now, &Until::of(Wait::ForChange(PUSHED), now)).await?;
+    Ok(look_until(phone, owner, now, &Until::of(Wait::ForRest(COMES_TO_REST), now)).await?.screen)
 }
 
 /// So many things before the first new one are looked at with it.
