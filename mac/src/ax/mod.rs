@@ -241,16 +241,18 @@ impl Node {
         self.label.trim().len() + self.value.trim().len()
     }
 
-    /// The thing itself, where nothing more can be known of it: a text, a link or a heading that is nothing else besides. Whatever has any other trait may have a hint, a choice or a
-    /// secret, of which this answer does not say anything.
+    /// The thing itself, where nothing more can be known of it: a text, a link, a heading, a button or a picture that is nothing else besides. Whatever has any other trait may have a
+    /// hint, a choice or a secret, of which this answer does not say anything.
     pub fn told(&self) -> Option<Element> {
-        const PLAIN: u64 = traits::TEXT | traits::LINK | traits::HEADER;
-        const BESIDES: u64 = traits::IMAGE | traits::WEB | traits::SELECTED | traits::DISABLED | traits::VISITED | traits::SCROLLABLE | traits::TEXT_OPERATIONS;
+        const PLAIN: u64 = traits::TEXT | traits::LINK | traits::HEADER | traits::BUTTON | traits::IMAGE | traits::WEB | traits::SELECTED | traits::DISABLED | traits::VISITED | traits::SCROLLABLE | traits::TEXT_OPERATIONS;
         let (object, frame) = self.object.zip(self.frame)?;
-        let is_plain = self.traits & PLAIN != 0 && self.traits & !(PLAIN | BESIDES) == 0;
-        is_plain.then(|| Element { label: self.label.clone(), value: self.value.clone(), frame, traits: self.traits, ..blank(object) })
+        let kind = if self.traits & traits::BUTTON == 0 { 0 } else { BUTTON };
+        (self.traits & !PLAIN == 0).then(|| Element { label: self.label.clone(), value: self.value.clone(), frame, traits: self.traits, kind, ..blank(object) })
     }
 }
+
+/// The `XCUIElementType` number of a button.
+const BUTTON: i64 = 9;
 
 /// All of them, each after the one it is in.
 pub fn nodes(answer: &Data) -> Vec<Node> {
@@ -319,10 +321,10 @@ const CHECKED: usize = 8;
 /// Whether a thing that is asked says what the page has said of it. Its place is left out, for a page may have moved meanwhile.
 fn is_as_told(told: &Element, asked: &Element) -> bool {
     /// `XCUIElementType` numbers that make something else of a thing than its traits do: a button, a field, a switch, a tab and the like.
-    const SAYS_MORE: [i64; 12] = [9, 33, 39, 40, 41, 44, 45, 49, 50, 52, 79, 80];
+    const SAYS_MORE: [i64; 12] = [BUTTON, 33, 39, 40, 41, 44, 45, 49, 50, 52, 79, 80];
     let is_near = |one: f64, other: f64| (one - other).abs() < 1.0;
     let is_as_large = is_near(told.frame.width, asked.frame.width) && is_near(told.frame.height, asked.frame.height);
-    (&told.label, &told.value, told.traits) == (&asked.label, &asked.value, asked.traits) && is_as_large && asked.placeholder.is_empty() && !SAYS_MORE.contains(&asked.kind)
+    (&told.label, &told.value, told.traits) == (&asked.label, &asked.value, asked.traits) && is_as_large && asked.placeholder.is_empty() && (asked.kind == told.kind || !SAYS_MORE.contains(&asked.kind))
 }
 
 /// What each of these says. Where it is not asked, that is what is known of it.
@@ -595,12 +597,13 @@ mod tests {
 
     /// The traits as the phone gives them. No page of a test had the two that everything has there, so on the phone nothing was known and each thing was asked (2026-12-31).
     #[test]
-    fn of_a_text_a_heading_and_a_link_nothing_more_can_be_known() {
+    fn of_a_text_a_link_and_a_button_nothing_more_can_be_known() {
         let is_told = |traits: u64| Node { object: Some(ObjectRef { pid: 7, id: 2, is_app: false }), parent: None, depth: 1, label: "Kosullar".into(), value: String::new(), frame: Some(Rect::default()), traits }.told().is_some();
-        for (name, traits) in [("text", 0x22_0002_0040), ("link", 0x22_0002_0042), ("link to where he has been", 0x23_0002_0042), ("heading", 0x22_0003_0040), ("picture that leads somewhere", 0x22_0002_0006)] {
+        let plain = [("text", 0x22_0002_0040), ("link", 0x22_0002_0042), ("link to where he has been", 0x23_0002_0042), ("heading", 0x22_0003_0040), ("picture that leads somewhere", 0x22_0002_0006), ("button", 0x22_0002_0001), ("something without a trait of its own", 0x22_0002_0000)];
+        for (name, traits) in plain {
             assert!(is_told(traits), "{name}");
         }
-        for (name, traits) in [("button", 0x22_0002_0001), ("list of choices", 0x122_0002_0000), ("field", 0x22_0006_0000), ("switch", 0x20_0022_0002_0001), ("something without a kind", 0x22_0002_0000)] {
+        for (name, traits) in [("list of choices", 0x122_0002_0000), ("field", 0x22_0006_0000), ("switch", 0x20_0022_0002_0001), ("tab", 0x22_1002_0008)] {
             assert!(!is_told(traits), "{name}");
         }
     }
