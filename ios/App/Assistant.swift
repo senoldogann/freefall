@@ -1798,7 +1798,10 @@ final class Assistant {
         case .hello, .ready, .pong, .bell, .introduction, .leaving, .visitor, .recounts, .recounted: break
         #if DEBUG
         case .rehearse:
-            if let link = message.link.flatMap(URL.init(string:)) { onRehearsal(link) }
+            guard let link = message.link.flatMap(URL.init(string:)) else { break }
+            // an app that iOS has started behind others has no page yet that takes it, and it stayed mute (2026-12-31)
+            let words = URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "words" }?.value
+            if let words, ["silent", "aloud"].contains(words) { Loudspeaker.isSilent = words == "silent" } else { onRehearsal(link) }
         #endif
         case .known: isUnderstood(text)
         case .plans:
