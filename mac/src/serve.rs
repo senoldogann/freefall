@@ -416,7 +416,7 @@ impl Service {
         self.talk.lately.is_locked = locked.is_some();
         info!(is_locked = locked.is_some(), "lock at the start");
         if let Some(words) = self.rehearsed.take() {
-            phone.open(OWN, Some(&self.rehearsal(&words))).await?;
+            self.rehearse(&words, app.as_ref(), &mut phone).await?;
         }
         // the phone is on mobile data and can read and press by itself
         let mut is_outside = false;
@@ -557,7 +557,7 @@ impl Service {
                     continue;
                 }
                 Some(words) = self.rehearsals.recv() => {
-                    phone.open(OWN, Some(&self.rehearsal(&words))).await?;
+                    self.rehearse(&words, app.as_ref(), &mut phone).await?;
                     continue;
                 }
                 Some(call) = self.calls.recv() => {
@@ -745,6 +745,17 @@ impl Service {
     fn rehearsal(&mut self, words: &str) -> String {
         words.strip_prefix("say:").unwrap_or(words).clone_into(&mut self.last_rehearsed);
         companion::rehearsal_link(self.pairing.key(), words)
+    }
+
+    /// Opens the app for a rehearsal, as a link would. A locked phone opens nothing, and after a night of tests the app stayed mute (2026-12-31): whether it makes
+    /// a sound is told over its line.
+    async fn rehearse(&mut self, words: &str, app: Option<&Companion>, phone: &mut Phone) -> Result<(), ServeError> {
+        let link = self.rehearsal(words);
+        match app.filter(|_| matches!(words, "silent" | "aloud")) {
+            Some(app) => app.send(ToApp::Rehearse { link }),
+            None => drop(phone.open(OWN, Some(&link)).await?),
+        }
+        Ok(())
     }
 
     /// Whether the phone, which can do everything by itself, is to do so from now on. Over a cable the Mac is faster, and an app that cannot
