@@ -93,7 +93,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     }
 
     /// Why nobody can say what a press of this name confirms, if it may be something, and who decides then. He reads it on his card, too.
-    fn nothing_known(&self, name: &str) -> Option<(Both, Whose)> {
+    pub(super) fn nothing_known(&self, name: &str) -> Option<(Both, Whose)> {
         let is_unknown = || stakes::is_grave(name) && stakes::of(name, None, &self.now).is_none() && self.passed.taken_by(name, false, &self.now).is_empty();
         match () {
             () if self.is_unfinished(name) => Some((both("sayfa hâlâ yükleniyor, tutarı göremedim", "the page is still loading, I couldn't see the amount"), Whose::Judged)),

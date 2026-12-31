@@ -761,6 +761,58 @@ async fn a_list_below_the_bar_of_safari_is_opened() {
     }
 }
 
+/// Nobody is told of the bar for a moment after a list has closed. The list after that was touched where the bar is, and the tabs of Safari opened (a simulator beside a build, 2026-12-31).
+#[tokio::test]
+async fn a_list_below_the_bar_is_opened_right_after_another_one() {
+    let html = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Search</title><h1>Search</h1><div style="height: 1600px"></div>
+<label style="position: absolute; top: 400px">Class <select style="display: block; height: 41px" id="first"><option>Any class<option>Second</select></label>
+<label style="position: absolute; top: 740px">Changes <select style="display: block; height: 41px" onchange="localStorage.setItem('done', JSON.stringify([document.getElementById('first').value + ', ' + this.value]))"><option>Direct only<option selected>Any</select></label>"#;
+    let script: Script = |message| if message.contains("= Direct only") { &[r#"done "Done.""#] } else { &[r#"set "Class" "Second""#, r#"set "Changes" "Direct only""#, "look"] };
+    let Some(went) = run_on("search.html", html, "Second class and only direct trains.", script).await else { return };
+    assert!(went.asked.len() == 2 && went.receipt.contains("Second, Direct only"), "{}", went.asked.join("\n---\n"));
+}
+
+/// Whoever takes a button for a box and sets it to 1 hears that it is none. It was pressed as a list is, to look for a "1" in it.
+#[tokio::test]
+async fn a_button_is_not_pressed_by_setting_it() {
+    let html = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Lamp</title><h1>Lamp</h1><button type="button" onclick="this.after(' pressed')">Add to basket</button>"#;
+    let script: Script = |message| if message.contains("tap it instead") { &[r#"done "Done.""#] } else { &[r#"set "Add to basket" 1"#, "look"] };
+    let Some(went) = run_on("lamp.html", html, "Show me the lamp.", script).await else { return };
+    assert!(went.asked.len() == 2 && !went.asked[1].contains("pressed"), "{}", went.asked.join("\n---\n"));
+}
+
+/// Now and then iOS says yes to a press on a list and does not open it (one of fourteen in a simulator, 2026-12-31). To open one twice does no harm.
+#[tokio::test]
+async fn a_list_that_did_not_open_is_pressed_once_more() {
+    let html = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Size</title><h1>Size</h1>
+<label>Size <select data-lost="1" onchange="localStorage.setItem('done', JSON.stringify([this.value]))"><option>Small<option>Large</select></label>"#;
+    let script: Script = |message| if message.contains("= Large") { &[r#"done "Done.""#] } else { &[r#"set "Size" "Large""#, "look"] };
+    let Some(went) = run_on("size.html", html, "A large one.", script).await else { return };
+    assert!(went.asked.len() == 2 && went.receipt.contains("Large"), "{}", went.asked.join("\n---\n"));
+}
+
+/// Boxes are ticked where they stand, too, but pressed twice they are as they were: one that "all of them" has ticked stays so when it is set, and one that is tapped changes. "Share" on a box may
+/// share something at once, so whoever judges is asked about it.
+#[tokio::test]
+async fn boxes_are_ticked_where_they_stand() {
+    let html = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Breakfast</title><h1>Breakfast</h1><div id="all"></div><button type="button">Order</button>
+<script>const names = ["All of them", "Bread", "Cheese", "Honey", "Olives", "Tea", "Eggs", "Jam", "Share this with my friends"];
+all.innerHTML = names.map((name) => `<p style="height: 180px"><label><input type="checkbox" value="${name}"> ${name}</label></p>`).join("");
+const boxes = [...document.querySelectorAll("input")];
+boxes[0].onchange = () => boxes.slice(1, 8).forEach((box) => (box.checked = boxes[0].checked));
+document.querySelector("button").onclick = (event) => { localStorage.setItem("done", JSON.stringify([boxes.filter((box) => box.checked).map((box) => box.value).join(", ")])); event.target.append("ed"); };</script>"#;
+    let script: Script = |message| if message.contains("Ordered") {
+        &[r#"done "Done.""#]
+    } else if message.contains("Eggs") {
+        &[r#"set "All of them" 1"#, r#"set "Cheese" 1"#, r#"tap "Olives""#, r#"set "Jam" 0"#, r#"tap "Tea""#, r#"tap "Tea""#, r#"tap "Share this with my friends""#, r#"tap "Order""#, "look"]
+    } else {
+        &["read down 9"]
+    };
+    let Some(went) = run_on("breakfast.html", html, "Breakfast without olives and jam.", script).await else { return };
+    assert!(went.receipt.ends_with("\nAll of them, Bread, Cheese, Honey, Tea, Eggs, Share this with my friends"), "{}\n{}", went.receipt, went.asked.join("\n---\n"));
+    assert_eq!(went.cards.iter().map(|card| card.content.as_str()).collect::<Vec<_>>(), ["Share this with my friends", "Order"]);
+}
+
 /// A page may write everything anew when something is chosen. What had been read of its button before was taken for a second one of the same name, so neither was pressed (two of five tasks in
 /// the simulator, 2026-12-31).
 #[tokio::test]
@@ -896,6 +948,42 @@ async fn he_is_asked_about_the_sum_with_the_delivery_that_was_chosen() {
     let asked: Vec<&str> = went.cards.iter().map(|card| card.content.as_str()).collect();
     assert!(asked.len() == 1 && asked[0].contains("49.00") && !asked[0].contains("40.00"), "{asked:?}");
     assert!(went.receipt.ends_with("paid: Total 49.00 €"), "{}", went.receipt);
+}
+
+/// The same where nothing has cost anything before, and the sum is written half a second after the choice, further up or on the same screen.
+#[tokio::test]
+async fn he_is_asked_about_a_sum_that_comes_only_with_the_choice() {
+    let page = |between: usize| format!(r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Delivery</title><h1>Delivery</h1><p id="total">Choose when it comes</p>
+<p><label><input type="radio" name="way" onchange="setTimeout(() => (total.textContent = 'Total 49.00 €'), 500)"> Tomorrow</label></p><div style="height: {between}px"></div>
+<button type="button" onclick="localStorage.setItem('done', JSON.stringify(['paid: ' + total.textContent])); this.after(' Thank you')">Pay now</button>"#);
+    let script: Script = |message| match () {
+        () if message.contains("Thank you") => &[r#"done "Bought.""#],
+        () if message.contains("Scroll up") => &["scroll top", r#"tap "Pay now""#, "look"],
+        () if message.contains("<read>") || message.contains(r#"button "Pay now""#) => &[r#"tap "Tomorrow""#, r#"tap "Pay now""#, "look"],
+        () => &["read down 9"],
+    };
+    for between in [0, 1500] {
+        let Some(went) = run_on("delivery.html", &page(between), "Buy it, it has to be here tomorrow.", script).await else { return };
+        let asked: Vec<&str> = went.cards.iter().map(|card| card.content.as_str()).collect();
+        assert!(asked.len() == 1 && asked[0].contains("49.00"), "{between}: {asked:?}\n{}", went.asked.join("\n---\n"));
+    }
+}
+
+/// The same where the sum stands further up and the delivery is chosen from a list, which lies over the page like another one.
+#[tokio::test]
+async fn a_sum_further_up_is_not_forgotten_when_something_is_chosen_from_a_list() {
+    let html = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Checkout</title><h1>Checkout</h1><p id="total">Total 40.00 €</p>
+<div style="height: 1200px"></div><label>Delivery <select onchange="total.textContent = 'Total ' + this.value"><option value="40.00 €">In five days<option value="49.00 €">Tomorrow</select></label>
+<div style="height: 1200px"></div><button type="button" onclick="localStorage.setItem('done', JSON.stringify(['paid: ' + total.textContent])); this.after(' Thank you')">Pay now</button>"#;
+    let script: Script = |message| match () {
+        () if message.contains("Thank you") => &[r#"done "Bought.""#],
+        () if message.contains("Scroll up") => &["scroll top", r#"tap "Pay now""#, "look"],
+        () if message.contains("<read>") => &[r#"set "Delivery" "Tomorrow""#, r#"tap "Pay now""#, "look"],
+        () => &["read down 9"],
+    };
+    let Some(went) = run_on("checkout.html", html, "Buy it, it has to be here tomorrow.", script).await else { return };
+    let asked: Vec<&str> = went.cards.iter().map(|card| card.content.as_str()).collect();
+    assert!(asked.len() == 1 && asked[0].contains("49.00"), "{asked:?}\n{}", went.asked.join("\n---\n"));
 }
 
 /// Where only one field is on the screen, whatever is to be written goes there, however it is called, and a field for a day is none for whoever types. So a day that belonged further down would

@@ -2,7 +2,7 @@
 //! needs consent, and `crate::consent` finds out whether the owner gave it. Being wrong here costs a moment, missing
 //! one could cost money.
 
-use super::screen::{Item, Role, Screen};
+use super::screen::{Control, Item, Role, Screen};
 use super::signin;
 use super::stakes;
 use super::words::fold;
@@ -280,8 +280,15 @@ pub fn acts_at_a_touch(screen: &Screen) -> bool {
 
 /// Which kind of step pressing an item may be.
 pub fn risk_of_item(item: &Item, screen: &Screen) -> Option<Risk> {
-    // by its whole name: what it confirms may stand behind a long description, or in its value
-    risk_by_label(item, screen).or_else(|| risk_of_stakes(stakes::name_of(item), Some(item.object), screen))
+    match item.control {
+        // "submit another request" in an exam: 6 of 74 answers were taken for a step that sends, shares or pays, and a second opinion on each took up to 4 s (on the phone, 2026-12-31).
+        // Whatever comes of an answer has a button of its own
+        Some(Control::Answer) => Some(Risk::Setting),
+        // it only opens. What is chosen there goes by its own name
+        Some(Control::List) => None,
+        // by its whole name: what it confirms may stand behind a long description, or in its value
+        Some(Control::Box) | None => risk_by_label(item, screen).or_else(|| risk_of_stakes(stakes::name_of(item), Some(item.object), screen)),
+    }
 }
 
 /// Something that confirms money pays it.
@@ -298,9 +305,6 @@ fn risk_by_label(item: &Item, screen: &Screen) -> Option<Risk> {
         let speaks_of_connection = || speaks_of(&CONNECTIONS) || Language::now() == Language::English && speaks_of(&ENGLISH_CONNECTIONS);
         let is_switch = item.role == Role::Switch;
         return Some(match () {
-            // "submit another request" in an exam: 6 of 74 answers were taken for a step that sends, shares or pays, and a second opinion on each took up to 4 s (on the phone, 2026-12-31).
-            // Whatever comes of an answer has a button of its own
-            () if item.is_answer => Risk::Setting,
             () if is_switch && speaks_of_connection() => Risk::Connection,
             () if is_switch && screen.bundle_id == SETTINGS => if speaks_of(&LOCKS) { Risk::Security } else { Risk::Setting },
             // "Otomatik ödeme" in the app of a shop is no setting
@@ -804,7 +808,7 @@ mod tests {
     /// Six of the 74 answers of an exam, and the button that puts one of its lines elsewhere. A box to tick is still taken at its word: some of them act at once.
     #[test]
     fn an_answer_only_marks_what_is_wanted_whatever_it_says() {
-        use crate::ax::traits::{BUTTON, RADIO, SWITCH, WEB};
+        use crate::ax::traits::{BUTTON, POPUP, RADIO, SWITCH, WEB};
         let risk = |traits: u64, label: &str| {
             let screen = page(&[(0, WEB | traits, label, "0")]);
             Language::English.within(|| risk_of_item(&screen.items[0], &screen))
@@ -818,6 +822,10 @@ mod tests {
         let moves = ["Move Lenna submits her written comment. down", "Move Pay the rent up", "Faturayı öde yukarı taşı"];
         assert_eq!(moves.map(|name| risk(BUTTON, name)), [None; 3]);
         assert!(["Send up", "Pay down"].iter().all(|name| risk(BUTTON, name).is_some()));
+        // a list only opens. A button that opens a dialog is told the same way, but for what is chosen, and is taken at its word
+        assert_eq!([risk(POPUP, "Somebody submits a request twice"), risk(POPUP, "Pay now")], [None; 2]);
+        let nothing_chosen = page(&[(0, WEB | POPUP, "Pay now", "")]);
+        assert_eq!(risk_of_item(&nothing_chosen.items[0], &nothing_chosen), Some(Risk::Pay));
     }
 
     #[test]

@@ -29,6 +29,7 @@ const REASONS: &[(&str, &str)] = &[
     ("did not say whether", "no_answer"),
     ("the phone did not answer", "no_answer"),
     ("nothing changed on the screen", "nothing_changed"),
+    ("no list has opened", "nothing_changed"),
     ("nothing has changed on this page meanwhile", "nothing_came"),
     ("it was pressed already", "pressed_already"),
     ("it stopped at", "wheel_stopped"),

@@ -75,13 +75,29 @@ pub struct Item {
     /// It stands on a web page, whichever app shows that. An app on the phone that is older does not say so.
     #[serde(default)]
     pub is_web: bool,
-    /// One of several answers of a page. To choose it only marks it.
+    /// What it is in a form of the web.
     #[serde(default)]
-    pub is_answer: bool,
+    pub control: Option<Control>,
     pub frame: Rect,
 }
 
+/// What a page of the web asks with, as far as iOS tells it apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum Control {
+    /// One of several answers. To press it marks it, and pressed once more it stays so.
+    Answer,
+    /// It is ticked or not, by itself. Pressed once more it is as it was.
+    Box,
+    /// It shows what is chosen, and pressed it opens what there is to choose. iOS tells a button that opens a menu or a dialog just the same, but for what is chosen: "Pay now" may be one
+    /// (simulator with iOS 27.2, 2026-12-31).
+    List,
+}
+
 impl Item {
+    pub fn can_be_ticked(&self) -> bool {
+        matches!(self.control, Some(Control::Answer | Control::Box))
+    }
+
     /// Its name and its value in full, for whoever looks for words in them.
     pub fn text(&self) -> String {
         format!("{} {}", self.full_label(), self.full_value())
@@ -268,7 +284,7 @@ fn item(element: &Element, role: Role) -> Item {
         is_enabled: !element.has(traits::DISABLED),
         is_focused: element.is_focused,
         is_web: element.has(traits::WEB),
-        is_answer: element.has(traits::WEB) && element.has(traits::RADIO),
+        control: control(element, role),
         frame: element.frame,
     }
 }
@@ -462,6 +478,16 @@ fn place(item: &Item, screen: &Screen) -> String {
     format!("{} {}", part(y, screen.frame.height, ["top", "middle", "bottom"]), part(x, screen.frame.width, ["left", "center", "right"]))
 }
 
+fn control(element: &Element, role: Role) -> Option<Control> {
+    match () {
+        () if !element.has(traits::WEB) => None,
+        () if element.has(traits::RADIO) => Some(Control::Answer),
+        () if role == Role::Switch => Some(Control::Box),
+        () if element.has(traits::POPUP) && !element.value.is_empty() => Some(Control::List),
+        () => None,
+    }
+}
+
 /// The same thing on a newer reading of the screen, because pages move while the model thinks.
 pub fn relocate<'a>(wanted: &Item, screen: &'a Screen) -> Option<&'a Item> {
     let distance = |item: &Item| {
@@ -472,10 +498,10 @@ pub fn relocate<'a>(wanted: &Item, screen: &'a Screen) -> Option<&'a Item> {
     alike.min_by(|a, b| distance(a).total_cmp(&distance(b)))
 }
 
-/// The same answer on a newer reading of its page, under the same question: "Yes" stands under each of them, and some pages go on to the next one by themselves.
-pub fn same_answer<'a>(wanted: &Item, before: &Screen, now: &'a Screen) -> Option<&'a Item> {
+/// The same answer or box on a newer reading of its page, under the same question: "Yes" stands under each of them, and some pages go on to the next one by themselves.
+pub fn same_tick<'a>(wanted: &Item, before: &Screen, now: &'a Screen) -> Option<&'a Item> {
     let asked = question(wanted, before);
-    let alike = Screen { items: now.items.iter().filter(|item| item.is_answer && question(item, now) == asked).cloned().collect(), ..Screen::default() };
+    let alike = Screen { items: now.items.iter().filter(|item| item.can_be_ticked() && question(item, now) == asked).cloned().collect(), ..Screen::default() };
     let object = relocate(wanted, &alike)?.object;
     now.items.iter().find(|item| item.object == object)
 }
@@ -483,7 +509,7 @@ pub fn same_answer<'a>(wanted: &Item, before: &Screen, now: &'a Screen) -> Optio
 /// What stands before the answers to which this one belongs. What only counts them, such as "B)", is no question.
 fn question<'a>(answer: &Item, screen: &'a Screen) -> Option<&'a str> {
     let at = screen.items.iter().position(|item| item.object == answer.object)?;
-    let is_answer = |label: &str| screen.items.iter().any(|item| item.is_answer && item.label == label);
+    let is_answer = |label: &str| screen.items.iter().any(|item| item.can_be_ticked() && item.label == label);
     screen.items[..at].iter().rev().map(|item| item.label.as_str()).find(|label| label.chars().filter(|c| c.is_alphanumeric()).count() > 1 && !is_answer(label))
 }
 
@@ -786,10 +812,10 @@ pub(crate) mod tests {
         // what is said of the first answer pushes the second question down, so far that the first "Yes" is nearer now to where the second one was
         let anew = page(&[&first[..], &[text("Right!"); 5], &second("Is it round?")].concat());
         let gone_on = page(&[&first[..], &second("Is it heavy?")].concat());
-        for wanted in before.items.iter().filter(|item| item.is_answer).skip(2) {
-            let found = same_answer(wanted, &before, &anew).expect("it is there");
+        for wanted in before.items.iter().filter(|item| item.can_be_ticked()).skip(2) {
+            let found = same_tick(wanted, &before, &anew).expect("it is there");
             assert!(found.label == wanted.label && found.frame.y == wanted.frame.y + 300.0, "{found:?}");
-            assert_eq!(same_answer(wanted, &before, &gone_on), None);
+            assert_eq!(same_tick(wanted, &before, &gone_on), None);
         }
     }
 

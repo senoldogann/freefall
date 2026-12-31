@@ -85,8 +85,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 }
             }
             Aim::Name(name) => {
-                // what was read further up or down on this page need not be waited for, unless something may come of it for good: a page that is just coming goes before that
-                let is_for_good = stakes::is_grave(name) || guard::risk_of_control(name, &self.now).is_some();
+                // what was read further up or down on this page need not be waited for, unless something may come of it for good: a page that is just coming goes before that. A box waits for nobody,
+                // whatever words are on it
+                let is_for_good = (stakes::is_grave(name) || guard::risk_of_control(name, &self.now).is_some()) && self.known_tick(aim, seen).is_none();
                 // a mere text of that name on the screen is not what is meant where something else is called the same: "A1" stands before a paragraph and beside its list
                 let is_here = match screen::find_to_press(name, &self.now) {
                     Found::None => false,
@@ -450,7 +451,7 @@ mod tests {
     #[test]
     fn a_clock_on_a_page_of_the_web_does_not_make_it_another_page() {
         let item = |id: u64, role: Role, is_web: bool| Item {
-            object: ObjectRef { pid: 1, id, is_app: false }, role, label: format!("{id}"), value: String::new(), whole: None, is_selected: false, is_enabled: true, is_focused: false, is_web, is_answer: false, frame: crate::ax::Rect::default(),
+            object: ObjectRef { pid: 1, id, is_app: false }, role, label: format!("{id}"), value: String::new(), whole: None, is_selected: false, is_enabled: true, is_focused: false, is_web, control: None, frame: crate::ax::Rect::default(),
         };
         let page = |items: &[Item]| Screen { items: items.to_vec(), ..Screen::default() };
         let (bar, answer, clock) = (item(1, Role::Button, false), item(2, Role::Switch, true), item(3, Role::Text, true));

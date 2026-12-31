@@ -166,6 +166,8 @@ struct State {
     choices: Option<Choices>,
     calendar: Option<Calendar>,
     is_menu_open: bool,
+    /// The list has just closed. A phone that has much to do tells the page once more without the bars of Safari then (a simulator beside a build, 2026-12-31).
+    is_bare: bool,
     /// What stands in the address field while the cursor is in it.
     address: Option<String>,
     /// The field of the page that has the cursor.
@@ -396,7 +398,7 @@ impl Eyes {
             }
             // Safari shows no address while the keyboard is up
             shown.extend(keyboard(key));
-        } else {
+        } else if !std::mem::take(&mut state.is_bare) {
             let button = |id, label: &str, x| element(id, 9, traits::BUTTON, label, "", [x, BAR_TOP + 16.0, 48.0, 48.0]);
             let mut field = element(ADDRESS, 49, traits::TEXT_FIELD, "Address", &shown_address(&state.url), [112.0, BAR_TOP + 30.0, 210.0, 20.0]);
             field.identifier = "TabBarItemTitle".into();
@@ -460,6 +462,7 @@ impl Eyes {
             }
             id if (CHOICES..ICONS).contains(&id) => {
                 let Some(Choices { list, .. }) = choices else { return Ok(None) };
+                lock(&self.shared.state).is_bare = true;
                 self.ask_page(json!({ "do": "choose", "id": list, "index": id - CHOICES })).await?["moved"].clone()
             }
             id => {
