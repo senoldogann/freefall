@@ -3,7 +3,8 @@
 //!
 //! Measured on 2026-12-26 (research_notes/2026-12-26-web.md): most of the time went into Claude Code's own search tool, in which a second model
 //! reads the pages and writes a summary, 900 tokens long. Asked in the query itself it writes one sentence, and that is the answer: nobody
-//! waits for the first model to say it again (2026-12-27: 4.1 instead of 5.7 s in the median).
+//! waits for the first model to say it again (2026-12-27: 4.1 instead of 5.7 s in the median). A long answer takes that model two or three times as long, and comes
+//! as a whole. So it is asked for twice at once, for one sentence, too, and he hears that after 6 to 7 s instead of 14 to 19 (a Mac with much to do, 2026-12-31).
 
 use std::time::{Duration, Instant};
 use crate::core::prompt;
@@ -83,7 +84,7 @@ pub(crate) fn is_not_for_the_internet(answer: &str) -> bool {
 }
 
 /// For Claude Code, in whose tool a second model reads the pages and writes the sentence.
-const BY_CLAUDE_CODE: &str = r#"You find things out on the internet for somebody who asked his phone and waits; every second counts. Search at once, with the mode "extended", and with this as the query: the few words that find it, in the language its pages are in, with the place and the date if they matter and everything it may be, such as league, cups, super cup and Europe for the next match, and after them, word for word: ". Türkçe, sesli okunacak tek kısa cümle yaz, en yeni bilgiyle; kaynak, parantez ve bağlantı yok." Where he wants it summarized, explained, compared or researched, put this after them instead, word for word: ". Türkçe, en yeni bilgiyle, en çok 1500 harf: iki düz cümlede en önemlisi, boş satır, ## başlıklar altında kısa - maddeler, **kalın** sözler, karşılaştırma | tabloda. Kaynak, bağlantı, not yok." Then answer from what came. Search a second time only if nothing in it answers the question."#;
+const BY_CLAUDE_CODE: &str = r#"You find things out on the internet for somebody who asked his phone and waits; every second counts. Search at once, with the mode "extended", and with this as the query: the few words that find it, in the language its pages are in, with the place and the date if they matter and everything it may be, such as league, cups, super cup and Europe for the next match, and after them, word for word: ". Türkçe, sesli okunacak tek kısa cümle yaz, en yeni bilgiyle; kaynak, parantez ve bağlantı yok." Where he wants it summarized, explained, compared or researched, search twice at once, both calls in the same turn: first just as above, with that short sentence, which he hears while the rest is written, and beside it with the same words and this after them instead, word for word: ". Türkçe, en yeni bilgiyle, en çok 1500 harf: iki düz cümlede en önemlisi, boş satır, ## başlıklar altında kısa - maddeler, **kalın** sözler, karşılaştırma | tabloda. Kaynak, bağlantı, not yok." Then answer from what came. Search a second time only if nothing in it answers the question."#;
 
 /// For the tool of the server, which hands over the pages themselves.
 #[cfg(feature = "direct")]
@@ -96,15 +97,21 @@ Answer in Turkish, whatever language the pages are in, with the answer itself: a
 pub struct Ahead {
     pub words: String,
     pub started: Instant,
+    opening: oneshot::Receiver<String>,
     search: JoinHandle<Result<Found, BrainError>>,
 }
 
 impl Ahead {
     pub fn begin(searcher: &mut Searcher, words: String) -> Self {
-        Self { search: tokio::spawn(searcher.look_up(words.clone())), words, started: Instant::now() }
+        let (tell, opening) = oneshot::channel();
+        Self { search: tokio::spawn(searcher.look_up_aloud(words.clone(), tell)), opening, words, started: Instant::now() }
     }
 
-    pub async fn answer(mut self) -> Result<Found, BrainError> {
+    /// `opening` gets the first words of a long answer before the rest, as from whoever is asked only now.
+    pub async fn answer(mut self, opening: oneshot::Sender<String>) -> Result<Found, BrainError> {
+        if let Ok(text) = (&mut self.opening).await {
+            let _ = opening.send(text);
+        }
         (&mut self.search).await.unwrap_or_else(|error| Err(BrainError::Stopped(error.to_string())))
     }
 }
@@ -185,9 +192,24 @@ async fn ask(searcher: Brain, question: &str, opening: oneshot::Sender<String>) 
         Brain::Other(chat) => return chat.look_up(question, opening).await,
         searcher => searcher,
     };
-    // the tool of Claude Code gives nothing before its end
-    drop(opening);
     searcher.ask(question, None).await?;
+    let first = next_found(&mut searcher).await?;
+    if first.text.contains('\n') || !searcher.is_searching() {
+        return Ok(first);
+    }
+    // the tool of Claude Code gives nothing before its end, and that of the short answer comes first. Whoever asked may not want it before the rest
+    let _ = opening.send(first.text.clone());
+    Ok(match next_found(&mut searcher).await {
+        Ok(rest) => Found { text: format!("{}\n\n{}", first.text, rest.text), sources: rest.sources },
+        Err(error) => {
+            warn!(%error, "only the short answer came");
+            first
+        }
+    })
+}
+
+/// What a search has brought, if that is an answer as it is. Otherwise whoever has searched says it himself.
+async fn next_found(searcher: &mut Brain) -> Result<Found, BrainError> {
     let found = searcher.found().await?.unwrap_or_default();
     let text = match as_it_is(&found) {
         Some(text) => text,
@@ -278,6 +300,41 @@ pub(crate) fn instructions() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Somebody who searches so many times at once, and what comes of it: each a fifth of a second after the one before, `None` if it failed, and then what he says himself.
+    fn searches(brings: &[Option<&str>], says: &str) -> Brain {
+        let quoted = |line: serde_json::Value| format!("'{}'", line.to_string().replace('\'', "'\\''"));
+        let asks = serde_json::json!({ "type": "assistant", "message": { "content": [{ "type": "tool_use", "name": "WebSearch", "input": { "query": "x" } }] } });
+        let brought = |text: &Option<&str>| {
+            let content = format!("Web search results for query: \"x\"\n\nLinks: [{{\"title\":\"Haber\",\"url\":\"https://ornek.fi/a\"}}]\n{}\n\nREMINDER: cite them", text.unwrap_or_default());
+            serde_json::json!({ "type": "user", "message": { "content": [{ "type": "tool_result", "is_error": text.is_none(), "content": content }] } })
+        };
+        let result = serde_json::json!({ "type": "result", "is_error": says.is_empty(), "api_error_status": null, "result": says });
+        let lines = brings.iter().map(|_| format!("printf '%s\\n' {}", quoted(asks.clone()))).chain(brings.iter().map(|text| format!("sleep 0.2; printf '%s\\n' {}", quoted(brought(text)))));
+        Brain::played(&format!("read -r question; {}; sleep 0.2; printf '%s\\n' {}", lines.collect::<Vec<_>>().join("; "), quoted(result)))
+    }
+
+    /// He hears the one sentence while the summary is written, and it stands above it. Whatever comes in another order or not at all, he gets what there is.
+    #[tokio::test]
+    async fn a_long_answer_begins_with_the_one_sentence_that_was_there_first() {
+        const SENTENCE: &str = "Hibrit şehirde daha ucuz.";
+        const SUMMARY: &str = "Evde şarj varsa elektrikli ucuz. Yoksa hibrit.\n\n## Fiyat\n- **Yakıt** daha pahalı";
+        let both = format!("{SENTENCE}\n\n{SUMMARY}");
+        for (brings, says, told, text) in [
+            (&[Some(SENTENCE), Some(SUMMARY)][..], "Kendi sözüm.", Some(SENTENCE), both.as_str()),
+            (&[Some(SUMMARY), Some(SENTENCE)], "Kendi sözüm.", None, SUMMARY),
+            (&[Some(SENTENCE)], "Kendi sözüm.", None, SENTENCE),
+            (&[Some(SENTENCE), None], "Kendi sözüm.", Some(SENTENCE), "Hibrit şehirde daha ucuz.\n\nKendi sözüm."),
+            (&[Some(SENTENCE), None], "", Some(SENTENCE), SENTENCE),
+        ] {
+            let (tell, opening) = oneshot::channel();
+            let answer = tokio::spawn(async move { ask(searches(brings, says), "Hangisi?", tell).await });
+            let said = opening.await.ok();
+            assert!(said.is_none() || !answer.is_finished(), "{brings:?}: it was said only at the end");
+            let found = answer.await.expect("it ends").expect("an answer");
+            assert_eq!((said.as_deref(), found.text.as_str()), (told, text), "{brings:?}");
+        }
+    }
 
     #[test]
     fn a_summary_keeps_its_blocks() {

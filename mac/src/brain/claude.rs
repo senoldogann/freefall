@@ -1,6 +1,7 @@
 //! Claude, through one running Claude Code process per talk. It uses the owner's own sign-in, or a key he gave, and has no
 //! tools, except for the one that only searches the internet (`crate::web`).
 
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -85,8 +86,10 @@ pub struct ClaudeCode {
     written: watch::Sender<String>,
     /// The last answer as a whole, once it is over.
     result: String,
-    /// What a tool brought last.
-    found: Option<String>,
+    /// What its tools have brought and nobody has taken yet.
+    found: VecDeque<String>,
+    /// How many of its tools are under way.
+    searching: usize,
     /// Whether the owner chose to pay by use.
     is_paid: bool,
     is_answering: bool,
@@ -125,6 +128,14 @@ impl ClaudeCode {
         Self::run(command, key.is_some())
     }
 
+    /// One who says what this script prints.
+    #[cfg(test)]
+    pub(crate) fn played(script: &str) -> Self {
+        let mut command = Command::new("sh");
+        command.args(["-c", script]);
+        Self::run(command, true).expect("started")
+    }
+
     fn run(mut command: Command, is_paid: bool) -> Result<Self, BrainError> {
         let mut process = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true).spawn().map_err(BrainError::Start)?;
         let (Some(input), Some(output), Some(errors)) = (process.stdin.take(), process.stdout.take(), process.stderr.take()) else {
@@ -133,7 +144,7 @@ impl ClaudeCode {
         let output = BufReader::with_capacity(1 << 16, output).lines();
         let complaints = Arc::new(Mutex::new(String::new()));
         tokio::spawn(listen(errors, complaints.clone()));
-        Ok(Self { process, input, output, complaints, pending: String::new(), written: watch::Sender::new(String::new()), result: String::new(), found: None, is_paid, is_answering: false, is_interrupted: false, allowance: Allowance::default() })
+        Ok(Self { process, input, output, complaints, pending: String::new(), written: watch::Sender::new(String::new()), result: String::new(), found: VecDeque::new(), searching: 0, is_paid, is_answering: false, is_interrupted: false, allowance: Allowance::default() })
     }
 
     /// Claude Code ends by itself now and then, for example when the owner signs in with another account.
@@ -147,13 +158,18 @@ impl ClaudeCode {
         Ok(std::mem::take(&mut self.result))
     }
 
-    /// What its tool brings first, as soon as it is there, for whoever does not need the model's own words about it. `None` if it brings
-    /// nothing; `whole` has the answer in any case.
+    /// What its tools bring, one after the other, each as soon as it is there, for whoever does not need the model's own words about it. `None` if they bring
+    /// nothing more; `whole` has the answer in any case.
     pub async fn found(&mut self) -> Result<Option<String>, BrainError> {
-        while self.is_answering && self.found.is_none() {
+        while self.is_answering && self.found.is_empty() {
             self.take_in().await?;
         }
-        Ok(self.found.take())
+        Ok(self.found.pop_front())
+    }
+
+    /// Whether it has asked for something more that has not come yet.
+    pub fn is_searching(&self) -> bool {
+        self.searching > 0
     }
 
     pub async fn ask(&mut self, message: &str, picture: Option<&[u8]>) -> Result<(), BrainError> {
@@ -169,6 +185,7 @@ impl ClaudeCode {
             json!({ "type": "image", "source": { "type": "base64", "media_type": "image/jpeg", "data": BASE64.encode(jpeg) } })
         }));
         self.write(&json!({ "type": "user", "message": { "role": "user", "content": content } })).await?;
+        (self.found, self.searching) = (VecDeque::new(), 0);
         self.is_answering = true;
         Ok(())
     }
@@ -242,7 +259,13 @@ impl ClaudeCode {
                 self.is_answering = false;
                 self.result = event.result;
             }
-            "user" => self.found = event.message.content.into_iter().find(|part| part.kind == "tool_result" && !part.is_error).map(|part| part.content).or(self.found.take()),
+            "assistant" => self.searching += event.message.content.iter().filter(|part| part.kind == "tool_use").count(),
+            "user" => for part in event.message.content.into_iter().filter(|part| part.kind == "tool_result") {
+                self.searching = self.searching.saturating_sub(1);
+                if !part.is_error {
+                    self.found.push_back(part.content);
+                }
+            },
             _ => {}
         }
         Ok(())
