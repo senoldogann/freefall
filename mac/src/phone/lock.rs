@@ -4,7 +4,9 @@ use std::time::{Duration, Instant};
 
 use idevice::lockdown::LockdownClient;
 use idevice::RsdService;
+use tracing::info;
 
+use super::command::close_later;
 use super::keys::key;
 use super::{Phone, PhoneError, from};
 use crate::ax::{self, Act, Element, ObjectRef};
@@ -12,8 +14,9 @@ use crate::ax::{self, Act, Element, ObjectRef};
 /// For all steps from a dark screen to the keypad.
 const KEYPAD_ARRIVES: Duration = Duration::from_secs(12);
 
-/// iOS shows what a key did only a while after the keyboard has gone.
-const STEP_TIME: Duration = Duration::from_millis(800);
+/// So long after a key the next one is pressed. While the screen is still lighting up a key does nothing, and one that comes while iOS looks for a face does no
+/// harm: the keypad is there 2.2 s after that look began, with keys in between and without (2026-12-31, iOS 27.2).
+const STEP_TIME: Duration = Duration::from_millis(350);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Unlocking {
@@ -63,18 +66,23 @@ impl Phone {
         if !self.ask_whether_locked().await? {
             return Ok(Unlocking::Open);
         }
+        let begun = Instant::now();
+        let ms = || begun.elapsed().as_millis() as u64;
         let Some(keypad) = self.ask_for_passcode().await? else {
             // Face ID may have been faster
             return Ok(if self.ask_whether_locked().await? { Unlocking::NoKeypad } else { Unlocking::Open });
         };
         let place = |digit: char| digit.to_digit(10).and_then(|digit| keypad.get(digit as usize)).copied();
         let Some(keys) = passcode.chars().map(place).collect::<Option<Vec<ObjectRef>>>() else { return Ok(Unlocking::NoKeypad) };
+        let keypad_ms = ms();
         for key in keys {
             ax::act(self.eyes(), key, Act::Press).await?;
         }
+        let typed_ms = ms() - keypad_ms;
         for _ in 0..12 {
             tokio::time::sleep(Duration::from_millis(250)).await;
             if !self.ask_whether_locked().await? {
+                info!(keypad_ms, typed_ms, open_ms = ms() - keypad_ms - typed_ms, "opened with the passcode");
                 return Ok(Unlocking::Open);
             }
         }
@@ -83,18 +91,19 @@ impl Phone {
 
     /// Presses a key until iOS shows its keypad, and gives the keys from 0 to 9. `None` if it did not come or the phone is open.
     ///
-    /// Each press goes one step: the screen lights up, the lock screen, the look for a face, the keypad. How many it takes depends on
-    /// how the phone was resting (2 to 5, measured on iOS 27.2), and on the keypad itself the key does nothing.
+    /// One key lights the screen up, the next has iOS look for a face, and then the keypad comes by itself. How many it takes depends on
+    /// how the phone was resting, and on the keypad itself the key does nothing. With a keyboard of its own for each key it took 6.4 to 12.4 s (2026-12-31).
     pub async fn ask_for_passcode(&mut self) -> Result<Option<[ObjectRef; 10]>, PhoneError> {
         let start = Instant::now();
+        let mut keyboard = self.attach_keyboard().await?;
+        let mut keypad = None;
         // in an open phone the key would land in whatever the owner is writing
-        while start.elapsed() < KEYPAD_ARRIVES && self.ask_whether_locked().await? {
-            self.press_keys(&[&[key::SPACE]]).await?;
-            if let Some(keypad) = self.wait_for_keypad().await {
-                return Ok(Some(keypad));
-            }
+        while keypad.is_none() && start.elapsed() < KEYPAD_ARRIVES && self.ask_whether_locked().await? {
+            keyboard.press(&[&[key::SPACE]]).await?;
+            keypad = self.wait_for_keypad().await;
         }
-        Ok(None)
+        close_later(keyboard);
+        Ok(keypad)
     }
 
     /// The empty keypad, if it comes within the time of one step.
