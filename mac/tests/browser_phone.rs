@@ -807,6 +807,21 @@ async fn a_page_that_a_link_leads_to_is_waited_for() {
     std::fs::remove_dir_all(&folder).expect("removed");
 }
 
+/// The last line of every page of a shop is the same thing. Whoever had read a list to it and went on to one of its lamps was taken for somebody who had read that page as well: nothing below the
+/// first screen was told, and that was "all there is" (Safari in a simulator, 2026-12-31).
+#[tokio::test]
+async fn what_was_read_to_its_end_is_not_the_next_page() {
+    let html = r##"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Lamps</title><nav></nav><main></main><footer>Nothing can be bought here.</footer><script>
+document.querySelector("nav").innerHTML = Array.from({ length: 30 }, (_, at) => `<a href="#">Shelf ${at}</a> `).join("");
+const show = () => document.querySelector("main").innerHTML = location.hash
+  ? `<h1>Globe</h1>${"<p>It shines.</p>".repeat(40)}<p>700 lumens</p>${"<p>Somebody likes it.</p>".repeat(40)}` : `<h1>Lamps</h1><p><a href="#globe">Globe</a></p>${"<p>Another lamp.</p>".repeat(40)}`;
+onhashchange = show; show();</script>"##;
+    let script: Script = |message| if message.contains("Globe\": ok") { &[r#"done "Read.""#] } else { &["read down 5"] };
+    let lines: Writes = Box::new(move |message| if message.contains("<read>") && !message.contains("Globe\": ok") { &[r#"tap "Globe""#, "read down 5"] } else { script(message) });
+    let Some(went) = run_page("lamps.html", html, "How bright is the globe?", lines).await else { return };
+    assert!(went.asked.last().is_some_and(|last| last.contains("700 lumens")), "{}", went.asked.join("\n---\n"));
+}
+
 /// A page may leave its lines to be drawn once somebody comes near them, and then iOS tells none of its texts. An exam of fifty questions was told as 188 buttons without a name and "the page to
 /// its end"; it was read up and down three times for its questions, 14 s, before anybody took a picture (on the phone, 2026-12-31).
 #[tokio::test]
@@ -975,8 +990,8 @@ onhashchange = show; show();</script>"##;
 #[tokio::test]
 async fn what_is_expected_is_looked_for_on_the_whole_page() {
     let html = |button: &str| format!(r##"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Lamp</title><p><a href="#basket" id="basket">Basket (0)</a> <a href="#sent">Sent</a></p><h1>Lamp</h1>
-<main></main><button onclick="basket.textContent = 'Basket (1)'">{button}</button><script>document.querySelector("main").innerHTML = "<p>It shines.</p>".repeat(60);</script>"##);
-    let script: Script = |message| if message.contains(r#"expect "Basket (1)": ok"#) { &[r#"done "It is in the basket.""#] } else { &[r#"tap "Add it""#, r#"expect "Basket (1)""#, "look"] };
+<main></main><label><input type="radio"> Forest</label><button onclick="basket.textContent = 'Basket (1)'">{button}</button><script>document.querySelector("main").innerHTML = "<p>It shines.</p>".repeat(60);</script>"##);
+    let script: Script = |message| if message.contains(r#"expect "Basket (1)": ok"#) { &[r#"done "It is in the basket.""#] } else { &[r#"tap "Forest""#, r#"tap "Add it""#, r#"expect "Basket (1)""#, "look"] };
     let Some(went) = run_on("lamp.html", &html("Add it"), "Put the lamp into the basket.", script).await else { return };
     assert!(went.asked.len() == 2 && went.asked[1].contains(r#"link "Basket (1)""#), "{}", went.asked.join("\n---\n"));
 

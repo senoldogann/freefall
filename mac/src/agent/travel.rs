@@ -213,6 +213,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// Before something is pressed.
     pub(super) fn leave_page(&mut self) {
         self.turn_page();
+        // the last line is the same thing on every page of a shop: nothing below the first screen of the next one was told, and that was "all there is" (a simulator, 2026-12-31)
+        self.end = None;
         self.passed = std::mem::take(&mut self.passed).pressed(&self.now);
     }
 
@@ -389,6 +391,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let (before, since) = (self.now.clone(), Instant::now());
         let has_moved = self.go_back().await?;
         if has_moved {
+            self.end = None;
             // often only a sheet closes, and it is still the page whose sum was scrolled away
             (self.passed, self.did_last) = (std::mem::take(&mut self.passed).pressed(&before), Some(since));
         }

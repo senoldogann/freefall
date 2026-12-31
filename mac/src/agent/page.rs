@@ -260,7 +260,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let patience = if self.moving.is_some() { ARRIVAL } else { PATIENCE };
         // The rest of the page is looked through once it could have answered, and once more before anybody gives up. But after a press that something may come of for good only what comes on the
         // screen shows that it worked: "Sent" may stand in a menu further up all the time
-        let mut looks = if self.pressed_on.is_none() { vec![patience, QUIET] } else { Vec::new() };
+        let mut looks = if self.record.has_only_settings() { vec![patience, QUIET] } else { Vec::new() };
         loop {
             let items = self.now.items.iter().map(Item::text);
             let is_there = fold(&items.collect::<Vec<_>>().join(" . ")).contains(&wanted);

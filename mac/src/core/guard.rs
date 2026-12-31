@@ -626,6 +626,11 @@ impl Record {
         self.done.iter().filter(|(done, _)| *done == risk).count()
     }
 
+    /// Whether nothing was done that cannot be set back.
+    pub fn has_only_settings(&self) -> bool {
+        self.done.iter().all(|(risk, _)| *risk == Risk::Setting)
+    }
+
     /// Call after every step that touched something, with the risk it carried.
     pub fn after(mut self, risk: Option<Risk>) -> Self {
         self.steps += 1;
