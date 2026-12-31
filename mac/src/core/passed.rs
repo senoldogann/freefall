@@ -227,8 +227,10 @@ impl Passed {
     }
 }
 
+/// What stands on the page. The bars of a browser are the same around all of them.
 fn texts(screen: &Screen) -> Vec<String> {
-    screen.items.iter().map(|item| item.text().trim().to_owned()).filter(|text| !text.is_empty()).collect()
+    let has_web = screen.items.iter().any(|item| item.is_web);
+    screen.items.iter().filter(|item| item.is_web || !has_web).map(|item| item.text().trim().to_owned()).filter(|text| !text.is_empty()).collect()
 }
 
 /// A line that was read again with another number in it is the newer one.
@@ -240,6 +242,7 @@ fn joined(older: Vec<Sum>, newer: Vec<Sum>) -> Vec<Sum> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ax::traits;
     use crate::core::screen::tests::page;
 
     fn on(texts: &[&str]) -> Screen {
@@ -417,6 +420,20 @@ mod tests {
         // another page has its own
         let other = web(&[("h1", "Payment"), ("button", "Confirm")]);
         assert_eq!(seen.clone().pressed(&end).heading(&other, None, None), "Payment");
+    }
+
+    /// Safari has five things of its own on every page, and of two short ones they were more than a third: the second passed for the first, and "Confirm" was not pressed, because the total
+    /// might have been another one by then (2026-12-31).
+    #[test]
+    fn the_bars_of_a_browser_do_not_make_one_page_of_two() {
+        let in_safari = |rows: &[&str]| {
+            let mut screen = page(&rows.iter().map(|row| (48, traits::TEXT | traits::WEB, *row, "")).collect::<Vec<_>>());
+            screen.items.extend(page(&[(9, 1, "Geri", ""), (9, 1, "Sayfa Menüsü", ""), (9, 1, "Adres", "mercan.example"), (9, 1, "yenile", ""), (9, 1, "Sekmeler", "")]).items);
+            screen
+        };
+        let (sign_in, last) = (in_safari(&["Welcome, Please Sign In!", "Checkout as Guest", "Email", "Log in"]), in_safari(&["Confirm order", "Cash On Delivery", "Order total: 148.00", "Confirm"]));
+        assert!(Passed::default().pressed(&sign_in).turned(&last).is_fresh);
+        assert!(!Passed::default().pressed(&sign_in).turned(&in_safari(&["Welcome, Please Sign In!", "Checkout as Guest", "Email", "Log in", "Enter your email"])).is_fresh);
     }
 
     #[test]
