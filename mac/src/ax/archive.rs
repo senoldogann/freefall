@@ -114,6 +114,9 @@ impl Data {
     }
 }
 
+/// The `$version` of every archive.
+pub(super) const VERSION: i64 = 100_000;
+
 /// Collects the objects of one archive; the first is always `$null`.
 struct Writer {
     objects: Vec<Value>,
@@ -162,7 +165,7 @@ impl Writer {
         top.insert("root".into(), root);
         let mut archive = Dictionary::new();
         archive.insert("$archiver".into(), "NSKeyedArchiver".into());
-        archive.insert("$version".into(), Value::Integer(100_000.into()));
+        archive.insert("$version".into(), Value::Integer(VERSION.into()));
         archive.insert("$top".into(), Value::Dictionary(top));
         archive.insert("$objects".into(), Value::Array(self.objects));
         let mut bytes = Vec::new();
@@ -236,6 +239,34 @@ fn encode_param(writer: &mut Writer, param: &Param) -> Value {
             writer.list(items)
         }
     }
+}
+
+/// How many bytes a binary property list gives a whole number, without the one that tells its length.
+pub(super) fn width(number: i128) -> usize {
+    // a number below zero is never 0 after this
+    let fits = |bits: u32| number >> bits == 0;
+    if fits(8) {
+        1
+    } else if fits(16) {
+        2
+    } else if fits(32) {
+        4
+    } else if number <= i64::MAX.into() {
+        8
+    } else {
+        16
+    }
+}
+
+/// Where the bytes of `number` are in an archive written here, which holds every number once.
+pub(super) fn place_of(archive: &[u8], number: i128) -> Option<usize> {
+    let width = width(number);
+    let written = [&[0x10 | width.ilog2() as u8], &number.to_be_bytes()[16 - width..]].concat();
+    let read = |bytes: &[u8]| bytes.iter().fold(0, |sum, byte| sum << 8 | usize::from(*byte));
+    // the end tells how long a place is and where the list of all places begins
+    let end = archive.last_chunk::<32>()?;
+    let places = archive.get(read(&end[24..])..archive.len() - end.len())?;
+    places.chunks_exact(end[6].into()).map(read).find(|at| archive[*at..].starts_with(&written)).map(|at| at + 1)
 }
 
 /// Archives nest a handful of levels; anything deeper is a cycle.

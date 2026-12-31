@@ -13,6 +13,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 
 use super::archive::{self, Data, Request, Response};
+use super::template::Templates;
 use super::wire::{self, Message};
 use super::{AxError, Translator};
 
@@ -87,6 +88,7 @@ pub struct Session {
     /// An answer never came, so whatever comes now cannot be told apart any more.
     is_given_up: AtomicBool,
     next_id: AtomicU32,
+    templates: Mutex<Templates>,
     tasks: [JoinHandle<()>; 2],
 }
 
@@ -145,7 +147,7 @@ impl Session {
                 lock(&waiters).waiters.clear();
             }
         });
-        Ok(Self { greeted: Instant::now(), outgoing, waiters, trees, is_given_up: AtomicBool::new(false), next_id: AtomicU32::new(3), tasks: [write, read] })
+        Ok(Self { greeted: Instant::now(), outgoing, waiters, trees, is_given_up: AtomicBool::new(false), next_id: AtomicU32::new(3), templates: Mutex::default(), tasks: [write, read] })
     }
 
     /// From here on the phone answers, and builds a tree of the whole screen 0.75 s later and after every change of it.
@@ -279,8 +281,7 @@ impl Translator for Session {
             return Err(AxError::Closed);
         }
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        let argument = archive::encode(Value::Data(archive::encode_request(&request)));
-        let call = wire::call(id, "processDataFromHost:", &[argument], false);
+        let call = self.templates.lock().unwrap_or_else(PoisonError::into_inner).call(id, &request);
         {
             // the order of the questions and the order of those who wait must be the same
             let mut line = lock(&self.waiters);

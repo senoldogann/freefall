@@ -10,6 +10,8 @@ use super::archive;
 const MAGIC: u32 = 0x1F3D_5B79;
 const HEADER: usize = 32;
 const LARGEST: usize = 64 << 20;
+/// Where the number of a message is.
+pub(super) const NUMBER_AT: usize = 16;
 
 const ACKNOWLEDGE: u8 = 0;
 const INVOKE: u8 = 2;
