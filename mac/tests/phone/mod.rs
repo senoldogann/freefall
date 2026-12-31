@@ -417,6 +417,22 @@ struct State {
     later: Option<(Instant, String)>,
     /// Whatever is opened, this app is in front afterwards.
     ends_in: Option<String>,
+    /// So long a picture takes to be made. It shows the page as it is when it is asked for: what stood there then, by the colour the whole picture has.
+    shutter: Duration,
+    /// A guess: iOS makes one after the other, also those that nobody waits for any more. Until then it is busy with the last one.
+    exposing: Option<Instant>,
+    shots: Vec<([u8; 3], Vec<String>)>,
+    /// What becomes of the next pictures.
+    films: VecDeque<Film>,
+}
+
+/// What becomes of a picture that is no good.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Film {
+    /// iOS says that there is none.
+    Broken,
+    /// Nobody hears of it any more.
+    Lost,
 }
 
 /// A page that makes way for another one.
@@ -953,6 +969,27 @@ impl World {
         lock(&self.0).growth = growth.into();
     }
 
+    /// From now on a picture takes so long.
+    pub fn exposes(&self, takes: Duration) {
+        lock(&self.0).shutter = takes;
+    }
+
+    /// This becomes of the next pictures, one after the other.
+    pub fn spoils(&self, films: &[Film]) {
+        lock(&self.0).films = films.iter().copied().collect();
+    }
+
+    /// What stood on the page each time a picture of it was asked for, the row at the top first.
+    pub fn shots(&self) -> Vec<Vec<String>> {
+        lock(&self.0).shots.iter().map(|(_, rows)| rows.clone()).collect()
+    }
+
+    /// What this picture shows.
+    pub fn shown_on(&self, picture: &[u8]) -> Vec<String> {
+        let colour = image::load_from_memory(picture).expect("a picture").into_rgb8().get_pixel(0, 0).0;
+        lock(&self.0).shots.iter().find(|(other, _)| *other == colour).map(|(_, rows)| rows.clone()).expect("a picture of this phone")
+    }
+
     /// How often something was pressed or a page was scrolled.
     pub fn presses(&self) -> usize {
         lock(&self.0).presses
@@ -1477,10 +1514,30 @@ impl Device for SimulatedPhone {
         Ok(())
     }
 
-    /// Shows nothing. Whoever needs a picture here is on a wrong way.
-    async fn picture(&mut self) -> Result<Vec<u8>, PhoneError> {
+    /// One colour that is another for every page (`World::shown_on`), and nothing that anybody could read.
+    async fn picture(&self) -> Result<Vec<u8>, PhoneError> {
+        loop {
+            let busy = lock(&self.eyes.state).exposing.filter(|until| *until > Instant::now());
+            let Some(until) = busy else { break };
+            tokio::time::sleep_until(until).await;
+        }
+        let (takes, film, colour) = {
+            let mut state = lock(&self.eyes.state);
+            let rows: Vec<String> = std::iter::once(format!("{:.2}", state.top())).chain(state.readable().into_iter().map(|(_, row)| state.running_on(&row.label))).collect();
+            let sum = rows.concat().bytes().fold(7, |sum: u32, byte| sum.wrapping_mul(16_777_619) ^ u32::from(byte)).to_le_bytes();
+            state.shots.push(([sum[0], sum[1], sum[2]], rows));
+            state.exposing = Some(Instant::now() + state.shutter);
+            (state.shutter, state.films.pop_front(), image::Rgb([sum[0], sum[1], sum[2]]))
+        };
+        tokio::time::sleep(takes).await;
+        match film {
+            _ if self.eyes.fate.is_cut() => return Err(gone(Gone)),
+            Some(Film::Broken) => return Err(PhoneError::Missing("camera")),
+            Some(Film::Lost) => std::future::pending::<()>().await,
+            None => {}
+        }
         let mut png = std::io::Cursor::new(Vec::new());
-        image::DynamicImage::new_rgb8(62, 134).write_to(&mut png, image::ImageFormat::Png).map_err(|_| PhoneError::Missing("camera"))?;
+        image::DynamicImage::from(image::RgbImage::from_pixel(62, 134, colour)).write_to(&mut png, image::ImageFormat::Png).map_err(|_| PhoneError::Missing("camera"))?;
         Ok(png.into_inner())
     }
 

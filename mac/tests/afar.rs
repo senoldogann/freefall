@@ -147,7 +147,7 @@ async fn bridge_device_reads_and_types_over_a_call() {
         loop {
             let (id, op) = pump.next().await;
             let reply = match op {
-                BridgeOp::ReadFront { .. } => BridgeReply::Screen { screen: if typed { after_type.clone() } else { snap_screen.clone() }, secrets: vec![secret], is_still: false },
+                BridgeOp::ReadFront { .. } => BridgeReply::Screen { screen: if typed { after_type.clone() } else { snap_screen.clone() }, secrets: vec![secret], is_still: false, picture: None },
                 BridgeOp::TypeText { text, .. } => {
                     assert_eq!(text, "Geliyorum");
                     typed = true;

@@ -876,9 +876,58 @@ async fn no_list_of_choices_is_opened_to_look_for_a_proof() {
 
 #[tokio::test]
 async fn the_picture_is_of_the_whole_screen() {
-    let Some(mut phone) = open(&pages(), "shop.html").await else { return };
+    let Some(phone) = open(&pages(), "shop.html").await else { return };
     let picture = image::load_from_memory(&phone.picture().await.expect("a picture")).expect("a jpeg").into_rgb8();
     assert_eq!(picture.dimensions(), (620, 1347));
     // grey where the status bar is, white where the page begins
     assert!(picture.get_pixel(310, 20)[0] < 240 && picture.get_pixel(10, 100)[0] > 245);
+}
+
+/// An exam whose questions are drawn, each in a colour of its own, which comes a moment after the words, as a picture of a page does.
+const DRAWN: &str = r##"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Shapes</title>
+<main></main>
+<script>
+let at = -1;
+function next() {
+  at++;
+  document.querySelector("main").innerHTML = `<h1>Question ${at}</h1><p>Which shape is it?</p><button onclick="next()">Next</button><p id="state">WAIT</p><div style="height: 300px"></div>`;
+  setTimeout(() => {
+    document.querySelector("div").style.background = `rgb(${20 * at}, 0, ${255 - 20 * at})`;
+    document.querySelector("#state").textContent = "Here it is.";
+  }, LATE);
+}
+next();
+</script>"##;
+
+/// Four questions looked at in a picture each, on a phone that is 40 ms away: which of them each picture shows.
+async fn pictured(wait: &str, late: u64) -> Option<Vec<usize>> {
+    const TIMES: usize = 4;
+    let folder = phone::nowhere();
+    std::fs::create_dir_all(&folder).expect("a folder");
+    std::fs::write(folder.join("drawn.html"), DRAWN.replace("WAIT", wait).replace("LATE", &late.to_string())).expect("written");
+    let opened = open(&folder, "drawn.html").await;
+    std::fs::remove_dir_all(&folder).expect("removed");
+    let mut phone = opened?;
+    phone.answers_after(Duration::from_millis(40));
+    phone.exposes(Duration::from_millis(260));
+    let lines = &[r#"tap "Next""#, "picture"];
+    let mut team = Team::new(lines, &["harmless"]);
+    (1..TIMES).for_each(|_| team.claude.then(lines));
+    team.claude.then(&[r#"done "Seen.""#]);
+    let start = std::time::Instant::now();
+    let report = carry_out_on(&mut phone, "Go through the questions.", Vec::new(), None, &mut team).await;
+    println!("{TIMES} pictures of what is drawn after {late} ms ({wait}): {:.2?} and {} questions", start.elapsed(), phone.whereabouts().questions);
+    assert_eq!((report.outcome, team.claude.shown.len()), (Outcome::Done("Seen.".into()), TIMES));
+    // in the middle of the shape
+    let red = |jpeg: &Vec<u8>| image::load_from_memory(jpeg).map(|picture| usize::from(picture.into_rgb8().get_pixel(310, 673)[0])).expect("a jpeg");
+    Some(team.claude.shown.iter().map(|jpeg| (red(jpeg) + 10) / 20).collect())
+}
+
+/// A picture shows the question that is asked, also where that was still being drawn at the first look.
+#[tokio::test]
+async fn the_picture_is_of_the_question_that_is_asked() {
+    let (at_once, unsaid, loading) = tokio::join!(pictured("Loading", 0), pictured("One moment", 150), pictured("Loading", 400));
+    for questions in [at_once, unsaid, loading].into_iter().flatten() {
+        assert_eq!(questions, [1, 2, 3, 4]);
+    }
 }

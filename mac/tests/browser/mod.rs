@@ -166,6 +166,8 @@ struct State {
     focused: Option<u64>,
     /// So long the way to the phone and back takes, as over a line: ANSWER_MS=40. Otherwise only as long as the browser.
     lag: Duration,
+    /// So long a picture takes at the least, as on the phone.
+    shutter: Duration,
     coming: Option<Coming>,
     /// How long the next page takes to come.
     next: Option<Duration>,
@@ -607,6 +609,12 @@ impl BrowserPhone {
         state.lag = state.lag.max(lag);
     }
 
+    /// From now on a picture takes at least so long.
+    #[allow(dead_code, reason = "the pictures of the benchmark are there at once")]
+    pub fn exposes(&self, takes: Duration) {
+        lock(&self.eyes.shared.state).shutter = takes;
+    }
+
     /// The next page that is opened comes only after so long, as on the phone.
     #[allow(dead_code, reason = "the pages of the benchmark are there at once")]
     pub fn comes_after(&self, time: Duration) {
@@ -770,11 +778,15 @@ impl Device for BrowserPhone {
         self.eyes.enter().await.map_err(broken)
     }
 
-    async fn picture(&mut self) -> Result<Vec<u8>, PhoneError> {
+    async fn picture(&self) -> Result<Vec<u8>, PhoneError> {
         if self.front() != SAFARI {
             return self.others.picture().await;
         }
-        let answer = self.tell(json!({ "do": "picture" })).await?;
+        // nothing changes by it, and the page is read meanwhile
+        self.eyes.travel().await;
+        let (begun, takes) = (tokio::time::Instant::now(), lock(&self.eyes.shared.state).shutter);
+        let answer = self.eyes.ask_page(json!({ "do": "picture" })).await.map_err(broken)?;
+        tokio::time::sleep_until(begun + takes).await;
         let png = base64::engine::general_purpose::STANDARD.decode(answer["png"].as_str().unwrap_or_default()).map_err(|_| PhoneError::Missing("camera"))?;
         let page = image::load_from_memory(&png).map_err(|_| PhoneError::Missing("camera"))?.to_rgba8();
         // the whole screen, two points of the picture to one of the phone, with grey where the bars are

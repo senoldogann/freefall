@@ -108,7 +108,7 @@ pub struct Next {
 
 pub fn next(hearing: &Hearing<'_>, catalog: &Catalog) -> Next {
     let Hearing { words, mode, seen, since_look, opened } = hearing;
-    let looks = || BridgeOp::ReadFront { skeleton: Skeleton::default(), asks_for_code: false, until: Until::Now };
+    let looks = || BridgeOp::ReadFront { skeleton: Skeleton::default(), asks_for_code: false, until: Until::Now, picture: false };
     // which app he means, and whether he is done, only Turkish endings tell here
     if Language::now() == Language::English {
         return Next { is_known: false, opens: None, op: since_look.is_none_or(|since| since >= AGAIN).then(looks) };

@@ -13,7 +13,7 @@ use crate::core::proof::{self, Rejection, finds_nothing};
 use crate::core::screen::{self, Found, Item, Role, Screen, has_reached};
 use crate::core::words::fold;
 use crate::ports::{Device, Mind};
-use crate::watch::{Looked, Wait};
+use crate::watch::{Looked, Wait, is_unmoved, may_be_pictured};
 
 /// So long after somebody was led away from a page he wrote on, that page is still leaving. iOS lets no finger press anything
 /// meanwhile, but we can: a new note that was opened after 450 ms took no text any more, after 700 ms it did (2026-12-25).
@@ -80,7 +80,11 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     }
 
     async fn look(&mut self, wait: Wait) -> Result<Looked, AgentError> {
-        let found = |screen: Screen| Looked { screen, is_still: false };
+        Ok(self.look_and_picture(wait, false).await?.0)
+    }
+
+    async fn look_and_picture(&mut self, wait: Wait, mut is_picture_wanted: bool) -> Result<(Looked, Option<Vec<u8>>), AgentError> {
+        let found = |screen: Screen| (Looked { screen, is_still: false }, None);
         if !self.phone.is_in_reach() {
             return Ok(found(Screen::default()));
         }
@@ -96,12 +100,14 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                     }
                     panel => panel.map(|panel| found(panel.unwrap_or_default())),
                 },
-                None => self.phone.look(self.task.words, &self.now, wait).await,
+                // what went wrong once is done without the picture
+                None if std::mem::take(&mut is_picture_wanted) => self.phone.look_and_picture(self.task.words, &self.now, wait).await,
+                None => self.phone.look(self.task.words, &self.now, wait).await.map(|looked| (looked, None)),
             };
             match screen {
-                Ok(looked) => {
+                Ok((looked, picture)) => {
                     self.task.numbers.note(&looked.screen.numbers);
-                    return Ok(looked);
+                    return Ok((looked, picture));
                 }
                 // an app that is just starting has nothing to show yet
                 Err(AxError::Refused { .. }) if start.elapsed() < ARRIVAL => tokio::time::sleep(Duration::from_millis(30)).await,
@@ -164,23 +170,46 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
 
     /// Lets the page come to rest, for whoever has to read all of it. Returns whether it was seen to hold still.
     pub(super) async fn rest(&mut self) -> Result<bool, AgentError> {
+        Ok(self.come_to_rest(false).await?.0)
+    }
+
+    /// The same for whoever needs a picture of the page then. It is made while the page is looked at for the second time, which takes as long, and there is none if that look found the
+    /// page elsewhere, or if one may not be made.
+    pub(super) async fn rest_and_picture(&mut self) -> Result<Option<Vec<u8>>, AgentError> {
+        Ok(self.come_to_rest(true).await?.1)
+    }
+
+    async fn come_to_rest(&mut self, mut is_picture_wanted: bool) -> Result<(bool, Option<Vec<u8>>), AgentError> {
         let is_fresh = self.read_at.take().is_some_and(|at| at.elapsed() < JUST_READ);
         let Some(Moving { from, since, awaited }) = self.moving.take() else {
+            let mut picture = None;
             if !is_fresh {
-                self.now = self.glance().await?;
+                let may_be_made = is_picture_wanted && self.panel.is_none() && may_be_pictured(&self.now);
+                let wait = if may_be_made { Wait::ForRestSince(Duration::ZERO) } else { Wait::Not };
+                let (looked, made) = self.look_and_picture(wait, may_be_made).await?;
+                picture = made.filter(|_| is_unmoved(&self.now, &looked.screen));
+                self.now = looked.screen;
             }
             // after a press for good nobody looks before this, and some apps think for longer than anybody waits for a page
             let refused: Vec<Rejection> = [&self.pressed_on, &self.came_from].into_iter().flatten().flat_map(|from| self.refused_since(from)).collect();
             self.note(refused)?;
-            return Ok(is_fresh);
+            return Ok((is_fresh, picture));
         };
         let start = Instant::now();
         // results come later than the page around them, so that this one holds still says nothing yet
         let wait = if awaited.is_some() { Wait::ForRest(LONGEST_LOOK) } else { Wait::ForRestSince(LONGEST_LOOK) };
+        let is_sliding = |now: &Screen| since.elapsed() < QUIET && contains_page(now, &from);
+        is_picture_wanted &= awaited.is_none() && self.panel.is_none();
         loop {
-            let Looked { screen, is_still } = self.look(wait).await?;
+            // where nobody has looked yet, a phone that waits by itself makes the picture between its own two looks
+            let is_first = self.now.items.is_empty();
+            let may_be_made = is_picture_wanted && (is_first || (may_be_pictured(&self.now) && !is_sliding(&self.now)));
+            let wait = if may_be_made && is_first { Wait::ForRest(LONGEST_LOOK) } else { wait };
+            let (Looked { screen, is_still }, picture) = self.look_and_picture(wait, may_be_made).await?;
+            // one that came to nothing is not tried again and again: whoever wants it asks once the page is at rest
+            is_picture_wanted &= !may_be_made || is_first;
             let last = std::mem::replace(&mut self.now, screen);
-            let is_sliding = since.elapsed() < QUIET && contains_page(&self.now, &from);
+            let is_sliding = is_sliding(&self.now);
             let is_there = !self.now.is_loading && !self.now.items.is_empty();
             let is_awaited = awaited.as_ref().is_some_and(|words| since.elapsed() < ARRIVAL && !screen::mentions(&self.now, words) && !(since.elapsed() > QUIET && finds_nothing(&self.now)));
             let is_at_rest = is_there && !is_sliding && !is_awaited && (is_still || screen::reads_much_the_same(&self.now, &last));
@@ -188,7 +217,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 // an app may think for a while before it says no
                 self.note(self.refused_since(&from))?;
                 self.came_from = Some(from);
-                return Ok(is_at_rest);
+                return Ok((is_at_rest, picture.filter(|_| is_at_rest && (is_first || is_unmoved(&last, &self.now)))));
             }
         }
     }

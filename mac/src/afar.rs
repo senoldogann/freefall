@@ -141,7 +141,7 @@ impl Device for Afar {
         Err(PhoneError::OutOfReach)
     }
 
-    async fn picture(&mut self) -> Result<Vec<u8>, PhoneError> {
+    async fn picture(&self) -> Result<Vec<u8>, PhoneError> {
         Err(PhoneError::OutOfReach)
     }
 

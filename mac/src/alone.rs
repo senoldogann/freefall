@@ -19,7 +19,7 @@ use crate::image::{self, ImageError};
 use crate::phone::{Development, KnownSecrets, LOCK_CHANGED, News, Phone, PhoneError};
 use crate::ports::Device;
 use crate::remote::{self, PortSource, RouteFailure, Stage, Step, Through};
-use crate::watch::{Looked, Pages, Until, look_until, read_on};
+use crate::watch::{Looked, Pages, Until, look_and_picture_until, read_on};
 use crate::way::{Route, Way};
 
 /// Where the tunnel of the app leads, and where the phone seems to be when it calls itself (`ios/Route`).
@@ -282,8 +282,10 @@ fn service_error(error: &PhoneError) -> String {
 /// Does what works on every phone, also on one that a test plays.
 pub async fn perform<D: Device>(phone: &mut D, op: BridgeOp, last_app: &str) -> BridgeReply {
     match op {
-        BridgeOp::ReadFront { skeleton, asks_for_code, until } => match look(phone, skeleton, asks_for_code, &until).await {
-            Ok((Looked { screen, is_still }, secrets)) => BridgeReply::Screen { screen, secrets, is_still },
+        BridgeOp::ReadFront { skeleton, asks_for_code, until, picture } => match look(phone, skeleton, asks_for_code, &until, picture).await {
+            Ok((Looked { screen, is_still }, secrets, picture)) => {
+                BridgeReply::Screen { screen, secrets, is_still, picture: picture.map(|picture| base64::engine::general_purpose::STANDARD.encode(picture)) }
+            }
             Err(e) => map_ax_error(e),
         },
         BridgeOp::Act { request, skeleton, asks_for_code, until } => {
@@ -291,8 +293,8 @@ pub async fn perform<D: Device>(phone: &mut D, op: BridgeOp, last_app: &str) -> 
                 return BridgeReply::Error { text: "unknown ax parameter".into() };
             };
             match phone.eyes().ask(request).await {
-                Ok(response) if ax::was_done(&response) => match look(phone, skeleton, asks_for_code, &until).await {
-                    Ok((Looked { screen, is_still }, secrets)) => BridgeReply::Acted { was_done: true, screen: Some(screen), secrets, is_still },
+                Ok(response) if ax::was_done(&response) => match look(phone, skeleton, asks_for_code, &until, false).await {
+                    Ok((Looked { screen, is_still }, secrets, _)) => BridgeReply::Acted { was_done: true, screen: Some(screen), secrets, is_still },
                     // it was done all the same, and whoever asks looks himself
                     Err(_) => BridgeReply::Acted { was_done: true, screen: None, secrets: Vec::new(), is_still: false },
                 },
@@ -423,12 +425,12 @@ fn written(done: Result<(), PhoneError>) -> BridgeReply {
     }
 }
 
-/// The page, and which of its fields hold secrets.
-async fn look(phone: &impl Device, skeleton: Skeleton, asks_for_code: bool, until: &Until) -> Result<(Looked, Vec<ObjectRef>), AxError> {
+/// The page, which of its fields hold secrets, and a picture of it if one is wanted and was made meanwhile.
+async fn look(phone: &impl Device, skeleton: Skeleton, asks_for_code: bool, until: &Until, is_picture_wanted: bool) -> Result<(Looked, Vec<ObjectRef>, Option<Vec<u8>>), AxError> {
     let owner = if asks_for_code { "doğrulama kodu" } else { "" };
-    let looked = look_until(phone, owner, &Screen { skeleton, ..Screen::default() }, until).await?;
+    let (looked, picture) = look_and_picture_until(phone, owner, &Screen { skeleton, ..Screen::default() }, until, is_picture_wanted).await?;
     let secrets = looked.screen.items.iter().map(|item| item.object).filter(|object| phone.is_secret(*object)).collect();
-    Ok((looked, secrets))
+    Ok((looked, secrets, picture))
 }
 
 fn map_ax_error(e: AxError) -> BridgeReply {
@@ -465,14 +467,14 @@ mod tests {
         // what is brought back is known already, and a press says nothing about apps
         assert_eq!(after(&BridgeOp::BringBack, &BridgeReply::Pid { pid: 41 }), None);
         let screen = Screen { bundle_id: "com.apple.mobilenotes".into(), ..Screen::default() };
-        assert_eq!(after(&BridgeOp::IsLocked, &BridgeReply::Screen { screen, secrets: Vec::new(), is_still: true }).as_deref(), Some("com.apple.mobilenotes"));
+        assert_eq!(after(&BridgeOp::IsLocked, &BridgeReply::Screen { screen, secrets: Vec::new(), is_still: true, picture: None }).as_deref(), Some("com.apple.mobilenotes"));
     }
 
     /// The app writes this line itself, right after a press on a button (`Assistant.lookBehind`).
     #[test]
     fn the_look_of_the_app_is_understood() {
         let line = include_str!("../../ios/App/Assistant.swift").lines().find_map(|line| line.split_once("here.work(#\"")?.1.strip_suffix("\"#)")).expect("the line");
-        assert_eq!(serde_json::from_str::<BridgeOp>(line).expect("an op"), BridgeOp::ReadFront { skeleton: ax::Skeleton::default(), asks_for_code: false, until: crate::watch::Until::Now });
+        assert_eq!(serde_json::from_str::<BridgeOp>(line).expect("an op"), BridgeOp::ReadFront { skeleton: ax::Skeleton::default(), asks_for_code: false, until: crate::watch::Until::Now, picture: false });
     }
 
     /// The app writes this line itself, too, when a button brings it to the front (`Assistant.lookWhoIsCovered`).

@@ -1078,7 +1078,7 @@ impl<'m, 'j, M: Mind> Crew for App<'_, 'm, 'j, M> {
     }
 
     async fn look(&mut self) -> Option<Screen> {
-        match self.call_bridge(BridgeOp::ReadFront { skeleton: Default::default(), asks_for_code: false, until: Until::Now }).await {
+        match self.call_bridge(BridgeOp::ReadFront { skeleton: Default::default(), asks_for_code: false, until: Until::Now, picture: false }).await {
             Ok(BridgeReply::Screen { screen, .. }) => Some(screen),
             _ => None,
         }

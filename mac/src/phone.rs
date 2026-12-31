@@ -285,7 +285,7 @@ impl Phone {
     }
 
     /// The same as a small JPEG. Nothing but PNG can be asked for: iOS 27.2 refuses "jpeg" (2026-12-26).
-    pub async fn small_picture(&mut self) -> Result<(Vec<u8>, Development), PhoneError> {
+    pub async fn small_picture(&self) -> Result<(Vec<u8>, Development), PhoneError> {
         let picture = self.take_picture().await?;
         let start = Instant::now();
         let small = picture::small(picture.png())?;
@@ -294,11 +294,11 @@ impl Phone {
     }
 
     /// A PNG of the screen.
-    pub async fn picture(&mut self) -> Result<Vec<u8>, PhoneError> {
+    pub async fn picture(&self) -> Result<Vec<u8>, PhoneError> {
         Ok(self.take_picture().await?.png().to_vec())
     }
 
-    async fn take_picture(&mut self) -> Result<camera::Picture, PhoneError> {
+    async fn take_picture(&self) -> Result<camera::Picture, PhoneError> {
         let mut stream = open_stream(&self.route.tunnel, &self.route.services, HUB).await?;
         camera::take(&mut stream).await.map_err(from("screen capture"))
     }

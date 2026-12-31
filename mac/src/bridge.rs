@@ -85,7 +85,8 @@ impl std::fmt::Debug for Hidden {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum BridgeOp {
-    ReadFront { skeleton: Skeleton, asks_for_code: bool, until: Until },
+    /// With `picture` one is made while the page comes to rest (`watch::look_and_picture_until`). An app from before 2026-12-31 only looks.
+    ReadFront { skeleton: Skeleton, asks_for_code: bool, until: Until, #[serde(default, skip_serializing_if = "std::ops::Not::not")] picture: bool },
     /// Does something, and looks if it was done.
     Act { request: WireRequest, skeleton: Skeleton, asks_for_code: bool, until: Until },
     ReadPanel { panel: Place, asks_for_code: bool },
@@ -152,7 +153,8 @@ pub enum BridgeReply {
     Ok,
     Bool { value: bool },
     Pid { pid: i64 },
-    Screen { screen: Screen, secrets: Vec<ObjectRef>, is_still: bool },
+    /// `picture` is a JPEG in Base64, as in `Picture`.
+    Screen { screen: Screen, secrets: Vec<ObjectRef>, is_still: bool, #[serde(default, skip_serializing_if = "Option::is_none")] picture: Option<String> },
     /// Without a screen if nothing was done or nothing could be read after it.
     Acted { was_done: bool, screen: Option<Screen>, secrets: Vec<ObjectRef>, is_still: bool },
     Panel { screen: Option<Screen>, secrets: Vec<ObjectRef> },
@@ -315,6 +317,15 @@ impl BridgeDevice {
         set.extend(secrets);
     }
 
+    async fn read(&self, owner: &str, last: &Screen, wait: Wait, picture: bool) -> Result<(Looked, Option<Vec<u8>>), AxError> {
+        let op = BridgeOp::ReadFront { skeleton: last.skeleton.clone(), asks_for_code: conceal::asks_for_code(owner), until: Until::of(wait, last), picture };
+        decode_ax(self.sender.call(op).await, |reply| {
+            let BridgeReply::Screen { screen, secrets, is_still, picture } = reply else { return None };
+            self.record_secrets(secrets);
+            Some((Looked { screen, is_still }, picture.and_then(|picture| base64::engine::general_purpose::STANDARD.decode(picture).ok())))
+        })
+    }
+
     /// Has the secrets of a page that was read before there was a request.
     pub fn saw(&self, reply: &BridgeReply) {
         if let BridgeReply::Screen { secrets, .. } = reply {
@@ -417,12 +428,11 @@ impl Device for BridgeDevice {
     }
 
     async fn look(&self, owner: &str, last: &Screen, wait: Wait) -> Result<Looked, AxError> {
-        let op = BridgeOp::ReadFront { skeleton: last.skeleton.clone(), asks_for_code: conceal::asks_for_code(owner), until: Until::of(wait, last) };
-        decode_ax(self.sender.call(op).await, |reply| {
-            let BridgeReply::Screen { screen, secrets, is_still } = reply else { return None };
-            self.record_secrets(secrets);
-            Some(Looked { screen, is_still })
-        })
+        Ok(self.read(owner, last, wait, false).await?.0)
+    }
+
+    async fn look_and_picture(&self, owner: &str, last: &Screen, wait: Wait) -> Result<(Looked, Option<Vec<u8>>), AxError> {
+        self.read(owner, last, wait, true).await
     }
 
     async fn read_panel(&self, owner: &str, panel: Place) -> Result<Option<Screen>, AxError> {
@@ -490,7 +500,7 @@ impl Device for BridgeDevice {
         done(self.sender.call(BridgeOp::PressReturn).await, PhoneError::Keyboard)
     }
 
-    async fn picture(&mut self) -> Result<Vec<u8>, PhoneError> {
+    async fn picture(&self) -> Result<Vec<u8>, PhoneError> {
         decode(self.sender.call(BridgeOp::Picture).await, PhoneError::Keyboard, |reply| match reply {
             BridgeReply::Picture { image_b64 } => Some(base64::engine::general_purpose::STANDARD.decode(image_b64).map_err(|error| PhoneError::Keyboard(error.to_string()))),
             _ => None,
@@ -550,7 +560,7 @@ mod tests {
             let (id, op) = pump.next().await;
             assert!(matches!(op, BridgeOp::ReadFront { asks_for_code: false, .. }));
             let screen = Screen { app: "Snapchat".into(), bundle_id: "com.toyopagroup.picaboo".into(), has_secret: true, ..Screen::default() };
-            pump.answer(id, BridgeReply::Screen { screen, secrets: vec![secret_obj], is_still: false });
+            pump.answer(id, BridgeReply::Screen { screen, secrets: vec![secret_obj], is_still: false, picture: None });
             let (id, op) = pump.next().await;
             assert!(matches!(op, BridgeOp::Open { ref bundle_id, .. } if bundle_id == "com.toyopagroup.picaboo"));
             pump.answer(id, BridgeReply::Pid { pid: 42 });
@@ -589,6 +599,15 @@ mod tests {
         let mut screen = serde_json::to_value(Screen::default()).expect("written");
         screen.as_object_mut().expect("an object").remove("numbers");
         assert_eq!(serde_json::from_value::<Screen>(screen).expect("read"), Screen::default());
+    }
+
+    /// It leaves the picture out, and is asked for one by itself then.
+    #[test]
+    fn an_app_from_before_looks_without_a_picture() {
+        let look = |picture| serde_json::to_value(BridgeOp::ReadFront { skeleton: Skeleton::default(), asks_for_code: false, until: Until::Now, picture }).expect("written");
+        assert!(look(false).get("picture").is_none() && look(true)["picture"] == true);
+        let old = serde_json::json!({ "kind": "screen", "screen": Screen::default(), "secrets": [], "is_still": true });
+        assert_eq!(serde_json::from_value::<BridgeReply>(old).expect("read"), BridgeReply::Screen { screen: Screen::default(), secrets: Vec::new(), is_still: true, picture: None });
     }
 
     #[tokio::test(start_paused = true)]

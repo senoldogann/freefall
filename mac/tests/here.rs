@@ -309,7 +309,7 @@ fn something_on_his_page_with_the_name_of_an_app_is_not_that_app() {
             "frame": { "x": 0.0, "y": 0.0, "width": 80.0, "height": 40.0 } });
         let mut screen = serde_json::to_value(freefall::core::screen::Screen::default()).expect("written");
         (screen["bundle_id"], screen["items"]) = (json!("com.example.office"), json!([item]));
-        speaking::Seen { reply: BridgeReply::Screen { screen: serde_json::from_value(screen).expect("a page"), secrets: Vec::new(), is_still: true }, age: Duration::from_millis(300) }
+        speaking::Seen { reply: BridgeReply::Screen { screen: serde_json::from_value(screen).expect("a page"), secrets: Vec::new(), is_still: true, picture: None }, age: Duration::from_millis(300) }
     };
     let seen = tab("Notlar");
     assert_eq!(opened("Notlar sekmesine geç", Some(&seen)), None);
@@ -324,7 +324,7 @@ async fn a_page_that_was_read_while_he_spoke_is_not_read_again() {
     let world = World::new();
     world.open(&["com.apple.mobiletimer"]);
     let page = async |age: u64| {
-        let reply = freefall::alone::perform(&mut world.phone(&Fate::new(&[])), BridgeOp::ReadFront { skeleton: Default::default(), asks_for_code: false, until: Until::Now }, phone::HOME).await;
+        let reply = freefall::alone::perform(&mut world.phone(&Fate::new(&[])), BridgeOp::ReadFront { skeleton: Default::default(), asks_for_code: false, until: Until::Now, picture: false }, phone::HOME).await;
         speaking::Seen { reply, age: Duration::from_millis(age) }
     };
     // he names what stands there, and that is known before he is done

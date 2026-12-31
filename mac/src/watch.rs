@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
-use tracing::info;
+use tracing::{info, warn};
 
 use crate::ax::{self, Act, AxError, ObjectRef, Stop, Translator};
 use crate::core::action::Direction;
@@ -77,18 +77,68 @@ fn digest(screen: &Screen) -> u64 {
     number
 }
 
+/// Whether a picture of this page says something, and may be made: it is there, and nothing was cut out of its list.
+pub fn may_be_pictured(screen: &Screen) -> bool {
+    !screen.items.is_empty() && !screen.is_loading && !screen.has_secret && !screen.has_masked_number
+}
+
+/// Whether everything of the page is as it was and where it was, so that a picture made in between shows it.
+pub fn is_unmoved(before: &Screen, after: &Screen) -> bool {
+    screen::reads_the_same(before, after) && screen::stands_the_same(before, after) && may_be_pictured(after)
+}
+
+/// iOS takes 0.3 to 1.1 s for a picture. Whoever hears nothing for so long goes on without this one and asks anew.
+const LONGEST_PICTURE: Duration = Duration::from_secs(10);
+
+/// Looks once more at a page, and has a picture of it made meanwhile. Nobody gets one that was made while the page went on, and nobody waits for it then.
+pub async fn pictured(phone: &impl Device, look: impl Future<Output = Result<Screen, AxError>>, is_same: impl FnOnce(&Screen) -> bool) -> Result<(Screen, Option<Vec<u8>>), AxError> {
+    let picture = tokio::time::timeout(LONGEST_PICTURE, phone.picture());
+    tokio::pin!(look, picture);
+    let mut made = None;
+    let screen = loop {
+        tokio::select! {
+            biased;
+            screen = &mut look => break screen?,
+            done = &mut picture, if made.is_none() => made = Some(done),
+        }
+    };
+    if !is_same(&screen) {
+        return Ok((screen, None));
+    }
+    let made = match made {
+        Some(made) => made,
+        None => picture.await,
+    };
+    let picture = made.ok().and_then(|made| made.inspect_err(|error| warn!(%error, "no picture while the page came to rest")).ok());
+    Ok((screen, picture))
+}
+
 /// Looks until that is so. An app that is just starting has nothing to show yet, which is waited for as well.
 pub async fn look_until(phone: &impl Device, owner: &str, last: &Screen, until: &Until) -> Result<Looked, AxError> {
+    Ok(look_and_picture_until(phone, owner, last, until, false).await?.0)
+}
+
+/// The same, and if a picture is wanted one is made between two of these looks, once. There is none if these two did not agree.
+pub async fn look_and_picture_until(phone: &impl Device, owner: &str, last: &Screen, until: &Until, mut is_picture_wanted: bool) -> Result<(Looked, Option<Vec<u8>>), AxError> {
     let start = Instant::now();
     let is_over = |ms: u64| start.elapsed() >= Duration::from_millis(ms);
     let mut before: Option<Screen> = None;
     loop {
-        let screen = match phone.read_front(owner, before.as_ref().unwrap_or(last)).await {
+        // of the page of `like` whoever wants the picture knows that it may be made
+        let may_be_made = before.as_ref().map_or(matches!(until, Until::Rest { like: Some(_), .. }), may_be_pictured);
+        let look = phone.read_front(owner, before.as_ref().unwrap_or(last));
+        let looked = if may_be_made && std::mem::take(&mut is_picture_wanted) {
+            let is_as_told = |screen: &Screen| matches!(until, Until::Rest { like: Some(like), .. } if digest(screen) == *like) && may_be_pictured(screen);
+            pictured(phone, look, |screen| before.as_ref().map_or_else(|| is_as_told(screen), |before| is_unmoved(before, screen))).await
+        } else {
+            look.await.map(|screen| (screen, None))
+        };
+        let (screen, picture) = match looked {
             Err(AxError::Refused { .. }) if matches!(until, Until::Change { ms, .. } | Until::Rest { ms, .. } if !is_over(*ms)) => {
                 tokio::time::sleep(Duration::from_millis(20)).await;
                 continue;
             }
-            screen => screen?,
+            looked => looked?,
         };
         let reads_like_before = match (&before, until) {
             (Some(before), _) => screen::reads_much_the_same(&screen, before),
@@ -102,7 +152,7 @@ pub async fn look_until(phone: &impl Device, owner: &str, last: &Screen, until: 
             Until::Rest { ms, .. } => is_still || is_over(*ms),
         };
         if is_done {
-            return Ok(Looked { screen, is_still });
+            return Ok((Looked { screen, is_still }, picture));
         }
         before = Some(screen);
     }

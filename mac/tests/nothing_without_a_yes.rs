@@ -123,7 +123,7 @@ impl Device for RecordingDevice {
     async fn take_back(&mut self, typing: Self::Typing) -> Result<(), PhoneError> { self.inner.take_back(typing).await }
     fn let_go(&mut self) { self.inner.let_go(); }
     async fn press_return(&mut self) -> Result<(), PhoneError> { self.inner.press_return().await }
-    async fn picture(&mut self) -> Result<Vec<u8>, PhoneError> { self.inner.picture().await }
+    async fn picture(&self) -> Result<Vec<u8>, PhoneError> { self.inner.picture().await }
     async fn perform(&mut self, command: &Command) -> Result<bool, PhoneError> {
         self.performed += 1;
         let done = self.inner.perform(command).await;

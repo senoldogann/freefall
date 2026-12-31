@@ -713,14 +713,14 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 let why = say!("Seçtiğin yapay zekâ üst üste üç kez adım yazmadı, o yüzden durdum.", "The AI you chose wrote no step three times in a row, so I stopped.");
                 return Ok(self.report(Outcome::Failed(why), thoughts, is_out_of_date));
             }
-            self.rest().await?;
+            let picture = if walk.wants_picture { self.rest_and_picture().await? } else { self.rest().await.map(|_| None)? };
             self.survey();
             // of the page that is there now, and not of the one the model saw
             pictures = std::mem::take(&mut walk.pictures);
             match walk.wants_picture {
                 true if self.now.has_secret => walk.results.push(NO_PICTURE.into()),
                 true if self.now.has_masked_number => walk.results.push(NO_PICTURE_OF_NUMBER.into()),
-                true => match self.phone.picture().await {
+                true => match self.picture_unless(picture).await {
                     Ok(picture) => pictures.push(picture),
                     Err(PhoneError::OutOfReach) => return Err(PhoneError::OutOfReach.into()),
                     // most pages can be gone on with all the same, and a request must not end for this

@@ -594,7 +594,7 @@ async fn what_he_looked_at_before_the_question_is_not_what_he_looks_at_after_it(
     book.replace(vec![left_open(SENDING, vec![irreversible(Action::Sending)], jiff::Zoned::now().datetime())]).expect("written");
     let mut mind = Voice::new(SENDING_LINES);
     let screen = freefall::core::screen::Screen { app: "Eski Sayfa".into(), bundle_id: "com.example.old".into(), ..Default::default() };
-    let seen = freefall::here::speaking::Seen { reply: BridgeReply::Screen { screen, secrets: Vec::new(), is_still: true }, age: Duration::from_millis(300) };
+    let seen = freefall::here::speaking::Seen { reply: BridgeReply::Screen { screen, secrets: Vec::new(), is_still: true, picture: None }, age: Duration::from_millis(300) };
     let wish = Wish { id: "b2", words: SENDING, is_called: true, by_phrase: false, seen: Some(seen), before: Vec::new(), is_following: false, answer: None, attachment: None };
     let (kind, text, inquiries) = run(&world, Arc::new(Actions::default()), &wish, &mut mind, &mut book, Lasting::Kept, Trip::new(Cut::Never), true).await.expect("a last line");
     assert!(inquiries.iter().any(|inquiry| inquiry.yes == "Yine de yap"), "{inquiries:?}");

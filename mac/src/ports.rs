@@ -42,6 +42,17 @@ pub trait Device: Sized {
     fn look(&self, owner: &str, last: &Screen, _wait: Wait) -> impl Future<Output = Result<Looked, AxError>> {
         async move { Ok(Looked { screen: self.read_front(owner, last).await?, is_still: false }) }
     }
+    /// The same for whoever needs a picture of the page as well, which is made between two looks that agree. With `ForRestSince` the first of them is `last`, and whoever asks has seen to it
+    /// that a picture of that page may be made (`watch::may_be_pictured`). There is none if the page went on meanwhile, or if it could not be made.
+    fn look_and_picture(&self, owner: &str, last: &Screen, wait: Wait) -> impl Future<Output = Result<(Looked, Option<Vec<u8>>), AxError>> {
+        async move {
+            if !matches!(wait, Wait::ForRestSince(_)) {
+                return Ok((self.look(owner, last, wait).await?, None));
+            }
+            let (screen, picture) = crate::watch::pictured(self, self.read_front(owner, last), |screen| crate::watch::is_unmoved(last, screen)).await?;
+            Ok((Looked { screen, is_still: false }, picture))
+        }
+    }
     /// Does something and returns whether it was done, and with a phone that waits by itself also the page as soon as it has changed.
     fn act(&self, object: ObjectRef, act: Act, _owner: &str, _last: &Screen, _quiet: Duration) -> impl Future<Output = Result<(bool, Option<Looked>), AxError>> {
         async move { Ok((crate::ax::act(self.eyes(), object, act).await?, None)) }
@@ -88,8 +99,8 @@ pub trait Device: Sized {
     fn take_back(&mut self, typing: Self::Typing) -> impl Future<Output = Result<(), PhoneError>>;
     fn let_go(&mut self);
     fn press_return(&mut self) -> impl Future<Output = Result<(), PhoneError>>;
-    /// A small JPEG of the screen.
-    fn picture(&mut self) -> impl Future<Output = Result<Vec<u8>, PhoneError>>;
+    /// A small JPEG of the screen. The page may be read meanwhile.
+    fn picture(&self) -> impl Future<Output = Result<Vec<u8>, PhoneError>>;
     fn perform(&mut self, command: &Command) -> impl Future<Output = Result<bool, PhoneError>>;
     fn home_screen(&mut self) -> impl Future<Output = Result<(plist::Value, Vec<Installed>), PhoneError>>;
     fn arrange(&mut self, layout: plist::Value) -> impl Future<Output = Result<(), PhoneError>>;
@@ -188,7 +199,7 @@ impl Device for Phone {
         self.press_return().await
     }
 
-    async fn picture(&mut self) -> Result<Vec<u8>, PhoneError> {
+    async fn picture(&self) -> Result<Vec<u8>, PhoneError> {
         self.be_there().await;
         let (picture, development) = self.small_picture().await?;
         tracing::info!(%development, "picture");

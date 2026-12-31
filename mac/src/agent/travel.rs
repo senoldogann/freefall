@@ -319,14 +319,14 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// scanned document. The list cannot say there whether the page moved, so the pictures do.
     pub(super) async fn picture_on(&mut self, screens: usize) -> Result<Next, Stop> {
         let mut pictures: Vec<Vec<u8>> = Vec::new();
-        self.rest().await?;
+        let mut made = self.rest_and_picture().await?;
         let end = loop {
             // each screen for itself: what must not be seen may stand further down
             let hidden = if self.now.has_secret { Some(NO_PICTURE) } else { self.now.has_masked_number.then_some(NO_PICTURE_OF_NUMBER) };
             if let Some(why) = hidden {
                 break why;
             }
-            let picture = match self.phone.picture().await {
+            let picture = match self.picture_unless(made.take()).await {
                 Ok(picture) => picture,
                 Err(PhoneError::OutOfReach) => return Err(PhoneError::OutOfReach.into()),
                 Err(error) => {
@@ -353,14 +353,22 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             self.passed = std::mem::take(&mut self.passed).scrolled(&self.now, &[], is_hurried);
             let (start, end) = watch::long_finger(&self.now);
             self.phone.slide(start, end).await?;
-            self.stir(QUIET_SCROLL).await?;
-            self.rest().await?;
+            // where the list has not changed it does not say whether the page moves
+            made = if self.stir(QUIET_SCROLL).await? { self.rest_and_picture().await? } else { self.rest().await.map(|_| None)? };
         };
         if pictures.is_empty() {
             return refuse(end);
         }
         let text = format!("{} pictures come with this, of one screen after the other from the top one down. They overlap, so what stands on two of them is there once. {end}", pictures.len());
         Ok(Next::Pictured { pictures, text })
+    }
+
+    /// The picture that was made while the page came to rest, or one that is made now.
+    pub(super) async fn picture_unless(&self, made: Option<Vec<u8>>) -> Result<Vec<u8>, PhoneError> {
+        match made {
+            Some(picture) => Ok(picture),
+            None => self.phone.picture().await,
+        }
     }
 
     pub(super) async fn back(&mut self) -> Result<bool, Stop> {
