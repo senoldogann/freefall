@@ -346,6 +346,8 @@ struct Moving {
     since: Instant,
     /// What was searched for. Results come from the internet, long after the page around them.
     awaited: Option<String>,
+    /// An answer or a box was ticked, so no other page is on its way.
+    is_tick: bool,
 }
 
 /// Why a step was not taken. The model reads it.

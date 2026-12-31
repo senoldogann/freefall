@@ -54,7 +54,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             self.make_way()?;
             let screen = self.glance().await?;
             if signin::offer(&screen).is_none() {
-                self.moving = Some(Moving { from: std::mem::replace(&mut self.now, screen), since: Instant::now(), awaited: None });
+                self.moving = Some(Moving { from: std::mem::replace(&mut self.now, screen), since: Instant::now(), awaited: None, is_tick: false });
                 self.is_unseen = true;
                 return Ok(());
             }

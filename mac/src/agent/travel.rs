@@ -102,7 +102,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             self.steps.push(if link.is_some() { Step::Turned } else { Step::Opened });
             // the page is read when somebody needs it: it may take long to load, and often this was all there was to do
             let blank = Screen { app: name.to_owned(), bundle_id, frame: self.now.frame, ..Screen::default() };
-            self.moving = Some(Moving { from: std::mem::replace(&mut self.now, blank), since: Instant::now(), awaited: None });
+            self.moving = Some(Moving { from: std::mem::replace(&mut self.now, blank), since: Instant::now(), awaited: None, is_tick: false });
         }
         self.is_just_opened = link.is_none();
         self.is_unseen = true;

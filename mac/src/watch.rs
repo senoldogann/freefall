@@ -285,7 +285,7 @@ async fn read_web<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction
         now = phone.read_front(owner, &now).await?;
         (web, others) = page_in_sight(phone, root, &now, direction).await?;
     }
-    let Some((web, Told { mut stops, untold })) = web else {
+    let Some((web, Told { mut stops, untold, height })) = web else {
         info!(things = ?others, seen = now.items.iter().filter(|item| item.is_web).count(), ms = ms(), "none of the pages is the one on the screen");
         return Ok(None);
     };
@@ -308,7 +308,10 @@ async fn read_web<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction
     if is_at_end && pages == 0 && is_all {
         read.end = Some(stops[last].object);
     }
-    for _ in 0..if is_at_end { pages.min(MOST_ROUNDS) } else { 1 } {
+    // Where all of a page stands on the screen it cannot be pushed on. That was tried all the same, and took 1.7 s for each of the short pages of a shop (on the phone, 2026-12-31)
+    let is_whole = pages > 0 && is_all && height <= now.frame.height && stops.iter().all(|stop| is_seen(&stop.object));
+    read.is_all = is_whole;
+    for _ in 0..if is_whole { 0 } else if is_at_end { pages.min(MOST_ROUNDS) } else { 1 } {
         if is_at_end {
             let at = stops[last].object;
             read.now = with_numbers(go_to(phone, owner, &read.now, at).await?, &read.now.numbers);
@@ -354,7 +357,7 @@ async fn read_web<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction
         }
     }
     // the reading took a while, and here a look is no way over the line
-    if pages > 0 && !read.is_all {
+    if pages > 0 && (is_whole || !read.is_all) {
         read.is_still = phone.read_front(owner, &read.now).await.is_ok_and(|after| stands_still(&read.now, &after));
     }
     Ok((read.is_all || read.end.is_some() || !read.found.is_empty()).then_some(read))

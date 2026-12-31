@@ -577,6 +577,16 @@ async fn the_lists_and_the_search_of_a_checkout_are_filled_in_with_a_line_each()
     }
 }
 
+/// Whoever writes "press this and read on" cannot know that the page that comes is a short one. All of it stands on the screen then, and it is not pushed on to see whether more comes.
+#[tokio::test]
+async fn a_page_that_stands_on_the_screen_as_a_whole_is_not_pushed_on() {
+    let shop = r#"<title>Shop</title><h1>Shop</h1><p><a href="offers.html">Offers</a></p>"#;
+    let offers = r#"<title>Offers</title><h1>Offers</h1><p>SPRING15 takes 15 % off.</p><button type="button">Use it</button>"#;
+    let script: Script = |message| if message.contains("SPRING15") { &[r#"done "Read.""#] } else { &[r#"tap "Offers""#, "read down 5"] };
+    let Some(went) = run_through(&[("shop.html", shop), ("offers.html", offers)], "What offers are there?", script).await else { return };
+    assert!(went.asked.len() == 2 && went.asked[1].contains("That is all there is.") && went.pushes == 0, "pushed on {} times\n{}", went.pushes, went.asked[1]);
+}
+
 /// In an exam of forty questions each answer further up or down was looked for screen by screen, and 80 presses took 60 s (2026-12-30).
 #[tokio::test]
 async fn an_exam_is_answered_without_scrolling_through_it() {

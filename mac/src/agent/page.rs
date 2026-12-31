@@ -137,7 +137,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 }
                 let from = std::mem::replace(&mut self.now, screen);
                 self.note(self.refused_since(&from))?;
-                self.moving = Some(Moving { from, since, awaited: None });
+                self.moving = Some(Moving { from, since, awaited: None, is_tick: false });
                 self.is_unseen = true;
                 return Ok(true);
             }
@@ -178,7 +178,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// `chosen`: so long after the press a page may still make way on which something was chosen.
     async fn come_to_rest(&mut self, chosen: Duration) -> Result<bool, AgentError> {
         let is_fresh = self.read_at.take().is_some_and(|at| at.elapsed() < JUST_READ);
-        let Some(Moving { from, since, awaited }) = self.moving.take() else {
+        let Some(Moving { from, since, awaited, .. }) = self.moving.take() else {
             if !is_fresh {
                 self.now = self.glance().await?;
             }
@@ -208,7 +208,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
 
     pub(super) fn await_results(&mut self, words: &str) {
         let from = self.moving.take().map_or_else(|| self.now.clone(), |moving| moving.from);
-        self.moving = Some(Moving { from, since: Instant::now(), awaited: Some(words.to_owned()) });
+        self.moving = Some(Moving { from, since: Instant::now(), awaited: Some(words.to_owned()), is_tick: false });
         self.steps.push(Step::Found);
         self.is_unseen = true;
     }
