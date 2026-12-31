@@ -3,6 +3,7 @@
 //! Next to the phone every look is cheap, and whoever waits looks again and again. Over mobile data each look is a round trip, so there the
 //! phone does the waiting and answers once (`crate::alone`).
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -193,8 +194,15 @@ pub struct Pages {
 const PUSHED: Duration = Duration::from_millis(300);
 const COMES_TO_REST: Duration = Duration::from_millis(1800);
 
-/// Goes on from the page `now`, page by page, until there is nothing more or `most` letters are read.
+/// Goes on from the page `now`, page by page, until there is nothing more or `most` letters are read. A page of the web is read down at once.
 pub async fn read_on<D: Device>(phone: &mut D, owner: &str, now: Screen, direction: Direction, pages: usize, most: usize) -> Result<Pages, PhoneError> {
+    if direction == Direction::Down && now.keyboard_top.is_none() && now.items.iter().any(|item| item.is_web) {
+        match read_web(phone, owner, &now, most).await {
+            Ok(Some(read)) => return Ok(read),
+            Ok(None) => {}
+            Err(error) => info!(%error, "the page was not read at once"),
+        }
+    }
     let mut read = Pages { now, ..Pages::default() };
     for _ in 0..pages {
         let next = match push(phone, owner, &read.now, direction).await {
@@ -224,6 +232,70 @@ pub async fn read_on<D: Device>(phone: &mut D, owner: &str, now: Screen, directi
     }
     Ok(read)
 }
+
+/// So often a page of the web is read on at once where it has grown meanwhile. Whoever wants more of a page without an end says so.
+const MOST_ROUNDS: usize = 2;
+
+/// What stands below the screen on a page of the web, read where it lies. The usual reading is told of nothing but what can be seen, so a long page had to be pushed on screen by
+/// screen: 8 s for five of them on the phone (2026-12-30). Then the last of it is brought on the screen, as if the page had been pushed on until there, and pushed on once more:
+/// some pages have more for whoever comes near their end. `None` if there is no such page or nothing below the screen.
+async fn read_web<D: Device>(phone: &mut D, owner: &str, now: &Screen, most: usize) -> Result<Option<Pages>, PhoneError> {
+    let root = ax::front_app(phone.eyes()).await?;
+    let mut known: HashSet<ObjectRef> = now.items.iter().map(|item| item.object).collect();
+    let mut read = Pages { now: now.clone(), ..Pages::default() };
+    let mut web = None;
+    for shown in ax::webs(phone.eyes(), root).await? {
+        if let Some(stops) = ax::stops_of(phone.eyes(), shown).await?.filter(|stops| stops.iter().any(|(object, _)| known.contains(object))) {
+            web = Some((shown, stops));
+            break;
+        }
+    }
+    let Some((web, mut stops)) = web else { return Ok(None) };
+    for _ in 0..MOST_ROUNDS {
+        let is_known = |(object, _): &(ObjectRef, usize)| known.contains(object);
+        let (Some(first), Some(last)) = (stops.iter().position(is_known), stops.iter().rposition(is_known)) else { break };
+        let mut letters: usize = read.found.iter().map(String::len).sum();
+        let fits = stops[last + 1..].iter().take_while(|(_, more)| {
+            let has_room = letters <= most;
+            letters += more;
+            has_room
+        }).count();
+        // with what stands before it, because what is written beside a number says whether it may be told
+        let page = ax::read_these(phone.eyes(), root, stops[first.max(last.saturating_sub(BESIDE))..=last + fits].iter().map(|(object, _)| *object).collect()).await?;
+        let whole = crate::agent::shown(phone, page, owner);
+        known.extend(stops[..=last].iter().map(|(object, _)| *object));
+        let below: Vec<Item> = whole.items.into_iter().filter(|item| !known.contains(&item.object)).collect();
+        let Some(end) = below.last().map(|item| item.object) else { break };
+        if !ax::act(phone.eyes(), end, Act::ScrollToVisible).await? {
+            break;
+        }
+        look_until(phone, owner, &read.now, &Until::of(Wait::ForChange(PUSHED), &read.now)).await?;
+        let mut next = look_until(phone, owner, &read.now, &Until::of(Wait::ForRest(COMES_TO_REST), &read.now)).await?.screen;
+        known.extend(below.iter().map(|item| item.object));
+        let has_room = last + fits + 1 == stops.len();
+        if has_room && let Some(Pushed { screen, .. }) = push(phone, owner, &next, Direction::Down).await? {
+            next = screen;
+        }
+        known.extend(stops[..=last + fits].iter().map(|(object, _)| *object));
+        let numbers: Vec<_> = read.now.numbers.iter().chain(&whole.numbers).filter(|noted| !next.numbers.contains(noted)).cloned().collect();
+        next.numbers.splice(0..0, numbers);
+        read.found.extend(screen::lines(&Screen { items: below.clone(), ..Screen::default() }));
+        read.left = screen::out_of_sight(&read.left, &Screen { items: [std::mem::take(&mut read.now.items), below].concat(), ..Screen::default() }, &next);
+        read.is_all = has_room && next.items.iter().all(|item| !item.is_web || known.contains(&item.object));
+        read.now = next;
+        if read.is_all || !has_room {
+            break;
+        }
+        match ax::stops_of(phone.eyes(), web).await? {
+            Some(grown) => stops = grown,
+            None => break,
+        }
+    }
+    Ok((!read.found.is_empty()).then_some(read))
+}
+
+/// So many things before the first new one are looked at with it.
+const BESIDE: usize = 12;
 
 /// A page that was moved, and how.
 struct Pushed {

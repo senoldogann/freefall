@@ -147,6 +147,8 @@ struct State {
     front: String,
     /// What was read last, by number, and in reading order.
     shown: Vec<Element>,
+    /// And all of the page of the web, also what cannot be seen.
+    page: Vec<Element>,
     /// Something was done since.
     is_old: bool,
     url: String,
@@ -198,6 +200,13 @@ fn reference(id: u64, is_app: bool) -> Data {
     }
 }
 
+/// One thing in the answer about a whole page.
+fn built(object: Data, told: &[(i128, Data)], children: Vec<Data>) -> Data {
+    let key = |name: &str| Data::Text(format!("UIAccessibilitySnapshotKey{name}"));
+    let told = told.iter().map(|(number, value)| (Data::Int(*number), value.clone())).collect();
+    Data::Map(vec![(key("Element"), object), (key("ChildrenCount"), Data::Int(children.len() as i128)), (key("Children"), Data::List(children)), (key("Attributes"), Data::Map(told))])
+}
+
 fn object(id: u64) -> ObjectRef {
     ObjectRef { pid: PID, id, is_app: id == ROOT }
 }
@@ -237,18 +246,17 @@ fn traits_of(named: &Value) -> u64 {
     named.as_array().into_iter().flatten().filter_map(Value::as_str).fold(traits::WEB, |all, name| all | of(name))
 }
 
-/// What stands on the page and can be seen.
-fn of_page(items: &Value) -> Vec<Element> {
+/// What stands on the page, and whether it can be seen.
+fn of_page(items: &Value) -> Vec<(Element, bool)> {
     let text = |item: &Value, name: &str| item[name].as_str().unwrap_or_default().to_owned();
-    let shown = items.as_array().into_iter().flatten().filter(|item| item["inSight"] == true);
-    shown
+    items.as_array().into_iter().flatten()
         .map(|item| {
             let side = |at: usize| item["frame"][at].as_f64().unwrap_or_default();
             let id = item["id"].as_u64().unwrap_or_default();
             let mut element = element(id, kind(item["kind"].as_str().unwrap_or_default()), traits_of(&item["traits"]), &text(item, "label"), &text(item, "value"), [side(0), side(1) + PAGE_TOP, side(2), side(3)]);
             element.placeholder = text(item, "placeholder");
             element.is_focused = item["focused"] == true;
-            element
+            (element, item["inSight"] == true)
         })
         .collect()
 }
@@ -311,7 +319,9 @@ impl Eyes {
             state.shown = shown;
             return Ok(());
         }
-        let mut shown = of_page(&read["items"]);
+        let all = of_page(&read["items"]);
+        let mut shown: Vec<Element> = all.iter().filter(|(_, is_seen)| *is_seen).map(|(element, _)| element.clone()).collect();
+        state.page = all.into_iter().map(|(element, _)| element).collect();
         let key = read["key"].as_str().filter(|_| address.is_none());
         state.focused = key.and_then(|_| shown.iter().find(|element| element.is_focused).map(|element| element.object.id)).or(state.focused.filter(|_| key.is_some()));
         if let Some(choices) = &choices {
@@ -439,6 +449,19 @@ impl Translator for Eyes {
         match (request.kind, id) {
             // only one app is told of, so whoever asks for one by its process means that one
             (1 | 4, _) => answer(0, reference(ROOT, true)),
+            // how all of it is built: the app has the page in it, which belongs to another process and is asked for once more
+            (2, _) if request.attribute == 52 && request.object.is_some_and(|object| object.pid == PID) => answer(0, built(reference(ROOT, true), &[], vec![built(Data::Object { class: "AXPTranslationObject".into(), fields: HashMap::from([
+                ("pid".into(), Data::Int((PID + 1).into())), ("objectID".into(), Data::Int(ROOT.into())), ("isApplicationElement".into(), Data::Bool(false)),
+            ]) }, &[], Vec::new())])),
+            (2, _) if request.attribute == 52 => {
+                self.read().await?;
+                let page = lock(&self.shared.state).page.iter().map(|element| {
+                    let freefall::ax::Rect { x, y, width, height } = element.frame;
+                    let told = [(2001, Data::Text(element.label.clone())), (2006, Data::Text(element.value.clone())), (2004, Data::Int(element.traits.into())), (2003, Data::Rect(x, y, width, height))];
+                    built(reference(element.object.id, false), &told, Vec::new())
+                }).collect();
+                answer(0, built(reference(ROOT, false), &[], page))
+            }
             (2, _) => answer(0, Data::Text(lock(&self.shared.state).front.clone())),
             (5, Some(id)) => {
                 if id == ROOT || lock(&self.shared.state).is_old {
@@ -450,7 +473,7 @@ impl Translator for Eyes {
                     let children = state.shown.iter().map(|element| reference(element.object.id, false)).collect();
                     vec![(33, Data::Text(name.into())), (21, Data::Rect(0.0, 0.0, WIDTH, HEIGHT)), (61, Data::Int(2)), (9, Data::List(children))]
                 } else {
-                    let Some(element) = state.shown.iter().find(|element| element.object.id == id) else { return answer(1, Data::Null) };
+                    let Some(element) = state.shown.iter().chain(&state.page).find(|element| element.object.id == id) else { return answer(1, Data::Null) };
                     let frame = element.frame;
                     vec![
                         (33, Data::Text(element.label.clone())), (53, Data::Text(element.value.clone())), (42, Data::Text(element.placeholder.clone())),
