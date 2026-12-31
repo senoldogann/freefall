@@ -1,0 +1,106 @@
+//! What our reader and the agent make of a real iOS, without a phone: Safari in a simulator, with pages of the test's own. A simulator answers the same questions as an iPhone, and the
+//! calendar of iOS turned out to be another one there than what other tools tell of it (2026-12-31).
+//!
+//! In `mac`: ../tools/light-simulator.sh nothing cargo test --test real_ios -- --ignored --nocapture --test-threads=1
+//! HANDS names the program that opens apps and moves fingers (github.com/callstack/agent-device), where it is not `agent-device`.
+
+#[allow(dead_code, reason = "the jobs need more of it")]
+mod phone;
+mod simulator;
+
+use std::time::{Duration, Instant};
+
+use freefall::agent::Outcome;
+use freefall::ax::{self, Act, Element};
+use freefall::ports::Device;
+use phone::request::{Team, carry_out_on};
+use simulator::SimulatorPhone;
+
+/// A phone with this page open. `None` where nobody has started a simulator.
+async fn open(page: &str) -> Option<SimulatorPhone> {
+    if std::env::var("SIMULATOR").is_err() {
+        println!("skipped, there is no simulator");
+        return None;
+    }
+    let folder = phone::nowhere();
+    std::fs::create_dir_all(&folder).expect("a folder");
+    std::fs::write(folder.join("index.html"), page).expect("written");
+    let opened = SimulatorPhone::start(&folder, None).await.expect("a simulator with Safari");
+    std::fs::remove_dir_all(&folder).expect("removed");
+    Some(opened)
+}
+
+#[tokio::test]
+#[ignore = "wants a simulator"]
+async fn a_day_and_a_time_are_chosen_on_the_calendar_of_ios() {
+    let page = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Trip</title><h1>Trip</h1>
+<label>Day <input id="day" type="date" value="2027-03-08"></label><label>Leaving from <input id="time" type="time" value="08:00"></label>
+<label>Way back <input id="back" type="date" value="2027-12-30"></label><label>Date of birth <input id="birth" type="date"></label>
+<button type="button" onclick="this.append(' for ' + [day, time, back, birth].map((field) => field.value).join(' '))">Search</button>"#;
+    let Some(mut phone) = open(page).await else { return };
+    // a day in another month, a quarter of an hour that is nearer the other way round, a day behind the turn of the year and one of long ago
+    let mut team = Team::new(&[r#"set "Day" "19.5.2027""#, r#"set "Leaving from" "10:45""#, r#"set "Way back" "Jan 2, 2028""#, r#"set "Date of birth" "1985-04-07""#, r#"tap "Search""#, "look"], &["harmless"]);
+    team.claude.then(&["done \"Done.\""]);
+    let start = Instant::now();
+    let report = carry_out_on(&mut phone, "Search for a trip.", Vec::new(), None, &mut team).await;
+    let told = team.claude.asked.last().expect("asked");
+    println!("{:?} after {:?}\n{told}", report.outcome, start.elapsed());
+    assert!(report.outcome == Outcome::Done("Done.".into()) && told.contains("Search for 2027-05-19 10:45 2028-01-02 1985-04-07"));
+}
+
+/// Only one field is on the screen at a time, and the keyboard is up for the next one.
+#[tokio::test]
+#[ignore = "wants a simulator"]
+async fn a_long_form_is_filled_in_with_the_keyboard_of_ios() {
+    let far = r#"<div style="height: 1500px"></div>"#;
+    let page = format!(r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Form</title><h1>Form</h1>
+<label>Name <input id="who"></label>{far}<label>Email <input id="email"></label>{far}<label>Date of birth <input id="birth" type="date"></label>{far}
+<button type="button" onclick="this.append(' for ' + [who, email, birth].map((field) => field.value).join(' '))">Send</button>"#);
+    let Some(mut phone) = open(&page).await else { return };
+    let mut team = Team::new(&["read down 9"], &["harmless"]);
+    team.claude.then(&[r#"type "Name" "Robin""#, r#"type "Date of birth" "1985-04-07""#, "scroll top", r#"type "Email" "robin@example.test""#, r#"tap "Send""#, "look"]);
+    team.claude.then(&["done \"Done.\""]);
+    let start = Instant::now();
+    let report = carry_out_on(&mut phone, "Fill in this form.", Vec::new(), None, &mut team).await;
+    let told = team.claude.asked.last().expect("asked");
+    println!("{:?} after {:?}\n{told}", report.outcome, start.elapsed());
+    assert!(told.contains("Send for Robin robin@example.test 1985-04-07"));
+}
+
+/// For whoever wants to know how iOS tells of something: `DO="open https://…; press Day; show; up Ay; show"`, each on what is called so.
+#[tokio::test]
+#[ignore = "wants a simulator and DO"]
+async fn lines_are_carried_out() {
+    let (Ok(lines), Some(mut phone)) = (std::env::var("DO"), open("<!doctype html><title>Nothing</title><p>Nothing.</p>").await) else { return };
+    for line in lines.split(';').map(str::trim) {
+        let (verb, name) = line.split_once(' ').unwrap_or((line, ""));
+        let act = match verb {
+            "press" => Act::Press,
+            "up" => Act::Increment,
+            "down" => Act::Decrement,
+            "bring" => Act::ScrollToVisible,
+            "on" => Act::PageDown,
+            "open" => {
+                phone.show(name).await.expect("a page");
+                continue;
+            }
+            "wait" => {
+                tokio::time::sleep(Duration::from_millis(name.parse().expect("milliseconds"))).await;
+                continue;
+            }
+            "show" => {
+                for element in phone.front().await.expect("a page").iter().skip(1).filter(|element| element.children.is_empty()) {
+                    let ax::Rect { x, y, width, height } = element.frame;
+                    println!("kind {} traits {:#x} {:?} = {:?} hint {:?} ({x:.0}, {y:.0}, {width:.0}, {height:.0})", element.kind, element.traits, element.label, element.value, element.placeholder);
+                }
+                continue;
+            }
+            _ => panic!("no such line: {line}"),
+        };
+        let all = phone.front().await.expect("a page");
+        let is_meant = |element: &&Element| (element.label == name || element.value == name) && !element.has(ax::traits::TEXT);
+        let Some(element) = all.iter().find(is_meant) else { panic!("nothing is called \"{name}\"") };
+        let start = Instant::now();
+        println!("{line}: {:?} after {:?}", ax::act(phone.eyes(), element.object, act).await, start.elapsed());
+    }
+}

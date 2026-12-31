@@ -55,6 +55,9 @@ passed on the phone.
 - Mac: `tools/build-mac.sh` builds and signs; `tools/test-mac.sh` runs all tests of `mac/` in about three minutes, `tools/test-mac.sh engine` those of the agent in the app, one full
   run at a time on a Mac; `cd mac && cargo clippy --all-targets`.
 - Hard tasks on a phone made of a browser, without the phone: `cd mac && NODE_PATH=$(npm root -g) cargo test --features live-eval --test arena -- --ignored --nocapture`, with Node, Playwright and `npx playwright install webkit`; `ONLY=A01` names a task, `OUT=folder` keeps all that happened. The tasks and how a run is judged: `benchmark/README.md`. `--test browser_phone` is the same without a model.
+- The same agent on a real iOS, without a phone: Safari in a simulator, read by our own reader through `tools/simulator-eyes.m`. In `mac`: `../tools/light-simulator.sh nothing cargo test --test real_ios
+  -- --ignored --nocapture --test-threads=1`; the hard tasks run there too, with `--features live-eval --test arena`. `HANDS` names `agent-device` where that is not its name. What a page or iOS
+  itself tells is asked there first: `DO="open https://…; press Day; show"` with the test `lines_are_carried_out`.
 - App: `tools/build-app.sh` builds and installs a debug build; `cd ios/Reflex && swift test`.
 - While the phone is away: `FAR=1 tools/build-app.sh`, `tools/build-mac.sh`, then `tools/deliver.sh` puts both on phone and Mac over
   Tailscale. iOS lets the new connection in only while the phone is on some Wi-Fi.
