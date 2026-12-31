@@ -190,7 +190,9 @@ impl Device for Phone {
 
     async fn picture(&mut self) -> Result<Vec<u8>, PhoneError> {
         self.be_there().await;
-        Ok(self.small_picture().await?.0)
+        let (picture, development) = self.small_picture().await?;
+        tracing::info!(%development, "picture");
+        Ok(picture)
     }
 
     async fn perform(&mut self, command: &Command) -> Result<bool, PhoneError> {

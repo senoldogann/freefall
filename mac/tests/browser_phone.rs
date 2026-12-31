@@ -384,7 +384,8 @@ async fn a_document_without_text_is_pictured_to_its_end_in_one_go() {
     assert_eq!(went.asked.len(), 2, "one thought to ask for the pictures and one with them: {}", went.asked.join("\n---\n"));
     assert!(went.asked[1].contains("There is nothing more below the last one."), "{}", went.asked[1]);
     assert_eq!(unseen(&went.pictures), Vec::<[u8; 3]>::new(), "in {} pictures", went.pictures.len());
-    assert!(went.pictures.len() <= 11, "{}", went.pictures.len());
+    // each takes the phone a second, and half of what they showed was on the one before (2026-12-31)
+    assert!(went.pictures.len() <= 8, "{}", went.pictures.len());
 }
 
 #[tokio::test]

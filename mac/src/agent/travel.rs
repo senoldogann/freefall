@@ -285,7 +285,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             // the finger and not a scroll of the list: the list may stay the same while the page moves, and then both would move it
             let is_hurried = self.read_what_came().await?;
             self.passed = std::mem::take(&mut self.passed).scrolled(&self.now, &[], is_hurried);
-            let (start, end) = watch::finger(&self.now, Direction::Down);
+            let (start, end) = watch::long_finger(&self.now);
             self.phone.slide(start, end).await?;
             self.stir(QUIET_SCROLL).await?;
             self.rest().await?;
