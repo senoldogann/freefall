@@ -229,13 +229,23 @@ impl LocalPhone {
             Err(error) => return BridgeReply::Error { text: error.to_string() },
         };
         match op {
-            BridgeOp::Picture => match phone.small_picture().await {
-                Ok((bytes, development)) => {
-                    self.development = Some(development);
-                    BridgeReply::Picture { image_b64: base64::engine::general_purpose::STANDARD.encode(bytes) }
+            BridgeOp::Picture { then } => {
+                let taken = match then {
+                    Some((start, end)) => {
+                        // as before a finger that goes by itself
+                        phone.be_there().await;
+                        phone.small_picture_and_slide(start, end).await
+                    }
+                    None => phone.small_picture().await.map(|taken| (taken, None)),
+                };
+                match taken {
+                    Ok(((bytes, development), moved)) => {
+                        self.development = Some(development);
+                        BridgeReply::Picture { image_b64: base64::engine::general_purpose::STANDARD.encode(bytes), moved: moved.map(|moved| moved.is_ok()) }
+                    }
+                    Err(e) => BridgeReply::Error { text: e.to_string() },
                 }
-                Err(e) => BridgeReply::Error { text: e.to_string() },
-            },
+            }
             BridgeOp::IsLocked => match phone.is_locked().await {
                 Ok(value) => BridgeReply::Bool { value },
                 Err(e) => BridgeReply::Error { text: e.to_string() },
@@ -403,7 +413,7 @@ pub async fn perform<D: Device>(phone: &mut D, op: BridgeOp, last_app: &str) -> 
             Err(e) => BridgeReply::Error { text: e.to_string() },
         },
         // these need the phone itself, or our app and its vault
-        BridgeOp::Fill { .. } | BridgeOp::Picture | BridgeOp::IsLocked | BridgeOp::Apps | BridgeOp::LookBehind | BridgeOp::SpareReader => BridgeReply::Error { text: "not here".into() },
+        BridgeOp::Fill { .. } | BridgeOp::Picture { .. } | BridgeOp::IsLocked | BridgeOp::Apps | BridgeOp::LookBehind | BridgeOp::SpareReader => BridgeReply::Error { text: "not here".into() },
     }
 }
 

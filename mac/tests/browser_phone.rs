@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use browser::{BrowserPhone, Net};
+use browser::{BrowserPhone, Deeds, Net, Pace};
 use freefall::agent::{Agent, Event, Outcome, Proof, Start, Task};
 use freefall::brain::BrainError;
 use freefall::bridge::{BridgeDevice, BridgeSender};
@@ -29,7 +29,7 @@ use freefall::seal::Seal;
 use freefall::store::{Layouts, Passing, Plans};
 use futures_util::StreamExt;
 use phone::request::{Team, carry_out_on};
-use tokio::sync::{mpsc, watch};
+use tokio::sync::mpsc;
 
 /// What it writes for what it is told.
 type Script = fn(&str) -> &'static [&'static str];
@@ -40,12 +40,12 @@ struct Scripted {
     script: Writes,
     asked: Vec<String>,
     coming: Vec<&'static str>,
-    /// The pictures that came several at a time.
     pictures: Vec<Vec<u8>>,
 }
 
 impl Mind for Scripted {
-    async fn ask(&mut self, message: &str, _picture: Option<&[u8]>) -> Result<(), BrainError> {
+    async fn ask(&mut self, message: &str, picture: Option<&[u8]>) -> Result<(), BrainError> {
+        self.pictures.extend(picture.map(<[u8]>::to_vec));
         self.asked.push(message.to_owned());
         assert!(self.asked.len() < 200, "it goes round in circles:\n{}", self.asked.join("\n---\n"));
         self.coming = (self.script)(message).iter().rev().copied().collect();
@@ -71,6 +71,8 @@ struct Went {
     receipt: String,
     /// How often the page was pushed on by a screen.
     pushes: u64,
+    deeds: Deeds,
+    takes: Duration,
 }
 
 fn pages() -> PathBuf {
@@ -102,12 +104,16 @@ async fn run_with(folder: &Path, start: &str, words: &str, script: Writes) -> Op
 
 /// The same with the phone this far away. With a `proof` nothing is done, and it is looked whether something was.
 async fn run_far(folder: &Path, start: &str, words: &str, script: Writes, lag: Duration, proof: Option<&Proof>) -> Option<Went> {
-    let mut phone = open(folder, start).await?;
+    let phone = open(folder, start).await?;
     phone.answers_after(lag);
+    Some(run_at(phone, start, words, script, proof).await)
+}
+
+async fn run_at(mut phone: BrowserPhone, start: &str, words: &str, script: Writes, proof: Option<&Proof>) -> Went {
     let (catalog, seal) = (phone::catalog(), Seal::new(&[7; 32]));
     let (mut plans, mut layouts) = (Plans::load_from(&phone::nowhere(), &seal).expect("no plans"), Layouts::load_from(&phone::nowhere(), &seal).expect("nothing kept"));
     let (mut jobs, mut mind) = (Passing::default(), Scripted { script, asked: Vec::new(), coming: Vec::new(), pictures: Vec::new() });
-    let (_stop, stopped) = watch::channel(false);
+    let stopped = phone.stop.subscribe();
     let (owner, mut questions) = mpsc::unbounded_channel();
     let task = Task {
         numbers: &mut Numbers::default(),
@@ -142,7 +148,7 @@ async fn run_far(folder: &Path, start: &str, words: &str, script: Writes, lag: D
     println!("--- what the agent is told of {start} at first:\n{}\n", mind.asked.first().map_or("", String::as_str));
     println!("--- in {}, ended on {} ({}) after {} pages, {takes:.2?} and {} questions\n", phone.engine, at.title, at.url, at.loads, at.questions);
     let receipt = phone.receipt().await.expect("a receipt");
-    Some(Went { outcome: report.outcome, asked: mind.asked, pictures: mind.pictures, cards, receipt, pushes: at.pushes })
+    Went { outcome: report.outcome, asked: mind.asked, pictures: mind.pictures, cards, receipt, pushes: at.pushes, deeds: phone.deeds, takes }
 }
 
 /// The lines of an earlier run in the arena once more, without a model, to see how long each of them takes: REPLAY=file with one line in each row. What a reading
@@ -463,6 +469,142 @@ async fn a_document_without_text_is_pictured_to_its_end_in_one_go() {
     assert_eq!(unseen(&went.pictures), Vec::<[u8; 3]>::new(), "in {} pictures", went.pictures.len());
     // each takes the phone a second, and half of what they showed was on the one before (2026-12-31)
     assert!(went.pictures.len() <= 8, "{}", went.pictures.len());
+}
+
+/// A scanned document of so many sheets with twenty lines on each, and a button below it. The colours at the beginning of a line are its number, and what is written behind them is as
+/// long as it happens to be, so that no two screens are as many bytes.
+const SHEETS: &str = r##"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sheets</title>
+<body style="margin: 0"><main></main><button onclick="localStorage.setItem('done', JSON.stringify(['Signed'])); this.after(' It is signed.')">Sign</button>
+<script>
+let chance = 7;
+const next = (below) => (chance = (chance * 48271) % 2147483647) % below;
+const colour = (number) => `rgb(${[25, 5, 1].map((place) => 60 * (Math.floor(number / place) % 5)).join()})`;
+for (let sheet = 0; sheet < COUNT; sheet++) {
+  const canvas = document.createElement("canvas");
+  [canvas.width, canvas.height, canvas.style.width, canvas.style.display] = [880, 1120, "440px", "block"];
+  const ink = canvas.getContext("2d");
+  ink.font = "30px serif";
+  for (let row = 0; row < 20; row++) {
+    const line = sheet * 20 + row, top = row * 56 + 4;
+    ink.fillStyle = colour(line % 100);
+    ink.fillRect(20, top, 60, 48);
+    ink.fillStyle = colour(Math.floor(line / 100));
+    ink.fillRect(80, top, 60, 48);
+    ink.fillStyle = "black";
+    ink.fillText(Array.from({ length: next(12) }, () => next(1e6).toString(36)).join(" "), 170, top + 36, 690);
+  }
+  document.querySelector("main").append(canvas);
+}
+</script>"##;
+
+/// The lines of the sheets that a picture shows from their upper edge to their lower one.
+fn lines_on(pictures: &[Vec<u8>]) -> BTreeSet<usize> {
+    let number = |pixel: &image::Rgb<u8>| pixel.0.iter().try_fold(0, |number, value| {
+        let level = (usize::from(*value) + 30) / 60;
+        (level < 5 && usize::from(*value).abs_diff(level * 60) < 22).then_some(number * 5 + level)
+    });
+    let mut lines = BTreeSet::new();
+    for picture in pictures.iter().map(|jpeg| image::load_from_memory(jpeg).expect("a jpeg").into_rgb8()) {
+        // the picture is 620 wide where the sheet is 880
+        let at = |x: u32, y: u32| number(picture.get_pixel(x, y));
+        let (mut last, mut rows) = (None, 0);
+        for y in 0..picture.height() {
+            let now = at(35, y).zip(at(77, y)).map(|(low, high)| high * 100 + low);
+            rows = if now == last { rows + 1 } else { 1 };
+            last = now;
+            // 48 of the sheet are 34 here, and packing blurs a row or two at each edge
+            if let (Some(line), 29) = (now, rows) {
+                lines.insert(line);
+            }
+        }
+    }
+    lines
+}
+
+/// As measured on the iPhone on 2026-12-31, in Safari with a PDF.
+const ON_THE_PHONE: Pace = Pace {
+    made: Duration::from_millis(200), came: Duration::from_millis(50), shrunk: Duration::from_millis(50), finger: Duration::from_millis(300),
+    answer: Duration::ZERO, is_one_by_one: false, is_forgetful: false, breaks_at: 0, stops_at: 0,
+};
+
+/// Has a document of so many sheets pictured to its end, and signs it there.
+async fn sent_through(sheets: usize, pace: Pace) -> Option<Went> {
+    let folder = phone::nowhere();
+    std::fs::create_dir_all(&folder).expect("a folder");
+    std::fs::copy(pages().join("receipt.html"), folder.join("receipt.html")).expect("copied");
+    std::fs::copy(pages().join("page.js"), folder.join("page.js")).expect("copied");
+    std::fs::write(folder.join("sheets.html"), SHEETS.replace("COUNT", &sheets.to_string())).expect("written");
+    let script: Script = |message| if message.contains("There is nothing more below the last one.") { &[r#"tap "Sign""#, r#"expect "It is signed.""#, r#"done "Read and signed.""#] } else { &["picture down 20"] };
+    let went = match open(&folder, "sheets.html").await {
+        Some(phone) => Some(run_at(phone.at_pace(pace), "sheets.html", "Read this document to its end and sign it.", Box::new(script), None).await),
+        None => None,
+    };
+    std::fs::remove_dir_all(&folder).expect("removed");
+    went
+}
+
+/// The same, and looks whether every line is on a picture.
+async fn pictured(sheets: usize, pace: Pace) -> Option<Went> {
+    let went = sent_through(sheets, pace).await?;
+    let lines: BTreeSet<usize> = lines_on(&went.pictures).into_iter().filter(|line| *line < sheets * 20).collect();
+    println!("--- {sheets} sheets: {} pictures given, {:?}, {} of {} lines, {:.2?}", went.pictures.len(), went.deeds, lines.len(), sheets * 20, went.takes);
+    let missing: Vec<usize> = (0..sheets * 20).filter(|line| !lines.contains(line)).collect();
+    assert!(missing.is_empty(), "on no picture: {missing:?}");
+    assert!(matches!(went.outcome, Outcome::Done(_)) && went.receipt.contains("Signed"), "{:?}\n{}", went.outcome, went.asked.join("\n---\n"));
+    Some(went)
+}
+
+/// Each picture of a PDF took the phone a second, because the finger waited until it had come and was small (2026-12-31). With pictures made small as fast as on the phone, 19 of them
+/// took 16.4 instead of 18.3 s; here that hangs on what else this Mac does, so the time is tried on a clock of its own (`watch::tests`).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_document_moves_on_while_its_pictures_come_and_no_line_is_lost() {
+    let (before, after) = tokio::join!(pictured(14, Pace { is_one_by_one: true, ..ON_THE_PHONE }), pictured(14, ON_THE_PHONE));
+    let (Some(before), Some(after)) = (before, after) else { return };
+    // the same pictures of the same screens, and nobody pushed against the end
+    assert_eq!(after.pictures.len(), 13);
+    assert!(before.pictures == after.pictures, "{} and {}", before.pictures.len(), after.pictures.len());
+    assert_eq!((before.deeds.pictures, before.deeds.fingers, before.deeds.ahead), (14, 13, 0));
+    assert_eq!((after.deeds.pictures, after.deeds.fingers), (14, 13));
+    assert!(after.deeds.ahead >= 10, "{:?}", after.deeds);
+}
+
+/// Over mobile data each answer takes longer, and on a busy phone so does the picture.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_line_is_lost_on_a_slow_line_or_a_busy_phone() {
+    let ms = Duration::from_millis;
+    let (line, busy) = tokio::join!(pictured(6, Pace { answer: ms(120), ..ON_THE_PHONE }), pictured(6, Pace { came: ms(500), shrunk: ms(100), ..ON_THE_PHONE }));
+    let (Some(line), Some(busy)) = (line, busy) else { return };
+    assert!(line.pictures == busy.pictures);
+    assert_eq!((line.deeds.pictures, line.deeds.fingers), (busy.deeds.pictures, busy.deeds.fingers));
+}
+
+/// A document of one screen is over with its first picture. Nobody can know that before the second, so one finger goes for it as always, and one that pushes against the end once more
+/// changes nothing.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_document_of_one_screen_is_pictured_once() {
+    let (short, forgetful) = tokio::join!(pictured(1, ON_THE_PHONE), pictured(3, Pace { is_forgetful: true, ..ON_THE_PHONE }));
+    let (Some(short), Some(forgetful)) = (short, forgetful) else { return };
+    assert_eq!((short.pictures.len(), short.deeds), (1, Deeds { pictures: 2, fingers: 1, ahead: 1 }));
+    // what it has read of the page is right all the same, or it could not have signed
+    assert_eq!(forgetful.deeds.fingers, forgetful.deeds.pictures);
+    assert_eq!(forgetful.deeds.pictures, forgetful.pictures.len() + 1);
+}
+
+/// The picture is lost when the finger is on its way. The screen it was of is pictured the next time.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_picture_that_breaks_off_leaves_its_screen_where_it_was() {
+    let Some(went) = pictured(6, Pace { breaks_at: 3, ..ON_THE_PHONE }).await else { return };
+    assert!(went.asked[1].contains("2 pictures come with this") && went.asked[1].contains("no picture can be taken now"), "{}", went.asked[1]);
+    assert_eq!(went.asked.len(), 3, "{}", went.asked.join("\n---\n"));
+}
+
+/// He says "dur" when a finger is on its way already. It lifts where it wanted to, and nothing is pictured, moved or thought about after it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_document_goes_on_no_further_once_he_has_stopped_it() {
+    let Some(went) = sent_through(6, Pace { stops_at: 3, ..ON_THE_PHONE }).await else { return };
+    assert_eq!((&went.outcome, went.deeds.pictures), (&Outcome::Stopped, 3));
+    assert!(went.deeds.fingers <= 3 && went.deeds.ahead > 0, "{:?}", went.deeds);
+    assert!(went.asked.len() == 1 && went.pictures.is_empty() && !went.receipt.contains("Signed"), "{}", went.asked.join("\n---\n"));
 }
 
 #[tokio::test]

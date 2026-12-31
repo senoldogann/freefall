@@ -19,6 +19,7 @@ use idevice::rsd::RsdHandshake;
 use idevice::tcp::handle::AdapterHandle;
 use idevice::{IdeviceError, ReadWrite, RsdService};
 use plist::Value;
+use tokio::sync::oneshot;
 use tokio::task::JoinHandle;
 use tracing::warn;
 
@@ -138,6 +139,8 @@ pub struct Phone {
     lock: Option<bool>,
     /// Fields that held a password or code once.
     secrets: KnownSecrets,
+    /// How many bytes the last picture of the screen had, as iOS made it.
+    pictured: usize,
 }
 
 /// Where the time of a small picture went.
@@ -191,7 +194,7 @@ impl Phone {
         mark_service(mark, &services, APPS_SERVICE);
         let apps = open_service(&mut tunnel, &services, APPS_SERVICE).await?;
         let tools = Some(tokio::spawn(open_tools(tunnel.clone(), services.clone())));
-        Ok(Self { route, eyes, companion, calm: None, guard, fingers, apps, tools, opened: None, coming: Mutex::default(), keyboard: None, lock: None, secrets })
+        Ok(Self { route, eyes, companion, calm: None, guard, fingers, apps, tools, opened: None, coming: Mutex::default(), keyboard: None, lock: None, secrets, pictured: 0 })
     }
 
     pub fn way(&self) -> &Route {
@@ -268,40 +271,64 @@ impl Phone {
     }
 
     pub async fn slide(&mut self, start: Spot, end: Spot) -> Result<(), PhoneError> {
-        let points = crate::watch::movement(start, end);
-        let mut sent = Ok(());
-        for (spot, wait) in &points {
-            let (x, y) = spot.panel();
-            sent = self.fingers.send_touchscreen(TOUCHSCREEN_STATE_CONTACT, x, y, None).await.map_err(from("touch service"));
-            if sent.is_err() {
-                break;
-            }
-            tokio::time::sleep(*wait).await;
-        }
-        // the finger lifts even if a step failed, or it stays on the page
-        let (x, y) = end.panel();
-        let lifted = self.fingers.send_touchscreen(TOUCHSCREEN_STATE_RELEASE, x, y, None).await.map_err(from("touch service"));
-        sent.and(lifted)
+        slide(&mut self.fingers, start, end).await
     }
 
     /// The same as a small JPEG. Nothing but PNG can be asked for: iOS 27.2 refuses "jpeg" (2026-12-26).
     pub async fn small_picture(&mut self) -> Result<(Vec<u8>, Development), PhoneError> {
-        let picture = self.take_picture().await?;
-        let start = Instant::now();
-        let small = picture::small(picture.png())?;
-        let development = Development { made: picture.made, came: picture.came, bytes: picture.png().len(), shrunk: start.elapsed() };
-        Ok((small, development))
+        let taken = develop(take_picture(&self.route, |_| ()).await?).await?;
+        self.pictured = taken.1.bytes;
+        Ok(taken)
+    }
+
+    /// The same, and a finger that moves the page on meanwhile (`watch::picture_ahead`).
+    pub async fn small_picture_and_slide(&mut self, start: Spot, end: Spot) -> Result<((Vec<u8>, Development), Moved), PhoneError> {
+        let (route, fingers) = (&self.route, &mut self.fingers);
+        let shot = async |made: oneshot::Sender<usize>| develop(take_picture(route, |bytes| _ = made.send(bytes)).await?).await;
+        let (taken, moved) = crate::watch::picture_ahead(self.pictured, (start, end), shot, async |start, end| slide(fingers, start, end).await).await?;
+        self.pictured = taken.1.bytes;
+        Ok((taken, moved))
     }
 
     /// A PNG of the screen.
     pub async fn picture(&mut self) -> Result<Vec<u8>, PhoneError> {
-        Ok(self.take_picture().await?.png().to_vec())
+        Ok(take_picture(&self.route, |_| ()).await?.png().to_vec())
     }
+}
 
-    async fn take_picture(&mut self) -> Result<camera::Picture, PhoneError> {
-        let mut stream = open_stream(&self.route.tunnel, &self.route.services, HUB).await?;
-        camera::take(&mut stream).await.map_err(from("screen capture"))
+/// What came of a finger that was to go while a picture came, `None` if it stayed where it was.
+pub type Moved = Option<Result<(), PhoneError>>;
+
+async fn take_picture(route: &Route, made: impl FnOnce(usize)) -> Result<camera::Picture, PhoneError> {
+    let mut stream = open_stream(&route.tunnel, &route.services, HUB).await?;
+    camera::take(&mut stream, made).await.map_err(from("screen capture"))
+}
+
+/// Makes it small on a thread of its own: a finger that stops for as long as this takes lets the page roll on.
+async fn develop(picture: camera::Picture) -> Result<(Vec<u8>, Development), PhoneError> {
+    let making = tokio::task::spawn_blocking(move || {
+        let start = Instant::now();
+        let small = picture::small(picture.png())?;
+        Ok((small, Development { made: picture.made, came: picture.came, bytes: picture.png().len(), shrunk: start.elapsed() }))
+    });
+    making.await.unwrap_or_else(|error| std::panic::resume_unwind(error.into_panic()))
+}
+
+async fn slide(fingers: &mut UniversalHidServiceClient<Stream>, start: Spot, end: Spot) -> Result<(), PhoneError> {
+    let points = crate::watch::movement(start, end);
+    let mut sent = Ok(());
+    for (spot, wait) in &points {
+        let (x, y) = spot.panel();
+        sent = fingers.send_touchscreen(TOUCHSCREEN_STATE_CONTACT, x, y, None).await.map_err(from("touch service"));
+        if sent.is_err() {
+            break;
+        }
+        tokio::time::sleep(*wait).await;
     }
+    // the finger lifts even if a step failed, or it stays on the page
+    let (x, y) = end.panel();
+    let lifted = fingers.send_touchscreen(TOUCHSCREEN_STATE_RELEASE, x, y, None).await.map_err(from("touch service"));
+    sent.and(lifted)
 }
 
 pub(crate) fn dictionary(entries: Vec<(&str, Value)>) -> Value {
