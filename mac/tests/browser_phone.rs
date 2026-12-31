@@ -6,6 +6,7 @@ mod browser;
 #[allow(dead_code, reason = "the jobs need more of it")]
 mod phone;
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -536,6 +537,22 @@ for (const how of ["scrollIntoView", "scrollBy"]) { const scroll = Element.proto
     let (told, read) = (went.asked.concat(), went.asked.iter().flat_map(|message| message.split("<read>").skip(1).filter_map(|rest| rest.split("</read>").next())).collect::<String>());
     let wrong: Vec<_> = (1..=120).map(|item| format!("Item {item}. ")).filter(|item| !told.contains(item) || read.matches(item).count() > 1).collect();
     assert!(wrong.is_empty(), "never told, or read twice: {wrong:?}");
+}
+
+/// A novel has half a million letters, and in pieces of 24,000 it took 21 thoughts on the phone (2026-12-31).
+#[tokio::test]
+async fn a_whole_book_is_read_in_a_few_pieces() {
+    let novel: String = (1..=3000).map(|number| format!("<p>Paragraph {number}. {}</p>", "It goes on for as long as they mostly do. ".repeat(4))).collect();
+    let book = format!(r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Book</title><h1>Book</h1>{novel}"#);
+    let script: Script = |message| if message.contains("That is all there is.") { &[r#"done "Read.""#] } else { &["read down 100"] };
+    let Some(went) = run_on("book.html", &book, "Read this book.", script).await else { return };
+    let numbers = |text: &str| text.split("Paragraph ").skip(1).filter_map(|rest| rest.split('.').next()?.parse().ok()).collect::<Vec<usize>>();
+    let read: Vec<usize> = went.asked.iter().flat_map(|message| message.split("<read>").skip(1).filter_map(|rest| rest.split("</read>").next())).flat_map(numbers).collect();
+    assert!(read.is_sorted_by(|before, after| before < after), "twice, or not in its order: {:?}", read.windows(2).find(|two| two[1] <= two[0]));
+    // what stands on the screen at the end of a piece is told there
+    let told: BTreeSet<usize> = went.asked.iter().flat_map(|message| numbers(message)).collect();
+    assert!(told.iter().copied().eq(1..=3000), "{} of 3000 were told", told.len());
+    assert!(went.asked.len() <= 5, "{} thoughts", went.asked.len());
 }
 
 /// What nobody who thinks may see is cut out of a page that is read at once as well.

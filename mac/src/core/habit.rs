@@ -446,7 +446,10 @@ fn is_text(line: &str) -> bool {
 
 fn fill(line: &str, stars: &[Star]) -> String {
     let (start, link) = line.split_at(line.find(" at \"").unwrap_or(line.len()));
-    let in_link = |text: String| stars.iter().enumerate().rev().fold(text, |text, (index, star)| text.replace(&format!("*{}", index + 1), &links::encoded(&star.text)));
+    // "Safari'de ornek.fi adresini aç": what he said is the whole address, and not a word in one
+    let is_address = link.starts_with(" at \"*");
+    let written = |star: &Star| if is_address { links::address(&star.text) } else { links::encoded(&star.text) };
+    let in_link = |text: String| stars.iter().enumerate().rev().fold(text, |text, (index, star)| text.replace(&format!("*{}", index + 1), &written(star)));
     let quoted = |star: &Star| star.text.replace('\\', "\\\\").replace('"', "\\\"");
     // from the last to the first, so that *1 is not found in *12
     let start = stars.iter().enumerate().rev().fold(start.to_owned(), |text, (index, star)| text.replace(&format!("*{}", index + 1), &quoted(star)));
@@ -888,6 +891,10 @@ mod tests {
         let line = |said: &str| recall(&book, said, &[]).map(|(_, lines)| lines[0].clone());
         assert_eq!(line("Haritalar'da Helsinki havalimanını göster").as_deref(), Some("find \"Harita\" \"Helsinki havalimanı\""));
         assert_eq!(line("Haritalar'da Kız Kulesi'ni göster").as_deref(), Some("find \"Harita\" \"Kız Kulesi\""));
+        let page = [habit("Safari'de * adresini aç", &["open \"Safari\" at \"*1\""])];
+        for (said, line) in [("Safari'de https://ornek.fi/kitap?no=79991 adresini aç", "open \"Safari\" at \"https://ornek.fi/kitap?no=79991\""), ("Safari'de ornek.fi adresini aç", "open \"Safari\" at \"https://ornek.fi\"")] {
+            assert_eq!(recall(&page, said, &[]).map(|(_, lines)| lines[0].clone()).as_deref(), Some(line), "a whole address stays as it is");
+        }
         let link = [habit("Haritalar'da *'yi göster", &["open \"Harita\" at \"maps://?q=*1\""])];
         assert_eq!(recall(&link, "Haritalar'da Kız Kulesi'ni göster", &[]).map(|(_, lines)| lines[0].clone()).as_deref(), Some("open \"Harita\" at \"maps://?q=K%C4%B1z%20Kulesi\""));
         assert_eq!(line("Haritalar'da en yakın eczaneyi göster").as_deref(), Some("find \"Harita\" \"en yakın eczane\""));

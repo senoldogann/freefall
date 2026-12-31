@@ -240,6 +240,8 @@ const MOST_ROUNDS: usize = 2;
 /// screen: 8 s for five of them on the phone (2026-12-30). Then the last of it is brought on the screen, as if the page had been pushed on until there, and pushed on once more:
 /// some pages have more for whoever comes near their end. `None` if there is no such page or nothing below the screen.
 async fn read_web<D: Device>(phone: &mut D, owner: &str, now: &Screen, most: usize) -> Result<Option<Pages>, PhoneError> {
+    let begun = Instant::now();
+    let ms = || begun.elapsed().as_millis() as u64;
     let root = ax::front_app(phone.eyes()).await?;
     let mut known: HashSet<ObjectRef> = now.items.iter().map(|item| item.object).collect();
     let mut read = Pages { now: now.clone(), ..Pages::default() };
@@ -254,6 +256,7 @@ async fn read_web<D: Device>(phone: &mut D, owner: &str, now: &Screen, most: usi
     for _ in 0..MOST_ROUNDS {
         let is_known = |(object, _): &(ObjectRef, usize)| known.contains(object);
         let (Some(first), Some(last)) = (stops.iter().position(is_known), stops.iter().rposition(is_known)) else { break };
+        let found_ms = ms();
         let mut letters: usize = read.found.iter().map(String::len).sum();
         let fits = stops[last + 1..].iter().take_while(|(_, more)| {
             let has_room = letters <= most;
@@ -263,6 +266,7 @@ async fn read_web<D: Device>(phone: &mut D, owner: &str, now: &Screen, most: usi
         // with what stands before it, because what is written beside a number says whether it may be told
         let page = ax::read_these(phone.eyes(), root, stops[first.max(last.saturating_sub(BESIDE))..=last + fits].iter().map(|(object, _)| *object).collect()).await?;
         let whole = crate::agent::shown(phone, page, owner);
+        let read_ms = ms() - found_ms;
         known.extend(stops[..=last].iter().map(|(object, _)| *object));
         let below: Vec<Item> = whole.items.into_iter().filter(|item| !known.contains(&item.object)).collect();
         let Some(end) = below.last().map(|item| item.object) else { break };
@@ -276,6 +280,7 @@ async fn read_web<D: Device>(phone: &mut D, owner: &str, now: &Screen, most: usi
         if has_room && let Some(Pushed { screen, .. }) = push(phone, owner, &next, Direction::Down).await? {
             next = screen;
         }
+        info!(things = stops.len(), read = fits, letters, found_ms, read_ms, moved_ms = ms() - found_ms - read_ms, "read at once");
         known.extend(stops[..=last + fits].iter().map(|(object, _)| *object));
         let numbers: Vec<_> = read.now.numbers.iter().chain(&whole.numbers).filter(|noted| !next.numbers.contains(noted)).cloned().collect();
         next.numbers.splice(0..0, numbers);

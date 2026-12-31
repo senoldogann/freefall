@@ -157,7 +157,7 @@ type N "text"               replace the text of a field; also type "Name" "text"
 set N "value"               bring a switch (1 or 0), wheel, slider or stepper to a value; and where a button shows what is chosen from a list, choose something else in it without opening it first: set "Ülke" "Finlandiya"
 enter                       press the keyboard's Return, Search or Send key
 scroll down                 also: scroll up, scroll top, back, home, wait
-read down 5                 show me all of up to 5 more screens at once; also: read up 5
+read down 5                 show me all of up to 5 more screens at once; also: read up 5, and read down 100 where a whole book or a very long page of the web is to be read
 expect "text"               go on only if this can be read on the screen
 look                        show me the screen before I go on
 picture                     show me a picture, because the list lacks names or something visual matters

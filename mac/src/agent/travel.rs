@@ -7,7 +7,7 @@ use tokio::time::Instant;
 use super::press::WRITES_ITS_SUM;
 use super::{Agent, Moving, NO_PICTURE, NO_PICTURE_OF_NUMBER, Next, PICTURE_FAILED, QUIET, QUIET_SCROLL, Stop, refuse};
 use crate::ax::{Act, ObjectRef};
-use crate::core::action::Direction;
+use crate::core::action::{Direction, MOST_PAGES};
 use crate::core::atlas::Step;
 use crate::core::ledger::State;
 use crate::core::passed::Passed;
@@ -23,10 +23,14 @@ use crate::watch::{self, Pages};
 /// much in few thoughts costs less than the same in many.
 const MOST_READ: usize = 24_000;
 
+/// Whoever asks for more screens than the phone goes through at once is reading a book, and gets so much of a page of the web for each of them. A novel in pieces
+/// of 24,000 letters took 21 thoughts and 88 s (2026-12-31).
+const READ_OF_A_SCREEN: usize = MOST_READ / MOST_PAGES;
+
 impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// Goes to a page of an app by its link. Where the phone does not follow that, whoever wrote it wants to go to this app all the same.
     pub(super) async fn open_at(&mut self, name: &str, link: &str) -> Result<Next, Stop> {
-        let is_open_to_us = self.catalog.find(name).is_none_or(|app| guard::may_open(link, &app.bundle_id, &app.schemes, self.task.words));
+        let is_open_to_us = self.catalog.find(name).is_none_or(|app| guard::may_open(link, &app.bundle_id, &app.schemes, &self.his_words()));
         if is_open_to_us {
             self.open(name, Some(&links::with_whole_text(link))).await?;
             return Ok(Next::Line);
@@ -43,7 +47,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         let risk = link.and_then(guard::risk_of_link);
         if let Some(link) = link {
-            if !guard::may_open(link, &bundle_id, &schemes, self.task.words) {
+            if !guard::may_open(link, &bundle_id, &schemes, &self.his_words()) {
                 return refuse("the phone does not open such links; go there by pressing");
             }
             if risk.is_some() {
@@ -209,7 +213,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         // of a page that was seen, only what was cut is still to be given, and not again what the last reading gave whole
         let here = if is_seen { screen::cut_lines(&self.now).into_iter().filter(|line| !self.read_last.contains(line)).collect() } else { screen::lines(&self.now) };
         self.turn_page();
-        let Pages { found, now, is_all, has_gap, left } = match self.phone.read_on(self.task.words, self.now.clone(), direction, pages, MOST_READ).await {
+        let Pages { found, now, is_all, has_gap, left } = match self.phone.read_on(self.task.words, self.now.clone(), direction, pages.min(MOST_PAGES), pages.max(MOST_PAGES) * READ_OF_A_SCREEN).await {
             Ok(pages) => pages,
             // a reader that is stuck is replaced, as wherever a page is read
             Err(PhoneError::Ax(_)) => {
@@ -236,10 +240,11 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         // told only that there may be more, one of five answers was that nothing is there
         let back = if direction == Direction::Down { "up" } else { "down" };
         let gap = if has_gap { format!(" The page went on by more than a screen at least once, so something between may be missing; if it matters, read {back} and then this way again.") } else { String::new() };
+        let further = pages.max(5);
         let rest = match direction {
-            _ if is_all => "That is all there is.",
-            Direction::Up => "This is not all of it. If what you look for is not here, your only line now is read up 5.",
-            Direction::Down => "This is not all of it. If what you look for is not here, your only line now is read down 5.",
+            _ if is_all => "That is all there is.".to_owned(),
+            Direction::Up => format!("This is not all of it. If what you look for is not here, your only line now is read up {further}."),
+            Direction::Down => format!("This is not all of it. If what you look for is not here, your only line now is read down {further}."),
         };
         Ok(format!("this stands there, from top to bottom{what}:\n<read>\n{}\n</read>\n{rest}{gap}", prompt::disarm(&found.join("\n"))))
     }
