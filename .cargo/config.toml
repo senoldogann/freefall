@@ -1,0 +1,5 @@
+# The way into the phone is TLS with AES and SHA-2 written in Rust (idevice). Without this `aes` 0.8 works in software, although every Apple chip
+# has the instructions. It lies at the root because cargo reads it from the folder it is run in, so it holds for mac, route and engine alike. A
+# RUSTFLAGS variable would take its place.
+[target.'cfg(target_arch = "aarch64")']
+rustflags = ["--cfg", "aes_armv8"]
