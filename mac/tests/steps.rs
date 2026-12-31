@@ -422,7 +422,7 @@ async fn an_answer_brings_no_pages_of_a_question_before_it() {
     let (web, mut questions) = mpsc::unbounded_channel::<Question>();
     tokio::spawn(async move {
         let page = |name: &str| Source { title: name.into(), url: format!("https://ornek.example/{name}") };
-        while let Some(Question { text, reply }) = questions.recv().await {
+        while let Some(Question { text, reply, .. }) = questions.recv().await {
             drop(reply.send(Ok(Found { sources: vec![page("hepsi"), page(&text)], text })));
         }
     });

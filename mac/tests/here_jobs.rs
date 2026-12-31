@@ -23,6 +23,7 @@ use freefall::jobs::{self, Lasting};
 use freefall::ports::{Device, Mind};
 use freefall::seal::Seal;
 use freefall::store::{Jobs, Keep, Passing};
+use freefall::web::{Found, Question, Web};
 use phone::{Fate, World};
 use serde_json::{Value, json};
 use tokio::sync::{mpsc, watch};
@@ -147,6 +148,8 @@ struct PhoneApp {
     stop_when_done: bool,
     /// The app ends when the first part is done and the next is at hand.
     cut_when_done: bool,
+    /// Whoever searches the internet for it.
+    web: Option<Web>,
 }
 
 #[derive(Debug, Default)]
@@ -237,7 +240,7 @@ async fn run(world: &World, wish: &Wish<'_>, scripts: &Scripts, book: &mut dyn K
     let keep_alive = kill.clone();
     let cut = app.cut_when_done;
     let mut maker = || Some(scripts.make());
-    let minds = Minds::alone(&mut maker);
+    let minds = Minds { web: app.web.clone(), ..Minds::alone(&mut maker) };
     let app_future = attend(world, from, to, app, start, kill);
     let work = async {
         let outgoing = tell;
@@ -392,4 +395,24 @@ async fn a_locked_phone_waits_and_says_so_once_until_it_is_open() {
     assert_eq!(world.count("not: Zeynep için not"), 1);
     let told = |line: &&Value| line["type"] == "working" && line["text"].as_str().is_some_and(|text| text.to_lowercase().contains("kilid"));
     assert_eq!(seen.lines.iter().filter(told).count(), 1, "the owner heard once that the phone is locked: {:?}", seen.lines);
+}
+
+/// What a part has found out is for the job, and he hears what came of all of it.
+#[tokio::test(start_paused = true)]
+async fn nothing_is_said_early_of_what_a_part_looks_up() {
+    const MATCH: &str = "Sonraki maçı bul";
+    let (web, mut questions) = mpsc::unbounded_channel::<Question>();
+    tokio::spawn(async move {
+        while let Some(question) = questions.recv().await {
+            let _ = question.opening.send("Maç yarın.".into());
+            tokio::time::sleep(Duration::from_secs(5)).await;
+            let _ = question.reply.send(Ok(Found { text: "Maç yarın.\n\n## Ayrıntı\n- Rakip: Göztepe".into(), sources: Vec::new() }));
+        }
+    });
+    let world = World::new();
+    let scripts = Scripts::new(&["part 1 \"Sonraki maçı bul\" in \"Safari\"", "part 2 \"Saat'e 14:00 alarmı kur\" in \"Saat\""], &[(MATCH, &["web \"maç\""]), (ALARM, ALARM_LINES)], &[]);
+    let (last, seen) = run(&world, &wish("a1", "Sonraki maçı bul ve 14:00 alarm kur"), &scripts, &mut Passing::default(), Lasting::Kept, PhoneApp { web: Some(web), ..PhoneApp::default() }).await;
+    let last = last.expect("the last line");
+    assert!(last_line(&last).0 == "done" && last_line(&last).1.contains("Maç yarın."), "{last}");
+    assert!(seen.lines.iter().all(|line| line["type"] != "opening"), "{:?}", seen.lines);
 }

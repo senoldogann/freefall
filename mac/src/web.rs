@@ -118,6 +118,8 @@ impl Drop for Ahead {
 /// A question on its way to somebody who looks it up.
 pub struct Question {
     pub text: String,
+    /// Takes the opening of a long answer while the rest of it is written (`opening`). Whoever has nothing before the end drops it.
+    pub opening: oneshot::Sender<String>,
     pub reply: oneshot::Sender<Result<Found, String>>,
 }
 
@@ -139,8 +141,13 @@ impl Searcher {
         Self { thinker, waiting }
     }
 
-    /// The answer, in words for the owner. Another one waits from now on, who knows nothing of this question.
+    /// The answer, in words for the owner.
     pub fn look_up(&mut self, question: String) -> impl Future<Output = Result<Found, BrainError>> + Send + use<> {
+        self.look_up_aloud(question, oneshot::channel().0)
+    }
+
+    /// The same, and `opening` gets its first words before that if they are to be said early. Another one waits from now on, who knows nothing of this question.
+    pub fn look_up_aloud(&mut self, question: String, opening: oneshot::Sender<String>) -> impl Future<Output = Result<Found, BrainError>> + Send + use<> {
         if !self.waiting.is_there() {
             self.waiting = start(&self.thinker);
         }
@@ -149,11 +156,11 @@ impl Searcher {
         // he may have been started days ago, and takes that day for today unless he is told
         let question = format!("It is {} now.\n{question}", clock::now().strftime("%A %Y-%m-%d %H:%M"));
         let answer = async move {
-            match ask(searcher, &question).await {
+            match ask(searcher, &question, opening).await {
                 // he may have waited for hours, and the Mac may be signed in otherwise by now; whoever is asked with a key was not there yet, and is paid for each time
                 Err(error @ (BrainError::Stopped(_) | BrainError::Status { status: 401, .. })) if matches!(thinker, Thinker::Claude { .. }) => {
                     warn!(%error, "somebody else is asked to search");
-                    ask(start(&thinker), &question).await
+                    ask(start(&thinker), &question, oneshot::channel().0).await
                 }
                 answer => answer,
             }
@@ -170,14 +177,16 @@ impl Searcher {
     }
 }
 
-async fn ask(searcher: Brain, question: &str) -> Result<Found, BrainError> {
+async fn ask(searcher: Brain, question: &str, opening: oneshot::Sender<String>) -> Result<Found, BrainError> {
     let mut searcher = match searcher {
         #[cfg(feature = "direct")]
-        Brain::Direct(claude) => return claude.look_up(question).await,
+        Brain::Direct(claude) => return claude.look_up(question, opening).await,
         #[cfg(feature = "direct")]
-        Brain::Other(chat) => return chat.look_up(question).await,
+        Brain::Other(chat) => return chat.look_up(question, opening).await,
         searcher => searcher,
     };
+    // the tool of Claude Code gives nothing before its end
+    drop(opening);
     searcher.ask(question, None).await?;
     let found = searcher.found().await?.unwrap_or_default();
     let text = match as_it_is(&found) {
@@ -185,6 +194,25 @@ async fn ask(searcher: Brain, question: &str) -> Result<Found, BrainError> {
         None => searcher.whole().await?,
     };
     Ok(Found { text, sources: pages(&found) })
+}
+
+/// What is said aloud of an answer that is to be read, while the rest of it is still written: the plain sentences before its first empty line, as soon as something
+/// stands behind that. `written` is tidied like the whole. Whatever begins otherwise is said when it is over.
+fn opening(written: &str) -> Option<&str> {
+    let (opening, _) = written.split_once("\n\n")?;
+    let is_plain = !opening.starts_with('#') && !opening.contains('\n') && opening.trim_end_matches('*').ends_with(['.', '!', '?']);
+    (is_plain && !is_not_for_the_internet(opening)).then_some(opening)
+}
+
+/// Hands the opening over, once, as soon as it is `written`.
+#[cfg(feature = "direct")]
+pub(crate) fn tell_opening(to: &mut Option<oneshot::Sender<String>>, written: &str) {
+    if let Some(text) = opening(written)
+        && let Some(to) = to.take()
+    {
+        // whoever asked may not want it before the end
+        let _ = to.send(text.to_owned());
+    }
 }
 
 /// Spaces as they are said, and the blocks of a summary as they were written, as Markdown reads them: a line goes on the one before it unless
@@ -229,9 +257,7 @@ fn as_it_is(found: &str) -> Option<String> {
 /// First plain sentences, which are read aloud, and after an empty line the rest under headings. Now and then it ends with a word to the model that has asked.
 fn is_summary(said: &str) -> bool {
     let speaks_to_a_model = ["çağıran model", "calling model"].iter().any(|word| said.contains(word));
-    let is_in_form = said.split_once("\n\n").is_some_and(|(opening, rest)| {
-        !opening.starts_with('#') && !opening.contains('\n') && opening.trim_end_matches('*').ends_with(['.', '!', '?']) && rest.lines().any(|line| line.starts_with("## "))
-    });
+    let is_in_form = opening(said).is_some() && said.lines().any(|line| line.starts_with("## "));
     is_in_form && !speaks_to_a_model && said.chars().count() <= MOST_OF_A_SUMMARY
 }
 
@@ -276,6 +302,14 @@ Links: [{"title":"Rehber [2026]","url":"https://www.ornek.fi/a"},{"title":"Haber
         // what is said in a sentence stays a sentence, and whoever found nothing names nobody
         assert_eq!(with_sources("Faiz arttı.".into(), &sources), "Faiz arttı.");
         assert_eq!(with_sources("Bir.\n\nİki.".into(), &pages("something else")), "Bir.\n\nİki.");
+    }
+
+    #[test]
+    fn only_plain_sentences_are_said_before_the_rest_is_there() {
+        assert_eq!(opening(&tidy("\n Faiz **%2,75**\n oldu. \n \n## Karar")), Some("Faiz **%2,75** oldu."));
+        for other in ["", "Faiz %2,75 oldu.", "Faiz %2,75 oldu.\n\n", "## Özet\n\nFaiz %2,75 oldu.\n\n- Bir", "Yeni faizler:\n\n| Faiz | Yeni |", "Faiz\n- %2,75.\n\nBu kadar.", "-\n\nBu kişisel.", "-.\n\nBu kişisel."] {
+            assert_eq!(opening(&tidy(other)), None, "{other}");
+        }
     }
 
     #[test]

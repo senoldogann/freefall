@@ -2,7 +2,7 @@
 
 use tokio::sync::oneshot;
 
-use super::{Agent, Next, Outcome, Stop, refuse};
+use super::{Agent, Event, Lines, Next, Outcome, Stop, refuse};
 use crate::core::catalog::App;
 use crate::core::order::Order;
 use crate::core::action::with_people;
@@ -11,14 +11,32 @@ use crate::ports::{Device, Mind};
 use crate::web::{Found, Question};
 
 impl<D: Device, M: Mind> Agent<'_, D, M> {
-    /// Has somebody look it up. What he says counts like something that was read.
-    pub(super) async fn look_up(&mut self, question: &str) -> Result<Next, Stop> {
+    /// Has somebody look it up. What he says counts like something that was read. If it is all that the owner hears, with nothing in the `lines` after it, its
+    /// opening is said while the rest is written: on the phone a long one came as a whole after 11 s, a short one after 4 (2026-12-31).
+    pub(super) async fn look_up(&mut self, question: &str, lines: Option<&mut Lines<'_, M>>) -> Result<Next, Stop> {
         let Some(web) = &self.task.web else { return refuse("nobody can search the internet now") };
         let (reply, answer) = oneshot::channel();
-        let _ = web.send(Question { text: question.to_owned(), reply });
-        let answer = tokio::select! {
-            answer = answer => answer,
-            _ = self.task.stopped.wait_for(|stopped| *stopped) => return Err(Stop::Ended(Box::new(Outcome::Stopped))),
+        let (tell, opening) = oneshot::channel();
+        let _ = web.send(Question { text: question.to_owned(), opening: tell, reply });
+        let notify = self.notify;
+        let early = async {
+            if let Some(lines) = lines
+                && lines.is_over().await
+                && let Ok(text) = opening.await
+            {
+                notify(Event::Opening { text });
+            }
+        };
+        tokio::pin!(answer, early);
+        let mut is_told = false;
+        let answer = loop {
+            tokio::select! {
+                // nothing is said any more after his stop, and an answer that is whole is said as a whole
+                biased;
+                _ = self.task.stopped.wait_for(|stopped| *stopped) => return Err(Stop::Ended(Box::new(Outcome::Stopped))),
+                answer = &mut answer => break answer,
+                () = &mut early, if !is_told => is_told = true,
+            }
         };
         match answer {
             Ok(Ok(Found { text, sources })) if !text.is_empty() => {

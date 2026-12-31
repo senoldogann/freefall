@@ -371,8 +371,8 @@ impl Thinkers {
         let (web, mut questions) = mpsc::unbounded_channel::<Question>();
         let language = Language::now();
         tokio::spawn(language.during(async move {
-            while let Some(Question { text, mut reply }) = questions.recv().await {
-                let (answer, whose) = (searcher.look_up(text), whose.clone());
+            while let Some(Question { text, opening, mut reply }) = questions.recv().await {
+                let (answer, whose) = (searcher.look_up_aloud(text, opening), whose.clone());
                 tokio::spawn(language.during(async move {
                     let found = tokio::select! {
                         // what is told so late would be taken for news of a later question

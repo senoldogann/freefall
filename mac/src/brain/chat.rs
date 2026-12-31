@@ -703,6 +703,11 @@ mod tests {
 
     /// Answers one request after the other with these texts and hands over what was asked.
     pub(super) async fn server(answers: Vec<String>) -> (String, tokio::task::JoinHandle<Vec<String>>) {
+        server_at(answers, usize::MAX, Duration::ZERO).await
+    }
+
+    /// The same in pieces of so many bytes, with this pause after each.
+    pub(super) async fn server_at(answers: Vec<String>, piece: usize, pause: Duration) -> (String, tokio::task::JoinHandle<Vec<String>>) {
         let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
         let base = format!("http://{}/v1", listener.local_addr().expect("an address"));
         let asked = tokio::spawn(async move {
@@ -721,7 +726,15 @@ mod tests {
                     }
                 }
                 asked.push(String::from_utf8_lossy(&request).into_owned());
-                stream.write_all(answer.as_bytes()).await.expect("an answer");
+                for piece in answer.as_bytes().chunks(piece) {
+                    // whoever has heard the end does not wait for more
+                    if stream.write_all(piece).await.is_err() {
+                        break;
+                    }
+                    if !pause.is_zero() {
+                        tokio::time::sleep(pause).await;
+                    }
+                }
             }
             asked
         });

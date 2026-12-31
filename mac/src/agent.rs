@@ -203,14 +203,31 @@ pub struct Report {
 /// Where the next line comes from.
 enum Lines<'a, M> {
     Known(std::vec::IntoIter<String>),
-    Model(&'a mut M),
+    /// And what was read ahead of it (`is_over`).
+    Model(&'a mut M, Option<Result<Option<String>, BrainError>>),
 }
 
 impl<M: Mind> Lines<'_, M> {
     async fn next(&mut self) -> Result<Option<String>, BrainError> {
         match self {
             Self::Known(lines) => Ok(lines.next()),
-            Self::Model(brain) => brain.next_line().await,
+            Self::Model(brain, ahead) => match ahead.take() {
+                Some(line) => line,
+                None => brain.next_line().await,
+            },
+        }
+    }
+
+    /// Whether no line comes any more. One that does is kept for `next`, and so is what went wrong. Whoever stops waiting here loses nothing.
+    async fn is_over(&mut self) -> bool {
+        match self {
+            Self::Known(lines) => lines.as_slice().is_empty(),
+            Self::Model(brain, ahead) => {
+                if ahead.is_none() {
+                    *ahead = Some(brain.next_line().await);
+                }
+                matches!(ahead, Some(Ok(None)))
+            }
         }
     }
 
@@ -218,7 +235,7 @@ impl<M: Mind> Lines<'_, M> {
     fn coming(&self) -> &[String] {
         match self {
             Self::Known(lines) => lines.as_slice(),
-            Self::Model(_) => &[],
+            Self::Model(..) => &[],
         }
     }
 
@@ -226,7 +243,7 @@ impl<M: Mind> Lines<'_, M> {
     fn written(&self) -> Option<watch::Receiver<String>> {
         match self {
             Self::Known(_) => None,
-            Self::Model(brain) => brain.written(),
+            Self::Model(brain, _) => brain.written(),
         }
     }
 
@@ -294,7 +311,7 @@ pub enum Event {
     Shown { screen: String },
     /// iOS waits for the owner's face to sign in to this site or app.
     Look { place: String },
-    /// The opening of a long answer, said while the rest of it is written (`action::opening`).
+    /// The opening of a long answer, said while the rest of it is written (`action::opening`, and `web::opening` of what was looked up).
     Opening { text: String },
 }
 
@@ -647,7 +664,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             }
             // as it counts for whether something was done on it before
             let page = screen::without_times(&screen::render(&self.now));
-            let mut walk = self.walk(Lines::Model(brain)).await?;
+            let mut walk = self.walk(Lines::Model(brain, None)).await?;
             if let Some(outcome) = walk.end {
                 return Ok(self.report(outcome, thoughts, is_out_of_date));
             }
@@ -702,7 +719,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         let seen = self.now.clone();
         (self.notify)(Event::Shown { screen: screen::render(&self.now) });
         self.is_unseen = false;
-        let mut asked = matches!(lines, Lines::Model(_)).then(Instant::now);
+        let mut asked = matches!(lines, Lines::Model(..)).then(Instant::now);
         if asked.is_some() {
             (self.notify)(Event::Starting { what: say!("Düşünüyorum", "Thinking"), doing: Doing::Thinking });
         }
@@ -757,7 +774,9 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                     (self.notify)(Event::Starting { what: narrate(&action, &seen), doing: doing(&action) });
                     named = by_name(&line, &action, &seen);
                     is_deed = !matches!(action, Action::Look | Action::Picture | Action::Wait | Action::Expect(_));
-                    self.take(action, &seen, lines.coming()).await
+                    // what is looked up now is all that he hears, if nothing comes after it
+                    let is_alone = said.is_empty() && self.parts.is_empty() && self.task.book.missing().is_none();
+                    self.take(action, &seen, &mut lines, is_alone).await
                 }
                 // whoever does otherwise than what is remembered sometimes explains that first; his way follows all the same
                 Err(Unreadable::Talk(words)) if walk.results.is_empty() => {
@@ -843,8 +862,8 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         }
     }
 
-    /// `coming` are the lines after this one, as far as they are known.
-    async fn take(&mut self, action: Action, seen: &Screen, coming: &[String]) -> Result<Next, Stop> {
+    /// `lines` are those after this one. `is_alone`: nothing before it is told to him together with what comes of it.
+    async fn take(&mut self, action: Action, seen: &Screen, lines: &mut Lines<'_, M>, is_alone: bool) -> Result<Next, Stop> {
         if !self.phone.is_in_reach() && !afar::works_without_screen(&action) {
             return refuse("nobody can enter the phone now, so this line does not work");
         }
@@ -885,8 +904,8 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             Action::Deed(Deed { work: Work::Tell(Command::Copy(text)), .. }) if !self.phone.is_in_reach() => return self.hand_over(Order::Copy { text }).await,
             Action::Open { app, link } if !self.phone.is_in_reach() => return self.visit(&app, link.as_deref()).await,
             Action::Find { app, words } if !self.phone.is_in_reach() => return self.visit_results(&app, &words).await,
-            Action::Web(question) if question == prompt::AS_HE_SAID => return self.look_up(self.task.request).await,
-            Action::Web(question) => return self.look_up(&question).await,
+            Action::Web(question) if question == prompt::AS_HE_SAID => return self.look_up(self.task.request, is_alone.then_some(lines)).await,
+            Action::Web(question) => return self.look_up(&question, is_alone.then_some(lines)).await,
             Action::Open { app, link: Some(link) } => return self.open_at(&app, &link).await,
             Action::Open { app, link: None } => self.open(&app, None).await?,
             Action::Find { app, words } => self.find(&app, &words).await?,
@@ -914,13 +933,13 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                     None => self.locate(&aim, seen, was_just_opened).await?,
                 };
                 let item = self.field_under(item).await?;
-                self.write(&item, &text, coming).await?;
+                self.write(&item, &text, lines.coming()).await?;
             }
             Action::Fill(aim, entry, part) => self.fill(&aim, &entry, &part, seen, was_just_opened).await?,
             Action::Set(aim, value) => {
                 let item = self.locate(&aim, seen, was_just_opened).await?;
                 if item.role.takes_text() {
-                    self.write(&item, &value, coming).await?
+                    self.write(&item, &value, lines.coming()).await?
                 } else if numbers::masks(&value).is_empty() {
                     self.set(&item, &value).await?
                 } else {
