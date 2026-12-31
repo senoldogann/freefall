@@ -330,8 +330,13 @@ impl<'a> Book<'a> {
 
     /// How often the part at hand has taken a step of this kind before, in an earlier try as well.
     pub fn times(&self, risk: Risk) -> usize {
-        let is_one = |entry: &&Entry| entry.step.part == self.part && entry.step.kind == risk.name() && entry.state == ledger::State::Confirmed;
-        self.job().map_or(0, |job| job.ledger.iter().filter(is_one).count())
+        self.taken().filter(|kind| *kind == risk.name()).count()
+    }
+
+    /// The kinds of all steps that it has taken, by their names (`Risk::name`).
+    pub fn taken(&self) -> impl Iterator<Item = &str> {
+        let is_one = |entry: &&Entry| entry.step.part == self.part && entry.state == ledger::State::Confirmed;
+        self.job().into_iter().flat_map(|job| &job.ledger).filter(is_one).map(|entry| entry.step.kind.as_str())
     }
 
     /// What has to be handed on and was not yet.

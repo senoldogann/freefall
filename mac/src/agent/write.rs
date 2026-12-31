@@ -4,18 +4,19 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use super::{Agent, QUIET, Stop, doubt, now, refuse};
+use super::{Agent, Lines, QUIET, Stop, doubt, now, refuse};
 use crate::ax::{Act, ObjectRef};
-use crate::core::atlas::Step;
+use crate::core::atlas::{Pressed, Step};
 use crate::core::guard;
 use crate::core::numbers;
-use crate::core::screen::{self, Item, Role};
+use crate::core::screen::{self, Item, Role, Screen};
 use crate::core::words::fold;
 use crate::phone::PhoneError;
 use crate::ports::{Device, Mind};
 
 impl<D: Device, M: Mind> Agent<'_, D, M> {
-    pub(super) async fn write(&mut self, item: &Item, text: &str, coming: &[String]) -> Result<(), Stop> {
+    /// `seen`: the page the model saw. `lines`: what comes after this one.
+    pub(super) async fn write(&mut self, item: &Item, text: &str, seen: &Screen, lines: &mut Lines<'_, M>) -> Result<(), Stop> {
         self.may_change()?;
         if !item.role.takes_text() {
             return refuse(format!("a {} takes no text", item.role.name()));
@@ -39,7 +40,11 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.survey();
         let on_map = self.on_map(item);
         self.said = std::mem::take(&mut self.said).and(text);
-        self.ask_early(text, coming).await;
+        let ahead = self.ahead(seen, text);
+        self.meanwhile(ahead, lines, async |agent| agent.put_down(item, text, on_map).await).await
+    }
+
+    async fn put_down(&mut self, item: &Item, text: &str, on_map: Pressed) -> Result<(), Stop> {
         self.put(item, text).await?;
         self.steps.push(Step::Wrote(on_map));
         if item.role != Role::Search {

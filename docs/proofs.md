@@ -357,3 +357,9 @@ What others cannot do: whole exams, purchases under conditions, long books, long
       scrolled for (#349); a field that the page has chosen itself takes what is written (0.9 instead of 5 s), and "Turkey" is chosen from a list of two hundred countries in 4.1 s, where it was "not in the list" (#353); a clock on the page keeps nobody waiting, and what
       Safari's bar lies over is read. Open: over mobile data, a whole order, and the last two on the phone in a whole request.
 - [x] H17 The keypad of a locked phone comes after 3.6 s, six times of six, and not after 6.4 to 12.4 (#345). Open: a planned job in the night with it.
+- [~] H18 What the owner's own requests of one morning showed, and a task of the benchmark beside them, mended the same morning (2026-12-31). 88 touches on places without a name, all from one
+      thought, took 100 of 125 s: before each of them whoever judges was asked with the same words to the letter. What he has called harmless is asked once now (#366). A press on the button while a written
+      request was done was heard after 8 s, because the app held the sound itself (#366). After a part of a job in a browser the phone went back from the very page that said that it was done, and
+      a heading of the web was said to be pressed while the button of the same name stood further down (#365). A page that was just read is not read again, and a form of the web that has gone on is not
+      waited for (#362). The app hears over its line whether it may make a sound, also without a page (#361): after a night of silent tests it had stayed mute, and a question went unheard. What a page of the web has
+      said of its texts is not asked for once more, which was 57 % of the time of 105 readings on the phone (#372). Open: each of them on the phone, in numbers.

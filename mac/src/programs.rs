@@ -257,7 +257,7 @@ pub async fn carry_out<D: Device, M: Mind>(asked: &Asked, gone: impl Future<Outp
                         say(&id, ToApp::Order { id: number, order });
                     }
                 }
-                Some(Question { text, reply }) = lookups.recv() => {
+                Some(Question { text, reply, .. }) = lookups.recv() => {
                     if let Some(searcher) = &mut searcher {
                         let answer = searcher.look_up(text);
                         tokio::spawn(async move { reply.send(answer.await.map_err(|error| error.to_string())) });

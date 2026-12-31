@@ -20,6 +20,7 @@ use freefall::jobs::Lasting;
 use freefall::ports::{Device, Mind};
 use freefall::store::{Keep, Passing};
 use freefall::watch::Until;
+use freefall::web::{Found, Question, Web};
 use phone::request::Voice;
 use phone::{Fate, World};
 use serde_json::{Value, json};
@@ -59,6 +60,8 @@ enum Trouble {
     Nothing,
     /// He says stop while it is done.
     Stop(usize),
+    /// He says it as soon as the opening of an answer is there.
+    StopWhenTold,
     /// From then on nothing is done, and every answer is ax_closed.
     Closed(usize),
     /// This one is done, and its answer is ax_closed as all after it.
@@ -134,6 +137,7 @@ async fn attend(world: &World, mut from: mpsc::UnboundedReceiver<ToApp>, to: mps
                 }
                 seen.asked.push(inquiry);
             }
+            Some("opening") if trouble == Trouble::StopWhenTold => sent(&to, &json!({ "type": "stop", "id": "a1" })),
             Some("order") => sent(&to, &json!({ "type": "did", "id": line["id"], "is_done": true, "text": "Kuruldu." })),
             _ => {}
         }
@@ -173,6 +177,10 @@ fn said(words: &str) -> Request<'_> {
 }
 
 async fn done<M: Mind>(world: &World, request: &Request<'_>, mind: &mut M, book: &mut dyn Keep) -> End {
+    done_with(world, request, mind, book, None).await
+}
+
+async fn done_with<M: Mind>(world: &World, request: &Request<'_>, mind: &mut M, book: &mut dyn Keep, web: Option<Web>) -> End {
     let (tell, from) = mpsc::unbounded_channel();
     let (to, mut incoming) = mpsc::unbounded_channel();
     let (start, slept) = (Instant::now(), AtomicU64::new(0));
@@ -182,7 +190,7 @@ async fn done<M: Mind>(world: &World, request: &Request<'_>, mind: &mut M, book:
         let outgoing = tell;
         let mut first = Some(mind);
         let mut maker = || first.take();
-        let minds = Minds::alone(&mut maker);
+        let minds = Minds { web, ..Minds::alone(&mut maker) };
         carry_out(&request.wish, request.mode, &apps(), minds, Shelf { jobs: book, lasting: request.lasting, planning: Planning::default(), habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await.last
     };
     let (last, seen) = tokio::join!(work, attend(world, from, to, request.owner, request.trouble, &slept));
@@ -417,6 +425,59 @@ async fn the_opening_of_a_long_answer_is_said_before_its_end() {
     // a short one is said as a whole, as before
     let end = done(&world, &said("Faturam ne kadar"), &mut Writing::new(Voice::new(&["answer \"84,30 €.\""])), &mut Passing::default()).await;
     assert!(end.is("answer", "84,30 €.") && openings(&end).is_empty(), "{end:?}");
+}
+
+const FOUND: &str = "Maç cumartesi 20.00'de.\n\n## Ayrıntı\n- Rakip: Göztepe\n- Yer: Kadıköy\n- Biletler satışta";
+
+/// Somebody who searches: after four seconds the opening is there, if there is one, and after eleven this comes of it.
+fn searching(opening: Option<&'static str>, end: Result<&'static str, &'static str>) -> Web {
+    let (web, mut questions) = mpsc::unbounded_channel::<Question>();
+    tokio::spawn(async move {
+        while let Some(question) = questions.recv().await {
+            tokio::time::sleep(Duration::from_secs(4)).await;
+            if let Some(text) = opening {
+                let _ = question.opening.send(text.to_owned());
+            }
+            tokio::time::sleep(Duration::from_secs(7)).await;
+            let _ = question.reply.send(end.map(|text| Found { text: text.to_owned(), sources: Vec::new() }).map_err(str::to_owned));
+        }
+    });
+    web
+}
+
+#[tokio::test(start_paused = true)]
+async fn the_opening_of_what_is_looked_up_is_said_once_and_before_its_end() {
+    let world = World::new();
+    let ask = async |mut mind: Writing, trouble: Trouble, web: Web| {
+        let start = Instant::now();
+        let end = done_with(&world, &Request { trouble, ..said("Sonraki maçı araştır") }, &mut mind, &mut Passing::default(), Some(web)).await;
+        (end, start.elapsed(), mind.voice.asked.len())
+    };
+    let first = "Maç cumartesi 20.00'de.";
+    let alone: &[&str] = &["web \"=\""];
+    let (end, took, _) = ask(Writing::new(Voice::new(alone)), Trouble::Nothing, searching(Some(first), Ok(FOUND))).await;
+    assert!(end.kind == "answer" && end.text == FOUND && took >= Duration::from_secs(11), "{took:?}, {end:?}");
+    assert_eq!(openings(&end), [first]);
+    // a short one has none
+    let (end, ..) = ask(Writing::new(Voice::new(alone)), Trouble::Nothing, searching(None, Ok(first))).await;
+    assert!(end.is("answer", first) && openings(&end).is_empty(), "{end:?}");
+    // it breaks off after it: he hears that, and nobody searches again
+    let (end, _, thoughts) = ask(Writing::new(Voice::new(alone)), Trouble::Nothing, searching(Some(first), Err("Yanıt yarıda kaldı."))).await;
+    assert!(end.is("failed", "yarıda kaldı") && openings(&end) == [first] && thoughts == 1, "{end:?}");
+    // he says stop when he hears it
+    let (end, took, _) = ask(Writing::new(Voice::new(alone)), Trouble::StopWhenTold, searching(Some(first), Ok(FOUND))).await;
+    assert!(end.kind == "failed" && openings(&end) == [first] && took < Duration::from_secs(8), "{took:?}, {end:?}");
+}
+
+/// What is looked up on the way to something else, or together with it, is not what he hears.
+#[tokio::test(start_paused = true)]
+async fn nothing_is_said_early_of_what_is_only_looked_up_on_the_way() {
+    let world = World::new();
+    for (lines, end) in [(&["web \"=\"", "answer \"Cumartesi.\""] as &[&str], "Cumartesi."), (&["web \"maç\"", "web \"bilet\""], "Biletler satışta Maç")] {
+        let web = Some(searching(Some("Maç cumartesi 20.00'de."), Ok(FOUND)));
+        let end_of = done_with(&world, &said("Sonraki maçı araştır"), &mut Writing::new(Voice::new(lines)), &mut Passing::default(), web).await;
+        assert!(end_of.is("answer", end) && openings(&end_of).is_empty(), "{end_of:?}");
+    }
 }
 
 /// An answer written behind a page that nobody has seen yet is not taken, so nothing of it is said before.
