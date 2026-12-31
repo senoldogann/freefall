@@ -89,11 +89,11 @@ final class SiriWait {
 
     /// False: Siri does not wait, and it is for Freefall to say.
     @discardableResult
-    func tell(_ reply: SiriReply) -> Bool {
+    func tell(_ reply: @autoclosure () -> SiriReply) -> Bool {
         guard let waiting else { return false }
         self.waiting = nil
         limit?.cancel()
-        waiting.resume(returning: reply)
+        waiting.resume(returning: reply())
         return true
     }
 }

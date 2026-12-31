@@ -4,6 +4,9 @@
 //! to carry out, where `*1` stands for what the first star was. Its steps pass the same rules as any other step.
 //! Somebody the owner calls "annem" is looked up under the name the phone has for her. What he has told wins over a habit.
 
+use std::borrow::Cow;
+use std::collections::HashSet;
+
 use jiff::civil::DateTime;
 use serde::{Deserialize, Serialize};
 use crate::language::Language;
@@ -483,12 +486,49 @@ fn is_dictated(line: &str) -> bool {
 /// "Ali'ye güzel bir doğum günü mesajı yazar mısın" and "yazsana" ask for a text and do not dictate it, so nothing is written then
 /// that nobody has thought about.
 pub fn recall(habits: &[Habit], said: &str, names: &[Name]) -> Option<(String, Vec<String>)> {
-    let said = words(said);
-    let order = said.iter().rfind(|word| !word.is_courtesy);
     let language = Language::now();
-    let fits = habits.iter().filter(|habit| habit.language == language).filter_map(|habit| {
-        let pattern = wanted(&habit.pattern);
-        let stars: Vec<Star> = matches(&pattern, &said)?.into_iter().enumerate().map(|(index, star)| if is_written(&habit.lines, index, &star) { Star { text: star.dictated.clone(), ..star } } else { star }).collect();
+    best(habits.iter().filter(|habit| habit.language == language).map(|habit| (habit, Cow::Owned(wanted(&habit.pattern)))), &words(said), names)
+}
+
+/// What somebody said, read once for all the habits it is compared with.
+pub struct Said(Vec<Word>);
+
+impl Said {
+    pub fn new(said: &str) -> Self {
+        Self(words(said))
+    }
+}
+
+/// A habit that never changes, with its pattern read once: those that everybody has are asked for at every word he says.
+pub struct Fixed {
+    habit: Habit,
+    pattern: Vec<Word>,
+}
+
+impl Fixed {
+    pub fn new(habit: Habit) -> Self {
+        // which words say nothing depends on the language
+        let pattern = habit.language.within(|| wanted(&habit.pattern));
+        Self { habit, pattern }
+    }
+
+    /// The same as `literal_words` of its pattern.
+    pub fn weight(&self) -> usize {
+        weight(&self.pattern)
+    }
+}
+
+/// `recall` for habits that never change.
+pub fn recall_fixed(habits: &[Fixed], said: &Said, names: &[Name]) -> Option<(String, Vec<String>)> {
+    let language = Language::now();
+    best(habits.iter().filter(|fixed| fixed.habit.language == language).map(|fixed| (&fixed.habit, Cow::Borrowed(&fixed.pattern[..]))), &said.0, names)
+}
+
+/// Of these habits, each with the words of its pattern, the one that is meant.
+fn best<'a>(habits: impl Iterator<Item = (&'a Habit, Cow<'a, [Word]>)>, said: &[Word], names: &[Name]) -> Option<(String, Vec<String>)> {
+    let order = said.iter().rfind(|word| !word.is_courtesy);
+    let fits = habits.filter_map(|(habit, pattern)| {
+        let stars: Vec<Star> = matches(&pattern, said)?.into_iter().enumerate().map(|(index, star)| if is_written(&habit.lines, index, &star) { Star { text: star.dictated.clone(), ..star } } else { star }).collect();
         let (last, order) = (pattern.last()?, order?);
         let is_asked = last.said != "*" && (order.is_asked || endings::is_coaxing_for(&order.plain, &last.plain));
         let is_composed = is_asked && stars.iter().enumerate().any(|(index, star)| is_written(&habit.lines, index, star));
@@ -497,7 +537,7 @@ pub fn recall(habits: &[Habit], said: &str, names: &[Name]) -> Option<(String, V
     // what he said himself once is more certain than what somebody thought he might say
     let (_, habit, known, stars) = fits.max_by_key(|(weight, habit, ..)| (*weight, habit.of.is_none(), habit.last))?;
     let lines: Vec<String> = habit.lines.iter().map(|line| fill(line, if is_dictated(line) { &stars } else { &known })).collect();
-    let is_thought_up = |line: &String| written(line).iter().any(|text| is_made_up(text, &said, names));
+    let is_thought_up = |line: &String| written(line).iter().any(|text| is_made_up(text, said, names));
     match lines.iter().position(is_thought_up) {
         None => Some((habit.pattern.clone(), lines)),
         // the way there is known all the same, and only the text has to be thought of
@@ -615,7 +655,8 @@ pub fn is_correction(said: &str) -> bool {
 
 /// Without other ways of saying what is not known any more.
 pub(super) fn whole(habits: Vec<Habit>) -> Vec<Habit> {
-    let has_origin = |habit: &Habit| habit.of.as_ref().is_none_or(|of| habits.iter().any(|other| other.of.is_none() && other.pattern == *of));
+    let origins: HashSet<&str> = habits.iter().filter(|habit| habit.of.is_none()).map(|habit| habit.pattern.as_str()).collect();
+    let has_origin = |habit: &Habit| habit.of.as_ref().is_none_or(|of| origins.contains(of.as_str()));
     habits.iter().filter(|habit| has_origin(habit)).cloned().collect()
 }
 
@@ -687,7 +728,16 @@ pub fn is_too_wide(pattern: &str, lines: &[String]) -> bool {
 pub fn rephrased(habits: &[Habit], pattern: &str, others: &[String]) -> Vec<Habit> {
     let Some(origin) = habits.iter().find(|habit| habit.of.is_none() && habit.pattern == pattern) else { return habits.to_vec() };
     let origin = Habit { is_rephrased: true, ..origin.clone() };
-    let new = others.iter().filter(|other| !habits.iter().any(|habit| is_same(&habit.pattern, other))).map(|other| Habit { pattern: other.clone(), of: Some(pattern.to_owned()), ..origin.clone() });
+    // every pattern is read once: a full book has thousands of them, and the service waits for this
+    let mut unknown: Vec<(&String, Vec<Word>)> = others.iter().map(|other| (other, wanted(other))).collect();
+    for habit in habits {
+        if unknown.is_empty() {
+            break;
+        }
+        let known = wanted(&habit.pattern);
+        unknown.retain(|(_, words)| !are_same(&known, words));
+    }
+    let new = unknown.into_iter().map(|(other, _)| Habit { pattern: other.clone(), of: Some(pattern.to_owned()), ..origin.clone() });
     habits.iter().map(|habit| if habit.pattern == pattern { origin.clone() } else { habit.clone() }).chain(new).collect()
 }
 
@@ -1020,5 +1070,116 @@ mod tests {
         assert_eq!(forgotten(&book, "*'i aç").len(), book.len() - 1);
         // the same request learned anew takes the old one's place
         assert_eq!(learned(&book, "app store'da * sayfasını aç", vec!["look".into()], now).len(), book.len());
+    }
+
+    /// `rephrased` as it was when it read both patterns of every pair anew. What takes its place has to say the same.
+    fn rephrased_pair_by_pair(habits: &[Habit], pattern: &str, others: &[String]) -> Vec<Habit> {
+        let Some(origin) = habits.iter().find(|habit| habit.of.is_none() && habit.pattern == pattern) else { return habits.to_vec() };
+        let origin = Habit { is_rephrased: true, ..origin.clone() };
+        let new = others.iter().filter(|other| !habits.iter().any(|habit| is_same(&habit.pattern, other))).map(|other| Habit { pattern: other.clone(), of: Some(pattern.to_owned()), ..origin.clone() });
+        habits.iter().map(|habit| if habit.pattern == pattern { origin.clone() } else { habit.clone() }).chain(new).collect()
+    }
+
+    /// The same for `whole`, when it went through all habits for each of them.
+    fn whole_pair_by_pair(habits: &[Habit]) -> Vec<Habit> {
+        let has_origin = |habit: &Habit| habit.of.as_ref().is_none_or(|of| habits.iter().any(|other| other.of.is_none() && other.pattern == *of));
+        habits.iter().filter(|habit| has_origin(habit)).cloned().collect()
+    }
+
+    fn other_way(pattern: &str, of: &str) -> Habit {
+        Habit { of: Some(of.to_owned()), ..habit(pattern, &["look"]) }
+    }
+
+    fn texts(texts: &[&str]) -> Vec<String> {
+        texts.iter().map(|text| (*text).to_owned()).collect()
+    }
+
+    /// As many habits as there may be, `ways` patterns for each of them.
+    fn full_book(origins: usize, ways: usize) -> Vec<Habit> {
+        let origin = |at: usize| format!("Uygulama{at}'da * sayfasını aç");
+        let others = |at: usize| (1..ways).map(move |way| other_way(&format!("Uygulama{at}'dan * bölümünü {way} göster"), &origin(at)));
+        (0..origins).flat_map(|at| [habit(&origin(at), &["find \"App Store\" \"*1\"", "tap \"*1\""])].into_iter().chain(others(at))).collect()
+    }
+
+    #[test]
+    fn only_what_is_not_known_yet_is_another_way_to_say_it() {
+        let book = [habit("Spotify'da * çal", &["look"]), habit("İstanbul'u göster", &["look"]), other_way("Isparta'yı göster", "İstanbul'u göster")];
+        let added = |others: &[&str]| rephrased(&book, "Spotify'da * çal", &texts(others)).split_off(book.len()).into_iter().map(|habit| habit.pattern).collect::<Vec<_>>();
+        for known in ["Spotify'da * çal", "spotify’da   * ÇAL!", "\tSpotifyda * çal.", "Lütfen Spotify'da * çalsana", "Spotify'da * çalar mısın?", "istanbul'u göster", "İSTANBUL'U GÖSTER", "ısparta'yı göster"] {
+            assert!(added(&[known]).is_empty(), "{known}");
+        }
+        for new in ["Spotify'dan * çal", "Spotify'da Tarkan çal", "Spotify'da * * çal", "* çal", "*", "Ankara'yı göster"] {
+            assert_eq!(added(&[new]), [new]);
+        }
+        // in the order in which they were thought of, and what stands there twice was never looked for here
+        assert_eq!(added(&["* oynat", "Spotify'da * çal", "* çal", "* oynat"]), ["* oynat", "* çal", "* oynat"]);
+        assert!(added(&[]).is_empty());
+        // nothing but politeness is no word at all, and neither is an empty text
+        assert_eq!(added(&["", " \t", "...", "lütfen"]).len(), 4);
+        // nobody has to think about it again, also if nothing was found
+        assert!(rephrased(&book, "Spotify'da * çal", &[])[0].is_rephrased);
+        for unknown in ["Müzik aç", "Isparta'yı göster"] {
+            assert_eq!(rephrased(&book, unknown, &texts(&["* oynat"])), book);
+        }
+        assert_eq!(rephrased(&[], "Müzik aç", &texts(&["* oynat"])), []);
+    }
+
+    #[test]
+    fn reading_every_pattern_once_changes_nothing() {
+        const PIECES: [&str; 28] = [
+            "*", "*'ye", "*'yi", "* ", "App Store'da", "app store’DA", "Appstoreda", "İstanbul'u", "istanbulu", "ISTANBUL'U", "Isparta", "ısparta", "ığdır'dan", "aç", "AÇ!", "açsana", "açar mısın", "mısın", "lütfen", "şimdi", "", "...", "\t", "“çal”", "çal,", "please", "don't",
+            "dont",
+        ];
+        // always the same numbers, so that whatever fails fails again
+        let mut seed: u64 = 27;
+        let mut below = |end: usize| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            usize::try_from(seed >> 33).expect("31 bits") % end
+        };
+        let mut added = 0;
+        for language in [Language::Turkish, Language::English] {
+            for _ in 0..400 {
+                let mut pattern = || (0..below(4)).map(|_| PIECES[below(PIECES.len())]).collect::<Vec<_>>().join(" ");
+                let patterns: Vec<String> = (0..14).map(|_| pattern()).collect();
+                let others: Vec<String> = (0..10).map(|_| pattern()).collect();
+                let book: Vec<Habit> = patterns.iter().enumerate().map(|(at, pattern)| if at % 3 == 2 { other_way(pattern, &patterns[below(patterns.len())]) } else { habit(pattern, &["look"]) }).collect();
+                language.within(|| {
+                    let more = rephrased(&book, &patterns[0], &others);
+                    assert_eq!(more, rephrased_pair_by_pair(&book, &patterns[0], &others), "{patterns:?} {others:?}");
+                    assert_eq!(whole(more.clone()), whole_pair_by_pair(&more));
+                    added += more.len() - book.len();
+                });
+            }
+        }
+        assert!((1..8000).contains(&added), "some were known and some were not: {added}");
+    }
+
+    #[test]
+    fn another_way_goes_with_what_it_belongs_to() {
+        let kept = |habits: &[Habit]| whole(habits.to_vec()).into_iter().map(|habit| habit.pattern).collect::<Vec<_>>();
+        assert!(kept(&[]).is_empty());
+        // it may stand before it, and there may be two of the same
+        assert_eq!(kept(&[other_way("b", "a"), habit("a", &[]), habit("a", &[]), other_way("b", "a")]), ["b", "a", "a", "b"]);
+        // only to the letter, and never to another way
+        assert!(kept(&[other_way("b", "a"), other_way("c", "b")]).is_empty());
+        assert_eq!(kept(&[habit("Müzik aç", &[]), other_way("b", "müzik aç"), other_way("c", "Müzik aç "), other_way("d", "Müzik aç")]), ["Müzik aç", "d"]);
+    }
+
+    #[test]
+    fn a_full_book_learns_and_forgets_as_a_small_one_does() {
+        let now = DateTime::default();
+        let book = full_book(MOST_HABITS, 33);
+        assert_eq!(book.len(), 13_200);
+        let last = book[13_200 - 33].pattern.clone();
+        // every second one is known already, the first ones at the far end of the book
+        let others: Vec<String> = (0..32).map(|at| if at % 2 == 0 { book[13_199 - at].pattern.to_uppercase().replace("BÖLÜMÜNÜ", "bölümünü") } else { format!("* sayfasına {at} git") }).collect();
+        let more = rephrased(&book, &last, &others);
+        let new: Vec<&str> = more[book.len()..].iter().map(|habit| habit.pattern.as_str()).collect();
+        assert_eq!(new, others.iter().skip(1).step_by(2).map(String::as_str).collect::<Vec<_>>());
+        assert!(more[book.len()..].iter().all(|habit| habit.of.as_ref() == Some(&last) && habit.is_rephrased));
+        assert_eq!(more.iter().zip(&book).filter(|(after, before)| after != before).count(), 1);
+        // it goes after the second failure, with all 32 and 16 other ways of saying it, and nothing else does
+        let left = used(&used(&more, &last, false, now), &last, false, now);
+        assert_eq!(left, book[..13_200 - 33]);
     }
 }

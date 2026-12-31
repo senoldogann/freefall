@@ -22,7 +22,7 @@ struct HomeView: View {
     var body: some View {
         // full trust ends by the clock
         TimelineView(.everyMinute) { timeline in
-            HomeScreen(state: state(at: timeline.date), level: { Double(assistant.level) }, actions: actions)
+            HomeScreen(state: state(at: timeline.date), markdown: assistant.markdown, level: { Double(assistant.level) }, actions: actions)
         }
         // two fingers twice, with VoiceOver
         .accessibilityAction(.magicTap, magicTap)

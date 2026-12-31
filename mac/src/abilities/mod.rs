@@ -35,7 +35,7 @@ use crate::core::english;
 use crate::core::command::{Command, Place};
 use crate::core::fact::{self, Name};
 use crate::core::guard::Risk;
-use crate::core::habit::{self, Habit};
+use crate::core::habit::{self, Fixed, Habit, Said};
 use crate::core::words::fold;
 use crate::language::{Both, Language};
 use crate::phone::PhoneError;
@@ -216,16 +216,16 @@ pub fn read(verb: &str, rest: &str) -> Option<Option<Deed>> {
 
 /// What people say for the same lines, as habits, so that it is known in all the ways in which habits are: politely, and with every
 /// ending.
-fn habits_for(said: Spoken, lines: &Lines) -> Vec<Habit> {
+fn habits_for(said: Spoken, lines: &Lines) -> Vec<Fixed> {
     let in_one = || {
         let lines: Vec<String> = lines.now().iter().map(|line| (*line).to_owned()).collect();
-        said.now().iter().map(|said| Habit::new(said, lines.clone(), DateTime::default())).collect::<Vec<_>>()
+        said.now().iter().map(|said| Fixed::new(Habit::new(said, lines.clone(), DateTime::default()))).collect::<Vec<_>>()
     };
     [Language::Turkish, Language::English].into_iter().flat_map(|language| language.within(in_one)).collect()
 }
 
 /// The sayings of every ability, each with the words that say nothing in them.
-static HABITS: LazyLock<Vec<(Spoken, Vec<Habit>)>> = LazyLock::new(|| {
+static HABITS: LazyLock<Vec<(Spoken, Vec<Fixed>)>> = LazyLock::new(|| {
     let habits = |sayings: &[Saying]| sayings.iter().flat_map(|saying| habits_for(saying.said, &saying.lines)).collect();
     ALL.into_iter().map(|ability| (ability.fillers, ability.sayings)).chain([(hands::FILLERS, hands::SAYINGS)]).map(|(fillers, sayings)| (fillers, habits(sayings))).collect()
 });
@@ -233,13 +233,17 @@ static HABITS: LazyLock<Vec<(Spoken, Vec<Habit>)>> = LazyLock::new(|| {
 /// The lines for a request that asks for one of these and for nothing else, so that nobody has to think about it. `names` are
 /// those that the owner uses for something that is called otherwise.
 pub fn known(said: &str, names: &[Name], catalog: &Catalog) -> Option<Vec<String>> {
-    let said = &meant_to_say(said);
+    let said = meant_to_say(said);
+    let pieces: Vec<(&str, String)> = said.split_whitespace().map(|word| (word, fold(&word.to_lowercase()).trim().to_owned())).collect();
+    let whole = Said::new(&said);
     HABITS.iter().find_map(|(fillers, habits)| {
-        let bare = |word: &&str| !fillers.now().contains(&fold(&word.to_lowercase()).trim());
-        let said = said.split_whitespace().filter(bare).collect::<Vec<_>>().join(" ");
+        let bare: Vec<&str> = pieces.iter().filter(|(_, plain)| !fillers.now().contains(&plain.as_str())).map(|(word, _)| *word).collect();
+        // most requests have nothing to take out, and are read only once
+        let shorter = (bare.len() < pieces.len()).then(|| Said::new(&bare.join(" ")));
+        let said = shorter.as_ref().unwrap_or(&whole);
         // one by one, because only what a star stands for tells whether it is the right one
-        let fits = habits.iter().filter_map(|habit| habit::recall(std::slice::from_ref(habit), &said, names)).filter(|(_, lines)| lines.iter().all(|line| is_certain(line, catalog)));
-        fits.max_by_key(|(pattern, _)| habit::literal_words(pattern)).map(|(_, lines)| lines)
+        let fits = habits.iter().filter_map(|habit| habit::recall_fixed(std::slice::from_ref(habit), said, names).map(|(_, lines)| (habit, lines))).filter(|(_, lines)| lines.iter().all(|line| is_certain(line, catalog)));
+        fits.max_by_key(|(habit, _)| habit.weight()).map(|(_, lines)| lines)
     })
 }
 
@@ -330,6 +334,97 @@ mod tests {
                 assert!(!saying.said.english.iter().any(|said| said.split_whitespace().any(is_taken_out)), "{:?}", saying.said.english);
             }
             assert!((ability.read)("something nobody has written").is_none(), "{}", ability.verb);
+        }
+    }
+
+    /// The sayings as they are written down, for `known_one_by_one`.
+    fn sayings() -> Vec<(Spoken, Vec<Habit>)> {
+        let habits = |sayings: &[Saying]| {
+            let of = |saying: &Saying| {
+                let lines: Vec<String> = saying.lines.now().iter().map(|line| (*line).to_owned()).collect();
+                saying.said.now().iter().map(|said| Habit::new(said, lines.clone(), DateTime::default())).collect::<Vec<_>>()
+            };
+            [Language::Turkish, Language::English].into_iter().flat_map(|language| language.within(|| sayings.iter().flat_map(of).collect::<Vec<_>>())).collect()
+        };
+        ALL.into_iter().map(|ability| (ability.fillers, habits(ability.sayings))).chain([(hands::FILLERS, habits(hands::SAYINGS))]).collect()
+    }
+
+    /// `known` as it was when it read every pattern, and what he said, anew for each of them. What takes its place has to say the same.
+    fn known_one_by_one(sayings: &[(Spoken, Vec<Habit>)], said: &str, names: &[Name], catalog: &Catalog) -> Option<Vec<String>> {
+        let said = &meant_to_say(said);
+        sayings.iter().find_map(|(fillers, habits)| {
+            let bare = |word: &&str| !fillers.now().contains(&fold(&word.to_lowercase()).trim());
+            let said = said.split_whitespace().filter(bare).collect::<Vec<_>>().join(" ");
+            let fits = habits.iter().filter_map(|habit| habit::recall(std::slice::from_ref(habit), &said, names)).filter(|(_, lines)| lines.iter().all(|line| is_certain(line, catalog)));
+            fits.max_by_key(|(pattern, _)| habit::literal_words(pattern)).map(|(_, lines)| lines)
+        })
+    }
+
+    fn installed() -> Catalog {
+        let app = |(bundle_id, name): (&str, &str)| App { bundle_id: bundle_id.into(), name: name.into(), schemes: Vec::new() };
+        Catalog::new([("net.whatsapp.WhatsApp", "WhatsApp"), ("com.spotify.client", "Spotify"), ("com.apple.mobilenotes", "Notes"), ("com.apple.camera", "Camera"), ("com.apple.Preferences", "Settings")].map(app).to_vec())
+    }
+
+    /// Every saying of every ability, also in the middle of the sentence, politely, in capitals and with more behind it.
+    #[test]
+    fn reading_what_he_said_once_changes_nothing() {
+        let (catalog, sayings) = (installed(), sayings());
+        let names = [("müzikçalar", "Spotify"), ("my chats", "WhatsApp")].map(|(said, means)| Name { said: said.into(), means: means.into() });
+        const STARS: [&str; 9] = ["Spotify", "WhatsApp", "müzikçalar", "my chats", "Wi-Fi", "Uçak modu", "battery settings", "40", "İstanbul ılıca"];
+        let mut was_known = 0;
+        for language in [Language::Turkish, Language::English] {
+            language.within(|| {
+                for (at, habit) in sayings.iter().flat_map(|(_, habits)| habits).filter(|habit| habit.language == language).enumerate() {
+                    let plain = habit.pattern.replace('*', STARS[at % STARS.len()]);
+                    let other = match at % 8 {
+                        0 => format!("Lütfen {plain} mısın?"),
+                        1 => format!("hey freefall can you {plain} for me please"),
+                        2 => plain.to_uppercase(),
+                        3 => plain.replace('\'', "’").replace('i', "ı"),
+                        4 => format!("biraz the {plain}!"),
+                        5 => format!("{plain} ve sonra and then {plain}"),
+                        6 => plain.replace('\'', ""),
+                        _ => plain.chars().take(plain.chars().count() / 2).collect(),
+                    };
+                    for said in [plain, other] {
+                        let known = known(&said, &names, &catalog);
+                        assert_eq!(known, known_one_by_one(&sayings, &said, &names, &catalog), "{said}");
+                        was_known += usize::from(known.is_some());
+                    }
+                }
+            });
+        }
+        assert!(was_known > 400, "{was_known}");
+    }
+
+    #[test]
+    fn what_is_no_sentence_is_read_the_same_too() {
+        let (catalog, sayings) = (installed(), sayings());
+        let odd = [
+            "", " \t\n", "*", "*'i", "'", "’’", "...", "“”", "'i kapat", "Spotify''ı kapat", "Spotify'ı'ı kapat", "\"\" kapat", "\\ kapat", "\u{307}", "i\u{307} kapat", "👩‍👩‍👧 kapat", "\u{feff}Sesi aç", "Sesi\u{a0}aç", "Sesi aç\u{200b}", "ß kapat", "İ", "ı",
+            "mısın", "lütfen", "lütfen mısın", "please", "please please", "now", "for me", "can you", "the", "biraz daha", "tüm açık", "Sesi mısın aç", "Sesi aç mısın mısın", "Close close Spotify",
+        ].map(str::to_owned);
+        let words = |count: usize| ["Spotify", "çok", "Ali'ye", "tüm", "the", "lütfen", "hava"].into_iter().cycle().take(count).collect::<Vec<_>>().join(" ");
+        let long = [words(13), format!("{} kapat", words(12)), format!("close {}", words(500)), format!("Uygulamaları {} kapat", "tüm ".repeat(500)), "lütfen ".repeat(500) + "sesi aç"];
+        for language in [Language::Turkish, Language::English] {
+            language.within(|| {
+                for said in odd.iter().chain(&long) {
+                    assert_eq!(known(said, &[], &catalog), known_one_by_one(&sayings, said, &[], &catalog), "{said:?}");
+                }
+            });
+        }
+    }
+
+    /// As the app sends it, word after word, a thousand times.
+    #[test]
+    fn a_stream_of_unfinished_sentences_is_answered_like_each_of_them() {
+        let (catalog, sayings) = (installed(), sayings());
+        let whole: Vec<&str> = "Telefondaki tüm uygulamaları kapat ve sonra Spotify'ı aç lütfen".split(' ').collect();
+        let expected: Vec<_> = (1..=whole.len()).map(|count| known_one_by_one(&sayings, &whole[..count].join(" "), &[], &catalog)).collect();
+        assert_eq!(expected.iter().flatten().count(), 1);
+        for at in 0..1000 {
+            let count = at % whole.len();
+            assert_eq!(known(&whole[..=count].join(" "), &[], &catalog), expected[count], "{count}");
         }
     }
 
