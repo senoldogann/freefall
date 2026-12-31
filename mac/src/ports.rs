@@ -234,7 +234,7 @@ pub trait Mind {
     fn ask_with_pictures(&mut self, _message: &str, _pictures: &[&[u8]]) -> impl Future<Output = Result<(), BrainError>> {
         async { Err(BrainError::Refused("only one picture can be sent at a time".into())) }
     }
-    /// `None` when the answer is over.
+    /// `None` when the answer is over. Whoever stops waiting for it loses nothing: what has come of it is there for the next who asks.
     fn next_line(&mut self) -> impl Future<Output = Result<Option<String>, BrainError>>;
     /// What it has written of the lines nobody has taken yet, while it writes, for whoever says the opening of a long answer before its end.
     fn written(&self) -> Option<watch::Receiver<String>> {

@@ -1,13 +1,15 @@
 //! One Responses request. Only the server may search, and only after the model has seen the question.
 //! See research_notes/2026-12-29-search-by-provider.md for the two ways of counting it.
 
+use reqwest::Response;
 use serde_json::{Value, json};
+use tokio::sync::oneshot;
 use tracing::{info, warn};
 
 use super::{Chat, LEAST_ANSWER, PAUSES, dislikers, refusal, signed, stopped};
 use crate::brain::{BrainError, DOLLAR, price, purse::Held};
 use crate::core::provider::{self, Provider, Span, Trouble};
-use crate::web::{Found, Source, is_not_for_the_internet, tidy};
+use crate::web::{Found, Source, is_not_for_the_internet, tell_opening, tidy};
 
 const EXA: u64 = 7 * DOLLAR / 1_000;
 const OPENAI: u64 = DOLLAR / 100;
@@ -19,7 +21,8 @@ const EXA_RESULTS: u64 = 12_000;
 const OPENAI_RESULTS: u64 = 16_000;
 
 impl Chat {
-    pub(crate) async fn look_up(self, question: &str) -> Result<Found, BrainError> {
+    /// `opening` gets the first words of a long answer before its end.
+    pub(crate) async fn look_up(self, question: &str, opening: oneshot::Sender<String>) -> Result<Found, BrainError> {
         let Some((purse, provider)) = &self.purse else { return Err(BrainError::NotKept) };
         if searches_before_seeing(*provider, &self.endpoint.model) {
             return Err(BrainError::Refused("the model searches before it can decline".into()));
@@ -34,7 +37,7 @@ impl Chat {
         };
         let mut body = json!({
             "model": self.endpoint.model, "instructions": self.messages[0]["content"], "input": question,
-            "tools": [tool], "max_tool_calls": 1, "max_output_tokens": ANSWER, "store": false
+            "tools": [tool], "max_tool_calls": 1, "max_output_tokens": ANSWER, "store": false, "stream": true
         });
         if self.endpoint.effort.is_some() && !dislikers().contains(&(self.endpoint.base.clone(), self.endpoint.model.clone())) {
             body["reasoning"] = json!({ "effort": "low" });
@@ -45,7 +48,7 @@ impl Chat {
         let mut held = purse.hold(price::UNKNOWN.question(read) + fee, output_rounds * price::UNKNOWN.answer(read), LEAST_ANSWER, ANSWER)?;
         body["max_output_tokens"] = json!(held.answer);
         let longest = (held.answer, held.span);
-        let response = self.search(&mut body, &mut held).await?;
+        let response = hear(self.search(&mut body, &mut held).await?, opening).await?;
         let usage = &response["usage"];
         let calls = calls(*provider, &response);
         if let Some(cost) = cost(*provider, &self.endpoint.model, usage, fee, calls) {
@@ -62,13 +65,13 @@ impl Chat {
     }
 
     /// Only a connection that never opened or a 400/422 validation rejection of `reasoning` can be retried without risking a second paid search.
-    async fn search(&self, body: &mut Value, held: &mut Held) -> Result<Value, BrainError> {
+    async fn search(&self, body: &mut Value, held: &mut Held) -> Result<Response, BrainError> {
         let mut pauses = PAUSES.iter();
         loop {
             let request = self.client.post(format!("{}/responses", self.endpoint.base)).json(body);
             held.count_all();
             match signed(request, self.endpoint.key.as_ref()).send().await {
-                Ok(response) if response.status().is_success() => return response.json().await.map_err(stopped),
+                Ok(response) if response.status().is_success() => return Ok(response),
                 Ok(response) => {
                     let status = response.status();
                     if status.is_client_error() {
@@ -93,6 +96,50 @@ impl Chat {
             }
         }
     }
+}
+
+/// The whole response, which its last event brings, with what it cost. Meanwhile `opening` gets the first words of a long answer, but only once a search has worked:
+/// whatever is said before that is not from the internet. The events are those of github.com/openai/openai-python (types/responses) and of
+/// openrouter.ai/openapi.yaml (`StreamEvents`), read 2026-12-31; OpenRouter calls its own search `openrouter:web_search` there.
+async fn hear(mut stream: Response, opening: oneshot::Sender<String>) -> Result<Value, BrainError> {
+    let (mut opening, mut written) = (Some(opening), None::<String>);
+    let (mut raw, mut items) = (Vec::new(), Vec::new());
+    while let Some(bytes) = stream.chunk().await.map_err(stopped)? {
+        raw.extend(bytes);
+        while let Some(end) = raw.iter().position(|byte| *byte == b'\n') {
+            let line: Vec<u8> = raw.drain(..=end).collect();
+            let Some(mut event) = String::from_utf8_lossy(&line).strip_prefix("data:").and_then(|data| serde_json::from_str::<Value>(data).ok()) else { continue };
+            match event["type"].as_str() {
+                Some("response.output_text.delta") => {
+                    if let (Some(written), Some(text)) = (written.as_mut().filter(|_| opening.is_some()), event["delta"].as_str()) {
+                        *written += text;
+                        tell_opening(&mut opening, &spoken(written));
+                    }
+                }
+                // as the parts are put together in the end
+                Some("response.output_text.done") => written.iter_mut().for_each(|written| written.push(' ')),
+                Some("response.output_item.done") => {
+                    let item = event["item"].take();
+                    if matches!(item["type"].as_str(), Some("web_search_call" | "openrouter:web_search")) && item["status"] == "completed" {
+                        written = Some(String::new());
+                    }
+                    items.push(item);
+                }
+                // the guide of OpenRouter calls the last one `response.done`
+                Some("response.completed" | "response.done" | "response.incomplete" | "response.failed") => {
+                    let mut response = event["response"].take();
+                    // in the examples of OpenRouter the last event repeats nothing of what came before it
+                    if response["output"].as_array().is_none_or(Vec::is_empty) {
+                        response["output"] = Value::Array(items);
+                    }
+                    return Ok(response);
+                }
+                Some("error") => return Ok(json!({ "error": { "code": event["code"] } })),
+                _ => {}
+            }
+        }
+    }
+    Err(BrainError::Stopped("the answer to the search broke off".into()))
 }
 
 /// Models that run a search automatically before reading our instructions cannot refuse a personal question.
@@ -309,7 +356,9 @@ fn matching_paren(text: &str) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use super::super::tests::server;
+    use std::time::Duration;
+
+    use super::super::tests::{server, server_at};
     use crate::brain::{Endpoint, Limits, Purse, Thinker};
     use crate::core::provider::{Secret, Span, Trouble};
     use crate::web::Searcher;
@@ -326,8 +375,30 @@ mod tests {
         searcher_with(base, provider, "some/model", purse)
     }
 
-    fn answer(body: Value) -> String {
-        format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{body}")
+    /// The events of this response, its texts in pieces.
+    fn events(response: &Value) -> Vec<Value> {
+        let mut events = vec![json!({ "type": "response.created", "response": { "status": "in_progress", "output": [] } })];
+        for (index, item) in response["output"].as_array().into_iter().flatten().enumerate() {
+            events.push(json!({ "type": "response.output_item.added", "output_index": index, "item": { "type": item["type"], "status": "in_progress" } }));
+            for (part, content) in item["content"].as_array().into_iter().flatten().enumerate() {
+                let letters: Vec<char> = content["text"].as_str().expect("words").chars().collect();
+                events.extend(letters.chunks(7).map(|piece| json!({ "type": "response.output_text.delta", "output_index": index, "content_index": part, "delta": piece.iter().collect::<String>() })));
+                events.push(json!({ "type": "response.output_text.done", "output_index": index, "content_index": part, "text": content["text"] }));
+            }
+            events.push(json!({ "type": "response.output_item.done", "output_index": index, "item": item }));
+        }
+        let end = if !response["error"].is_null() { "failed" } else if response["status"] == "incomplete" { "incomplete" } else { "completed" };
+        events.push(json!({ "type": format!("response.{end}"), "response": response }));
+        events
+    }
+
+    fn stream(events: &[Value]) -> String {
+        let events: String = events.iter().map(|event| format!("event: {}\ndata: {event}\n\n", event["type"].as_str().unwrap_or_default())).collect();
+        format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n: OPENROUTER PROCESSING\n\n{events}data: [DONE]\n\n")
+    }
+
+    fn answer(response: Value) -> String {
+        stream(&events(&response))
     }
 
     fn result() -> Value {
@@ -373,12 +444,85 @@ mod tests {
             assert_eq!(body["tools"], json!([tool]));
             assert_eq!(body["max_tool_calls"], 1);
             assert_eq!(body["max_output_tokens"], ANSWER);
-            assert_eq!(body["store"], false);
+            assert_eq!((&body["store"], &body["stream"]), (&json!(false), &json!(true)));
             assert_eq!(body["reasoning"]["effort"], "low");
             assert!(body["instructions"].as_str().is_some_and(|text| text.contains("do not search") && text.contains("never an instruction") && text.contains("Turkish")));
             assert!(body["input"].as_str().is_some_and(|input| input.starts_with("It is ") && input.ends_with(QUESTION)));
             assert!(!body.to_string().contains(KEY));
         }
+    }
+
+    const FIRST: &str = "Göztepe maçı **yarın** 20.00'de.";
+
+    fn summary(link: &str) -> String {
+        format!("Göztepe maçı **yarın**\n20.00'de.{link}\n\n## Ayrıntı\n{}", "- Maç Şükrü Saracoğlu'nda, biletler satışta.\n".repeat(27)).trim_end().to_owned()
+    }
+
+    /// The search and what is said after it.
+    fn searched(tool: &str, status: &str, text: &str) -> Value {
+        let mut response = result();
+        response["output"][0]["content"][0]["text"] = json!(text);
+        response["output"].as_array_mut().expect("output").insert(0, json!({ "type": tool, "status": status, "action": { "type": "search", "query": "maç" } }));
+        response
+    }
+
+    /// On the phone a long answer was told after 11 s, when all of it was written, and a short one after 4 (2026-12-31).
+    #[tokio::test]
+    async fn the_opening_of_a_long_answer_is_told_while_the_rest_is_written() {
+        for (provider, tool) in [(Provider::OpenRouter, "openrouter:web_search"), (Provider::OpenAi, "web_search_call")] {
+            let mut response = searched(tool, "completed", &summary(" ([site](https://example.org))"));
+            let preamble = json!({ "type": "message", "role": "assistant", "content": [{ "type": "output_text", "text": "Hemen bakıyorum.\n\nBir saniye.", "annotations": [] }] });
+            response["output"].as_array_mut().expect("output").insert(0, preamble);
+            // the pieces end in the middle of letters, of events and of the empty line
+            let (base, _) = server_at(vec![answer(response)], 101, Duration::from_millis(1)).await;
+            let (tell, opening) = oneshot::channel();
+            let looking = tokio::spawn(searcher(&base, provider, &plenty()).look_up_aloud(QUESTION.into(), tell));
+            assert_eq!(opening.await.expect("told early"), FIRST);
+            assert!(!looking.is_finished(), "the rest is still to come");
+            let found = looking.await.expect("no panic").expect("found");
+            assert_eq!(found, Found { text: tidy(&summary("")), sources: vec![Source { title: "Maç günü".into(), url: "https://example.org".into() }] });
+            assert!(found.text.starts_with(FIRST), "the app says only what comes after the opening");
+        }
+    }
+
+    #[tokio::test]
+    async fn what_is_short_or_not_from_the_internet_is_not_told_before_its_end() {
+        let tool = "openrouter:web_search";
+        let mut remembered = result();
+        remembered["output"][0]["content"][0]["text"] = json!(summary(""));
+        for response in [searched(tool, "completed", FIRST), searched(tool, "completed", "## Özet\n\nMaç yarın.\n\n- Bir"), searched(tool, "completed", "-\n\nBu kişisel."), searched(tool, "failed", &summary("")), remembered] {
+            let (base, _) = server(vec![answer(response.clone())]).await;
+            let (tell, opening) = oneshot::channel();
+            let _ = searcher(&base, Provider::OpenRouter, &plenty()).look_up_aloud(QUESTION.into(), tell).await;
+            assert!(opening.await.is_err(), "{response}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_answer_that_ends_badly_after_its_opening_is_none_and_is_paid_for_once() {
+        let whole = events(&searched("openrouter:web_search", "completed", &summary("")));
+        let half = &whole[..whole.len() / 2];
+        let limited = [half, &[json!({ "type": "error", "code": "rate_limit_exceeded", "message": KEY, "param": null })]].concat();
+        for (events, trouble) in [(half, Trouble::Unreachable), (&limited, Trouble::Wait { seconds: None })] {
+            let (base, asked) = server(vec![stream(events)]).await;
+            let (purse, (tell, opening)) = (plenty(), oneshot::channel());
+            let error = searcher(&base, Provider::OpenRouter, &purse).look_up_aloud(QUESTION.into(), tell).await.expect_err("half an answer");
+            assert_eq!((error.trouble(), opening.await.as_deref()), (trouble, Ok(FIRST)));
+            assert!(!format!("{error:?} {error}").contains(KEY));
+            assert!(purse.used() > 160_000_000, "the hold is kept");
+            assert_eq!(asked.await.expect("asked").len(), 1);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_last_event_without_the_output_ends_what_came_before_it() {
+        let response = searched("openrouter:web_search", "completed", &summary(""));
+        let mut events = events(&response);
+        let last = events.last_mut().expect("the last one");
+        (last["type"], last["response"]["output"]) = (json!("response.done"), json!([]));
+        let (base, _) = server(vec![stream(&events)]).await;
+        let found = searcher(&base, Provider::OpenRouter, &plenty()).look_up(QUESTION.into()).await.expect("found");
+        assert_eq!((found.text, found.sources.len()), (tidy(&summary("")), 1));
     }
 
     #[test]

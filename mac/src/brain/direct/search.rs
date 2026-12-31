@@ -1,13 +1,14 @@
 //! One question for the internet, over the search tool of Anthropic's server (platform.claude.com, agents-and-tools/tool-use/web-search-tool, read
 //! 2026-12-28). Nothing goes out but the instructions and the question.
 
-use anthropic::types::messages::{AllowedCaller, ContentBlock, Message, MessageParam, TextCitation, WebSearchTool20260318, WebSearchToolResultBlockContent, WebSearchToolResultErrorCode};
+use anthropic::types::messages::{AllowedCaller, ContentBlock, ContentBlockStartEventContentBlock, Message, MessageParam, MessageStreamEvent, TextCitation, WebSearchTool20260318, WebSearchToolResultBlockContent, WebSearchToolResultErrorCode};
 use tokio::sync::mpsc::unbounded_channel;
+use tokio::sync::oneshot;
 
 use super::{ADDED, Direct, Heard, LEAST_ANSWER, attend, finished, most};
 use crate::brain::BrainError;
 use crate::brain::price::SEARCH;
-use crate::web::{Found, Source, is_not_for_the_internet};
+use crate::web::{Found, Source, is_not_for_the_internet, tell_opening, tidy};
 
 /// None of 40 questions needed a second search (research_notes/2026-12-26-web.md), and whoever asked can still ask otherwise.
 const SEARCHES: u16 = 1;
@@ -21,8 +22,8 @@ const RESULTS: u64 = 12_500;
 const LONGEST_FINDING: u64 = 2_000;
 
 impl Direct {
-    /// Everything but the question was said when this began, and nobody asks it anything else.
-    pub async fn look_up(self, question: &str) -> Result<Found, BrainError> {
+    /// Everything but the question was said when this began, and nobody asks it anything else. `opening` gets the first words of a long answer before its end.
+    pub async fn look_up(self, question: &str, opening: oneshot::Sender<String>) -> Result<Found, BrainError> {
         let size = self.size + ADDED + most(question);
         // each round reads all that was before it, and only the first one nothing of the search
         let read = ROUNDS * (size + LONGEST_FINDING) + (ROUNDS - 1) * RESULTS;
@@ -34,9 +35,17 @@ impl Direct {
         let longest = (held.answer, held.span);
         let (tell, mut heard) = unbounded_channel();
         tokio::spawn(attend(self.client, params, self.prices, held, tell));
+        let (mut opening, mut written) = (Some(opening), None::<String>);
         loop {
             match heard.recv().await {
-                Some(Heard::Text(_)) => {}
+                // what comes before the pages, or after a search that failed, is not from the internet
+                Some(Heard::Pages) => written = Some(String::new()),
+                Some(Heard::Text(text)) => {
+                    if let Some(written) = written.as_mut().filter(|_| opening.is_some()) {
+                        *written += &text;
+                        tell_opening(&mut opening, &tidy(written));
+                    }
+                }
                 Some(Heard::Over(message)) => {
                     finished(&message, longest, LONGEST_FINDING)?;
                     return found(&message);
@@ -46,6 +55,12 @@ impl Direct {
             }
         }
     }
+}
+
+/// Whether a search that worked has just brought its pages, which come all at once.
+pub(super) fn brings_pages(event: &MessageStreamEvent) -> bool {
+    matches!(event, MessageStreamEvent::ContentBlockStart(start)
+        if matches!(&start.content_block, ContentBlockStartEventContentBlock::WebSearchToolResult(result) if matches!(result.content, WebSearchToolResultBlockContent::Results(_))))
 }
 
 /// What Claude says after the search, and the pages he has it from. Without one that worked, what he says is not from the internet.
@@ -90,6 +105,7 @@ fn why(content: &WebSearchToolResultBlockContent) -> &str {
 #[cfg(test)]
 mod tests {
     use serde_json::{Value, json};
+    use tokio::sync::oneshot::channel;
     use tracing::subscriber::set_default;
 
     use super::super::tests::{Paper, Play, RULES, number, server, stream, talk};
@@ -123,7 +139,7 @@ mod tests {
         json!({ "type": "web_search_tool_result_error", "error_code": code })
     }
 
-    /// The events of these blocks as the pages on the search tool, on server tools and on streaming show them: the search in pieces, what it
+    /// The events of these blocks as the pages on the search tool, on server tools and on streaming show them: the search in pieces and the text, too, what it
     /// brings at once, and each citation by itself.
     fn events(blocks: &[Value]) -> Vec<Value> {
         let usage = json!({ "input_tokens": 700, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 1 });
@@ -135,7 +151,8 @@ mod tests {
                 Some("text") => {
                     start["text"] = json!("");
                     start["citations"] = json!([]);
-                    deltas.push(json!({ "type": "text_delta", "text": block["text"] }));
+                    let letters: Vec<char> = block["text"].as_str().expect("words").chars().collect();
+                    deltas.extend(letters.chunks(7).map(|piece| json!({ "type": "text_delta", "text": piece.iter().collect::<String>() })));
                     deltas.extend(block["citations"].as_array().into_iter().flatten().map(|citation| json!({ "type": "citations_delta", "citation": citation })));
                 }
                 Some("server_tool_use") => {
@@ -189,7 +206,7 @@ mod tests {
         let paper = Paper::default();
         let _guard = set_default(paper.clone().log());
         let purse = rich();
-        let looking = tokio::spawn(talk(client, &purse).look_up(ASKED));
+        let looking = tokio::spawn(talk(client, &purse).look_up(ASKED, channel().0));
         let line = paper.line("asked directly").await;
         let found = looking.await.expect("no panic").expect("found");
         assert_eq!(found.text, "Fenerbahçe cumartesi 20:00'de Göztepe ile oynuyor.");
@@ -213,7 +230,7 @@ mod tests {
         let nothing = [searches("srvtoolu_1"), brings("srvtoolu_1", json!([])), says("İnternette bunu bulamadım.", &[])];
         let (client, _) = server(vec![ended(&nothing, "end_turn", 1)]).await;
         let purse = rich();
-        assert_eq!(talk(client, &purse).look_up(ASKED).await.expect("an answer"), Found { text: "İnternette bunu bulamadım.".into(), sources: Vec::new() });
+        assert_eq!(talk(client, &purse).look_up(ASKED, channel().0).await.expect("an answer"), Found { text: "İnternette bunu bulamadım.".into(), sources: Vec::new() });
         assert_eq!(purse.used(), TOKENS + ONE_SEARCH);
 
         // Claude goes on from what it remembers, and that is not from the internet
@@ -221,7 +238,7 @@ mod tests {
             let failed = [searches("srvtoolu_1"), brings("srvtoolu_1", fails(code)), says("Maç cumartesi.", &[])];
             let (client, _) = server(vec![ended(&failed, "end_turn", 0)]).await;
             let purse = rich();
-            let error = talk(client, &purse).look_up(ASKED).await.expect_err("it was not looked up");
+            let error = talk(client, &purse).look_up(ASKED, channel().0).await.expect_err("it was not looked up");
             assert!(matches!(&error, BrainError::Refused(why) if why == &format!("the search failed: {told}")), "{error}");
             assert_eq!(purse.used(), TOKENS, "the server does not count it");
         }
@@ -235,8 +252,57 @@ mod tests {
             (vec![search, results, says("Maç cumartesi. ", &[first]), more, refused, says("Rakip Göztepe.", &[])], "Maç cumartesi. Rakip Göztepe."),
         ] {
             let (client, _) = server(vec![ended(&blocks, "end_turn", 1)]).await;
-            let found = talk(client, &rich()).look_up(ASKED).await.expect("an answer");
+            let found = talk(client, &rich()).look_up(ASKED, channel().0).await.expect("an answer");
             assert_eq!((found.text.as_str(), found.sources.len()), (text, 1));
+        }
+    }
+
+    const FIRST: &str = "Fenerbahçe **cumartesi** 20.00'de Göztepe ile oynuyor.";
+
+    fn summary() -> String {
+        format!("{FIRST}\n\n## Ayrıntı\n{}", "- Maç Şükrü Saracoğlu'nda, biletler satışta.\n".repeat(27)).trim_end().to_owned()
+    }
+
+    /// On the phone a long answer was told after 11 s, when all of it was written, and a short one after 4 (2026-12-31).
+    #[tokio::test]
+    async fn the_opening_of_a_long_answer_is_told_while_the_rest_is_written() {
+        let page = ("Fikstür", "https://ornek.example/fikstur");
+        let blocks = [says("Hemen bakıyorum.\n\nBir saniye.", &[]), searches("srvtoolu_1"), brings("srvtoolu_1", json!([self::page(page.0, page.1)])), says(&summary(), &[page])];
+        let Play::Says(whole) = ended(&blocks, "end_turn", 1) else { panic!("it says something") };
+        // in the middle of the points
+        let (beginning, rest) = whole.split_at(whole.floor_char_boundary(whole.len() / 2));
+        let (client, _) = server(vec![Play::Pauses(beginning.to_owned(), rest.to_owned())]).await;
+        let (tell, opening) = channel();
+        let looking = tokio::spawn(searcher(client, &rich()).look_up_aloud(ASKED.into(), tell));
+        assert_eq!(opening.await.expect("told early"), FIRST);
+        assert!(!looking.is_finished(), "the rest is still to come");
+        let found = looking.await.expect("no panic").expect("found");
+        assert_eq!((found.text, found.sources), (summary(), vec![Source { title: page.0.into(), url: page.1.into() }]));
+
+        // it breaks off after its opening: that is no answer, and it is paid for once
+        let (client, asked) = server(vec![Play::Says(beginning.to_owned())]).await;
+        let (tell, opening) = channel();
+        let purse = rich();
+        let error = searcher(client, &purse).look_up_aloud(ASKED.into(), tell).await.expect_err("half an answer");
+        assert!(matches!(error, BrainError::Stopped(_)) && opening.await.as_deref() == Ok(FIRST), "{error}");
+        let said = asked.await.expect("asked")[0].json()["messages"][0]["content"].as_str().expect("words").to_owned();
+        assert_eq!(purse.used(), price_of(&said) + LONGEST);
+    }
+
+    #[tokio::test]
+    async fn what_is_short_or_not_from_the_internet_is_not_told_before_its_end() {
+        let (search, results) = (searches("srvtoolu_1"), brings("srvtoolu_1", json!([])));
+        for blocks in [
+            vec![search.clone(), results.clone(), says(FIRST, &[])],
+            vec![search.clone(), results.clone(), says("## Özet\n\nMaç yarın.\n\n- Bir", &[])],
+            vec![search.clone(), results, says("-\n\nBu kişisel.", &[])],
+            vec![search, brings("srvtoolu_1", fails("unavailable")), says(&summary(), &[])],
+            vec![says(&summary(), &[])],
+        ] {
+            let (client, _) = server(vec![ended(&blocks, "end_turn", 1)]).await;
+            let (tell, opening) = channel();
+            let _ = talk(client, &rich()).look_up(ASKED, tell).await;
+            assert!(opening.await.is_err(), "{blocks:?}");
         }
     }
 
@@ -288,7 +354,7 @@ mod tests {
 
         // the server does not go on by itself after a pause, and with one search there is none
         let (client, _) = server(vec![ended(&[searches("srvtoolu_1")], "pause_turn", 0)]).await;
-        assert!(matches!(talk(client, &rich()).look_up(ASKED).await, Err(BrainError::CutOff)));
+        assert!(matches!(talk(client, &rich()).look_up(ASKED, channel().0).await, Err(BrainError::CutOff)));
     }
 
     #[tokio::test]
@@ -297,7 +363,7 @@ mod tests {
         for (limits, before, span) in [(Limits { request: least - 1, day: DOLLAR }, 0, Span::Request), (Limits { request: DOLLAR, day: DOLLAR }, DOLLAR + 1 - least, Span::Day)] {
             let (client, asked) = server(Vec::new()).await;
             let purse = Purse::new(limits, before);
-            let error = talk(client, &purse).look_up(ASKED).await.expect_err("too much");
+            let error = talk(client, &purse).look_up(ASKED, channel().0).await.expect_err("too much");
             assert!(matches!(error, BrainError::Spent(told) if told == span), "{error}");
             assert_eq!((purse.used(), asked.await.expect("nobody came").len()), (0, 0));
         }
@@ -305,7 +371,7 @@ mod tests {
         // exactly enough, and then the limit is what cuts the answer off
         let blocks = [searches("srvtoolu_1"), brings("srvtoolu_1", json!([])), says("Bul", &[])];
         let (client, asked) = server(vec![ended(&blocks, "max_tokens", 1)]).await;
-        let error = talk(client, &Purse::new(Limits { request: least, day: DOLLAR }, 0)).look_up(ASKED).await.expect_err("cut off");
+        let error = talk(client, &Purse::new(Limits { request: least, day: DOLLAR }, 0)).look_up(ASKED, channel().0).await.expect_err("cut off");
         assert!(matches!(error, BrainError::Spent(Span::Request)), "{error}");
         assert_eq!(asked.await.expect("asked")[0].json()["max_tokens"], LEAST_ANSWER);
     }

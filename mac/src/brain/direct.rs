@@ -50,6 +50,8 @@ type Stream = anthropic::streaming::MessageStream;
 /// What `attend` tells of an answer.
 enum Heard {
     Text(String),
+    /// A search has brought its pages. What comes now is from them.
+    Pages,
     Over(Box<Message>),
     Failed(BrainError),
 }
@@ -219,6 +221,8 @@ impl Direct {
                 }
                 Ok(())
             }
+            // a talk has no search
+            Some(Heard::Pages) => Ok(()),
             Some(Heard::Over(message)) => self.end(*message),
             Some(Heard::Failed(error)) => Err(error),
             None => Err(BrainError::Stopped("the question was dropped".into())),
@@ -344,6 +348,9 @@ async fn hear(stream: &mut Stream, tell: &UnboundedSender<Heard>) -> Result<Mess
     while let Some(event) = unheard(stream.try_next()).await.map_err(|error| broken(&error))? {
         if let Some(text) = event.text_delta() {
             drop(tell.send(Heard::Text(text.to_owned())));
+        }
+        if search::brings_pages(&event) {
+            drop(tell.send(Heard::Pages));
         }
         if matches!(event, MessageStreamEvent::MessageStop(_)) {
             break;

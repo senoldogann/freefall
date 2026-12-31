@@ -228,6 +228,10 @@ impl<M: Mind> Judge<M> {
     /// Asks about a step that is about to come, without waiting for the answer. If he cannot be asked, `opinion` says so.
     pub async fn ask_early(&mut self, question: &Question<'_>) {
         let text = for_judge(question);
+        // that one he has answered already
+        if self.harmless.as_ref() == Some(&text) {
+            return;
+        }
         let sent = self.ask(&text).await;
         self.early = Some((text, sent));
     }
@@ -515,6 +519,22 @@ mod tests {
             assert_eq!(judge.opinion(&wanted).await.expect("an answer"), Opinion::Asked);
         }
         assert_eq!(judge.mind.1, 5);
+    }
+
+    /// What he has said does no harm is not asked early either, and the step is not said to have come to nothing.
+    #[tokio::test]
+    async fn a_question_that_did_no_harm_is_not_put_early_again() {
+        let mut judge = Judge::new(Answers(vec!["harmless", "asked"], 0));
+        let shows = Question { risk: Risk::Send, times: 0, owner: "Testi çöz", people: &[], part: "", app: "Safari", page: "Test", control: "Paylaş", written: &[], trail: &[], page_says: None, is_his: false, failed: None };
+        assert_eq!(judge.opinion(&shows).await.expect("an answer"), Opinion::Harmless);
+        judge.ask_early(&shows).await;
+        assert!(judge.early.is_none() && judge.opinion(&shows).await.expect("an answer") == Opinion::Harmless && judge.mind.1 == 1);
+        // what he asked for is asked about each time, early or not
+        let sends = Question { control: "Gönder", ..shows };
+        judge.ask_early(&sends).await;
+        assert_eq!((judge.opinion(&sends).await.expect("an answer"), judge.mind.1), (Opinion::Asked, 2));
+        judge.ask_early(&sends).await;
+        assert_eq!(judge.mind.1, 3);
     }
 
     #[tokio::test]

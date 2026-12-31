@@ -35,6 +35,13 @@ Dates below are dates read. The guides are living pages. No paid request was mad
   (16,000 for OpenAI's unstated low context) and the rates of `price::UNKNOWN` ($4/$20 per 1M) is a high guess, not a provider limit:
   flagship OpenAI models such as `gpt-6.3-astra` ($8/$40) and `gpt-6-astra` ($10/$50) exceed `price::UNKNOWN`, as for regular thoughts.
   No second HTTP request after a search might have run (only pre-connect failures or 400/422 validation rejections of `reasoning`).
+- **Streamed, 2026-12-31.** Both take `"stream": true`. The events are typed in [openai-python](https://github.com/openai/openai-python/tree/main/src/openai/types/responses)
+  and in OpenRouter's `/openapi.yaml` (`StreamEvents`): `response.output_text.delta` with `delta`, `response.output_item.done` with the whole `item`, `error` with `code` at its
+  top, and at the end `response.completed`, `response.incomplete` or `response.failed` with the whole `response`. OpenRouter's own search is an item `openrouter:web_search` with a
+  `status`. Its guide ([basic usage](https://openrouter.ai/docs/api_reference/responses/basic-usage)) calls the last event `response.done`, and its examples leave `output` out or empty
+  there, so the items are kept until then. The first paragraph is told once a search is `completed`; without such an item, as before, at the end. Whether OpenRouter really sends the item
+  before the text is a guess until a real search shows it: no paid request was made.
+  Against a made-up server at the pace measured on the phone (search 3.2 s, then 33 letters every 200 ms) a finding of 1,260 to 1,280 letters is told after 3.4 to 3.6 instead of 11.2 to 11.5 s.
 - **Gemini, 2026-12-29.** [Grounding with Google Search](https://ai.google.dev/gemini-api/docs/google-search?generate-content=true),
   [GenerateContent](https://ai.google.dev/api/generate-content) and [Pricing](https://ai.google.dev/gemini-api/docs/pricing).
   POST to `/v1beta/models/{model}:generateContent` (or `/v1beta/interactions`) with `x-goog-api-key` and `google_search`.

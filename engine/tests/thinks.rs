@@ -73,6 +73,8 @@ enum Play {
     Says(String),
     /// Begins to answer and says no more.
     Hangs(String),
+    /// Says the second part a while after the first.
+    Pauses(String, String),
 }
 
 struct Server {
@@ -96,6 +98,13 @@ impl Server {
                     Play::Hangs(text) => {
                         drop(stream.write_all(text.as_bytes()));
                         std::thread::spawn(move || drop(stream.read(&mut [0; 1])));
+                    }
+                    Play::Pauses(first, rest) => {
+                        drop(stream.write_all(first.as_bytes()));
+                        std::thread::spawn(move || {
+                            std::thread::sleep(Duration::from_millis(500));
+                            drop(stream.write_all(rest.as_bytes()));
+                        });
                     }
                 }
             }
@@ -160,6 +169,11 @@ fn blocks(blocks: &[Value], usage: &Value) -> String {
     events.push(json!({ "type": "message_delta", "delta": { "stop_reason": "end_turn", "stop_sequence": null }, "usage": usage }));
     events.push(json!({ "type": "message_stop" }));
     stream(&events)
+}
+
+/// The last event of a search at `/v1/responses`, with the whole response in it.
+fn responds(response: &str) -> String {
+    format!("{HEAD}data: {{\"type\":\"response.completed\",\"response\":{response}}}\n\n")
 }
 
 fn claude_says(text: &str) -> Play {
@@ -636,7 +650,7 @@ fn openrouter_searches_once_out_of_the_purse_of_the_thought() {
                 }] }],
                 "usage": { "cost": 0.012, "server_tool_use_details": { "web_search_requests": 1 } }
             }).to_string();
-            return Play::Says(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()));
+            return Play::Says(responds(&body));
         }
         other_says("web \"=\"", &json!({ "cost": 0.002 }))
     });
@@ -648,6 +662,28 @@ fn openrouter_searches_once_out_of_the_purse_of_the_thought() {
     assert!(asked[1].head.to_lowercase().contains(&format!("authorization: bearer {KEY}")));
     assert_eq!(asked[1].body["model"], "some/model");
     assert_eq!(asked[1].body["tools"][0]["parameters"]["max_uses"], 1);
+}
+
+#[test]
+fn the_opening_of_a_long_finding_reaches_the_app_before_its_end() {
+    let _serial = one_at_a_time();
+    let folder = folder();
+    let long = "Maç yarın 20.00'de.\n\n## Ayrıntı\n- Rakip: Göztepe\n- Yer: Kadıköy";
+    let server = Server::new(move |question| {
+        if question.head.starts_with("POST /v1/responses ") {
+            let search = json!({ "type": "response.output_item.done", "item": { "type": "openrouter:web_search", "status": "completed" } });
+            let text = json!({ "type": "response.output_text.delta", "delta": &long[..40] });
+            let whole = json!({ "status": "completed", "output": [{ "type": "message", "role": "assistant", "content": [{ "type": "output_text", "text": long, "annotations": [] }] }], "usage": { "cost": 0.012, "server_tool_use_details": { "web_search_requests": 1 } } });
+            let last = responds(&whole.to_string()).split_off(HEAD.len());
+            return Play::Pauses(format!("{HEAD}data: {search}\n\ndata: {text}\n\n"), last);
+        }
+        other_says("web \"=\"", &json!({ "cost": 0.002 }))
+    });
+    assert!(open(&folder) && keep("openrouter", KEY));
+    let lines = done(&request("long", "Sonraki maçı araştır", thinker("openrouter", "some/model", server.port))).expect("it was begun");
+    let openings: Vec<&Value> = lines.iter().filter(|line| line["type"] == "opening").map(|line| &line["text"]).collect();
+    assert_eq!(openings, ["Maç yarın 20.00'de."]);
+    assert_eq!(last(Some(lines)), said("answer", long));
 }
 
 #[test]
@@ -724,7 +760,7 @@ fn a_streaming_thought_and_a_search_fit_together_in_fifty_cents() {
                     }] }],
                     "usage": { "cost": 0.008, "server_tool_use_details": { "web_search_requests": 1 } }
                 }).to_string();
-                drop(stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()));
+                drop(stream.write_all(responds(&body).as_bytes()));
             } else {
                 let wait = wait.clone();
                 std::thread::spawn(move || {
@@ -770,7 +806,7 @@ fn openai_searches_once_and_counts_mini_block_and_private_decline() {
                 ],
                 "usage": { "input_tokens": 500, "output_tokens": 50, "total_tokens": 550 }
             }).to_string();
-            return Play::Says(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()));
+            return Play::Says(responds(&body));
         }
         other_says("web \"=\"", &json!({ "prompt_tokens": 1_000, "completion_tokens": 50 }))
     });
@@ -789,7 +825,7 @@ fn openai_searches_once_and_counts_mini_block_and_private_decline() {
                 "output": [{ "type": "message", "role": "assistant", "content": [{ "type": "output_text", "text": "-", "annotations": [] }] }],
                 "usage": { "cost": 0.001, "input_tokens": 200, "output_tokens": 5 }
             }).to_string();
-            return Play::Says(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()));
+            return Play::Says(responds(&body));
         }
         other_says("web \"=\"", &json!({ "cost": 0.002 }))
     });

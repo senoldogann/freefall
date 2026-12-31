@@ -8,13 +8,12 @@ use tokio::time::Instant;
 use super::{Agent, Event, MOST_DENIALS, Moving, Outcome, Stop, doubt, now, refuse};
 use crate::ax::ObjectRef;
 use crate::consent::{self, Question, Step};
-use crate::core::action::{self, Action, Aim};
 use crate::core::agreed::Agreed;
 use crate::core::atlas;
 use crate::core::guard::{self, Risk, Verdict};
 use crate::core::job::Gate;
 use crate::core::prompt;
-use crate::core::screen::{self, Found, Item, Role, Screen};
+use crate::core::screen::{Item, Role, Screen};
 use crate::core::signin;
 use crate::core::stakes::{self, Stakes, Whose};
 use crate::ports::{Device, Mind};
@@ -208,32 +207,6 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         self.now = now;
         refuse("the page changed while the owner was asked, so this press did not happen: look at the sums, days and times on it now. If it is still what he wants, press again and he is asked about these")
-    }
-
-    /// Asks for the second opinion while a text is still being typed, if a known way presses something right after it that
-    /// needs one. The button may come only with the text; then the judge is told the name by which the way knows it.
-    pub(super) async fn ask_early(&mut self, text: &str, coming: &[String]) {
-        let Some(Ok(Action::Tap(Aim::Name(name)))) = coming.first().map(|line| action::parse(line)) else { return };
-        let (control, button) = match screen::find_to_press(&name, &self.now) {
-            Found::One(item) if screen::is_named(item, &name) => (item.label.clone(), Some(item.object)),
-            _ => (name, None),
-        };
-        if self.leads_there(&Pressed { name: &control, object: button }) {
-            return;
-        }
-        // what confirms money is his alone, and a day may still change with the text
-        if stakes::of(&control, None, &self.now).is_some() {
-            return;
-        }
-        let Verdict::Ask(risk, times) = guard::judge(guard::risk_of_control(&control, &self.now), &self.record.clone().after(None)) else { return };
-        // it will be refused without a question
-        if self.task.book.doubt().is_some() {
-            return;
-        }
-        let (page, app, goal, times) = (self.heading(button), self.place(), self.task.book.goal(), times.max(self.task.book.times(risk)).saturating_sub(usize::from(self.failed.is_some())));
-        let written = [self.written.as_slice(), &[text.to_owned()]].concat();
-        let question = Question { risk, times, owner: self.task.words, people: &self.people, part: &goal, app: &app, page: &page, control: &control, written: &written, trail: &self.trail, page_says: None, is_his: false, failed: self.failed.as_deref() };
-        self.task.consent.ask_early(&question).await;
     }
 
     /// `button`: the control of the page that is to be pressed, if it is one.
