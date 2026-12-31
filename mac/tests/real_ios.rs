@@ -6,6 +6,7 @@
 
 #[allow(dead_code, reason = "the jobs need more of it")]
 mod phone;
+#[allow(dead_code, reason = "arena.rs needs the rest of it")]
 mod simulator;
 
 use std::time::{Duration, Instant};
@@ -57,10 +58,11 @@ ask("");</script>"#;
 #[tokio::test]
 #[ignore = "wants a simulator"]
 async fn a_long_form_is_filled_in_with_the_keyboard_of_ios() {
-    let far = r#"<div style="height: 1500px"></div>"#;
-    let page = format!(r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Form</title><h1>Form</h1>
-<label>Name <input id="who"></label>{far}<label>Email <input id="email"></label>{far}<label>Date of birth <input id="birth" type="date"></label>{far}
-<button type="button" onclick="this.append(' for ' + [who, email, birth].map((field) => field.value).join(' '))">Send</button>"#);
+    let far = |part: usize| (1..=30).map(|line| format!("<p>Line {part}.{line} of what has to be known.</p>")).collect::<String>();
+    let [first, second, third] = [1, 2, 3].map(far);
+    let page = format!(r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Form</title><h1 id="heading">Form</h1>
+<label>Name <input id="who"></label>{first}<label>Email <input id="email"></label>{second}<label>Date of birth <input id="birth" type="date"></label>{third}
+<button type="button" onclick="heading.append(' of ' + [who, email, birth].map((field) => field.value).join(' '))">Send</button>"#);
     let Some(mut phone) = open(&page).await else { return };
     let mut team = Team::new(&["read down 9"], &["harmless"]);
     team.claude.then(&[r#"type "Name" "Robin""#, r#"type "Date of birth" "1985-04-07""#, "scroll top", r#"type "Email" "robin@example.test""#, r#"tap "Send""#, "look"]);
@@ -69,7 +71,8 @@ async fn a_long_form_is_filled_in_with_the_keyboard_of_ios() {
     let report = carry_out_on(&mut phone, "Fill in this form.", Vec::new(), None, &mut team).await;
     let told = team.claude.asked.last().expect("asked");
     println!("{:?} after {:?}\n{told}", report.outcome, start.elapsed());
-    assert!(told.contains("Send for Robin robin@example.test 1985-04-07"));
+    // wherever the page stands now
+    assert!(phone.said().await.expect("a page").contains("Form of Robin robin@example.test 1985-04-07"));
 }
 
 /// For whoever wants to know how iOS tells of something: `DO="open https://…; press Day; show; up Ay; show"`, each on what is called so.
@@ -102,7 +105,7 @@ async fn lines_are_carried_out() {
             }
             _ => panic!("no such line: {line}"),
         };
-        let all = phone.front().await.expect("a page");
+        let all = phone.everything().await.expect("a page");
         let is_meant = |element: &&Element| (element.label == name || element.value == name) && !element.has(ax::traits::TEXT);
         let Some(element) = all.iter().find(is_meant) else { panic!("nothing is called \"{name}\"") };
         let start = Instant::now();

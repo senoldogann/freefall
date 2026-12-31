@@ -84,8 +84,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// Closes what is open, if the page has not done so by writing its field anew, and returns the field once it can be seen again. The bars of Safari come back last: until then a press does
     /// nothing, and to whoever pressed the next field they were what had opened for it.
     async fn close(&mut self, before: &Screen, field: &Item) -> Result<Item, Stop> {
-        let is_back = |now: &Screen, bar: &Item| now.items.iter().any(|item| (item.role, &item.label) == (bar.role, &bar.label));
-        let is_whole = |now: &Screen| around(before, now).is_none() && before.items.iter().filter(|item| !item.is_web).all(|bar| is_back(now, bar));
+        let is_whole = |now: &Screen| around(before, now).is_none() && now.items.iter().any(|item| !item.is_web);
         for _ in 0..MOST_PRESSES {
             if around(before, &self.now).is_some() {
                 self.press_until(|now| around(before, now), |now| around(before, now).is_none().then_some(())).await?;

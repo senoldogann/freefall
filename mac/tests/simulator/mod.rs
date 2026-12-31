@@ -187,8 +187,8 @@ impl SimulatorPhone {
         if done.status.success() {
             return Ok(());
         }
-        let why = format!("{arguments:?}: {}", String::from_utf8_lossy(&done.stderr));
-        println!("{why}");
+        let why = String::from_utf8_lossy(&done.stderr).lines().next().unwrap_or_default().to_owned();
+        println!("{arguments:?}: {why}");
         Err(PhoneError::Keyboard(why))
     }
 
@@ -196,8 +196,37 @@ impl SimulatorPhone {
         Ok(ax::look_at(&self.eyes, ax::front_app(&self.eyes).await?).await?.frame)
     }
 
+    /// Where a thing of the page stands once it is in sight and holds still.
+    async fn place(&self, object: ObjectRef) -> Result<(f64, f64), PhoneError> {
+        let screen = self.size().await?;
+        let mut last = Rect::default();
+        for _ in 0..20 {
+            let frame = ax::look_at(&self.eyes, object).await?.frame;
+            // over the keyboard, which takes the lower half
+            let is_in_sight = (screen.height * 0.08..screen.height * 0.55).contains(&frame.center().1);
+            if is_in_sight && frame == last {
+                return Ok(frame.center());
+            }
+            if frame == last {
+                ax::act(&self.eyes, object, ax::Act::ScrollToVisible).await?;
+            }
+            last = frame;
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+        Err(PhoneError::NotTyped)
+    }
+
     /// Everything that is in front. The order of VoiceOver ends before a page of the web here, and on an iPhone it goes on in it.
     pub async fn front(&self) -> Result<Vec<Element>, AxError> {
+        self.read(false).await
+    }
+
+    /// The same with what lies outside of the screen.
+    pub async fn everything(&self) -> Result<Vec<Element>, AxError> {
+        self.read(true).await
+    }
+
+    async fn read(&self, is_all: bool) -> Result<Vec<Element>, AxError> {
         let mut native = ax::read_front(&self.eyes, &ax::Skeleton::default()).await?.elements;
         let Some(app) = native.first().cloned() else { return Ok(native) };
         let covers = |element: &Element| element.frame.width >= app.frame.width && element.frame.height >= app.frame.height;
@@ -214,7 +243,7 @@ impl SimulatorPhone {
                 Some(element) => Some(element),
                 None => ax::look_at(&self.eyes, stop.object).await.ok(),
             };
-            all.extend(join_all(told.stops.into_iter().map(look)).await.into_iter().flatten().filter(|element| element.frame.center().1 < covered));
+            all.extend(join_all(told.stops.into_iter().map(look)).await.into_iter().flatten().filter(|element| is_all || element.frame.center().1 < covered));
         }
         Ok([all, native].concat())
     }
@@ -289,17 +318,15 @@ impl Device for SimulatorPhone {
     }
 
     async fn paste(&mut self, _typing: (), field: ObjectRef, text: &str) -> Result<(), PhoneError> {
-        // the page moves a field over the keyboard as soon as somebody writes in it
-        let mut place = ax::look_at(&self.eyes, field).await?.frame;
-        loop {
-            tokio::time::sleep(Duration::from_millis(300)).await;
-            let now = ax::look_at(&self.eyes, field).await?.frame;
-            if std::mem::replace(&mut place, now) == now {
-                break;
+        // the helper writes where a finger can reach, and an iPhone wherever the cursor is
+        for _ in 0..3 {
+            let (x, y) = self.place(field).await?;
+            // letters get lost now and then where the Mac is busy. It replaces what is there, so once more does no harm
+            if self.hand(&["fill", &x.to_string(), &y.to_string(), text]).await.is_ok() {
+                return Ok(());
             }
         }
-        let (x, y) = place.center();
-        self.hand(&["fill", &x.to_string(), &y.to_string(), text]).await
+        Err(PhoneError::NotTyped)
     }
 
     async fn take_back(&mut self, _typing: ()) -> Result<(), PhoneError> {
