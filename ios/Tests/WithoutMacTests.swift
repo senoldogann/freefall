@@ -126,6 +126,18 @@ struct WithoutMacTests {
         #expect(assistant.status == "Peki, yapmıyorum")
     }
 
+    @Test("an app that runs behind others and has no page is told whether it may make a sound")
+    func soundWithoutPage() throws {
+        let (isSilent, page) = (Loudspeaker.isSilent, assistant.onRehearsal)
+        defer { (Loudspeaker.isSilent, assistant.onRehearsal) = (isSilent, page) }
+        assistant.onRehearsal = { _ in }
+        for (words, isMute) in [("silent", true), ("aloud", false)] {
+            let line = #"{"type":"rehearse","link":"freefall://rehearse?key=00&words=\#(words)"}"#
+            assistant.link.onMessage(try JSONDecoder().decode(FromMac.self, from: Data(line.utf8)))
+            #expect(Loudspeaker.isSilent == isMute)
+        }
+    }
+
     @Test("what a job has read is told, and not written down")
     func jobResult() throws {
         let job = #"{"type":"job","job":{"id":"3","request":"Örnek iş","steps":[]}}"#
