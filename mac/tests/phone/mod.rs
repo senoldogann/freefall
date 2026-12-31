@@ -397,6 +397,8 @@ struct State {
     middle: usize,
     /// What lies over the app in front. iOS goes on telling of the app only.
     panel: Option<Place>,
+    /// iOS itself asks something and is in front. What stands on the app below answers as before.
+    has_question: bool,
     /// Switches of Control Center that a test takes away, leaves empty, or makes not turn.
     missing_controls: HashSet<String>,
     blank_controls: HashSet<String>,
@@ -1078,6 +1080,11 @@ impl World {
         lock(&self.0).open(SETTINGS, Some("prefs:root=BATTERY_USAGE"));
     }
 
+    /// iOS asks something over the app in front, of which nothing can be read here.
+    pub fn ask_over_it(&self) {
+        lock(&self.0).has_question = true;
+    }
+
     /// How many have thought about this phone before.
     pub fn another(&self) -> usize {
         let mut state = lock(&self.0);
@@ -1138,6 +1145,9 @@ const NEVER_SEEN: i64 = 77;
 
 impl Eyes {
     fn root(state: &State) -> ObjectRef {
+        if state.has_question {
+            return ObjectRef { pid: Self::IOS, id: 1, is_app: true };
+        }
         let place = FIRST.iter().position(|(app, _)| *app == state.front).map_or(99, |place| place as i64 + 100);
         ObjectRef { pid: place, id: 1, is_app: true }
     }
@@ -1150,6 +1160,9 @@ impl Eyes {
     }
 
     fn describe(state: &State, object: ObjectRef) -> Option<Data> {
+        if state.has_question && object == Self::root(state) {
+            return Some(Data::Map(vec![(Data::Int(21), Data::Rect(0.0, 0.0, 440.0, 956.0))]));
+        }
         if object.pid == Self::IOS {
             let (index, (identifier, row)) = state.on_panel().into_iter().enumerate().find(|(_, (identifier, row))| Self::number(identifier, row) == object.id)?;
             let fields: Vec<(i128, Data)> = vec![

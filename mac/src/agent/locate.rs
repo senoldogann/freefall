@@ -72,6 +72,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 let Some(wanted) = number.checked_sub(1).and_then(|index| seen.items.get(index)) else {
                     return refuse(format!("there is no item {number}"));
                 };
+                if self.stands_as_seen(wanted).await {
+                    return Ok(wanted.clone());
+                }
                 // a number is from the page the model saw, which must not be mistaken for one that is just leaving
                 self.rest().await?;
                 let is_it = |item: &&Item| item.object == wanted.object && item.label == wanted.label;
@@ -143,6 +146,30 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 missing(format!("there is no \"{name}\" on this page, not even further down{nearest}"))
             }
         }
+    }
+
+    /// Whether a thing is to the letter what whoever thinks saw, and where it was, which the phone is asked of this thing alone: to read all of its page takes the phone 61 to 208 ms
+    /// (research_notes/2026-12-26-own-way.md), and a name on a page at rest is pressed without that, too. Where the page may say more than the thing does, all of it has to be read:
+    /// while it still moves, after a press for good, and for whatever may be for good itself or takes its meaning from the page. So it is after any error, which `rest` deals with.
+    async fn stands_as_seen(&self, wanted: &Item) -> bool {
+        let is_settled = self.moving.is_none() && self.pressed_on.is_none() && self.panel.is_none() && self.now.items.contains(wanted);
+        // asked alone, a thing says what was hidden on its page
+        let hides_something = self.now.has_secret || self.now.has_masked_number;
+        // a clock that ran on while somebody thought would be taken for what came of the press, and the next page not be waited for
+        if !is_settled || hides_something || stakes::may_run_by_itself(&self.now) || self.may_be_for_good(wanted) {
+            return false;
+        }
+        let Some(app) = self.now.skeleton.root() else { return false };
+        // in one round trip. An app that he has left, or over which iOS asks something, still has the same things on its page
+        let (front, thing) = tokio::join!(ax::front_app(self.phone.eyes()), ax::look_at(self.phone.eyes(), wanted.object));
+        front.is_ok_and(|front| front.pid == app.pid) && thing.is_ok_and(|thing| screen::item_of(&thing).as_ref() == Some(wanted))
+    }
+
+    /// Whatever is no plain step by its name, by what is known of the page, or because it has no name.
+    fn may_be_for_good(&self, item: &Item) -> bool {
+        let name = stakes::name_of(item);
+        let is_plain = !name.trim().is_empty() && !guard::is_confirmation(name) && !stakes::confirms(name) && !stakes::pays(name);
+        !is_plain || self.offer_behind(item).is_some() || self.risk_after_a_break(self.risk_of(item), &item.label).is_some()
     }
 
     /// Whether what a line named was gone when it was to be pressed, because something else took its place: results that of the list in which it stood, or the same thing written anew. By its name

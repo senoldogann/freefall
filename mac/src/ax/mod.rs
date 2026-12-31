@@ -488,6 +488,11 @@ impl Skeleton {
         Self(elements.iter().filter(|element| !element.children.is_empty()).map(|element| element.object).collect())
     }
 
+    /// The app itself, which is read first.
+    pub fn root(&self) -> Option<ObjectRef> {
+        self.0.first().copied()
+    }
+
     /// What is asked for together with `root`. Of another app nothing is: it may just be falling asleep, and would not answer.
     fn under(&self, root: ObjectRef) -> impl Iterator<Item = ObjectRef> {
         self.0.iter().copied().filter(move |bone| bone.pid == root.pid && bone.id != root.id)

@@ -243,6 +243,11 @@ pub fn encode(app: &str, elements: &[Element]) -> Screen {
     }
 }
 
+/// One thing as it stands in the list of its page. `None` for what stands in none, such as one that is not there any more: that says nothing of itself.
+pub fn item_of(element: &Element) -> Option<Item> {
+    role(element).filter(|_| element.children.is_empty()).map(|role| item(element, role))
+}
+
 fn item(element: &Element, role: Role) -> Item {
     let is_level = element.has(traits::HEADER) && leads_somewhere(element) && element.value.len() == 1;
     let value = if is_level || element.value == element.placeholder { "" } else { &element.value };
@@ -754,6 +759,26 @@ pub(crate) mod tests {
         root.frame = Rect { x: 0.0, y: 0.0, width: 440.0, height: 956.0 };
         let rows = rows.iter().enumerate().map(|(i, (kind, bits, label, value))| element(*kind, *bits, label, value, 100.0 + 60.0 * i as f64));
         encode("Ayarlar", &std::iter::once(root).chain(rows).collect::<Vec<_>>())
+    }
+
+    /// Of what a page of the web has written anew iOS says neither a name nor a trait nor a place (`ax::is_there`).
+    #[test]
+    fn what_is_asked_alone_is_the_same_only_if_all_of_it_is() {
+        let row = element(9, traits::BUTTON, "Row", "", 100.0);
+        let seen = &page(&[(9, traits::BUTTON, "Row", "")]).items[0];
+        assert_eq!(item_of(&row).as_ref(), Some(seen));
+        assert_eq!(item_of(&crate::ax::blank(row.object)), None);
+        let others = [
+            Element { label: "Other".into(), ..row.clone() },
+            Element { value: "1".into(), ..row.clone() },
+            Element { kind: 48, traits: traits::TEXT, ..row.clone() },
+            Element { traits: traits::BUTTON | traits::DISABLED, ..row.clone() },
+            Element { frame: Rect::default(), ..row.clone() },
+            Element { children: vec![row.object], ..row.clone() },
+        ];
+        for other in others {
+            assert_ne!(item_of(&other).as_ref(), Some(seen), "{other:?}");
+        }
     }
 
     #[test]
