@@ -818,7 +818,8 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                     is_deed = !matches!(action, Action::Look | Action::Picture | Action::Wait | Action::Expect(_));
                     // what is looked up now is all that he hears, if nothing comes after it
                     let is_alone = said.is_empty() && self.parts.is_empty() && self.task.book.missing().is_none();
-                    self.take(action, &seen, &mut lines, is_alone).await
+                    // on the heap: a step holds all that any step may need, and in the tests a job of several parts came within 100 KB of the 2 MB that a thread has
+                    Box::pin(self.take(action, &seen, &mut lines, is_alone)).await
                 }
                 // whoever does otherwise than what is remembered sometimes explains that first; his way follows all the same
                 Err(Unreadable::Talk(words)) if walk.results.is_empty() => {
