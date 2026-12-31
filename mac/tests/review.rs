@@ -4,7 +4,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
-use freefall::ax::archive::{self, ObjectRef, Request};
+use freefall::ax::archive::{self, ObjectRef, Param, Request};
 use freefall::ax::session::{self, Companion, Session};
 use freefall::ax::{AxError, Element, Rect, Translator, blank, traits, wire};
 use freefall::brain::{Brain, BrainError, Thinker};
@@ -229,6 +229,23 @@ async fn s5_one_session_is_enough_to_go_on() {
         assert_eq!(need(&mut phone).await, Some(true));
     }
     assert!(session::pair(async || Err::<Session, _>(AxError::Closed)).await.is_err());
+}
+
+#[tokio::test]
+async fn s6_questions_about_many_elements_reach_the_phone_as_they_always_did() {
+    let (session, mut phone) = connect().await;
+    let ask = |id| Request { params: vec![("attributes", Param::Ints(vec![8, 9, 21]))], ..about(ObjectRef { id, ..A }) };
+    // the last one needs more room, and the one before it is an attribute, too
+    for (number, id) in (4..).zip([10, 11, 12, 21, 70_000]) {
+        let serve = async {
+            let heard = wire::read(&mut phone).await.expect("a question");
+            let original = wire::call(number, "processDataFromHost:", &[archive::encode(Value::Data(archive::encode_request(&ask(id))))], false);
+            assert_eq!(heard, wire::read(&mut original.as_slice()).await.expect("a message"));
+            phone.write_all(&reply("name")).await.expect("written");
+        };
+        let (answer, ()) = tokio::join!(session.ask(ask(id)), serve);
+        assert_eq!(answer.expect("an answer").result.text(), "name");
+    }
 }
 
 // Claude, played by a script in front of the real one on PATH:

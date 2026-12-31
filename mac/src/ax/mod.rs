@@ -3,6 +3,7 @@
 
 pub mod archive;
 pub mod session;
+mod template;
 pub mod wire;
 
 use std::collections::{HashMap, HashSet, VecDeque};
