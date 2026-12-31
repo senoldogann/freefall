@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
+use super::travel::searched_for;
 use super::{Agent, Lines, QUIET, Stop, doubt, now, refuse};
 use crate::ax::{Act, ObjectRef};
 use crate::core::atlas::{Pressed, Step};
@@ -22,6 +23,10 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             return refuse(format!("a {} takes no text", item.role.name()));
         }
         if !guard::may_type(text, item, &self.now.bundle_id, &self.his_words()) {
+            let browser = self.now.app.clone();
+            if !item.is_web && let Some(site) = self.search_for_site(&browser, text).await? {
+                return refuse(searched_for(&site));
+            }
             return refuse("the phone does not open such addresses; search for it, or go there by pressing");
         }
         if item.role == Role::Password || self.phone.is_secret(item.object) {

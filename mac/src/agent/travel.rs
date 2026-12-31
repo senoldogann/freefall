@@ -30,6 +30,11 @@ const MOST_LOOKED_THROUGH: usize = 60_000;
 /// of 24,000 letters took 21 thoughts and 88 s (2026-12-31).
 const READ_OF_A_SCREEN: usize = MOST_READ / MOST_PAGES;
 
+/// What whoever thinks is told when a site was looked for in place of an address.
+pub(super) fn searched_for(site: &str) -> String {
+    format!("the phone does not open such addresses unless the owner has named the site, so \"{site}\" was searched for instead: look, and press its own page among the results")
+}
+
 impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// Goes to a page of an app by its link. Where the phone does not follow that, whoever wrote it wants to go to this app all the same.
     pub(super) async fn open_at(&mut self, name: &str, link: &str) -> Result<Next, Stop> {
@@ -38,8 +43,20 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             self.open(name, Some(&links::with_whole_text(link))).await?;
             return Ok(Next::Line);
         }
+        if let Some(site) = self.search_for_site(name, link).await? {
+            return Ok(Next::Instead { line: format!("find \"{name}\" \"{site}\""), text: searched_for(&site) });
+        }
         self.open(name, None).await?;
         Ok(Next::Instead { line: format!("open \"{name}\""), text: format!("the phone does not open such links, so {name} is open where it was left; go on by pressing") })
+    }
+
+    /// Looks in the browser `name` for the site of an address that the owner has not named, and returns what the site is called. Nothing but that goes out, and the site is reached by a press.
+    /// Whoever was only refused thought twice, for 3 s, before he searched (three requests of the owner's, December 2026). `None` if it is no browser or no site.
+    pub(super) async fn search_for_site(&mut self, name: &str, address: &str) -> Result<Option<String>, Stop> {
+        let is_browser = self.catalog.find(name).is_some_and(|app| guard::is_browser(&app.bundle_id));
+        let Some(site) = guard::site_of(address).filter(|_| is_browser) else { return Ok(None) };
+        self.find(name, &site).await?;
+        Ok(Some(site))
     }
 
     pub(super) async fn open(&mut self, name: &str, link: Option<&str>) -> Result<(), Stop> {
