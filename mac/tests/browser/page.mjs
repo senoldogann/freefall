@@ -12,8 +12,9 @@ const WIDTH = 440;
 /// Between the status bar and Safari's bar below, and what is left of it over the keyboard and the bar above that.
 const SIGHT = 796;
 const OVER_KEYBOARD = 514;
-/// So long a press is given to lead somewhere.
+/// So long a press is given to lead somewhere, counted from its end. A busy machine that was slow to press is as slow to go on, and gets longer, up to a second.
 const NAVIGATES = 80;
+const givenAfter = (took) => Math.min(Math.max(NAVIGATES, 3 * took), 1000);
 /// A page of the world is read before the last of its pictures has come, as on the phone. One of them may never come.
 const LOADS = 6000;
 const PICTURES = 1500;
@@ -290,10 +291,16 @@ async function asking(what) {
   }
 }
 
+/// What the last picture showed, and whether the page has moved since.
+let [lastPicture, hasSlid] = [null, false];
+
 /// Waits for what came of doing something: another page, or a question of the page, which would let nothing else be answered.
 async function doing(what) {
   const asked = new Promise((done) => (hasAsked = done));
-  const started = page.waitForRequest((request) => request.isNavigationRequest(), { timeout: NAVIGATES }).then(() => true, () => false);
+  const begun = Date.now();
+  let goes;
+  const started = new Promise((done) => (goes = (request) => request.isNavigationRequest() && done(true)));
+  page.on("request", goes);
   // without this the page from before would still pass for the one that has loaded
   const arrived = page.waitForEvent("framenavigated", { predicate: (frame) => frame === page.mainFrame(), timeout: 5000 }).catch(() => {});
   const done = what().catch((error) => {
@@ -301,11 +308,13 @@ async function doing(what) {
     if (!isLeaving(error)) throw error;
   });
   await Promise.race([done, asked]);
+  const leads = !dialog && (await Promise.race([started, asked, new Promise((over) => setTimeout(over, givenAfter(Date.now() - begun), false))]));
+  page.off("request", goes);
   if (dialog) {
     done.catch(() => {});
     return {};
   }
-  if (await Promise.race([started, asked])) {
+  if (leads) {
     await Promise.race([arrived, asked]);
     if (!dialog) await page.waitForLoadState("domcontentloaded", { timeout: LOADS }).catch(() => {});
     if (!dialog) await page.waitForLoadState("load", { timeout: isInTheWorld ? PICTURES : LOADS }).catch(() => {});
@@ -451,7 +460,11 @@ const commands = {
   },
 
   async slide({ dy }) {
-    await page.evaluate((dy) => scrollBy({ top: dy / visualViewport.scale, behavior: "instant" }), dy);
+    hasSlid ||= await page.evaluate((dy) => {
+      const before = scrollY;
+      scrollBy({ top: dy / visualViewport.scale, behavior: "instant" });
+      return Math.abs(scrollY - before) > 1;
+    }, dy);
     return {};
   },
 
@@ -496,7 +509,15 @@ const commands = {
   },
 
   async picture() {
-    return { png: (await page.screenshot({ type: "png" })).toString("base64") };
+    for (let left = 20; ; left--) {
+      const png = (await page.screenshot({ type: "png" })).toString("base64");
+      // on a busy machine a page that has moved is drawn later than it is asked for, and the picture was the one from before, as at the end of a document (2026-12-31)
+      if (!left || !hasSlid || png !== lastPicture) {
+        [lastPicture, hasSlid] = [png, false];
+        return { png };
+      }
+      await new Promise((done) => setTimeout(done, 100));
+    }
   },
 
   /// What an observer does before a part of a task: resets the arena to what it begins with, and opens the page.
