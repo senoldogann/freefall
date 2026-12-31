@@ -19,7 +19,7 @@ public struct VoiceScreen: View {
             }
             PageGroup(localized("Ne zaman dinleyeyim"), note: state.listeningNote) {
                 SwitchRow(RowLabel(localized("Seslendiğinde")), isOn: Binding { state.hearsPhrase } set: { actions.setHearsPhrase($0) })
-                SwitchRow(RowLabel(localized("Cevaptan sonra 5 saniye")), isOn: Binding { state.listensOn } set: { actions.setListensOn($0) })
+                SwitchRow(RowLabel(localized("Cevaptan sonra 30 saniye")), isOn: Binding { state.listensOn } set: { actions.setListensOn($0) })
             }
             if let problem = state.problem { PageGroup { StatusLine(.warning, problem, tone: .urgent) } }
             PageGroup(localized("Kimin sesiyle"), note: state.note) {

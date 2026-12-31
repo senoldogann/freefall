@@ -38,7 +38,7 @@ public struct VoiceState: Equatable, Sendable {
         switch (hearsPhrase, listensOn) {
         case (true, true): localized("Bir sözle çağırmak için “Freefall'a seslen” kestirmesini kur: Düğmelerle başlat.")
         case (true, false): localized("Cevaptan sonra mikrofonu kapatırım, yeni istek için beni yeniden çağırırsın.")
-        case (false, true): localized("Yalnızca düğmeyle başlarım, cevaptan sonra 5 saniye daha dinlerim.")
+        case (false, true): localized("Yalnızca düğmeyle başlarım, cevaptan sonra 30 saniye daha dinlerim.")
         case (false, false): localized("Yalnızca düğmeye bastığında dinlerim.")
         }
     }

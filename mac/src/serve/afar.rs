@@ -23,7 +23,6 @@ use crate::companion::{Companion, FromApp, ToApp};
 use crate::core::catalog::Catalog;
 use crate::core::schedule;
 use crate::core::screen::Screen;
-use crate::core::words::fold;
 use crate::here::speaking::{AGAIN, is_his};
 use crate::phone::{Phone, PhoneError};
 use crate::ports::Device;
@@ -341,10 +340,8 @@ impl Service {
                     info!(ready, is_outside, apps = apps.len(), "the phone reads itself");
                     within_phone.is_outside = is_outside;
                     tell_outside.send_replace(is_outside);
-                    if !ready {
-                        // a locked phone says so in this way, and whoever speaks to it next may be somebody else
-                        self.talk.before = None;
-                    }
+                    // a locked phone says so in this way
+                    self.talk.lately.is_locked = !ready;
                     // whoever was told that there is a screen, or none, would go on believing it
                     if ready != within_phone.is_ready {
                         let was_asked = guess.take().is_some();
@@ -386,9 +383,9 @@ impl Service {
                         store::keep_place(address, port)?;
                     }
                 }
-                Some(FromApp::Hearing { text, by_phrase }) => {
-                    self.talk.by_phrase = by_phrase;
-                    let is_known = self.known(&text, &self.catalog, self.talk.just_now()).is_some();
+                Some(FromApp::Hearing { text, by_phrase, is_called }) => {
+                    (self.talk.by_phrase, self.talk.is_called) = (by_phrase, is_called);
+                    let is_known = is_called && self.known(&text, &self.catalog, self.talk.just_now()).is_some();
                     hearing = (!is_known).then(|| (text.clone(), Instant::now()));
                     within_phone.look();
                     if let Some(app) = app.as_ref().filter(|_| is_known) {
@@ -396,7 +393,7 @@ impl Service {
                     }
                 }
                 Some(FromApp::Task { id, text, is_called, by_phrase }) => {
-                    self.talk.by_phrase = by_phrase;
+                    (self.talk.by_phrase, self.talk.is_called) = (by_phrase, is_called);
                     (hearing, listening) = (None, None);
                     asked = Some(Asked { id, text, is_called, since: Instant::now() });
                 }
@@ -407,7 +404,7 @@ impl Service {
 
     /// He paused, so whoever thinks is asked already.
     async fn guess_from_afar(&mut self, words: String, page: Option<Screen>, last: Option<Guess>) -> Option<Guess> {
-        if words.split_whitespace().count() < 2 || last.as_ref().is_some_and(|last| fold(&last.words) == fold(&words)) {
+        if !self.is_to_be_guessed(&words, last.as_ref()) {
             return last;
         }
         let catalog = self.catalog.clone();

@@ -20,7 +20,7 @@ use crate::clock;
 pub struct Found {
     /// In words for the owner.
     pub text: String,
-    /// The pages it is from, to be shown wherever the text is (platform.claude.com, web-search-tool, Citations). Claude Code tells none.
+    /// The pages it is from, to be shown wherever a long text is (platform.claude.com, web-search-tool, Citations).
     pub sources: Vec<Source>,
 }
 
@@ -33,11 +33,42 @@ pub struct Source {
 
 impl Source {
     /// Only what a browser opens, and nothing that would do something in another app.
-    #[cfg(feature = "direct")]
     pub(crate) fn new(title: &str, url: &str) -> Option<Self> {
         let is_page = ["https://", "http://"].iter().any(|scheme| url.starts_with(scheme)) && !url.contains(|letter: char| letter.is_whitespace() || letter.is_control());
         is_page.then(|| Self { title: title.split_whitespace().collect::<Vec<_>>().join(" "), url: url.to_owned() })
     }
+
+    /// "ornek.fi": who has written it. The title of a page can say anything.
+    fn site(&self) -> Option<String> {
+        let host = url::Url::parse(&self.url).ok()?.host_str()?.to_lowercase();
+        Some(host.trim_start_matches("www.").to_owned())
+    }
+}
+
+/// So many sites are named under an answer.
+const MOST_SITES: usize = 5;
+
+/// A long answer with the sites it is from under it. A short one is said, and nobody wants to hear them.
+pub fn with_sources(text: String, sources: &[Source]) -> String {
+    let mut sites: Vec<String> = Vec::new();
+    for site in sources.iter().filter_map(Source::site) {
+        if sites.len() < MOST_SITES && !sites.contains(&site) {
+            sites.push(site);
+        }
+    }
+    if sites.is_empty() || !text.contains("\n\n") { text } else { format!("{text}\n\n{}", say!("Kaynaklar: {}", "Sources: {}", sites.join(", "))) }
+}
+
+/// The pages that the search has found, as its tool lists them before the text.
+fn pages(found: &str) -> Vec<Source> {
+    #[derive(serde::Deserialize)]
+    struct Page {
+        title: String,
+        url: String,
+    }
+    let listed = found.split_once("Links: [").and_then(|(_, rest)| rest.split_once("}]\n")).map(|(pages, _)| format!("[{pages}}}]"));
+    let pages: Vec<Page> = listed.and_then(|listed| serde_json::from_str(&listed).ok()).unwrap_or_default();
+    pages.iter().filter_map(|page| Source::new(&page.title, &page.url)).collect()
 }
 
 const MODEL: &str = "claude-sonnet-5-6";
@@ -52,7 +83,7 @@ pub(crate) fn is_not_for_the_internet(answer: &str) -> bool {
 }
 
 /// For Claude Code, in whose tool a second model reads the pages and writes the sentence.
-const BY_CLAUDE_CODE: &str = r#"You find things out on the internet for somebody who asked his phone and waits; every second counts. Search at once, with the mode "extended", and with this as the query: the few words that find it, in the language its pages are in, with the place and the date if they matter and everything it may be, such as league, cups, super cup and Europe for the next match, and after them, word for word: ". Türkçe, sesli okunacak tek kısa cümle yaz, en yeni bilgiyle; kaynak, parantez ve bağlantı yok." Where he wants it summarized, explained, compared or researched, put this after them instead, word for word: ". Türkçe yaz, en yeni bilgiyle, 2000 harfi geçmeden: önce en önemlisini söyleyen iki düz cümle, sonra boş satır, sonra ## başlıklar altında kısa - maddeler, önemli sözler **kalın**; aynı yönlerden karşılaştırılanlar | ile en çok dört sütunlu tabloda. Giriş sözü, kaynak ve bağlantı yok." Then answer from what came. Search a second time only if nothing in it answers the question."#;
+const BY_CLAUDE_CODE: &str = r#"You find things out on the internet for somebody who asked his phone and waits; every second counts. Search at once, with the mode "extended", and with this as the query: the few words that find it, in the language its pages are in, with the place and the date if they matter and everything it may be, such as league, cups, super cup and Europe for the next match, and after them, word for word: ". Türkçe, sesli okunacak tek kısa cümle yaz, en yeni bilgiyle; kaynak, parantez ve bağlantı yok." Where he wants it summarized, explained, compared or researched, put this after them instead, word for word: ". Türkçe, en yeni bilgiyle, en çok 1500 harf: iki düz cümlede en önemlisi, boş satır, ## başlıklar altında kısa - maddeler, **kalın** sözler, karşılaştırma | tabloda. Kaynak, bağlantı, not yok." Then answer from what came. Search a second time only if nothing in it answers the question."#;
 
 /// For the tool of the server, which hands over the pages themselves.
 #[cfg(feature = "direct")]
@@ -148,11 +179,12 @@ async fn ask(searcher: Brain, question: &str) -> Result<Found, BrainError> {
         searcher => searcher,
     };
     searcher.ask(question, None).await?;
-    let text = match searcher.found().await?.as_deref().and_then(as_it_is) {
+    let found = searcher.found().await?.unwrap_or_default();
+    let text = match as_it_is(&found) {
         Some(text) => text,
         None => searcher.whole().await?,
     };
-    Ok(Found { text, sources: Vec::new() })
+    Ok(Found { text, sources: pages(&found) })
 }
 
 /// Spaces as they are said, and the blocks of a summary as they were written, as Markdown reads them: a line goes on the one before it unless
@@ -229,6 +261,21 @@ mod tests {
         assert_eq!(tidy(summary), "İki cümle. Devamı.\n\n## Fiyat\nBugün yükseldi.\n- **95 bin** dolar\n- dün 94 bin\n1. bir\n2. iki");
         assert_eq!(tidy("Yeni faizler:\n| Faiz | Yeni |\n|---|---|\n|  Mevduat  | **%2,75** |\n\nBu kadar."), "Yeni faizler:\n| Faiz | Yeni |\n|---|---|\n| Mevduat | **%2,75** |\n\nBu kadar.");
         assert_eq!(tidy("-"), "-");
+    }
+
+    #[test]
+    fn a_long_answer_names_the_sites_it_is_from() {
+        let found = r#"Web search results for query: "x"
+
+Links: [{"title":"Rehber [2026]","url":"https://www.ornek.fi/a"},{"title":"Haber","url":"https://haber.example/b?c=1"},{"title":"Rehber 2","url":"https://ornek.fi/d"},{"title":"Kötü","url":"javascript:alert(1)"}]
+
+Özet."#;
+        let sources = pages(&(found.to_owned() + "\n"));
+        assert_eq!(sources.len(), 3);
+        assert_eq!(with_sources("Faiz arttı.\n\n## Karar\n- %2,75".into(), &sources), "Faiz arttı.\n\n## Karar\n- %2,75\n\nKaynaklar: ornek.fi, haber.example");
+        // what is said in a sentence stays a sentence, and whoever found nothing names nobody
+        assert_eq!(with_sources("Faiz arttı.".into(), &sources), "Faiz arttı.");
+        assert_eq!(with_sources("Bir.\n\nİki.".into(), &pages("something else")), "Bir.\n\nİki.");
     }
 
     #[test]

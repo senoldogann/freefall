@@ -71,6 +71,7 @@ fn digest(screen: &Screen) -> u64 {
         add(item.role.name());
         add(&item.text());
         add(if item.is_selected { "selected" } else { "" });
+        add(if item.is_enabled { "" } else { "disabled" });
     }
     number
 }

@@ -148,6 +148,12 @@ function readPage({ sight, keyboard }) {
       rect = range.getBoundingClientRect();
     } else {
       rect = node.getBoundingClientRect();
+      // a box to tick encompasses its label, however small it is made itself (WebKit, `checkboxOrRadioRect`)
+      for (const label of ["checkbox", "radio"].includes(node.type) ? node.labels : []) {
+        const other = label.getBoundingClientRect();
+        const [x, y] = [Math.min(rect.x, other.x), Math.min(rect.y, other.y)];
+        rect = new DOMRect(x, y, Math.max(rect.right, other.right) - x, Math.max(rect.bottom, other.bottom) - y);
+      }
     }
     const x = rect.x + rect.width / 2;
     const y = rect.y + rect.height / 2;

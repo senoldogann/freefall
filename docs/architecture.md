@@ -180,7 +180,9 @@ to the lock screen and with every alarm, because those are drawn by another proc
 
 To **whoever thinks**, which is Anthropic through your own sign-in, or the provider you chose in its place:
 
-- what you say, also half a sentence while you are still speaking, and what was said and done just before;
+- what you say, also half a sentence while you are still speaking, and the last six things that were said and answered within half an hour;
+- **what anybody says in the room for up to thirty seconds after an answer.** You can go on talking then without calling it again, and only whoever thinks can tell whether it was meant for the phone.
+  "For 30 seconds after an answer" on the page "Voice" of the settings turns that off;
 - how something like it was done another day, your words of then included;
 - the facts that fit it, your plans, the names of your apps, and what Freefall knows of the pages of an app;
 - the visible text of the pages it works on, without the secrets above, and a picture of the screen where a page has no names to read. What others have written to you is in there, too.

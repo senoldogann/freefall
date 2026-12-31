@@ -27,6 +27,9 @@ final class Ear {
     private(set) var level: Float = 0
     /// When somebody was last heard speaking. The words come a fifth of a second later than this.
     private(set) var lastVoice = ContinuousClock.now
+    private var lastSound = ContinuousClock.now
+    /// The microphone gives nothing any more, not even silence: iOS stops it when headphones come or go.
+    var isDeaf: Bool { .now - lastSound > .seconds(1) }
     static let voice: Float = 0.4
     /// How loud the loudest and the quietest piece of this sentence were. Whoever speaks softly may stay below `voice`.
     private var loudest: Float = 0
@@ -121,7 +124,7 @@ final class Ear {
         }
         guard await AVAudioApplication.requestRecordPermission() else { throw Failure.notAllowed }
         let (sounds, sound) = AsyncStream<AVReadOnlyAudioPCMBuffer>.makeStream()
-        lastVoice = .now
+        (lastVoice, lastSound) = (.now, .now)
         (loudest, quietest) = (0, 1)
         (hearing, loss) = (.silence, nil)
         // what is said before the recognizer is ready waits in the stream
@@ -196,7 +199,7 @@ final class Ear {
     }
 
     private func count(_ loudness: Float, _ milliseconds: Double, _ pieces: Result<Int, any Error>) {
-        level = loudness
+        (level, lastSound) = (loudness, .now)
         (loudest, quietest) = (max(loudest, loudness), min(quietest, loudness))
         if loudness > Self.voice { lastVoice = .now }
         switch pieces {
@@ -220,6 +223,8 @@ final class Ear {
         } catch {
             guard case .closed = error, UIApplication.shared.applicationState == .background else { throw error }
             try? await Task.sleep(for: Self.beforeSecondTry)
+            // whoever has stopped it meanwhile wants none any more
+            guard !Task.isCancelled else { throw error }
             try await microphone.open(takeSession, take)
             Timing.mark("microphone at the second try")
         }
@@ -252,6 +257,9 @@ final class Ear {
     #endif
 
     func finish() async { try? await close()?.finalizeAndFinishThroughEndOfInput() }
+
+    /// Has what was heard so far written down now (`LateWord`).
+    func askForWords() async { try? await analyzer?.finalize(through: nil) }
 
     /// His sentence is over, but the talk may go on after the answer. Until then the microphone stays open and nobody gets what it hears: behind
     /// other apps iOS opens none again that was closed more than 3 s ago (`_CMSUtility_IsAllowedToStartRecording`, iOS 27.2; seen on 2026-12-27).
@@ -342,8 +350,9 @@ private actor Microphone {
     private final class Taker: Sendable { let take = Mutex<(@Sendable (AVReadOnlyAudioPCMBuffer) -> Void)?>(nil) }
     private let taker = Taker()
     private var limit: Task<Void, Never>?
-    /// Whatever else happens, one that nobody listens to does not stay open for longer.
-    private static let longestPause = Duration.seconds(60)
+    /// Whatever else happens, one that nobody listens to does not stay open for longer. As long as this he may be waiting for a long request, and wants
+    /// to be heard after it.
+    private static let longestPause = Duration.seconds(300)
 
     static func takeSession() throws {
         let session = AVAudioSession.sharedInstance()

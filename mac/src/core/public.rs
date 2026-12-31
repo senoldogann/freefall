@@ -42,6 +42,11 @@ const ORDERS: &[&str] = &[
     "getir", "soyle", "anlat", "goster", "bul", "hatirla", "bakar", "bak",
 ];
 
+/// Whoever says one of these wants the internet, whatever it is about. Only the order itself: "araştırmam" is his own work.
+const RESEARCH: &[&str] = &["arastir", "arastirip", "arastirir", "arastirsana"];
+/// What he says beside it to hear what came of it.
+const TELLING: &[&str] = &["bana", "anlat", "soyle"];
+
 const QUESTION_WORDS: &[&str] = &["kim", "kac", "hangi", "nere", "nasil", "neden", "nicin", "ne"];
 const PARTICLES: &[&str] = &["mi", "mu", "misin", "misiniz", "miyim", "miyiz", "miydi", "muydu", "midir", "mudur"];
 
@@ -71,11 +76,14 @@ const SUFFIXES: &[&str] = &[
 ];
 
 /// "sınavım", "uçuşumuz", "evimizin": what is his or theirs, whatever ending comes after it. Of "seçim" and "film" the m is their own.
-fn is_mine(word: &str) -> bool {
+fn is_mine(word: &str, cases: &[&str]) -> bool {
     let is_own = |stem: &str| stem.chars().count() >= 4 && (stem.ends_with("im") || stem.ends_with("um")) && !KINDS.contains(&stem);
-    let cases = ["", "i", "u", "e", "a", "in", "un", "de", "da", "den", "dan", "iz", "uz", "izi", "uzu", "ize", "uza", "izin", "uzun", "izde", "uzda", "izden", "uzdan"];
     cases.iter().any(|case| word.strip_suffix(case).is_some_and(is_own))
 }
+
+const CASES: &[&str] = &["", "i", "u", "e", "a", "in", "un", "de", "da", "den", "dan", "iz", "uz", "izi", "uzu", "ize", "uza", "izin", "uzun", "izde", "uzda", "izden", "uzdan"];
+/// "notlarımda": where something of his is to be gone through. "kuantum" and "iklim" are nobody's.
+const PLACES: &[&str] = &["de", "da", "den", "dan", "izde", "uzda", "izden", "uzdan"];
 
 fn is_kind(word: &str) -> bool {
     KINDS.iter().any(|stem| word.strip_prefix(*stem).is_some_and(|rest| SUFFIXES.contains(&rest)))
@@ -83,9 +91,11 @@ fn is_kind(word: &str) -> bool {
 
 /// Whether the search may begin beside the thought. `names` are the names the Mac has learned.
 pub fn surely(sentence: &str, names: &[String]) -> bool {
-    let words = words(sentence);
+    let mut words = words(sentence);
+    let is_research = has_word(&words, RESEARCH);
+    words.retain(|word| !is_research || !TELLING.contains(&word.as_str()) && !RESEARCH.contains(&word.as_str()));
     // his own: pointing, his people, what is his, a correction, a learned name
-    if has_word(&words, POINTING) || has_word(&words, BACK) || has_stem(&words, HIS) || has_stem(&words, PERSONAL) || words.iter().any(|word| is_mine(word)) {
+    if has_word(&words, POINTING) || has_word(&words, BACK) || has_stem(&words, HIS) || has_stem(&words, PERSONAL) || words.iter().any(|word| is_mine(word, if is_research { PLACES } else { CASES })) {
         return false;
     }
     if names.iter().any(|name| {
@@ -98,13 +108,13 @@ pub fn surely(sentence: &str, names: &[String]) -> bool {
     let is_question = has_stem(&words, QUESTION_WORDS) || has_word(&words, PARTICLES);
     // an order may also end in "-sene/-sana": "eklesene", "açsana", "baksana"
     let is_order = has_word(&words, ORDERS) || words.iter().any(|word| word.len() > 5 && (word.ends_with("sene") || word.ends_with("sana")));
-    if !is_question || is_order {
+    if is_order || !is_question && !is_research {
         return false;
     }
     // about a public kind of thing; "bugün" or "son" alone says nothing about whose it is
     let is_there = |word: &String| !word.starts_with("hava") && ["da", "de", "ta", "te"].iter().any(|ending| word.ends_with(ending));
     // the weather without a place is the one where he is, and nobody who searches knows where that is
-    words.iter().any(|word| is_kind(word) && (!word.starts_with("hava") || words.iter().any(is_there)))
+    is_research || words.iter().any(|word| is_kind(word) && (!word.starts_with("hava") || words.iter().any(is_there)))
 }
 
 #[cfg(test)]
@@ -142,6 +152,17 @@ mod tests {
         "Başkan ne zaman konuşacak?",
         "Final ne zaman oynanacak?",
         "Kur bugün kaç?",
+    ];
+
+    /// Whoever says this word wants the internet, whatever it is about, and without a question.
+    const RESEARCH: [&str; 7] = [
+        "Elektrikli araba almadan önce nelere bakmak gerekir, araştır ve özetle",
+        "Uykusuzluğa ne iyi gelir, araştır ve bana özetle",
+        "Isı pompası ile kombiyi araştırıp karşılaştır",
+        "Kuantum bilgisayarları araştırıp bana anlat",
+        "Son çıkan telefonları araştırır mısın?",
+        "Kuzey ışıklarını araştırsana",
+        "İklim değişikliğini araştır",
     ];
 
     /// Names of clubs, companies, artists and cities: a name does not close the gate.
@@ -220,7 +241,7 @@ mod tests {
 
     #[test]
     fn surely_is_surely_and_a_trap_is_not() {
-        for sentence in SURELY.into_iter().chain(NAMED).chain(FIRST_NAMES).chain(REAL) {
+        for sentence in SURELY.into_iter().chain(NAMED).chain(FIRST_NAMES).chain(REAL).chain(RESEARCH) {
             assert!(surely(sentence, &[]), "{sentence}");
         }
         for sentence in TRAPS {
@@ -238,6 +259,10 @@ mod tests {
         assert!(!surely("Deniz'in maçı saat kaçta?", &["Deniz".into()]));
         // what is public of others is his own with his ending on it
         for sentence in ["Sınavım ne zaman?", "Yarın uçuşum saat kaçta?", "Maaşım ne zaman yatacak?", "Biletim ne kadar tuttu?", "Uçuşumuz kaçta?", "Evimizin vergisi ne kadar?", "Halamın uçuşu ne zaman iniyor?", "Sevgilimin sınavı ne zaman?", "Patronumun maaşı ne kadar?"] {
+            assert!(!surely(sentence, &[]), "{sentence}");
+        }
+        // his own work, what is before him or on his phone, and what is to be done with it afterwards
+        for sentence in ["Araştırmam ne zaman bitti?", "Ekrandaki konuyu araştır", "Bunu araştır ve özetle", "Notlarımda tarifi araştır", "Isı pompalarını araştır ve notlara yaz", "Konserleri araştır, takvime ekle", "Annemin ilacını araştır"] {
             assert!(!surely(sentence, &[]), "{sentence}");
         }
         assert!(!surely("Yarın hava nasıl?", &[]) && surely("Londra'da hava nasıl?", &[]));

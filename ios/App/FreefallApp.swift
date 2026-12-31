@@ -105,6 +105,7 @@ struct FreefallApp: App {
             if ["silent", "aloud"].contains(words) { Loudspeaker.isSilent = words == "silent"; return }
             if let voice = Voice.allCases.first(where: { "voice:\($0)" == words }) { UserDefaults.standard.set(voice.rawValue, forKey: Voice.key); return }
             if words.hasPrefix("say:") { return Assistant.shared.rehearseHearing(words.replacing("say:", with: "")) }
+            if words.hasPrefix("talk:") { return Assistant.shared.rehearseTalk(words.replacing("talk:", with: "").split(separator: "|").map(String.init)) }
             if words.hasPrefix("state:") { return Assistant.shared.rehearseState(words.replacing("state:", with: "")) }
             if words == "words" { return Assistant.shared.rehearseWords() }
             if words.hasPrefix("here:") { return Assistant.shared.rehearseHere(String(words.dropFirst("here:".count))) }

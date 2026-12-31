@@ -12,6 +12,7 @@ use crate::core::guard::Risk;
 use crate::core::job::Gate;
 use crate::core::ledger::State;
 use crate::core::order::{self, Order};
+use crate::core::prompt;
 use crate::core::public;
 use crate::core::words::fold;
 use crate::jobs::Book;
@@ -134,7 +135,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 return refuse("refused by the phone: nothing here would remember that it was set, so it could be there twice. The owner was not asked. End with fail and say that the phone cannot set this by itself yet");
             }
         }
-        if matches!(order, Order::Silence { .. }) && !order::speaks_of_alarms(self.task.words) {
+        let talk = prompt::exchanges(&self.task.before);
+        if matches!(order, Order::Silence { .. }) && !order::speaks_of_alarms(self.task.words) && !talk.iter().any(|(said, _)| order::speaks_of_alarms(said)) {
             return refuse("only the owner himself has an alarm taken away, and he did not speak of one");
         }
         if matches!(order, Order::Here { .. }) && self.task.book.is_for_another() {
@@ -145,8 +147,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         // he may have set it himself while the line was gone. It is written down only after his yes: what stands open in the book is told to our app
         // without a question if this Mac stops now. What was told before the break only gets its number again
         let is_new_after_break = !leaves_nothing && self.task.book.is_new_after_break(&order);
-        // a television can say "alarmları kapat", too, and he would oversleep
-        let is_overheard = !self.task.is_called && matches!(order, Order::Silence { .. });
+        // a television can say "alarmları kapat", too, and he would oversleep. About the one that he has just been told of he may have thought better
+        let is_overheard = !self.task.is_called && matches!(&order, Order::Silence { text } if !talk.last().is_some_and(|(said, heard)| order::speaks_of_alarms(said) && order::tells_time(heard, text)));
         if is_new_after_break || is_overheard {
             if let Some(why) = self.task.book.doubt() {
                 return refuse(why);

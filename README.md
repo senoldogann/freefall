@@ -66,6 +66,7 @@ Nobody touched the phone.
 - **It works in your apps as they are.** There is nothing to connect first. It finds buttons by their names, the way a screen reader does.
 - **It starts from anywhere.** The Action button, Camera Control, the lock screen, Control Center, two taps on the back of the phone, or a
   phrase of your own. The Dynamic Island shows what it is doing.
+- **The talk goes on.** After every answer it listens for thirty seconds more, so you need not call it again, and it knows what was said before.
 - **It remembers the way.** What it has done once it can do again without a model. In English and Turkish.
 - **You choose the model.** The Claude plan you already have, or Claude, OpenAI, Gemini, OpenRouter or xAI with your own key, or a model on
   your Mac through Ollama.
