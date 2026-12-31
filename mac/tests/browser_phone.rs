@@ -1000,6 +1000,27 @@ async fn what_is_expected_is_looked_for_on_the_whole_page() {
     assert!(matches!(went.outcome, Outcome::Failed(_)), "{:?}\n{}", went.outcome, went.asked.join("\n---\n"));
 }
 
+/// Something is chosen on nearly every checkout, and most of it changes no sum. The phone reads by itself what stands further up then, and only where that has changed, however late the page writes
+/// it, whoever thinks has to look before anything is paid.
+#[tokio::test]
+async fn a_choice_that_changes_no_sum_costs_no_thought() {
+    let page = |sum: &str, late: usize| format!(r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Checkout</title><h1>Checkout</h1><p id="total">Total 40.00 €</p>
+<div style="height: 1200px"></div><p><label><input type="radio" onchange="setTimeout(() => (total.textContent = 'Total {sum} €'), {late})"> 12:00 to 16:00</label></p>
+<button type="button" onclick="localStorage.setItem('done', JSON.stringify(['paid: ' + total.textContent])); this.after(' Thank you')">Pay now</button>"#);
+    let script: Script = |message| match () {
+        () if message.contains("Thank you") => &[r#"done "Bought.""#],
+        () if message.contains("Scroll up") => &["scroll top", r#"tap "Pay now""#, "look"],
+        () if message.contains("scroll down: ok") => &[r#"tap "12:00 to 16:00""#, r#"tap "Pay now""#, "look"],
+        () => &["scroll down", "scroll down", "look"],
+    };
+    for (sum, late, thoughts) in [("40.00", 0, 3), ("49.00", 0, 4), ("49.00", 1100, 4)] {
+        let Some(went) = run_on("checkout.html", &page(sum, late), "Buy it, it has to be here in the afternoon.", script).await else { return };
+        let asked: Vec<&str> = went.cards.iter().map(|card| card.content.as_str()).collect();
+        assert!(asked.len() == 1 && asked[0].contains(sum) && !asked[0].contains("may have changed") && went.receipt.contains(sum), "{sum} after {late}: {asked:?}\n{}", went.asked.join("\n---\n"));
+        assert_eq!(went.asked.len(), thoughts, "{sum} after {late}: {}", went.asked.join("\n---\n"));
+    }
+}
+
 /// Boxes are ticked where they stand, too, but pressed twice they are as they were: one that "all of them" has ticked stays so when it is set, and one that is tapped changes. "Share" on a box may
 /// share something at once, so whoever judges is asked about it.
 #[tokio::test]

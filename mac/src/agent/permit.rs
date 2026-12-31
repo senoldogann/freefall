@@ -5,9 +5,11 @@ use crate::language::{Both, both};
 
 use tokio::time::Instant;
 
+use super::press::WRITES_ITS_SUM;
 use super::{Agent, Event, MOST_DENIALS, Moving, Outcome, Refusal, Stop, Trace, doubt, now, refuse};
 use crate::ax::ObjectRef;
 use crate::consent::{self, Question, Step};
+use crate::core::action::Direction;
 use crate::core::agreed::Agreed;
 use crate::core::atlas;
 use crate::core::guard::{self, Risk, Verdict};
@@ -121,18 +123,15 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         // from a basket to the pages behind it nothing is asked
         let is_way = pressed.is_some_and(|pressed| self.leads_there(&pressed));
         let (risk, pressed) = if is_way && matches!(risk, None | Some(Risk::Pay | Risk::SignIn | Risk::Commit)) { (None, None) } else { (risk, pressed) };
-        let confirmed = pressed.filter(|pressed| risk != Some(Risk::Security) && !self.only_says_with_what(pressed)).and_then(|pressed| {
-            // a place on a picture of which the list knows nothing may be the button
-            let is_unknown = pressed.name.trim().is_empty() && pressed.object.is_none();
-            let read: Reading = if is_unknown { stakes::beside_a_total } else { stakes::of };
-            let (stakes, above, missing) = (read(pressed.name, pressed.object, &self.now), self.passed.taken_by(pressed.name, risk == Some(Risk::Pay), &self.now), self.nothing_known(pressed.name));
-            let above = above.into_iter().map(|sum| if self.passed.may_be_old { say!("{sum} (yukarıda, değişmiş olabilir)", "{sum} (further up, may have changed)") } else { sum }).collect::<Vec<_>>();
-            (stakes.is_some() || !above.is_empty() || missing.is_some()).then_some(Seen { stakes, above, missing, pressed, read })
-        });
+        let mut confirmed = self.seen(risk, pressed);
         if self.passed.may_be_old && !self.passed.is_told && confirmed.as_ref().is_some_and(|seen| !seen.above.is_empty()) {
             // once: then he is asked about what is known, and hears that it may be old
             self.passed.is_told = true;
-            return refuse("this press did not happen: what it takes stands further up on the page, and something was pressed since, so that may be another sum now. Scroll up until you see it, then come back and press again");
+            if self.still_takes(risk, pressed).await? {
+                confirmed = self.seen(risk, pressed);
+            } else {
+                return refuse("this press did not happen: what it takes stands further up on the page, and something was pressed since, so that may be another sum now. Scroll up until you see it, then come back and press again");
+            }
         }
         if self.passed.is_hurried && !self.passed.is_told && confirmed.as_ref().is_some_and(|seen| seen.missing.is_some()) {
             // once: then whoever judges is told that nobody has read it
@@ -169,6 +168,31 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.make_way()?;
         self.task.book.pressed(&self.now, control, now())?;
         Ok(risk)
+    }
+
+    /// What a press confirms, as far as it stands beside it or was read further up and down.
+    fn seen<'a>(&self, risk: Option<Risk>, pressed: Option<Pressed<'a>>) -> Option<Seen<'a>> {
+        let pressed = pressed.filter(|pressed| risk != Some(Risk::Security) && !self.only_says_with_what(pressed))?;
+        // a place on a picture of which the list knows nothing may be the button
+        let is_unknown = pressed.name.trim().is_empty() && pressed.object.is_none();
+        let read: Reading = if is_unknown { stakes::beside_a_total } else { stakes::of };
+        let (stakes, above, missing) = (read(pressed.name, pressed.object, &self.now), self.passed.taken_by(pressed.name, risk == Some(Risk::Pay), &self.now), self.nothing_known(pressed.name));
+        let above = above.into_iter().map(|sum| if self.passed.may_be_old { say!("{sum} (yukarıda, değişmiş olabilir)", "{sum} (further up, may have changed)") } else { sum }).collect::<Vec<_>>();
+        (stakes.is_some() || !above.is_empty() || missing.is_some()).then_some(Seen { stakes, above, missing, pressed, read })
+    }
+
+    /// Whether a press takes what it took before something was chosen on a page of the web: the phone reads once more by itself what stands further up and down, once the page has had its time to write
+    /// another sum. An hour for the delivery changes none, and to have whoever thinks look for it took 3 s in nearly every checkout (a simulator, 2026-12-31).
+    async fn still_takes(&mut self, risk: Option<Risk>, pressed: Option<Pressed<'_>>) -> Result<bool, Stop> {
+        let Some(pressed) = pressed.filter(|_| self.now.items.iter().any(|item| item.is_web)) else { return Ok(false) };
+        let takes = |agent: &Self| agent.passed.taken_by(pressed.name, risk == Some(Risk::Pay), &agent.now);
+        let before = takes(self);
+        tokio::time::sleep(self.did_last.map_or(Duration::ZERO, |at| WRITES_ITS_SUM.saturating_sub(at.elapsed()))).await;
+        self.now = self.glance().await?;
+        for direction in [Direction::Up, Direction::Down] {
+            self.look_beyond(direction).await?;
+        }
+        Ok(!self.passed.may_be_old && takes(self) == before)
     }
 
     fn leads_there(&self, pressed: &Pressed<'_>) -> bool {
