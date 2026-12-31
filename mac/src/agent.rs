@@ -713,7 +713,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 let why = say!("Seçtiğin yapay zekâ üst üste üç kez adım yazmadı, o yüzden durdum.", "The AI you chose wrote no step three times in a row, so I stopped.");
                 return Ok(self.report(Outcome::Failed(why), thoughts, is_out_of_date));
             }
-            self.rest().await?;
+            self.rest_to_be_told().await?;
             self.survey();
             // of the page that is there now, and not of the one the model saw
             pictures = std::mem::take(&mut walk.pictures);
