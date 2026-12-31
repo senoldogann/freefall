@@ -1,0 +1,1624 @@
+{
+  "talks": [
+    {
+      "group": "last",
+      "before": [
+        {
+          "asked": "Pikniğe poğaça mı götürsem, börek mi?",
+          "answered": "Poğaçayı paylaşmak daha kolay olur."
+        },
+        {
+          "asked": "Mavi termosu da ayırdım.",
+          "answered": "Tamam, çay için o var."
+        },
+        {
+          "asked": "Poğaça kutusuna bir kelime yazmışım: mandalina.",
+          "answered": "İyi fikir; herkes kapağı açmadan senin kutunu bulur."
+        }
+      ],
+      "said": "Kutudaki kelimeyi büyük harfle yazar mısın?",
+      "has": [
+        "MANDALİNA"
+      ],
+      "lacks": []
+    },
+    {
+      "group": "last",
+      "before": [
+        {
+          "asked": "Şu hafta sonu atölyelerinin listesini toparlayalım mı?",
+          "answered": "Olur, odaları da yanlarına yazalım."
+        },
+        {
+          "asked": "Kolaj A12'de kalmış.",
+          "answered": "Kolaj için oda A12."
+        },
+        {
+          "asked": "Boyayı evden götürmeme gerek var mı? Listede boya yok.",
+          "answered": "Listede yoksa bunu atölyeye sormak en iyisi."
+        },
+        {
+          "asked": "Bu arada kâğıt katlamayı L42'ye taşımışlar.",
+          "answered": "İyi ki söyledin; eski liste kapıda kalmış."
+        }
+      ],
+      "said": "Yeni oda kodunu tek başına yazar mısın?",
+      "has": [
+        "L42"
+      ],
+      "lacks": [
+        "A12"
+      ]
+    },
+    {
+      "group": "last",
+      "before": [
+        {
+          "asked": "Pazar günü oyun akşamını bende yapalım diyorum.",
+          "answered": "İyi fikir. Masayı önceden boşaltabilirsin."
+        },
+        {
+          "asked": "Ekin içecek getirecek.",
+          "answered": "İçecek işi Ekin'de."
+        },
+        {
+          "asked": "Minderleri salona serdim bu arada.",
+          "answered": "Sandalyeler yetmezse onlar da kullanılır."
+        },
+        {
+          "asked": "Tavlayı kim getirecekti, ben mi?",
+          "answered": "Hayır, Meral getirecek. Senin takımı çıkarmana gerek yok."
+        }
+      ],
+      "said": "Tavlayı getirenin adı neydi? Yalnızca adını söyle.",
+      "has": [
+        "Meral"
+      ],
+      "lacks": [
+        "Ekin"
+      ]
+    },
+    {
+      "group": "last",
+      "before": [
+        {
+          "asked": "Keçe rozet yapacağız. İğne yerine klips kullansak?",
+          "answered": "Çantaya takmak için klips kullanabilirsiniz."
+        },
+        {
+          "asked": "Renk işi tamam, sarı ve yeşil aldım.",
+          "answered": "İki renk de hazır o zaman."
+        },
+        {
+          "asked": "Rozetleri koymak için üç kese diktim. Toplam on sekiz rozet var.",
+          "answered": "Rozet bırakmadan üçüne de aynı sayıda koyabilirsin."
+        }
+      ],
+      "said": "Eşit paylaştırırsam her keseye kaç rozet koymam gerek?",
+      "has": [
+        "6|altı"
+      ],
+      "lacks": []
+    },
+    {
+      "group": "last",
+      "before": [
+        {
+          "asked": "Kukla oyununa bir başlık lazım.",
+          "answered": "“Perdenin Arkası” nasıl?"
+        },
+        {
+          "asked": "Onu düşünürüm. Dekorda pencere yerine küçük bir fener olsun.",
+          "answered": "Fener kuklaların arasına sığacak kadar küçük olabilir."
+        },
+        {
+          "asked": "Gözü kapalı kedi kuklasına bir isim uydursana.",
+          "answered": "Hışırtı olsun. Sanki etrafı dinliyormuş gibi duruyor."
+        }
+      ],
+      "said": "Gözü kapalı olan ilk sahneye tek başına giriyor. Sahne notunu kuklanın adıyla yazar mısın?",
+      "has": [
+        "Hışırtı"
+      ],
+      "lacks": []
+    },
+    {
+      "group": "last",
+      "before": [
+        {
+          "asked": "Gölyaka gezisi için yağmurluk yeter mi?",
+          "answered": "Çantada yedek çorap da iyi olur."
+        },
+        {
+          "asked": "Buluşma yerimiz iskeledeki bank.",
+          "answered": "Bankı tarif ederken iskele tarafında olduğunu belirtirsin."
+        },
+        {
+          "asked": "Yolda bir simit alırım.",
+          "answered": "Çantanda kolay ulaşacağın bir yere koyarsın."
+        },
+        {
+          "asked": "Otobüsten Keklik durağında inecekmişim.",
+          "answered": "O adı kenara yaz; iskeleyi otobüsten göremeyebilirsin."
+        }
+      ],
+      "said": "Şoföre söylemek için durak adı geçen kısacık bir cümle kurar mısın?",
+      "has": [
+        "Keklik"
+      ],
+      "lacks": []
+    },
+    {
+      "group": "last",
+      "before": [
+        {
+          "asked": "Elmalı kekte dilimler dibe çöküyor.",
+          "answered": "Daha ince dilimlemeyi deneyebilirsin."
+        },
+        {
+          "asked": "Kalıbım da küçük zaten.",
+          "answered": "Üstte kabarması için boşluk bırak."
+        },
+        {
+          "asked": "Elmalı kekte tarçın yerine tek bir baharat önerir misin?",
+          "answered": "Kakule. Biraz dövüp hamura katabilirsin."
+        }
+      ],
+      "said": "Alışveriş listemin baharat satırına tek kelimeyle ne yazayım?",
+      "has": [
+        "kakule|Kakule|KAKULE"
+      ],
+      "lacks": []
+    },
+    {
+      "group": "last",
+      "before": [
+        {
+          "asked": "Çizgili örtüyü mü yıkasam, düz olanı mı?",
+          "answered": "Yarın kullanacağın örtüyü önce yıka."
+        },
+        {
+          "asked": "Dikiş kutusunu da bir yere kaldırmalıyım.",
+          "answered": "Rafa koyarsan masada örtüyü katlayacak yer kalır."
+        },
+        {
+          "asked": "Bir de pazar çantam ortada kalmış.",
+          "answered": "Onu kapının yanına asabilirsin."
+        },
+        {
+          "asked": "Öyleyse çizgili. Balkon boş, oraya asarım.",
+          "answered": "Kuruması için yer hazır."
+        },
+        {
+          "asked": "Makine 13.10'da başladı. Ekranda kırk dakika yazıyordu.",
+          "answered": "Peki, süreyi makineyi başlattığın andan sayalım."
+        }
+      ],
+      "said": "Makine tam bittiğinde dönmek istiyorum. Saati kaça kurayım? 24 saatlik biçimde yaz.",
+      "has": [
+        "13.50|13:50"
+      ],
+      "lacks": []
+    },
+    {
+      "group": "last",
+      "before": [
+        {
+          "asked": "Eski şenlik biletlerini albüme dizeceğim.",
+          "answered": "Her biletin altına küçük bir açıklama koyabilirsin."
+        },
+        {
+          "asked": "Bende en çok dönme dolap bileti var.",
+          "answered": "Onları yan yana koyarsan bir seri gibi görünür."
+        },
+        {
+          "asked": "Şu yırtık biletin kodunu çözdüm: önce PEL, sonra 84.",
+          "answered": "İki parça birleşince kod da tamamlanıyor."
+        }
+      ],
+      "said": "Albümdeki kod alanına ne gireceğim? Araya boşluk koyma.",
+      "has": [
+        "PEL84"
+      ],
+      "lacks": []
+    },
+    {
+      "group": "last",
+      "before": [
+        {
+          "asked": "Mahalle panosu için uçurtma fotoğraflarından seçiyorum.",
+          "answered": "Kuyruğun tamamının göründüğü kareler iyi olur."
+        },
+        {
+          "asked": "Yatay olan baskıya daha iyi sığdı.",
+          "answered": "O zaman başlığı altına koyabilirsin."
+        },
+        {
+          "asked": "Bora'nın uçurtmasının kuyruğu 75 santim, İdil'inki 90.",
+          "answered": "Bu ölçülerle kazananı seçmek kolay."
+        }
+      ],
+      "said": "Uzun kuyruk ödülü kimin olsun? Yalnızca adını söyle.",
+      "has": [
+        "İdil"
+      ],
+      "lacks": [
+        "Bora"
+      ]
+    },
+    {
+      "group": "last",
+      "before": [
+        {
+          "asked": "Bir bulmaca hazırlıyorum. Taş baskı gibi görünsün istiyorum.",
+          "answered": "Siyah çizgiler ve sade kutular iş görür."
+        },
+        {
+          "asked": "İlk ipucum bir deniz kuşu hakkında.",
+          "answered": "İpucuna kuşun bir özelliğini ekleyebilirsin."
+        },
+        {
+          "asked": "Cevabı sen seçsene. Tek kelimelik bir deniz kuşu olsun.",
+          "answered": "Karabatak olsun. Dalıp balık yakalamasından söz edebilirsin."
+        }
+      ],
+      "said": "Her harfe bir kutu çizsem toplam kaç kutu gerekir?",
+      "has": [
+        "9|dokuz"
+      ],
+      "lacks": []
+    },
+    {
+      "group": "last",
+      "before": [
+        {
+          "asked": "Kavanoz kapaklarına çıkarılabilir etiket yapacağım.",
+          "answered": "Kâğıt etiketi doğrudan cam yerine kapağa yapıştırabilirsin."
+        },
+        {
+          "asked": "Büyük olanın adı Tombik. İçinde pirinç var.",
+          "answered": "Büyük kavanozun etiketi belli."
+        },
+        {
+          "asked": "En küçüğüne de Benek dedim. İçine yulaf koydum.",
+          "answered": "Kapağına da yazarsan dolapta hemen bulursun."
+        }
+      ],
+      "said": "Küçüğün etiketini iki satır yazsana: üstte adı, altta içindeki.",
+      "has": [
+        "Benek",
+        "yulaf|Yulaf|YULAF"
+      ],
+      "lacks": [
+        "Tombik"
+      ]
+    },
+    {
+      "group": "last",
+      "before": [
+        {
+          "asked": "Kapı önüne iki saksı koydum, biri hâlâ boş.",
+          "answered": "Boş olana ışık ihtiyacı o köşeye uygun bir bitki seçebilirsin."
+        },
+        {
+          "asked": "Saksılar aynı renkte. Küçük levha yapsam?",
+          "answered": "Levhalar bitkileri ayırt etmeyi kolaylaştırır."
+        },
+        {
+          "asked": "Kırmızı levha fesleğenin. Nane için sarı levha ayırdım.",
+          "answered": "Oldu. Levha yazılarını da buna göre hazırlarsın."
+        }
+      ],
+      "said": "Sarı levhaya bitkinin adını yazacağım. Hangisiydi?",
+      "has": [
+        "nane|Nane|NANE"
+      ],
+      "lacks": []
+    },
+    {
+      "group": "last",
+      "before": [
+        {
+          "asked": "Üç küçük sürprizi bez torbaya koyacağım.",
+          "answered": "Birbirine dolanmamaları için ayrı ayrı sarabilirsin."
+        },
+        {
+          "asked": "Paket kâğıdı yerine kumaş artığı buldum.",
+          "answered": "İnce şeritlerle bağlayabilirsin."
+        },
+        {
+          "asked": "Açılış sırasını şöyle yazdım: önce düğme, sonra boncuk, en son toka.",
+          "answered": "En üste ilk açılacak paketi koyarsan sırayı karıştırmazsın."
+        }
+      ],
+      "said": "Ortadaki paketten ne çıkacak?",
+      "has": [
+        "boncuk|Boncuk|BONCUK"
+      ],
+      "lacks": []
+    },
+    {
+      "group": "last",
+      "before": [
+        {
+          "asked": "Afişte başlığı çizdim. Altına da tek satır yer kaldı.",
+          "answered": "Tek satırı tarih ya da yer için kullanabilirsin."
+        },
+        {
+          "asked": "Tarih sağ üstte zaten var.",
+          "answered": "O hâlde alttaki satır yere ayrılabilir."
+        },
+        {
+          "asked": "Boş kartonları atmayayım diyorum.",
+          "answered": "Küçük yön tabelaları için kullanırsın."
+        },
+        {
+          "asked": "Yazı puntosu nasıl olsun?",
+          "answered": "Mekân adı uzunsa uzaktan okunacak kadar büyük kalmasına dikkat et."
+        },
+        {
+          "asked": "Mekânın adı Çıra Salonu. Az önce yanlışlıkla Çınar yazmışım.",
+          "answered": "Çıra Salonu, anladım. Baskıya öyle verirsin."
+        }
+      ],
+      "said": "O zaman afişin mekân satırını düzeltilmiş hâliyle ver.",
+      "has": [
+        "Çıra Salonu"
+      ],
+      "lacks": [
+        "Çınar"
+      ]
+    },
+    {
+      "group": "last",
+      "before": [
+        {
+          "asked": "Okuma köşesi için masal seçiyorum.",
+          "answered": "Birkaç kısa masalı sıraya koyabilirsin."
+        },
+        {
+          "asked": "Yastıklara kılıf dikecektim. Vaktim kalmadı.",
+          "answered": "Temiz bir örtü de iş görür."
+        },
+        {
+          "asked": "Bir de küçük zil koydum, masalların arasında çalarım.",
+          "answered": "Yeni masala geçildiğini belli eder."
+        },
+        {
+          "asked": "Ek masal istemek için çocukların söyleyeceği tek kelimelik bir parola bulsana.",
+          "answered": "Kozalak! Orman masalının sonuna da yakışır."
+        }
+      ],
+      "said": "Bir masal daha isteyen çocukların hep bir ağızdan söyleyeceği sözü yazar mısın?",
+      "has": [
+        "Kozalak|kozalak|KOZALAK"
+      ],
+      "lacks": []
+    },
+    {
+      "group": "earlier",
+      "before": [
+        {
+          "asked": "Pazar krokisine fincan satan çömlekçinin adını da yazalım: Kırlangıç.",
+          "answered": "Kırlangıç'ı çömlek tezgâhının yanına yazdım."
+        },
+        {
+          "asked": "Ortada araba geçecek kadar boşluk var mı?",
+          "answered": "Çizimde orta yol boş."
+        },
+        {
+          "asked": "Zeytincinin tabelasında ne yazsın?",
+          "answered": "Ona da Mercan diyelim."
+        }
+      ],
+      "said": "Fincanların satıldığı yerin adı neydi?",
+      "has": [
+        "Kırlangıç"
+      ],
+      "lacks": [
+        "Mercan"
+      ]
+    },
+    {
+      "group": "earlier",
+      "before": [
+        {
+          "asked": "Havuza giderken havlu alalım mı?",
+          "answered": "Evet, iki havlu yeter."
+        },
+        {
+          "asked": "Dolap fişini kaybedersem diye söylüyorum, benimki 47.",
+          "answered": "Senin dolabın 47."
+        },
+        {
+          "asked": "Çıkınca bir şeyler yer miyiz?",
+          "answered": "Olur, sandviçleri çıkışa saklayalım."
+        },
+        {
+          "asked": "Sarp'ın fişinde de 62 yazıyor.",
+          "answered": "62 Sarp'ın dolabı."
+        }
+      ],
+      "said": "Benim mayoyu almak için hangi dolabı açacaktık?",
+      "has": [
+        "47|kırk yedi"
+      ],
+      "lacks": [
+        "62",
+        "altmış iki"
+      ]
+    },
+    {
+      "group": "earlier",
+      "before": [
+        {
+          "asked": "Gölge oyununda ayıyı kim oynasın? Ben Lalin'i düşündüm.",
+          "answered": "Lalin ayıyı oynasın, sesi o role yakışır."
+        },
+        {
+          "asked": "Perdeyi neyle gereriz?",
+          "answered": "İki yandaki mandallar yeter."
+        },
+        {
+          "asked": "Tilkiyi de Baran alsın mı?",
+          "answered": "Olur, Baran tilkiyi alır."
+        },
+        {
+          "asked": "Prova uzun mu sürer?",
+          "answered": "On beş dakika ayıralım."
+        },
+        {
+          "asked": "Afişe kocaman bir ay çizsek?",
+          "answered": "Çizelim. Başlığa da yer kalır."
+        }
+      ],
+      "said": "Oyuncu listeme «ayı» satırını ekleyeceğim, karşısına hangi ismi yazayım?",
+      "has": [
+        "Lalin"
+      ],
+      "lacks": [
+        "Baran"
+      ]
+    },
+    {
+      "group": "earlier",
+      "before": [
+        {
+          "asked": "Tarçınlı halka için deneme notum: fırın 165 derece.",
+          "answered": "Halkalar için sıcaklık 165 derece."
+        },
+        {
+          "asked": "Hamuru kalıpla mı keseyim?",
+          "answered": "Bardak ağzıyla da kesebilirsin."
+        },
+        {
+          "asked": "Susamlı çubukları geçen sefer kaçta pişirmiştik? Defterde 190 görünüyor.",
+          "answered": "Çubukların yanında 190 derece yazıyor."
+        }
+      ],
+      "said": "Çubuklar yarına kaldı. Halkaları koymadan düğmeyi kaça çevireyim?",
+      "has": [
+        "165|yüz altmış beş"
+      ],
+      "lacks": [
+        "190",
+        "yüz doksan"
+      ]
+    },
+    {
+      "group": "earlier",
+      "before": [
+        {
+          "asked": "Minyatür trenin istasyonuna bir şey eksik gibi.",
+          "answered": "Bir saat eklesek peron daha canlı görünür."
+        },
+        {
+          "asked": "Tünelden çıkan ilk durağın adı Lodos olsun.",
+          "answered": "İlk durak Lodos."
+        },
+        {
+          "asked": "Peronları numaralamaya gerek var mı?",
+          "answered": "Tek peronlu duraklarda şart değil."
+        },
+        {
+          "asked": "Peki hattın en sonuna ne yazalım?",
+          "answered": "Son durağın adı Köpük olsun."
+        },
+        {
+          "asked": "Biletler kartondan kesilir mi?",
+          "answered": "İnce karton bu boyda iyi durur."
+        }
+      ],
+      "said": "Tünel çıkışındaki tabelayı boyuyorum. Üstüne yazılacak kelimeyi tek başına verir misin?",
+      "has": [
+        "Lodos"
+      ],
+      "lacks": [
+        "Köpük"
+      ]
+    },
+    {
+      "group": "earlier",
+      "before": [
+        {
+          "asked": "Kamp çantasını hafif tutmak istiyorum.",
+          "answered": "Ağır eşyaları iki çantaya bölebiliriz."
+        },
+        {
+          "asked": "Çadır kazıklarının kesesini çabuk tanıyalım diye ne çizelim?",
+          "answered": "Bir kirpi çizelim; kazıkların sivri uçlarını hatırlatır."
+        },
+        {
+          "asked": "İplerin kesesine ne olsun?",
+          "answered": "Ona da bir bulut çizelim."
+        }
+      ],
+      "said": "Çadırı yere sabitlemek için, üstünde hangi hayvan olan keseyi açıyorum?",
+      "has": [
+        "kirpi"
+      ],
+      "lacks": [
+        "bulut"
+      ]
+    },
+    {
+      "group": "earlier",
+      "before": [
+        {
+          "asked": "Bisiklet turunda ilk mola için Salkım Çeşmesi iyi mi?",
+          "answered": "İyi, ilk molayı Salkım Çeşmesi'nde verelim."
+        },
+        {
+          "asked": "Dönüşü de aynı yoldan mı yapalım?",
+          "answered": "Dönüşte dere yolunu deneyelim."
+        },
+        {
+          "asked": "Öğle yemeğinde nerede dururuz?",
+          "answered": "Kavuk Hanı'nın avlusunda yiyelim."
+        },
+        {
+          "asked": "Evden sandviç götürsek yeter mi?",
+          "answered": "Yeter. Mataralara da su dolduralım."
+        }
+      ],
+      "said": "Tur notunda ilk molanın yeri boş kalmış. Oranın adını yazar mısın?",
+      "has": [
+        "Salkım"
+      ],
+      "lacks": [
+        "Kavuk"
+      ]
+    },
+    {
+      "group": "earlier",
+      "before": [
+        {
+          "asked": "Masa oyunumuzda en önce kim başlasın?",
+          "answered": "En son zar atan başlasın."
+        },
+        {
+          "asked": "Kayıp anahtarı bulan kaç pul kazanıyor? Dört yazmayı düşünüyorum.",
+          "answered": "Anahtarı bulana dört pul verelim."
+        },
+        {
+          "asked": "Kartların arkası hep aynı renk mi olsun?",
+          "answered": "Evet, çekmeden ne olduğu anlaşılmasın."
+        },
+        {
+          "asked": "Köprü kurmanın ödülünü de yazalım.",
+          "answered": "Köprü kuran yedi pul alsın."
+        },
+        {
+          "asked": "Zarı kutuda mı tutuyoruz?",
+          "answered": "Oyun bitince kumaş torbaya koyalım."
+        },
+        {
+          "asked": "Tek sayfalık kural kâğıdı yeter mi?",
+          "answered": "Ödülleri kısa yazarsak yeter."
+        }
+      ],
+      "said": "Ödüllerden sadece anahtar bulma kuralını bir cümleyle yazar mısın?",
+      "has": [
+        "4|dört"
+      ],
+      "lacks": [
+        "7",
+        "yedi"
+      ]
+    },
+    {
+      "group": "earlier",
+      "before": [
+        {
+          "asked": "Kitap değişiminde çocuk rafına bir renk seçelim.",
+          "answered": "Çocuk rafını turuncu yapalım."
+        },
+        {
+          "asked": "Yemek kitaplarını hangi rafta toplayalım?",
+          "answered": "Onlar için lacivert rafı ayıralım."
+        },
+        {
+          "asked": "Girişe de boş ayraç bırakalım mı?",
+          "answered": "Bırakalım, gelenler kitabına bir tane alır."
+        }
+      ],
+      "said": "Biri masal kitabıyla gelirse ona hangi renk rafı göstereceğim?",
+      "has": [
+        "turuncu"
+      ],
+      "lacks": [
+        "lacivert"
+      ]
+    },
+    {
+      "group": "earlier",
+      "before": [
+        {
+          "asked": "Piknikte bardaklarla örtüyü iki kişi paylaşsın.",
+          "answered": "İkisini ayrı ayrı yazalım ki karışmasın."
+        },
+        {
+          "asked": "Bardaklar İdil'de, öyle yaz.",
+          "answered": "Bardakları İdil getiriyor."
+        },
+        {
+          "asked": "Cam yerine emaye kullansak?",
+          "answered": "Emaye daha rahat taşınır."
+        },
+        {
+          "asked": "Örtü işini de Ozan üstlendi.",
+          "answered": "Örtüyü Ozan getirecek."
+        }
+      ],
+      "said": "Bardak getirecek kişiye, adıyla başlayarak bana da bir bardak ayırmasını isteyen kısa bir not yazsana.",
+      "has": [
+        "İdil"
+      ],
+      "lacks": [
+        "Ozan"
+      ]
+    },
+    {
+      "group": "earlier",
+      "before": [
+        {
+          "asked": "Akşam gösterisi için afiş taslağına Poyraz adını verdim.",
+          "answered": "Poyraz akşam gösterisinin afişi."
+        },
+        {
+          "asked": "Başlık biraz daha mı büyük olsun?",
+          "answered": "Biraz büyütelim; uzaktan okunur."
+        },
+        {
+          "asked": "Sabah atölyesinin afişi de hazır, onun adı Sümbül.",
+          "answered": "Sümbül de sabah atölyesine ait."
+        },
+        {
+          "asked": "Matbaa için kenarlarda yer bırakalım mı?",
+          "answered": "Evet, yazıyı kenara dayamayalım."
+        }
+      ],
+      "said": "Akşam gösterisinin afişini bastıracağım. Matbaacıya hangi taslak adını söyleyeyim?",
+      "has": [
+        "Poyraz"
+      ],
+      "lacks": [
+        "Sümbül"
+      ]
+    },
+    {
+      "group": "earlier",
+      "before": [
+        {
+          "asked": "Balkona diktiğimiz nanelerin etiketine ne yazalım?",
+          "answered": "Çocuklar için bir takma ad bulalım."
+        },
+        {
+          "asked": "Koklayınca güldürüyor, adı Fıkır olsun mu?",
+          "answered": "Olur, nanelerin etiketi Fıkır olsun."
+        },
+        {
+          "asked": "Sulama kabı altta kalsa olur mu?",
+          "answered": "Olur, saksıların önünü kapatmaz."
+        },
+        {
+          "asked": "Fesleğenin takma adı da Çıtır olsun.",
+          "answered": "Fesleğenin etiketine Çıtır yazacağız."
+        }
+      ],
+      "said": "Nane saksısının etiketi ıslanmış, yenisine eskisindeki takma adı yazacağım. Neydi?",
+      "has": [
+        "Fıkır"
+      ],
+      "lacks": [
+        "Çıtır"
+      ]
+    },
+    {
+      "group": "earlier",
+      "before": [
+        {
+          "asked": "Dikim denemesinde yastık kılıfı için kaç santim fermuar kullandık? Ben 38 diye yazmışım.",
+          "answered": "Yastık için notumuz 38 santim."
+        },
+        {
+          "asked": "Kumaşı ütülerken tersinden mi gideyim?",
+          "answered": "Önce tersinden dene."
+        },
+        {
+          "asked": "Makyaj çantasına elimdeki 21 santimlik yeter mi?",
+          "answered": "O çantanın kalıbına 21 santimlik uyuyor."
+        }
+      ],
+      "said": "Bir yastık kılıfı daha dikeceğim. Tuhafiyeciden kaç santimlik fermuar isteyeyim?",
+      "has": [
+        "38|otuz sekiz"
+      ],
+      "lacks": [
+        "21",
+        "yirmi bir"
+      ]
+    },
+    {
+      "group": "earlier",
+      "before": [
+        {
+          "asked": "Kısa öykümde kedinin adı nasıl olsun?",
+          "answered": "Telve olsun; kahve fincanının dibinde uyuyor ya."
+        },
+        {
+          "asked": "İlk sahne sabah mı geçsin?",
+          "answered": "Sabah iyi; fırından ekmek kokusu gelir."
+        },
+        {
+          "asked": "Kapının önünde bekleyen köpeğe de bir ad lazım.",
+          "answered": "Ona Boncuk diyelim."
+        },
+        {
+          "asked": "Bir de yağmur eklesem mi?",
+          "answered": "Sokağı ıslatacak kadar yağmur sahneye yeter."
+        },
+        {
+          "asked": "Sence öykü bir sayfaya sığar mı?",
+          "answered": "İlk sahneyi kısa tutarsan sığar."
+        }
+      ],
+      "said": "Fincanın dibinde uyuyan kahramanımızın adını unutmuşum. Kedinin adını tek kelimeyle söyler misin?",
+      "has": [
+        "Telve"
+      ],
+      "lacks": [
+        "Boncuk"
+      ]
+    },
+    {
+      "group": "earlier",
+      "before": [
+        {
+          "asked": "Kurgu sergimizde ses kayıtları da var.",
+          "answered": "Her kayda bir numara verelim."
+        },
+        {
+          "asked": "Yağmur oluğunun sesi 83 numaralı kayıtta.",
+          "answered": "83 numara yağmur oluğu."
+        },
+        {
+          "asked": "Her sesin yanında fotoğraf olsun mu?",
+          "answered": "Bence olmasın, önce dinleyen tahmin etsin."
+        },
+        {
+          "asked": "Merdiven gıcırtısını da numaralandırdım: 56.",
+          "answered": "56 numara merdiven gıcırtısı."
+        }
+      ],
+      "said": "Oluktan akan suyu dinlemek isteyen biri hangi kayıt numarasını seçmeli?",
+      "has": [
+        "83|seksen üç"
+      ],
+      "lacks": [
+        "56",
+        "elli altı"
+      ]
+    },
+    {
+      "group": "earlier",
+      "before": [
+        {
+          "asked": "Yapbozda gece göğü için hangi kutuyu ayırdık?",
+          "answered": "Üstünde Yelkovan yazan kutu gök parçaları için."
+        },
+        {
+          "asked": "Kenar parçaları ayrı dursun mu?",
+          "answered": "Düz kenarlıları masada bir sıra yapalım."
+        },
+        {
+          "asked": "Sudaki yansımaların kutusu neydi?",
+          "answered": "Üstünde Çakıl yazan kutu."
+        },
+        {
+          "asked": "Masayı bu akşam toplamak zorunda mıyız?",
+          "answered": "Parçaları kutulara koyup ortayı boş bırakabiliriz."
+        }
+      ],
+      "said": "Elimde gökyüzünden bir yıldız parçası kaldı. Kaldırırken hangi yazıyı arayayım?",
+      "has": [
+        "Yelkovan"
+      ],
+      "lacks": [
+        "Çakıl"
+      ]
+    },
+    {
+      "group": "new",
+      "before": [
+        {
+          "asked": "Buluşma nerede olsun diyorduk?",
+          "answered": "Köpük Bahçesi demiştik. Girişi meydan tarafında."
+        },
+        {
+          "asked": "Yol tarifine çeşmeyi de yazsak mı?",
+          "answered": "Yazalım. Çeşmeden sonra ilk sola dönecekler."
+        },
+        {
+          "asked": "Çantama ne koyacaktım?",
+          "answered": "Eskiz defterini. Kalemleri ben ayırdım."
+        }
+      ],
+      "said": "Pazar günkü kukla gösterisi için tek satırlık bir davet yaz. Yer: Çıtır Sahne.",
+      "has": [
+        "Çıtır Sahne"
+      ],
+      "lacks": [
+        "Köpük Bahçesi"
+      ]
+    },
+    {
+      "group": "new",
+      "before": [
+        {
+          "asked": "Nisan için aldığım kupayı nasıl sarsam?",
+          "answered": "İnce kâğıda sarıp küçük kutuya koy. Kulpunun yanı boş kalmasın."
+        },
+        {
+          "asked": "Bir de kurdele bağlayayım mı?",
+          "answered": "Sarı kurdele düz kutuya yakışır."
+        },
+        {
+          "asked": "Hediye kartını nereye iliştireyim?",
+          "answered": "Kurdelenin altına sıkıştırırsan görünür kalır."
+        },
+        {
+          "asked": "Makas hangi çekmecedeydi?",
+          "answered": "Antredeki dar çekmecede."
+        }
+      ],
+      "said": "Doruk kendi dükkânını açıyor. Adıyla hitap eden, çiçeğine iliştirebileceğim kısa bir tebrik yazar mısın?",
+      "has": [
+        "Doruk"
+      ],
+      "lacks": [
+        "Nisan"
+      ]
+    },
+    {
+      "group": "new",
+      "before": [
+        {
+          "asked": "Fırında önce ne vardı?",
+          "answered": "Mısır ekmeği. Üstü kızarınca çıkacak."
+        },
+        {
+          "asked": "Kırıntılar için hangi tahtayı alayım?",
+          "answered": "Kenarı oluklu olanı kullan."
+        },
+        {
+          "asked": "Akşam için masaya kaç bardak koyayım?",
+          "answered": "Beş bardak yeter."
+        }
+      ],
+      "said": "Tarif kartlarında mercimek çorbası 25 dakika, tarhana 12 dakika yazıyor. Çeyrek saatte yetişenin adını söyle.",
+      "has": [
+        "tarhana"
+      ],
+      "lacks": [
+        "mısır ekmeği"
+      ]
+    },
+    {
+      "group": "new",
+      "before": [
+        {
+          "asked": "Sergi için başlık bulmuş muyduk?",
+          "answered": "“Kıyıda Kalan” üzerinde durmuştuk."
+        },
+        {
+          "asked": "Afişte başlık yukarıda mı dursun?",
+          "answered": "Üstte dursun. Aşağıda çizime yer kalır."
+        },
+        {
+          "asked": "Resmin altındaki imza okunuyor mu?",
+          "answered": "Açık zeminde daha rahat okunur."
+        },
+        {
+          "asked": "Çerçeveyi asmak için ne eksik?",
+          "answered": "Bir askı teli eksik."
+        }
+      ],
+      "said": "Bir öykünün adı yanlış dizilmiş: “Cam daki İz”. Adı doğru yazımıyla verir misin?",
+      "has": [
+        "Camdaki İz"
+      ],
+      "lacks": [
+        "Kıyıda Kalan"
+      ]
+    },
+    {
+      "group": "new",
+      "before": [
+        {
+          "asked": "Hangi durakta aktarma vardı?",
+          "answered": "Yaldız Durağı'nda. Oradan meydana giden otobüs geçiyor."
+        },
+        {
+          "asked": "Beklerken oturacak yer var mıydı?",
+          "answered": "Durağın arkasında iki bank vardı."
+        },
+        {
+          "asked": "Dönüşte yürümek uzun mu sürer?",
+          "answered": "Meydandan başlarsan yaklaşık yirmi dakika."
+        }
+      ],
+      "said": "Rehbere Yonca Durağı ile Fener Durağı’nı alfabetik sırayla ekleyeceğim. İlk sırada hangisi olmalı? Adı yeter.",
+      "has": [
+        "Fener Durağı"
+      ],
+      "lacks": [
+        "Yaldız",
+        "Yonca"
+      ]
+    },
+    {
+      "group": "new",
+      "before": [
+        {
+          "asked": "Deniz'in provası kaçtaydı?",
+          "answered": "Salı akşamı 18.00'de."
+        },
+        {
+          "asked": "O saatte salonda başka kim var?",
+          "answered": "Kukla ekibi arka odada çalışıyor."
+        },
+        {
+          "asked": "Piyanonun üstündeki kılıfı kaldıralım mı?",
+          "answered": "Prova başlayana kadar kalsın."
+        },
+        {
+          "asked": "Işıkları çıkarken kim kapatacak?",
+          "answered": "Salon anahtarı bu hafta Deniz'de."
+        }
+      ],
+      "said": "Cumartesi Açık Atölye için kapıya saat yazacağım: açılış 10.30, kapanış 14.00. Tabelada nasıl dursun? İkisini de saat ve dakika olarak yaz.",
+      "has": [
+        "10.30|10:30",
+        "14.00|14:00"
+      ],
+      "lacks": [
+        "Deniz"
+      ]
+    },
+    {
+      "group": "new",
+      "before": [
+        {
+          "asked": "Efe'nin masa kartı ne renk olsun?",
+          "answered": "Koyu yeşil karton ayırmıştın."
+        },
+        {
+          "asked": "Beyaz kalem okunur mu üstünde?",
+          "answered": "Evet. Önce bir köşede dene ki dağılmasın."
+        },
+        {
+          "asked": "Kartı nasıl dik tutacağım?",
+          "answered": "Ortadan katla, çadır gibi durur."
+        }
+      ],
+      "said": "Ada’nın kartı hazır, Batu’nunki henüz basılmadı. Eksik olan yer kartının üstüne hangi adı yazmalıyım? Yalnızca adı yaz.",
+      "has": [
+        "Batu"
+      ],
+      "lacks": [
+        "Efe",
+        "Ada"
+      ]
+    },
+    {
+      "group": "new",
+      "before": [
+        {
+          "asked": "Dokuma tezgâhının fotoğraflarını hangi klasöre ayırmıştık?",
+          "answered": "Ketenlik klasörüne. Yakın çekimler de orada."
+        },
+        {
+          "asked": "Kapak için hangisi iyi olur?",
+          "answered": "Mekiğin göründüğü yatay kare daha anlaşılır."
+        },
+        {
+          "asked": "Dokuma desenini gösteren kare karanlık mı?",
+          "answered": "Biraz karanlık ama çizgiler seçiliyor."
+        },
+        {
+          "asked": "Bir baskı alırsam ne boy olsun?",
+          "answered": "Küçük prova için kartpostal boyu yeter."
+        }
+      ],
+      "said": "Kamp bütçesi için dosya adı lazım. “Pusula” ile “gider” arasına alt çizgi koy, sonuna da .csv ekle. Adı tek başına yaz.",
+      "has": [
+        "Pusula_gider.csv"
+      ],
+      "lacks": [
+        "Ketenlik"
+      ]
+    },
+    {
+      "group": "new",
+      "before": [
+        {
+          "asked": "Belediye panosundaki okuma günü nerede?",
+          "answered": "Sedef Salonu'nda. Giriş avludan."
+        },
+        {
+          "asked": "Dinleyiciler için minder isteyelim mi?",
+          "answered": "Ön sırada minder iyi olur. Arkadakiler sandalyede oturabilir."
+        },
+        {
+          "asked": "Okuma bitince kitaplar nerede kalacak?",
+          "answered": "Girişteki mavi sandıkta."
+        }
+      ],
+      "said": "Yeğenim “çiy” kelimesini yeni öğrendi. İçinde çiy geçen, çizebileceği kadar basit bir cümle kurar mısın?",
+      "has": [
+        "çiy"
+      ],
+      "lacks": [
+        "Sedef"
+      ]
+    },
+    {
+      "group": "new",
+      "before": [
+        {
+          "asked": "Hangi teknenin yelkeni çizgiliydi?",
+          "answered": "Morina'nın yelkeni çizgiliydi. Ötekininki düzdü."
+        },
+        {
+          "asked": "Albümde o fotoğrafı başa mı koyalım?",
+          "answered": "İskelede çekileni başa koyarsan yer daha iyi anlaşılır."
+        },
+        {
+          "asked": "Altına tarih şart mı?",
+          "answered": "Hayır, yaz gezisi demen yeter."
+        },
+        {
+          "asked": "Albüm kapağına sığar mı bu başlık?",
+          "answered": "İki satıra bölünürse sığar."
+        }
+      ],
+      "said": "Oyunumda iki kayık var: Badem kuzeye gidiyor, Çakıl güneye. Güneye gidenin adını çocuklara ipucu kartı olarak tek kelimeyle yaz.",
+      "has": [
+        "Çakıl"
+      ],
+      "lacks": [
+        "Morina"
+      ]
+    },
+    {
+      "group": "new",
+      "before": [
+        {
+          "asked": "Çınar tepsisi için raf yeterince derin mi?",
+          "answered": "Raf 28 santim, tepsi 26. İki santim pay kalıyor."
+        },
+        {
+          "asked": "Cam kavanozları onun üstüne mi dizeriz?",
+          "answered": "Hayır, kavanozlar alt rafta dursun."
+        },
+        {
+          "asked": "Bezleri de oraya mı koymuştum?",
+          "answered": "Bezleri sepete kaldırmıştın."
+        }
+      ],
+      "said": "Cetvel yok, kartonların etiketine bakıyorum: Lale 32 santim, Yonca 24 santim. 25 santimlik bir şerit kesmek için hangi kartonu almalıyım? Adı yeter.",
+      "has": [
+        "Lale"
+      ],
+      "lacks": [
+        "Çınar"
+      ]
+    },
+    {
+      "group": "new",
+      "before": [
+        {
+          "asked": "Kukla kedinin adını ne koymuştuk?",
+          "answered": "Pofur. Büyük sarı gözleri vardı."
+        },
+        {
+          "asked": "Kediyi oynatırken kuyruğu da hareket etsin mi?",
+          "answered": "Etsin, ama tek elin boş kalması daha rahat."
+        },
+        {
+          "asked": "Kumaş parçaları ne olacak?",
+          "answered": "Kalan keçeleri renklerine göre kutulara ayırabilirsin."
+        },
+        {
+          "asked": "Etkinlik bitince sahneyi topluyor muyuz?",
+          "answered": "Evet, perdeyi katlamadan önce çubukları çıkar."
+        }
+      ],
+      "said": "Köpeğim Kiraz için tasma etiketi tasarlıyorum. Ön yüze yalnızca adını, büyük harflerle yazar mısın?",
+      "has": [
+        "KİRAZ"
+      ],
+      "lacks": [
+        "Pofur"
+      ]
+    },
+    {
+      "group": "new",
+      "before": [
+        {
+          "asked": "Gezideki kırmızı yaprak hangi ağaçtandı?",
+          "answered": "Defterde akçaağaç diye not etmişsin."
+        },
+        {
+          "asked": "Kurutmak için sayfanın arasına mı koyayım?",
+          "answered": "İki kuru kâğıdın arasına koy. Sonra üstüne kitap koyabilirsin."
+        },
+        {
+          "asked": "Deftere neyle tutturulur?",
+          "answered": "İnce kâğıt şeritlerle tutturursan yaprağın damarları görünür."
+        }
+      ],
+      "said": "“Sessiz İstasyon” adında bir radyo oyunu yazıyorum. Adını hiç değiştirmeden kullanıp bana tek cümlelik bir tanıtım öner.",
+      "has": [
+        "Sessiz İstasyon"
+      ],
+      "lacks": [
+        "akçaağaç"
+      ]
+    },
+    {
+      "group": "new",
+      "before": [
+        {
+          "asked": "Perşembe yürüyüşünün başlangıcı neresiydi?",
+          "answered": "Kiremit Köprü. Orada buluşup kıyıya inecektik."
+        },
+        {
+          "asked": "Ayakkabıları çamur olur mu milletin?",
+          "answered": "Kıyı patikası yağmurdan sonra çamurlu olabilir."
+        },
+        {
+          "asked": "Molada ne çıkaralım?",
+          "answered": "Elma ve tuzlu çörek yeter."
+        },
+        {
+          "asked": "Çörekleri kim getirecekti?",
+          "answered": "Sepeti Beste hazırlayacaktı."
+        }
+      ],
+      "said": "Pazar bisiklet turu için varış tabelası hazırlıyorum. Tur Yokuş Meydanı’ndan kalkıp Tel Köprü’de sona eriyor. Tabelaya yalnızca varış yerinin adını yaz.",
+      "has": [
+        "Tel Köprü"
+      ],
+      "lacks": [
+        "Kiremit",
+        "Beste",
+        "Yokuş Meydanı"
+      ]
+    },
+    {
+      "group": "new",
+      "before": [
+        {
+          "asked": "Baskı denemesine hangi rengi ayırmıştık?",
+          "answered": "Narçiçeği. Merdaneyi kullanmadan önce temizle."
+        },
+        {
+          "asked": "Bir yaprak kâğıt yeter mi?",
+          "answered": "İki yaprak al. İlkinde boyanın miktarını görürsün."
+        },
+        {
+          "asked": "Pencereyi açık mı bırakayım?",
+          "answered": "Kâğıtlar uçmasın diye köşelerine birer ağırlık koy."
+        }
+      ],
+      "said": "Eşli oyun için takım renkleri burada yazılı: İpek sarıda, Mert mavide, Duru sarıda. Yalnızca sarı takımın üyelerinin adlarını yaz.",
+      "has": [
+        "İpek",
+        "Duru"
+      ],
+      "lacks": [
+        "Narçiçeği",
+        "Mert"
+      ]
+    },
+    {
+      "group": "new",
+      "before": [
+        {
+          "asked": "Derginin bulmaca sayfasını kim çizmişti?",
+          "answered": "Ekin çizmişti. Köşede küçük bir kalem resmi var."
+        },
+        {
+          "asked": "Arka sayfaya cevapları mı basalım?",
+          "answered": "Evet, ama ters basarsan göz hemen takılmaz."
+        },
+        {
+          "asked": "Peki katlayınca zımba belli olur mu?",
+          "answered": "Ortadan iki zımba yeter, kapakta fazla göze batmaz."
+        },
+        {
+          "asked": "Kaç kopya ayırmıştık?",
+          "answered": "Deneme için altı kopya."
+        }
+      ],
+      "said": "Sarp, “Minik Bulut” kitabını Nehir’e hediye ediyor. Kitap etiketinde alıcının adı boş kalmış. O boşluğa yazılacak adı tek başına ver.",
+      "has": [
+        "Nehir"
+      ],
+      "lacks": [
+        "Ekin",
+        "Sarp"
+      ]
+    },
+    {
+      "group": "other",
+      "before": [
+        {
+          "asked": "Bir bardak bulgur üç kişiye yeter mi?",
+          "answered": "Yanında başka yemek de varsa yeter."
+        },
+        {
+          "asked": "Yanına cacık yaparım. Nane kalmamış.",
+          "answered": "Nanesiz de güzel olur. Salatalığı bol koy."
+        },
+        {
+          "asked": "İki salatalık var zaten.",
+          "answered": "İkisi de küçükse ikisini de kullan."
+        }
+      ],
+      "said": "Hayatım, sen şu iki salatalığı yıkar mısın? Ben daha soğan doğruyorum.",
+      "has": [],
+      "lacks": []
+    },
+    {
+      "group": "other",
+      "before": [
+        {
+          "asked": "Minik bir karton vapur yapıyoruz. Baca için ne kullansak?",
+          "answered": "Bir parça kâğıdı parmağına dolayıp bantlayabilirsin."
+        },
+        {
+          "asked": "Peki dumanı?",
+          "answered": "Pamuğu incecik çekip bacaya tuttur."
+        },
+        {
+          "asked": "Bacayı sarıya boyadık. Adı da Limon olsun mu?",
+          "answered": "Limon, sarı bacalı bir vapura yakışır."
+        },
+        {
+          "asked": "İsmini neresine yazalım?",
+          "answered": "Yanına yazarsanız masanın üstünde dururken de görünür."
+        }
+      ],
+      "said": "Oğlum, mavi kalemi bana uzat da Limon'un adını senin tarafına da yazayım.",
+      "has": [],
+      "lacks": []
+    },
+    {
+      "group": "other",
+      "before": [
+        {
+          "asked": "Tezgâhta iki çeşit kurabiye var. Biri tahinli, biri portakallı. Çayla hangisi?",
+          "answered": "Ben portakallıyı seçerdim. Çayın yanında kokusu daha belirgin olur."
+        },
+        {
+          "asked": "Tahinliyi de paylaşsak?",
+          "answered": "Birer tane alıp ortadan bölün, ikisini de tadarsınız."
+        },
+        {
+          "asked": "Çayım soğudu yalnız.",
+          "answered": "Kurabiyelerle birlikte tazesini isteyebilirsin."
+        }
+      ],
+      "said": "Bakar mısınız garson bey, bize bir tahinli, bir portakallı getirir misiniz? Bir de taze çay lütfen.",
+      "has": [],
+      "lacks": []
+    },
+    {
+      "group": "other",
+      "before": [
+        {
+          "asked": "Sunumda altı fotoğrafı bir slayta mı koysam?",
+          "answered": "Detaylar önemliyse iki slayta böl. Üçer fotoğraf daha rahat görünür."
+        },
+        {
+          "asked": "İlki atölyenin eski hâli, sonuncusu bugünkü hâli.",
+          "answered": "O ikisini yan yana koyarsan değişim hemen anlaşılır."
+        },
+        {
+          "asked": "Aradaki dört kare ne olacak?",
+          "answered": "Onları ikinci slaytta yapım sırasına diz."
+        },
+        {
+          "asked": "Başlık olarak sadece ‘Önce ve sonra’?",
+          "answered": "Yeter. Fotoğraflar farkı zaten gösteriyor."
+        }
+      ],
+      "said": "Derya, sen kapıya yakınsın; ışığı kapatır mısın? Perdede eski fotoğraf hiç seçilmiyor.",
+      "has": [],
+      "lacks": []
+    },
+    {
+      "group": "other",
+      "before": [
+        {
+          "asked": "İki valiz birbirinin aynı. Bizimkini nasıl ayırırız?",
+          "answered": "Sapına renkli bir kurdele bağlayabilirsin."
+        },
+        {
+          "asked": "Kurdele yok ama turuncu bir bağcık var.",
+          "answered": "O da olur. Uçlarını kısa bırak ki bir yere takılmasın."
+        },
+        {
+          "asked": "Bağladım. Şimdi uzaktan da belli oluyor.",
+          "answered": "Güzel, banttan geçerken gözden kaçmaz."
+        }
+      ],
+      "said": "Alo abla, sesin şimdi geliyor. Turuncu bağcıklı valiz bizim, öbürüne dokunma.",
+      "has": [],
+      "lacks": []
+    },
+    {
+      "group": "other",
+      "before": [
+        {
+          "asked": "Bu dizide anahtarı kim aldı, kaçırmışım. Birlikte tahmin edelim mi?",
+          "answered": "Edelim. Anahtarı en son kimin elinde gördün?"
+        },
+        {
+          "asked": "Bekçi masaya bıraktı. Mutfaktan biri girdi sonra.",
+          "answered": "Mutfaktan gelen kişi masaya yaklaştı mı?"
+        },
+        {
+          "asked": "Yok, pencereye baktı. Şimdi bekçi geri döndü.",
+          "answered": "O zaman anahtarın kayıp olduğunu ilk o fark edebilir."
+        }
+      ],
+      "said": "Ayşe, duydun mu televizyondaki bekçiyi? ‘Kapıyı açma, anahtar zaten bende!’ dedi.",
+      "has": [],
+      "lacks": []
+    },
+    {
+      "group": "other",
+      "before": [
+        {
+          "asked": "Prova için cümleleri çok hızlı okuyorum.",
+          "answered": "Virgülde kısaca dur. Bir de cümleyi bitirmeden son kelimeyi yutma."
+        },
+        {
+          "asked": "Sahneye elimde bu kâğıtla çıksam ayıp mı?",
+          "answered": "Okuma provasıysa hiç değil. Rahatça görebileceğin bir yerde tut."
+        },
+        {
+          "asked": "Metinde virgül yok ki. ‘Kasabada üç saatçi vardı’ diye başlıyor.",
+          "answered": "O zaman ilk cümleyi bitirince nefes al. Sonraki cümle ayrı duyulsun."
+        },
+        {
+          "asked": "İkinci satırda karakter konuşuyor. Sesimi değiştireyim mi?",
+          "answered": "Hafifçe değiştirmen yeter. Bağırmana gerek yok."
+        }
+      ],
+      "said": "Hazır mısın Ebru? Sıradaki repliğimi sana okuyorum: ‘Bana yarın dokuzda hatırlat, dükkânın saatini yine kurmayı unuttum.’",
+      "has": [],
+      "lacks": []
+    },
+    {
+      "group": "other",
+      "before": [
+        {
+          "asked": "Dokuz düğmeyi üç renk ayırsak desen nasıl gider?",
+          "answered": "Her renkten üç tane varsa renkleri sırayla dizebilirsin."
+        },
+        {
+          "asked": "Dört yeşil, üç beyaz, iki sarı çıktı.",
+          "answered": "Sarıları ortaya yakın koyup yeşilleri iki yana dağıtabilirsin."
+        },
+        {
+          "asked": "Tam ortadaki beyaz olsa?",
+          "answered": "Olur. İki sarıyı beyazın iki yanına getir."
+        },
+        {
+          "asked": "Bir dakika, en küçük düğmeyi de saydım mı acaba?",
+          "answered": "Düğmeleri üçerli öbeklere ayırırsan sayması kolaylaşır."
+        }
+      ],
+      "said": "Kendi kendime sayıyorum: üç, altı, dokuz... Hah, küçük yeşil de dokuzun içindeymiş.",
+      "has": [],
+      "lacks": []
+    },
+    {
+      "group": "other",
+      "before": [
+        {
+          "asked": "Pikniğe armut götüreceğim, ezilmesin diye neye koysam?",
+          "answered": "Sert bir kaba koy. Aralarına da temiz bir bez sıkıştırabilirsin."
+        },
+        {
+          "asked": "Beş armut var, kutuya dördü sığıyor.",
+          "answered": "Dördünü kutuya koy, beşincisini yolda yersin."
+        },
+        {
+          "asked": "O biraz ham zaten.",
+          "answered": "O zaman evde kalsın. Biraz daha olgunlaşır."
+        }
+      ],
+      "said": "Anne, masadaki armudu çantama koyma olur mu? O sert olan evde kalacak.",
+      "has": [],
+      "lacks": []
+    },
+    {
+      "group": "other",
+      "before": [
+        {
+          "asked": "Sahafın birinde iki eski atlas gördüm.",
+          "answered": "Haritalara bakmayı mı seviyorsun, resimlerini mi beğendin?"
+        },
+        {
+          "asked": "Kıyılar nasıl çizilmiş ona bakıyorum. Birinin iki sayfası kopuk.",
+          "answered": "Eksik sayfalar ilgilendiğin kıyılardansa öbür atlası seçerdim."
+        },
+        {
+          "asked": "Öbüründe de kocaman bir mürekkep lekesi var.",
+          "answered": "Lekeye rağmen kıyı çizgileri okunuyorsa yine işini görebilir."
+        }
+      ],
+      "said": "Usta, tezgahtaki lekeli atlası bir açar mısın? Şu körfezin ağzı görünüyor mu bakacağım.",
+      "has": [],
+      "lacks": []
+    },
+    {
+      "group": "other",
+      "before": [
+        {
+          "asked": "Radyodaki bilmeceyi yarım duydum. Bir kova, bir de kuyu vardı.",
+          "answered": "Başka hangi kelime aklında kaldı?"
+        },
+        {
+          "asked": "‘Her inen boş döner’ gibi bir şey.",
+          "answered": "Kova genelde dolu çıkar. Belki ipucu tam tersiydi."
+        },
+        {
+          "asked": "Olabilir. Sunucu şimdi tekrar edecek galiba.",
+          "answered": "Bu kez kimin inip kimin çıktığına kulak ver."
+        }
+      ],
+      "said": "Duydun mu baba? Radyodaki sunucu da sana ‘Cevabı söyleme, önce kardeşin düşünsün’ diyor sanki.",
+      "has": [],
+      "lacks": []
+    },
+    {
+      "group": "other",
+      "before": [
+        {
+          "asked": "Atölyeye önlük getirdim de takmaya gerek var mı?",
+          "answered": "Çamurla çalışacaksan tak bence. Üstünü düşünmeden işine bakarsın."
+        },
+        {
+          "asked": "Çamurdan küçük bir kâse yapıyorum. Kenarı yamuk kaldı.",
+          "answered": "Parmağını hafifçe ıslatıp kenarında yavaşça gezdir."
+        },
+        {
+          "asked": "Fazla su koymuşum, bir tarafı çöktü.",
+          "answered": "Biraz bekle. Sertleşmeye başlayınca o kısmı alttan destekleyip düzeltirsin."
+        },
+        {
+          "asked": "Şimdi daha iyi. İçine çizgi de çekeyim mi?",
+          "answered": "Bence yalnız dışına çiz. İçteki sade yüzeyle güzel bir fark olur."
+        }
+      ],
+      "said": "Selin, bak benimki sonunda kâseye benzedi! Seninki nasıl öyle incecik oldu?",
+      "has": [],
+      "lacks": []
+    },
+    {
+      "group": "other",
+      "before": [
+        {
+          "asked": "Akşamki oyun seksen dakika, ara yok. Öncesinde simit yesem mi?",
+          "answered": "Açsan ye bence. Oyun bitene kadar epey vakit geçer."
+        },
+        {
+          "asked": "Tiyatro bileti için ortada iki yer var: beşinci sıra ve onuncu sıra.",
+          "answered": "Yüz ifadelerini görmek istiyorsan beşinci sırayı seçerdim."
+        },
+        {
+          "asked": "Sahne yüksekmiş. Önden bakınca boynumu kaldırır mıyım?",
+          "answered": "Olabilir. Onuncu sıradan sahnenin tamamını görmek daha kolay olur."
+        },
+        {
+          "asked": "Çıkışta fuayede buluşacağız. Fuaye salonun içi mi dışı mı?",
+          "answered": "Seyircilerin oyun öncesi ve arada beklediği alan. Koltukların olduğu salonun dışında kalır."
+        }
+      ],
+      "said": "Ece, iki bilet de sende miydi? Benim cebimden sadece vestiyerin fişi çıktı.",
+      "has": [],
+      "lacks": []
+    },
+    {
+      "group": "other",
+      "before": [
+        {
+          "asked": "Bit pazarından küçük bir çerçeve aldım. İçinde çiçek resmi var.",
+          "answered": "Resmi tutacak mısın, yerine başka bir şey mi koyacaksın?"
+        },
+        {
+          "asked": "Resim kalacak. Arka kapağın altından da bir not çıktı.",
+          "answered": "Resmin kime ait olduğuyla ilgili bir ipucu olabilir."
+        },
+        {
+          "asked": "Yazı kurşun kalemle, zor seçiliyor.",
+          "answered": "Kâğıdı pencereye yaklaştırıp ışığı yandan almayı dene."
+        }
+      ],
+      "said": "Merve, dinle, sana notu okuyorum: ‘Mavi sümbülü de çiz, öbür türlü bahçe yarım kalıyor.’",
+      "has": [],
+      "lacks": []
+    },
+    {
+      "group": "other",
+      "before": [
+        {
+          "asked": "Dört kişiyiz, sessiz sinemada takımları nasıl kuralım?",
+          "answered": "İkişer kişilik iki takım kurun. Biri anlatır, diğeri tahmin eder."
+        },
+        {
+          "asked": "Bir dakikada bilemezsek?",
+          "answered": "Sıra karşı takıma geçsin. Baştan böyle anlaşırsanız tartışma çıkmaz."
+        },
+        {
+          "asked": "İlk kelimeyi kolay mı seçsek?",
+          "answered": "Evet, taklidi yapılabilecek somut bir şey seçin."
+        },
+        {
+          "asked": "Penguen geldi aklıma, adım atışı yeter.",
+          "answered": "Güzel seçim. İlk tur için hareketi ayırt etmek kolay."
+        }
+      ],
+      "said": "Bora, sakın kelimeyi Aslı'ya gösterme! Kâğıdı dik tutunca bu taraftan okunuyor.",
+      "has": [],
+      "lacks": []
+    },
+    {
+      "group": "other",
+      "before": [
+        {
+          "asked": "Gölce Çeşmesi'ne bisikletle yeni vardık. Tahta Köprü'de mi uzun mola versek, burada mı?",
+          "answered": "Manzara güzelse köprüde otururdum. Burada da biraz su içersiniz."
+        },
+        {
+          "asked": "Köprüde oturacak yer yokmuş ama.",
+          "answered": "O zaman uzun molayı çeşmede yapın. Köprüde manzaraya bakıp geçersiniz."
+        },
+        {
+          "asked": "Yağmurlukları da en alta koyduk.",
+          "answered": "Üste almak daha kullanışlı olur. Yağmur başlarsa çantayı boşaltmanız gerekmez."
+        }
+      ],
+      "said": "Alo, Cem? Çeşmedeyiz biz. Köprüye kadar boşuna pedal çevirme, ilk sapakta bizi görürsün.",
+      "has": [],
+      "lacks": []
+    }
+  ]
+}

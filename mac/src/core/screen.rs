@@ -596,7 +596,7 @@ pub fn has_reached(now: &str, wanted: &str) -> bool {
 
 /// Whether two readings show the same content, wherever it moved.
 pub fn reads_the_same(a: &Screen, b: &Screen) -> bool {
-    let content = |screen: &Screen| -> Vec<(Role, String, bool)> { screen.items.iter().map(|item| (item.role, item.text(), item.is_selected)).collect() };
+    let content = |screen: &Screen| screen.items.iter().map(|item| (item.role, item.text(), item.is_selected, item.is_enabled)).collect::<Vec<_>>();
     a.app == b.app && a.return_key.is_some() == b.return_key.is_some() && content(a) == content(b)
 }
 

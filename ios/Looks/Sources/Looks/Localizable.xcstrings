@@ -2865,18 +2865,18 @@
         }
       }
     },
-    "Cevaptan sonra 5 saniye" : {
+    "Cevaptan sonra 30 saniye" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "For 5 seconds after an answer"
+            "value" : "For 30 seconds after an answer"
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cevaptan sonra 5 saniye"
+            "value" : "Cevaptan sonra 30 saniye"
           }
         }
       }
@@ -9537,18 +9537,18 @@
         }
       }
     },
-    "Yalnızca düğmeyle başlarım, cevaptan sonra 5 saniye daha dinlerim." : {
+    "Yalnızca düğmeyle başlarım, cevaptan sonra 30 saniye daha dinlerim." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "I only start with a button, and listen for 5 more seconds after an answer."
+            "value" : "I only start with a button, and listen for 30 more seconds after an answer."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Yalnızca düğmeyle başlarım, cevaptan sonra 5 saniye daha dinlerim."
+            "value" : "Yalnızca düğmeyle başlarım, cevaptan sonra 30 saniye daha dinlerim."
           }
         }
       }

@@ -15,13 +15,13 @@ public struct Turkish: Sendable {
         }
     }
 
-    /// "bugün", "yarın", "cuma günü", "29 Aralık salı"
+    /// "bugün", "yarın", "cuma günü", "29 Aralık salı". In the hours in which he calls the day that has begun tomorrow, the next one has its name.
     public func day(_ date: Date, now: Date) -> String {
         let distance = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: date)).day ?? 0
         switch distance {
         case 0: return "bugün"
-        case 1: return "yarın"
-        case 2...6: return "\(weekday(date)) günü"
+        case 1 where calendar.daysToTomorrow(now) == 1: return "yarın"
+        case 1...6: return "\(weekday(date)) günü"
         default: return "\(calendar.component(.day, from: date)) \(Self.months[calendar.component(.month, from: date) - 1]) \(weekday(date))"
         }
     }

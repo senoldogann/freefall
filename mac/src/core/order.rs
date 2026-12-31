@@ -143,6 +143,13 @@ pub fn speaks_of_alarms(words: &str) -> bool {
     starts.iter().any(|start| fold(words).contains(start))
 }
 
+/// Whether this answer tells the time of an alarm, "07:00" as "7.00" as well. In what somebody reads "07:00 PM" is another one.
+pub fn tells_time(heard: &str, time: &str) -> bool {
+    let digits = |time: &str| time.trim_start_matches('0').trim_end_matches(['.', ':']).replace('.', ":");
+    let is_time = time.contains(':') && time.chars().all(|c| c.is_ascii_digit() || c == ':');
+    is_time && !heard.contains("PM") && heard.split(|c: char| !(c.is_ascii_digit() || c == '.' || c == ':')).any(|word| digits(word) == digits(time))
+}
+
 /// What to say about a time that stands there without its day although `said` speaks of one. "14:00" alone is the next time it is two, and an hour
 /// before tomorrow's meeting that would be today (the real Claude, 2026-12-27).
 pub fn misses_its_day(name: &str, words: &[String], said: &str, now: DateTime) -> Option<String> {
@@ -251,6 +258,16 @@ fn day(text: Option<&String>, now: DateTime) -> Result<Date, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_answer_tells_the_time_of_an_alarm_however_it_is_written() {
+        for (heard, time) in [("Deneme alarmı bugün 12.00'de çalacak.", "12:00"), ("Alarm yarın 07.00'de çalacak.", "07:00"), ("Your alarm rings at 7:00 AM.", "07:00"), ("Alarm 00.30'da çalacak.", "00:30")] {
+            assert!(tells_time(heard, time), "{heard}");
+        }
+        for (heard, time) in [("Alarm yarın 07.00'de çalacak.", "12:00"), ("Your alarm rings at 7:00 PM.", "07:00"), ("Alarmlar kapandı.", "alarms"), ("Oda 700.", "07:00")] {
+            assert!(!tells_time(heard, time), "{heard}");
+        }
+    }
 
     #[test]
     fn a_time_alone_is_not_enough_where_he_spoke_of_a_day() {

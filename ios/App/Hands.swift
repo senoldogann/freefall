@@ -355,6 +355,9 @@ final class Hands {
     /// Call with every new request. One request can be for many things, and they are taken back together.
     func beginRequest() { isOver = true }
 
+    /// The last request did something that can be taken back. False once the next one has begun.
+    var hasJustDone: Bool { !last.isEmpty && !isOver }
+
     private func remember(_ name: String, undo: @escaping () async throws -> Void) {
         if isOver { last = [] }
         isOver = false

@@ -114,6 +114,8 @@ owner's phone, not in a simulator and not in the head.
 - [~] S23 A long answer from the internet is written once. "Araştır ve özetle", "açıkla" and "karşılaştır" were written by the model that reads the pages and then once more by the one that asked: 22.4 s in his own
       use on 2026-12-30, 17.7 to 23.4 s with made-up questions. The query asks for the form he is to get it in now, and what comes in it is the answer: 8.6 to 10.3 s, six of six, and the short
       questions as before (28, 4.3 s in the median; `research_notes/2026-12-26-web.md`). A table from the internet keeps its rows. Open: on the phone.
+- [~] S24 Research begins while he is still silent. Whoever says "araştır" wants the internet, whatever it is about: the search starts beside the thought, and Claude takes his words as they are (10 of 10, before 2 of 5).
+      Such a question took 12.2 s in his own use on 2026-12-31 and should take some 8. Open: `searched ahead` in the log.
 
 ## 3 Buttons
 
@@ -172,6 +174,14 @@ owner's phone, not in a simulator and not in the head.
 - [x] V2 The chosen voice speaks on the phone, first sound within 150 ms, also behind other apps. Proof 2026-12-25: 42 to 75 ms
       in 20 answers, 68 ms after 26 s of work behind other apps, 11 s of speech made in 0.95 s; what the phone said, written
       down by dictation, is what it was to say. Speaking again during an answer keeps the microphone (5 of 5).
+- [~] V4 The talk goes on. After every request that was spoken he is listened to for half a minute more, also after one that failed and after a job of several parts, and the last six things of half an
+      hour go along with what he says next: what the phone answered by itself, what failed and why, what a job came to. It ends at once when a video begins, the phone is locked, a call comes in or he says
+      thanks. The microphone cannot be opened again behind another app, so it stays open for up to five minutes of work. Since 29 December the owner had gone on speaking in 10 of the 28 times it listened on
+      for five seconds. With the real Claude, 2026-12-31, on 64 talks of three to six exchanges that somebody wrote without knowing what the model is told: about the last thing 16 of 16, about an earlier one
+      14 of 16, about something else 16 of 16, and none of the 16 remarks to other people was acted upon. On the phone, silently, 2026-12-31:
+      thirteen talks, 33 sentences, a voice's in the place of his. The first round found three wrong of fourteen, and once they were mended the others were right: an alarm moved without naming it and taken back,
+      the time in New York, the way to the second of three places, sums that go on from one another. A remark to his mother was left alone and cost nothing of the half minute. "Dur" is written down after 0.5 instead
+      of 5.8 s. Open: his own voice in a loud room, an evening with a television, AirPods put in and taken out in the middle, a call that comes in.
 - [ ] V3 Foreign names sound right. 28 names were found by letting dictation judge several spellings each; "Claude", "Gemini",
       "Reddit" and "Teams" were not recognised in any. Proof: heard by the owner.
 
@@ -334,3 +344,7 @@ What others cannot do: whole exams, purchases under conditions, long books, long
 - [~] H12 A headline and the name of a thing in a shop are pressed. On the web they are headings and links in one, and so is a question of a FAQ with its button. They were told as the title of a page, on which a
       press is passed over: it was said to be done and was not, so the agent looked for another way with pictures, touches and once a wrong icon. On the browser phone with the real Claude, 2026-12-31, twice each: a shopping plan
       122 and 113 s instead of 153 and 171, a purchase 69 and 57 instead of 78 and 87, all right. Open: on the phone.
+- [~] H13 Tomorrow begins with the morning. "Yarın sekize alarm kur" at twenty to one in the night was set for a day later, and nothing would have rung that morning. Until four in the morning the parser, Claude and the
+      exams mean the day that has begun, and the answer says "bugün". 15 of 15 requests at one in the night, 2026-12-31. Open: on the phone.
+- [~] H14 Thirty patterns of real web pages, by somebody who does not know how pages are read here, each done by the names a person hears (`patterns_of_real_pages_are_done_by_their_names`, no model, 20 s). 24 worked at
+      first; a press after which only a button goes grey no longer counts as one that changed nothing. Open: the same page on the phone.

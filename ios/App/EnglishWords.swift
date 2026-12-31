@@ -23,6 +23,6 @@ enum EnglishWords {
     /// Of these alone nobody makes a request. They end the conversation without an answer.
     static func isFarewell(_ said: String) -> Bool {
         let words = words(in: said)
-        return !words.isEmpty && words.allSatisfy(farewells.contains)
+        return !words.isEmpty && words.allSatisfy(farewells.contains) || ["stop listening", "don t listen"].contains(words.joined(separator: " "))
     }
 }

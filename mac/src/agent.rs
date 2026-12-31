@@ -52,7 +52,7 @@ use crate::phone::PhoneError;
 use crate::ports::{Device, Mind};
 use crate::store::{Layouts, Plans, StoreError};
 use crate::watch::Looked;
-use crate::web::{Source, Web};
+use crate::web::{Source, Web, with_sources};
 pub use proof::Proof;
 
 /// So many looks in a row without something pressed, written or read that had not been before, and a task will not get done. A page that is new does
@@ -524,7 +524,7 @@ pub fn maps(request: &str, catalog: &Catalog, atlas: &Atlas, told: &Told, screen
 /// What the model is told first. Without a screen nobody can enter the phone, and then its apps do not matter either.
 #[allow(clippy::too_many_arguments)]
 pub fn first_message(request: &str, is_following: bool, catalog: &Catalog, plans: &Plans, facts: &[String], before: &str, maps: &str, screen: Option<&Screen>) -> String {
-    let (shown, now) = (screen.map(screen::render), now().strftime("%A %Y-%m-%d %H:%M").to_string());
+    let (shown, now) = (screen.map(screen::render), prompt::clock(now(), crate::clock::ahead_of_utc()));
     let view = shown.as_deref().map_or(View::Nothing, View::Screen);
     let around = prompt::Surroundings { now: &now, plans: plans.all(), facts, before, maps, view };
     let (apps, links) = if shown.is_some() { (catalog.names(), catalog.links()) } else { (Vec::new(), Vec::new()) };
@@ -683,6 +683,10 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         self.glimpse_end();
         let (mut sources, mut known) = (std::mem::take(&mut self.sources), HashSet::new());
         sources.retain(|source| known.insert(source.url.clone()));
+        let outcome = match outcome {
+            Outcome::Answer(text) => Outcome::Answer(with_sources(text, &sources)),
+            outcome => outcome,
+        };
         Report { steps: std::mem::take(&mut self.steps), outcome, way: std::mem::take(&mut self.way), page: screen::render(&self.now), thoughts, is_out_of_date, gap: self.gap, apps: self.fresh_apps.take(), sources }
     }
 

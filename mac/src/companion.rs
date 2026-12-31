@@ -90,11 +90,13 @@ pub enum FromApp {
     BridgeResult { id: u64, reply: Box<BridgeReply> },
     /// The owner may speak now, about whatever he looks at.
     Listening,
-    /// What was understood so far of a sentence that is still being said.
+    /// What was understood so far of a sentence that is still being said. An older app sends it only of one that he has called for.
     Hearing {
         text: String,
         #[serde(default)]
         by_phrase: bool,
+        #[serde(default = "was_called")]
+        is_called: bool,
     },
     /// Sent again with the same `id` if the connection broke before anything came of it.
     /// `is_called`: he called for it. Otherwise the microphone was still open after an answer, and it may have been said to somebody else.
@@ -111,8 +113,18 @@ pub enum FromApp {
     /// must not answer the next.
     Consent { about: String, is_given: bool },
     /// The app has answered him by itself, so what was said here before that is not the last thing any more.
-    /// `has_changed`: it set, wrote or deleted something. An app that is older does not say so.
-    Answered { #[serde(default)] has_changed: bool },
+    /// `has_changed`: it set, wrote or deleted something. An app that is older does not say so, nor what he said and heard.
+    Answered {
+        #[serde(default)]
+        has_changed: bool,
+        #[serde(default)]
+        words: String,
+        #[serde(default)]
+        answer: String,
+        /// So many seconds before this was sent, because no Mac was there.
+        #[serde(default)]
+        ago: u32,
+    },
     /// What came of `ToApp::Order`: what to tell the owner, or why it did not work.
     Did { id: String, #[serde(flatten)] receipt: Receipt },
     /// Sent after every greeting and whenever the owner changes something.
@@ -785,9 +797,12 @@ mod tests {
         assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç"}"#), Some(FromApp::Task { id: "a1".into(), text: "saat kaç".into(), is_called: true, by_phrase: false }), "an app from before");
         assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç","is_called":false}"#), Some(FromApp::Task { id: "a1".into(), text: "saat kaç".into(), is_called: false, by_phrase: false }));
         assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç","by_phrase":true}"#), Some(FromApp::Task { id: "a1".into(), text: "saat kaç".into(), is_called: true, by_phrase: true }));
-        assert_eq!(read(r#"{"type":"hearing","text":"saat"}"#), Some(FromApp::Hearing { text: "saat".into(), by_phrase: false }), "an app from before");
+        assert_eq!(read(r#"{"type":"hearing","text":"saat"}"#), Some(FromApp::Hearing { text: "saat".into(), by_phrase: false, is_called: true }), "an app from before");
         assert_eq!(read(r#"{"type":"consent","about":"Göndereyim mi?\nAli, WhatsApp\nGeliyorum","is_given":true}"#), Some(FromApp::Consent { about: "Göndereyim mi?\nAli, WhatsApp\nGeliyorum".into(), is_given: true }));
         assert_eq!(read(r#"{"type":"stop","id":"a1"}"#), Some(FromApp::Stop { id: "a1".into() }));
+        assert_eq!(read(r#"{"type":"answered","has_changed":true}"#), Some(FromApp::Answered { has_changed: true, words: String::new(), answer: String::new(), ago: 0 }), "an app from before");
+        assert_eq!(read(r#"{"type":"answered","has_changed":false,"words":"saat kaç","answer":"14.30","ago":60}"#), Some(FromApp::Answered { has_changed: false, words: "saat kaç".into(), answer: "14.30".into(), ago: 60 }));
+        assert_eq!(read(r#"{"type":"hearing","text":"onu sekize al","is_called":false}"#), Some(FromApp::Hearing { text: "onu sekize al".into(), by_phrase: false, is_called: false }));
         assert_eq!(read(r#"{"type":"place","address":"100.64.0.42"}"#), Some(FromApp::Place { address: Ipv4Addr::new(100, 64, 0, 42), port: None }), "an app from before");
         assert_eq!(read(r#"{"type":"place","address":"100.64.0.42","port":58104}"#), Some(FromApp::Place { address: Ipv4Addr::new(100, 64, 0, 42), port: Some(58104) }));
         assert_eq!(read(r#"{"type":"step_aside"}"#), Some(FromApp::StepAside));

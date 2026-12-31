@@ -207,14 +207,15 @@ struct TimeReader {
     private func day(_ start: Int, in all: [Word]) -> (Date, Int)? {
         let today = calendar.startOfDay(for: now)
         func after(_ days: Int) -> Date? { calendar.date(byAdding: .day, value: days, to: today) }
+        let tomorrow = calendar.daysToTomorrow(now)
         guard let first = plainWord(start, all) else { return nil }
         let second = plainWord(start + 1, all)
         switch first {
         case "bugun", "bugunun": return after(0).map { ($0, 1) }
-        case "yarin": return after(1).map { ($0, 1) }
-        case "ertesi" where second == "gun": return after(1).map { ($0, 2) }
-        case "yarindan" where second == "sonra": return after(2).map { ($0, 2) }
-        case "obur" where second == "gun": return after(2).map { ($0, 2) }
+        case "yarin": return after(tomorrow).map { ($0, 1) }
+        case "ertesi" where second == "gun": return after(tomorrow).map { ($0, 2) }
+        case "yarindan" where second == "sonra": return after(tomorrow + 1).map { ($0, 2) }
+        case "obur" where second == "gun": return after(tomorrow + 1).map { ($0, 2) }
         case "haftaya":
             if second == "bugun" { return after(7).map { ($0, 2) } }
             guard let second, let weekday = Self.weekdays[second] else { return nil }
@@ -364,4 +365,10 @@ extension Moment {
     private func next(_ hour: Int, _ minute: Int, after now: Date, calendar: Calendar) -> Date? {
         days.compactMap { calendar.nextDate(after: now, matching: DateComponents(hour: hour, minute: minute, weekday: $0), matchingPolicy: .nextTime) }.min()
     }
+}
+
+extension Calendar {
+    /// How far away is what he calls tomorrow. Whoever is still up after midnight means the day that has begun already: "yarın sekize alarm kur" at half past twelve is for this
+    /// morning, and set for the next one nothing would wake him.
+    public func daysToTomorrow(_ now: Date) -> Int { component(.hour, from: now) < 4 ? 0 : 1 }
 }
