@@ -510,7 +510,9 @@ final class Assistant {
 
     /// Before this app comes forward. A reader that hangs must not keep him waiting.
     func hasLookedBehind() async {
-        for _ in 0..<40 where isLookingBehind { try? await Task.sleep(for: .milliseconds(20)) }
+        // by the clock and not by the number of naps: on a phone that is busy each of them takes longer
+        let latest = ContinuousClock.now + .milliseconds(800)
+        while isLookingBehind, ContinuousClock.now < latest { try? await Task.sleep(for: .milliseconds(20)) }
     }
 
     static let hearsPhraseKey = "hearsPhrase"
