@@ -417,7 +417,10 @@ impl Eyes {
             field.identifier = "TabBarItemTitle".into();
             // a cross as long as the page is on its way, and the arrow that loads it anew after that, by the names of Apple's symbols
             let stop = button(STOP, if is_empty { "Close" } else { "refresh" }, 330.0);
-            shown.extend([button(BACK, "Back", 12.0), button(FORWARD, "Forward", 62.0), field, stop, button(PAGE_MENU, "Page Menu", 384.0)]);
+            let mut back = button(BACK, "Back", 12.0);
+            back.identifier = "BackButton".into();
+            back.traits |= if read["isFirst"] == true { traits::DISABLED } else { 0 };
+            shown.extend([back, button(FORWARD, "Forward", 62.0), field, stop, button(PAGE_MENU, "Page Menu", 384.0)]);
             if is_menu_open {
                 shown.push(element(RELOAD, 9, traits::BUTTON, "Reload", "", [200.0, 810.0, 220.0, 44.0]));
             }

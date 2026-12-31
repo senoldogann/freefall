@@ -407,6 +407,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         // a sheet has no way back, but something to close it with
         if let Some(button) = self.now.back.or_else(|| screen::closing(&self.now)) {
             self.act_seen(button, Act::Press, QUIET).await?;
+        } else if screen::is_first_page(&self.now) {
+            return Ok(false);
         } else {
             self.phone.drag(Spot { x: 0.0, y: 0.5 }, Spot { x: 0.8, y: 0.5 }, Duration::from_millis(200)).await?;
         }

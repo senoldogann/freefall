@@ -99,6 +99,23 @@ async fn a_field_is_written_over_and_the_page_goes_to_its_top() {
     assert!(at_the_top.contains(r#"title "Money""#) && said.contains("Money of 800 from Asha"), "{said}");
 }
 
+/// Safari has a button for the way back, and a finger from the edge took 2 s in vain here. On the first page there is none.
+#[tokio::test]
+#[ignore = "wants a simulator"]
+async fn the_page_before_comes_back() {
+    let page = r##"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Lamps</title><h1>Lamps</h1><p><a href="#globe">Globe</a></p><p><a href="#clamp">Clamp</a></p>
+<script>const show = () => { document.querySelector("h1").textContent = { "#globe": "Globe, 700 lumens", "#clamp": "Clamp, 1100 lumens" }[location.hash] ?? "Lamps"; }; onhashchange = show; show();</script>"##;
+    let Some(mut phone) = open(page).await else { return };
+    let mut team = Team::new(&[r#"tap "Globe""#, "read down 5", "back", r#"tap "Clamp""#, "read down 5", "back", "look"], &["harmless"]);
+    team.claude.then(&["back"]);
+    team.claude.then(&["done \"Done.\""]);
+    let start = Instant::now();
+    let report = carry_out_on(&mut phone, "Which lamp is brighter?", Vec::new(), None, &mut team).await;
+    let asked = &team.claude.asked;
+    println!("{:?} after {:?}\n{}\n{}", report.outcome, start.elapsed(), asked[1], asked[2]);
+    assert!(["700 lumens", "1100 lumens", r#"title "Lamps""#].iter().all(|told| asked[1].contains(told)) && asked[2].contains("there is no page to go back to"));
+}
+
 /// The lines of an earlier run in the arena once more, without a model, to see how long each of them takes: REPLAY names the notes of that run, TASK the task.
 #[tokio::test]
 #[ignore = "wants a simulator and the notes of a run"]
@@ -126,6 +143,21 @@ fn line_of(note: &'static str) -> Option<&'static str> {
     Some(line.trim_end_matches(" (chosen after looking at the page)"))
 }
 
+/// For whoever wants to know what the agent makes of a page: `PAGE=http://… LINES='tap "Next"; read down 5'`.
+#[tokio::test]
+#[ignore = "wants a simulator, PAGE and LINES"]
+async fn the_agent_does_lines() {
+    let (Ok(page), Ok(lines), Some(mut phone)) = (std::env::var("PAGE"), std::env::var("LINES"), open("<!doctype html><title>Nothing</title><p>Nothing.</p>").await) else { return };
+    phone.show(&page).await.expect("a page");
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    let lines: Vec<&'static str> = lines.leak().split(';').map(str::trim).collect();
+    let mut team = Team::new(lines.leak(), &["harmless"]);
+    team.claude.then(&["done \"Done.\""]);
+    let start = Instant::now();
+    let report = carry_out_on(&mut phone, "Do these lines.", Vec::new(), None, &mut team).await;
+    println!("{:?} after {:?}\n{}", report.outcome, start.elapsed(), team.claude.asked.last().expect("asked"));
+}
+
 /// For whoever wants to know how iOS tells of something: `DO="open https://…; press Day; show; up Ay; show"`, each on what is called so.
 #[tokio::test]
 #[ignore = "wants a simulator and DO"]
@@ -150,14 +182,14 @@ async fn lines_are_carried_out() {
             "show" => {
                 for element in phone.front().await.expect("a page").iter().skip(1).filter(|element| element.children.is_empty()) {
                     let ax::Rect { x, y, width, height } = element.frame;
-                    println!("kind {} traits {:#x} {:?} = {:?} hint {:?} ({x:.0}, {y:.0}, {width:.0}, {height:.0})", element.kind, element.traits, element.label, element.value, element.placeholder);
+                    println!("kind {} traits {:#x} {:?} = {:?} hint {:?} called {:?} ({x:.0}, {y:.0}, {width:.0}, {height:.0})", element.kind, element.traits, element.label, element.value, element.placeholder, element.identifier);
                 }
                 continue;
             }
             _ => panic!("no such line: {line}"),
         };
         let all = phone.everything().await.expect("a page");
-        let is_meant = |element: &&Element| (element.label == name || element.value == name) && !element.has(ax::traits::TEXT);
+        let is_meant = |element: &&Element| (element.label == name || element.value == name) && (element.has(ax::traits::LINK) || !element.has(ax::traits::TEXT));
         let Some(element) = all.iter().find(is_meant) else { panic!("nothing is called \"{name}\"") };
         let start = Instant::now();
         println!("{line}: {:?} after {:?}", ax::act(phone.eyes(), element.object, act).await, start.elapsed());

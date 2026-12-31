@@ -390,7 +390,7 @@ const commands = {
       const writing = await isWriting();
       // an iPhone tells what lies below the bar of Safari, too, down to the edge of the screen (2026-12-31)
       const read = await page.evaluate(readPage, { sight: writing ? OVER_KEYBOARD : SIGHT, told: writing ? OVER_KEYBOARD : SIGHT + BAR, keyboard: null });
-      return { ...read, url: page.url(), loads };
+      return { ...read, url: page.url(), loads, isFirst: await page.evaluate(() => window.navigation?.canGoBack === false) };
     });
   },
 

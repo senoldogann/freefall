@@ -257,9 +257,20 @@ pub fn encode(app: &str, elements: &[Element]) -> Screen {
         has_masked_number: false,
         numbers: Vec::new(),
         is_loading: elements.iter().any(|element| is_visible(element) && (element.kind == kind::SPINNER || LOADING.contains(&fold(&element.label).as_str()))),
-        back: elements.iter().find(|element| element.has(traits::BACK_BUTTON) && is_visible(element)).map(|element| element.object),
+        back: elements.iter().find(|element| is_way_back(element) && !element.has(traits::DISABLED) && is_visible(element)).map(|element| element.object),
         items,
     }
+}
+
+/// The button that leads to the page before. The one of Safari does not say so in its traits but in its name for programs, and a press on it brings that page in 0.13 s (iOS 27.2, 2026-12-31).
+fn is_way_back(element: &Element) -> bool {
+    element.has(traits::BACK_BUTTON) || element.identifier == "BackButton"
+}
+
+/// Whether a browser says that there is no page before this one.
+pub fn is_first_page(screen: &Screen) -> bool {
+    let is_back = |item: &Item| item.role == Role::Button && !item.is_web && PURPOSES[3].contains(&fold(&item.label).trim());
+    super::guard::is_browser(&screen.bundle_id) && screen.items.iter().any(|item| is_back(item) && !item.is_enabled)
 }
 
 fn item(element: &Element, role: Role) -> Item {
