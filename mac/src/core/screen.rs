@@ -638,6 +638,12 @@ pub fn reads_the_same(a: &Screen, b: &Screen) -> bool {
     a.app == b.app && a.return_key.is_some() == b.return_key.is_some() && content(a) == content(b)
 }
 
+/// Whether two readings with the same content have it in the same places. A page that slides reads the same while it is still on its way.
+pub fn stands_the_same(a: &Screen, b: &Screen) -> bool {
+    let is_near = |a: &Item, b: &Item| [a.frame.x - b.frame.x, a.frame.y - b.frame.y, a.frame.width - b.frame.width, a.frame.height - b.frame.height].iter().all(|by| by.abs() < 1.0);
+    a.items.len() == b.items.len() && a.items.iter().zip(&b.items).all(|(a, b)| is_near(a, b))
+}
+
 /// Whether something other than a field speaks of one of these words.
 pub fn mentions(screen: &Screen, words: &str) -> bool {
     let words = fold(words);

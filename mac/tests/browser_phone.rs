@@ -115,13 +115,15 @@ async fn run_with(folder: &Path, start: &str, words: &str, script: Writes) -> Op
             println!("{ms:>6.0} ms {named} | {}", problem.unwrap_or_default());
         }
     };
+    let begun = std::time::Instant::now();
     let work = Agent::run(&mut phone, &mut mind, &catalog, task, Start::Blank, &tell);
     let report = tokio::time::timeout(Duration::from_secs(240), work).await.expect("it ends").expect("a report");
+    let takes = begun.elapsed();
     // the sender went with the task, so he has been asked everything
     let cards = yes.await.expect("every card");
     let at = phone.whereabouts();
     println!("--- what the agent is told of {start} at first:\n{}\n", mind.asked.first().map_or("", String::as_str));
-    println!("--- in {}, ended on {} ({}) after {} pages\n", phone.engine, at.title, at.url, at.loads);
+    println!("--- in {}, ended on {} ({}) after {} pages, {takes:.2?} and {} questions\n", phone.engine, at.title, at.url, at.loads, at.questions);
     let receipt = phone.receipt().await.expect("a receipt");
     Some(Went { outcome: report.outcome, asked: mind.asked, pictures: mind.pictures, cards, receipt, pushes: at.pushes })
 }

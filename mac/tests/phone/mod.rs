@@ -1,7 +1,7 @@
 //! A phone played by the test: ten apps with the pages a job needs, a time that passes only while somebody waits, and one
 //! moment at which something goes wrong. The agent reads and presses here exactly as it does on the owner's phone.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -328,12 +328,20 @@ struct State {
     /// The open pages of every app, the one that is seen last. An app stays where it was left.
     pages: HashMap<String, Vec<String>>,
     scrolled: usize,
+    /// So long a page slides until it stands where it was pushed to, and from which row it does since when.
+    rolls: Duration,
+    rolling: Option<(f64, Instant)>,
+    /// What comes to the end of the article by itself once somebody is there, so long after that, and whether the page says meanwhile that it is loading.
+    growth: VecDeque<(Duration, bool, Vec<String>)>,
+    growing: Option<Instant>,
     /// How often a page was moved, by whatever way.
     moves: usize,
     /// How often something was brought into sight by itself.
     brought: usize,
     /// How often the screen was read, and how often something was pressed or a page moved.
     looks: usize,
+    /// How many questions about the screen were answered.
+    questions: usize,
     presses: usize,
     /// When our alarms ring, with the day.
     rings: Vec<jiff::civil::DateTime>,
@@ -451,6 +459,34 @@ impl State {
         self.leaving = Some(Leaving { page: old, rows, since: Instant::now() });
     }
 
+    /// Moves the page so that this row is the first on it, which takes as long as it does.
+    fn push_to(&mut self, row: usize) {
+        self.rolling = Some((self.top(), Instant::now()));
+        self.scrolled = row;
+        if self.growing.is_none() && !self.growth.is_empty() && row + ROWS_ON_A_PAGE >= self.rows().len() {
+            self.growing = Some(Instant::now());
+        }
+    }
+
+    /// The row at the top just now, or how much of it is over the edge. A page that was pushed is quick at first and slow at the end.
+    fn top(&self) -> f64 {
+        let to = self.scrolled as f64;
+        let Some((from, since)) = self.rolling.filter(|(_, since)| since.elapsed() < self.rolls) else { return to };
+        to + (from - to) * (1.0 - since.elapsed().as_secs_f64() / self.rolls.as_secs_f64()).powi(3)
+    }
+
+    /// Lets come what was on its way to the end of the article.
+    fn grow(&mut self) {
+        while let (Some(since), Some((after, ..))) = (self.growing, self.growth.front()) {
+            if since.elapsed() < *after {
+                return;
+            }
+            self.article.extend(self.growth.pop_front().map(|(.., lines)| lines).unwrap_or_default());
+            // the next of the same load follows on its own, the next load when somebody is at the end again
+            self.growing = self.growing.filter(|_| self.growth.front().is_some_and(|(next, ..)| *next > since.elapsed()));
+        }
+    }
+
     /// False if this is the first page of the app.
     fn leave(&mut self) -> bool {
         (self.scrolled, self.focused, self.arrived) = (0, None, Some(Instant::now()));
@@ -542,7 +578,7 @@ impl State {
             return [back(), title(name)].into_iter().chain(switches.iter().map(switch)).collect();
         }
         match page.as_str() {
-            "kosullar" => [title("Koşullar")].into_iter().chain(self.article.iter().map(|line| text(line))).collect(),
+            "kosullar" => [title("Koşullar")].into_iter().chain(self.article.iter().map(|line| text(line))).chain(self.growing.and(self.growth.front()).filter(|(_, says_so, _)| *says_so).map(|_| text("Yükleniyor"))).collect(),
             "emin misin" => vec![title("Konum Servisleri kapatılsın mı?"), button("Vazgeç", Does::Back), button("Kapat", Does::Turns)],
             "sohbetler" => {
                 let row = |(name, messages): &(String, Vec<String>)| {
@@ -892,6 +928,22 @@ impl World {
         lock(&self.0).looks
     }
 
+    /// How many questions about its screen the phone was asked.
+    pub fn questions(&self) -> usize {
+        lock(&self.0).questions
+    }
+
+    /// From now on a page slides for so long when it is pushed.
+    pub fn rolls(&self, takes: Duration) {
+        lock(&self.0).rolls = takes;
+    }
+
+    /// Whoever comes to the end of the article gets these lines, each so long after he was there. `true`: the page says until then that it is loading. Those that come sooner
+    /// than the ones before them, or as soon, belong to the next time.
+    pub fn grows(&self, growth: Vec<(Duration, bool, Vec<String>)>) {
+        lock(&self.0).growth = growth.into();
+    }
+
     /// How often something was pressed or a page was scrolled.
     pub fn presses(&self) -> usize {
         lock(&self.0).presses
@@ -1111,7 +1163,7 @@ impl Eyes {
             let (page, row) = &rows[at];
             // two pages lie on top of each other
             let index = at - rows.iter().position(|(other, _)| other == page).unwrap_or_default();
-            let top = 80.0 + 60.0 * (index as f64 - state.scrolled as f64);
+            let top = 80.0 + 60.0 * (index as f64 - state.top());
             let is_focused = state.focused.as_ref() == Some(&row.label) && row.does == Does::Writes;
             let (identifier, frame) = if let Some((identifier, frame)) = scene::key(row) { (identifier.to_owned(), frame) } else if page == SWITCHER { (format!("card:{}:sceneID:default", row.label), Data::Rect(102.0, 140.0, 303.0, 658.0)) } else {
                 let frame = match row.bar {
@@ -1195,13 +1247,13 @@ impl Eyes {
                 is_out
             }
             6 if state.scrolled < last => {
-                state.scrolled = (state.scrolled + ROWS_ON_A_PAGE - 2).min(last);
+                state.push_to((state.scrolled + ROWS_ON_A_PAGE - 2).min(last));
                 state.moves += 1;
                 state.presses += 1;
                 true
             }
             12 if state.scrolled > 0 => {
-                state.scrolled = state.scrolled.saturating_sub(ROWS_ON_A_PAGE - 2);
+                state.push_to(state.scrolled.saturating_sub(ROWS_ON_A_PAGE - 2));
                 state.moves += 1;
                 state.presses += 1;
                 true
@@ -1223,7 +1275,15 @@ impl Translator for Eyes {
         if self.fate.is_cut() {
             return Err(AxError::Closed);
         }
-        lock(&self.state).apply_later();
+        {
+            let mut state = lock(&self.state);
+            state.questions += 1;
+            state.apply_later();
+            // between two readings: one that is half from before is another matter
+            if object == Some(Self::root(&state)) {
+                state.grow();
+            }
+        }
         match (kind, object) {
             // only one app runs here, so whoever asks for one by its process means that one
             (1 | 4, _) => {

@@ -193,6 +193,23 @@ pub struct Pages {
 /// The longest wait for a page that was pushed on to change, and to come to rest.
 const PUSHED: Duration = Duration::from_millis(300);
 const COMES_TO_REST: Duration = Duration::from_millis(1800);
+/// So long a page has to have stood still since it was first seen elsewhere. Two looks take the phone itself that long, 61 ms each at the least
+/// (research_notes/2026-12-27-phone-brain-design.md), and over a line one look does.
+const STOOD_STILL: Duration = Duration::from_millis(120);
+
+/// Looks until the page that was moved away from `from` holds still. `seen` is the look that saw it move, and the first of the two that have to agree. That is enough only if nothing
+/// has slid in between and if they are far enough apart: otherwise there is one look more, as after every push until 2026-12-31.
+async fn come_to_rest(phone: &impl Device, owner: &str, from: &Screen, seen: Screen) -> Result<Screen, AxError> {
+    let start = Instant::now();
+    let Looked { screen, is_still } = look_until(phone, owner, &seen, &Until::of(Wait::ForRestSince(COMES_TO_REST), &seen)).await?;
+    let is_as_seen = is_still && screen::reads_the_same(&screen, &seen);
+    let is_sure = start.elapsed() >= STOOD_STILL && screen::stands_the_same(&screen, &seen) && !screen::reads_the_same(&seen, from);
+    if !is_as_seen || is_sure {
+        return Ok(screen);
+    }
+    let left = COMES_TO_REST.saturating_sub(start.elapsed());
+    Ok(look_until(phone, owner, &screen, &Until::of(Wait::ForRestSince(left), &screen)).await?.screen)
+}
 
 /// Goes on from the page `now`, page by page, until there is nothing more or `most` letters are read. A page of the web is read down at once.
 pub async fn read_on<D: Device>(phone: &mut D, owner: &str, now: Screen, direction: Direction, pages: usize, most: usize) -> Result<Pages, PhoneError> {
@@ -273,8 +290,8 @@ async fn read_web<D: Device>(phone: &mut D, owner: &str, now: &Screen, most: usi
         if !ax::act(phone.eyes(), end, Act::ScrollToVisible).await? {
             break;
         }
-        look_until(phone, owner, &read.now, &Until::of(Wait::ForChange(PUSHED), &read.now)).await?;
-        let mut next = look_until(phone, owner, &read.now, &Until::of(Wait::ForRest(COMES_TO_REST), &read.now)).await?.screen;
+        let seen = look_until(phone, owner, &read.now, &Until::of(Wait::ForChange(PUSHED), &read.now)).await?.screen;
+        let mut next = come_to_rest(phone, owner, &read.now, seen).await?;
         known.extend(below.iter().map(|item| item.object));
         let has_room = last + fits + 1 == stops.len();
         if has_room && let Some(Pushed { screen, .. }) = push(phone, owner, &next, Direction::Down).await? {
@@ -320,19 +337,21 @@ async fn push<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction: Di
         Some(anchor) => matches!(ax::act(phone.eyes(), anchor, act).await, Ok(true)),
         None => false,
     };
-    let has_moved = pushed && changed(&look_until(phone, owner, now, &unlike).await?.screen);
-    let by_finger = !has_moved;
-    if by_finger {
+    let moved = if pushed { Some(look_until(phone, owner, now, &unlike).await?.screen).filter(changed) } else { None };
+    let by_finger = moved.is_none();
+    let seen = if let Some(seen) = moved { seen } else {
         // where the phone knows no list, a finger may still move the page
         let (start, end) = finger(now, direction);
         phone.slide(start, end).await?;
-        if !changed(&look_until(phone, owner, now, &unlike).await?.screen) {
+        let seen = look_until(phone, owner, now, &unlike).await?.screen;
+        if !changed(&seen) {
             info!(lines = now.items.len(), pushed, end_ms = ms(), "nothing more in that direction");
             return Ok(None);
         }
-    }
+        seen
+    };
     let moved_ms = ms();
-    let screen = look_until(phone, owner, now, &Until::of(Wait::ForRest(COMES_TO_REST), now)).await?.screen;
+    let screen = come_to_rest(phone, owner, now, seen).await?;
     info!(lines = screen.items.len(), by_finger, moved_ms, rest_ms = ms() - moved_ms, "pushed on");
     Ok(Some(Pushed { screen, by_finger }))
 }
