@@ -363,6 +363,17 @@ async fn an_app_without_a_search_says_so() {
     assert!(team.claude.asked[1].contains("shows no search here") && team.claude.asked[1].contains("Şimdi değil"), "{}", team.claude.asked[1]);
 }
 
+/// Since iOS 26 the search of a long list stands at the lower edge, below the first screen.
+#[tokio::test(start_paused = true)]
+async fn a_search_below_the_first_screen_is_found() {
+    let rows = (1..=20).map(|n| format!("button Satır {n:02}")).collect::<Vec<_>>().join("\n");
+    let scene = format!("== com.apple.mobilenotes Notlar\n# notlar\ntitle Notlar\n{rows}\nsearch Arayın\n# results\nsearch Arayın\n~button Film listesi -> film\n# film\ntitle Film listesi\n");
+    let world = World::staged(Scene::read(&scene), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+    let mut team = Team::new(&["find \"Notlar\" \"Film\"", "tap \"Film listesi\"", "done \"Açık.\""], &["harmless"]);
+    let report = carry_out(&world, "Notlar'da filmi bul", Vec::new(), &mut team).await;
+    assert_eq!((report.outcome, world.page().as_str()), (Outcome::Done("Açık.".into()), "film"), "{:?}", team.claude.asked);
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_link_nobody_may_follow_leads_to_the_app_at_least() {
     let world = world();
