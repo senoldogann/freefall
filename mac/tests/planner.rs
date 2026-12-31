@@ -11,6 +11,7 @@ use freefall::core::catalog::{App, Catalog};
 use freefall::core::job::{self, Part};
 use freefall::core::prompt::{self, Surroundings, View};
 use freefall::core::words::fold;
+use freefall::language::Language;
 use futures_util::StreamExt;
 
 struct Case {
@@ -737,16 +738,22 @@ struct Exchange {
 #[tokio::test]
 #[ignore = "asks the real Claude"]
 async fn a_long_talk_keeps_its_thread() {
+    assert!(lost_the_thread(include_str!("planner/talks.json"), Language::Turkish).await <= 3);
+}
+
+/// How many of these talks went wrong.
+async fn lost_the_thread(talks: &str, language: Language) -> usize {
     let only = std::env::var("ONLY").ok();
-    let talks: Talks = serde_json::from_str(include_str!("planner/talks.json")).expect("the talks can be read");
-    let ask = |talk: LongTalk| async move {
+    let talks: Talks = serde_json::from_str(talks).expect("the talks can be read");
+    let ask = |talk: LongTalk| language.during(async move {
         let before: Vec<(&str, &str)> = talk.before.iter().map(|one| (one.asked.as_str(), one.answered.as_str())).collect();
         let before = prompt::before(&before) + prompt::NOT_CALLED;
         let around = Surroundings { now: "Friday 2026-12-25 10:12", plans: &[], facts: &[], before: &before, maps: "", view: View::Screen(HOME) };
         let catalog = full_catalog();
-        let mut claude = claude().await;
-        let start = std::time::Instant::now();
-        claude.ask(&prompt::opening(&talk.said, "Turkish", &catalog.names(), &catalog.links(), &around), None).await.expect("asked");
+        let mut claude = Brain::start(&Thinker::plan(&std::env::var("MODEL").unwrap_or_else(|_| freefall::core::provider::SONNET.to_owned())), prompt::system());
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        let start = Instant::now();
+        claude.ask(&prompt::opening(&talk.said, language.name(), &catalog.names(), &catalog.links(), &around), None).await.expect("asked");
         let (mut lines, mut first) = (Vec::new(), None);
         while let Some(line) = claude.next_line().await.expect("an answer") {
             first = first.or(Some(start.elapsed().as_millis()));
@@ -761,7 +768,7 @@ async fn a_long_talk_keeps_its_thread() {
             _ => !is_left && talk.has.iter().all(|one| one.split('|').any(names)) && !talk.lacks.iter().any(|name| names(name)),
         };
         (talk, is_right, text, first.unwrap_or_default())
-    };
+    });
     let talks = talks.talks.into_iter().filter(|talk| only.as_ref().is_none_or(|only| *only == talk.group));
     let told: Vec<_> = futures_util::stream::iter(talks).map(ask).buffer_unordered(8).collect().await;
     for (talk, _, text, _) in told.iter().filter(|(_, is_right, ..)| !is_right) {
@@ -774,7 +781,7 @@ async fn a_long_talk_keeps_its_thread() {
         let of_it: Vec<_> = told.iter().filter(|(talk, ..)| talk.group == group).collect();
         println!("{group}: {} of {} right", of_it.iter().filter(|(_, is_right, ..)| *is_right).count(), of_it.len());
     }
-    assert!(told.iter().filter(|(_, is_right, ..)| !is_right).count() <= 3);
+    told.iter().filter(|(_, is_right, ..)| !is_right).count()
 }
 
 /// iOS hears his phrase in talk that is not for the phone.

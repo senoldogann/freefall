@@ -437,8 +437,8 @@ final class Assistant {
             }
             guard turn == lastTurn, phase == .listening else { return }
             let words = try await openMicrophone()
-            // the owner can change his mind while it opens, and then change it back
-            guard turn == lastTurn else { return }
+            // the owner can change his mind while it opens, and then change it back. Whoever writes instead wants no microphone
+            guard turn == lastTurn else { return phase == .listening ? () : await ear.finish() }
             guard phase == .listening else { return await giveUp() }
             follow(words, for: Ending.patience)
             Timing.mark("listening")
