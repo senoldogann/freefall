@@ -88,7 +88,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 // on a page that whoever thinks has seen at rest, and on which nothing was done since, nothing is on its way
                 let is_at_rest = !self.is_unseen && self.moving.is_none();
                 if let Some(item) = self.appears(name, if may_go_back || is_at_rest { GLIMPSE } else { PATIENCE }).await? {
-                    return Ok(item);
+                    return self.under_its_heading(item, name).await;
                 }
                 if is_for_good && let Some(item) = self.bring_back(name).await? {
                     return Ok(item);
@@ -138,6 +138,16 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let out = Screen { items: self.out.clone(), ..Screen::default() };
         let Found::One(item) = screen::find_to_press(name, &out) else { return Ok(None) };
         if self.bring(item.object).await? { self.appears(name, GLIMPSE).await } else { Ok(None) }
+    }
+
+    /// A heading cannot be pressed, and on a page of the web the button at the end of a form is often called like the heading above it. While only the heading was on the screen, it was
+    /// said to be pressed (2026-12-31).
+    async fn under_its_heading(&mut self, item: Item, name: &str) -> Result<Item, Stop> {
+        if item.role != Role::Title || !item.is_web {
+            return Ok(item);
+        }
+        self.look_beyond(Direction::Down, 0, None).await?;
+        Ok(self.bring_back(name).await?.unwrap_or(item))
     }
 
     /// "Kapıcı Hasan" may stand there as "Hasan Kapıcı", which only whoever thinks can tell to be the same.
