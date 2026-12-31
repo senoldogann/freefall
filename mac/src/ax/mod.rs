@@ -263,8 +263,17 @@ pub fn nodes(answer: &Data) -> Vec<Node> {
 pub fn stops(nodes: &[Node]) -> impl Iterator<Item = &Node> {
     const USED: u64 = traits::BUTTON | traits::LINK | traits::SEARCH_FIELD | traits::ADJUSTABLE | traits::TEXT_FIELD | traits::SWITCH;
     let counts = |node: &Node| node.letters > 0 || node.traits & USED != 0;
-    let holds: HashSet<usize> = nodes.iter().filter(|node| counts(node)).flat_map(|node| std::iter::successors(node.parent, |at| nodes[*at].parent)).collect();
-    nodes.iter().enumerate().filter(move |(at, node)| counts(node) && !holds.contains(at)).map(|(_, node)| node)
+    // those that have one of those in them. A climb ends at one that is marked already, since the climb that marked it goes on from there: so each is come by once, in whatever
+    // order they are listed
+    let mut holds = vec![false; nodes.len()];
+    for node in nodes.iter().filter(|node| counts(node)) {
+        let mut up = node.parent;
+        while let Some(at) = up.filter(|at| !holds[*at]) {
+            holds[at] = true;
+            up = nodes[at].parent;
+        }
+    }
+    nodes.iter().enumerate().filter(move |(at, node)| counts(node) && !holds[*at]).map(|(_, node)| node)
 }
 
 /// The pages of the web that the app `root` shows, each of which belongs to a process of its own.
@@ -460,6 +469,9 @@ pub fn blank(object: ObjectRef) -> Element {
 mod tests {
     use std::time::Duration;
 
+    use rand::rngs::StdRng;
+    use rand::seq::SliceRandom;
+    use rand::{Rng, SeedableRng};
     use tokio::time::Instant;
 
     use super::*;
@@ -475,6 +487,90 @@ mod tests {
         // as a page of a converter had it that put the cursor there by itself, and after somebody had pressed the field
         assert!(!field(0x22_0006_0000) && field(0x22_0026_0000));
         assert!(field(traits::TEXT_FIELD), "an app of its own says it as it is");
+    }
+
+    /// What `stops` has to find, found the long way: everything that anything readable is in, however often it is come by.
+    fn stops_the_long_way(nodes: &[Node]) -> Vec<*const Node> {
+        let counts = |node: &Node| node.letters > 0 || node.traits & (traits::BUTTON | traits::LINK | traits::SEARCH_FIELD | traits::ADJUSTABLE | traits::TEXT_FIELD | traits::SWITCH) != 0;
+        let holds: HashSet<usize> = nodes.iter().filter(|node| counts(node)).flat_map(|node| std::iter::successors(node.parent, |at| nodes[*at].parent)).collect();
+        nodes.iter().enumerate().filter(|(at, node)| counts(node) && !holds.contains(at)).map(|(_, node)| std::ptr::from_ref(node)).collect()
+    }
+
+    fn found(nodes: &[Node]) -> Vec<*const Node> {
+        stops(nodes).map(std::ptr::from_ref).collect()
+    }
+
+    /// A page of so many things, none more than `deepest` in one another, each after the one it is in. `readable` of them have a name or can be used. `down` is how likely
+    /// the next one lies in the one before it, and `roots` how likely it lies in nothing.
+    fn made_up(random: &mut StdRng, count: usize, deepest: usize, readable: f64, down: f64, roots: f64) -> Vec<Node> {
+        let mut inside: Vec<usize> = Vec::new();
+        (0..count)
+            .map(|at| {
+                let depth = match inside.len() {
+                    0 => 0,
+                    _ if random.random_bool(roots) => 0,
+                    open if random.random_bool(down) => open,
+                    open => random.random_range(1..=open),
+                }
+                .min(deepest - 1);
+                inside.truncate(depth);
+                let parent = inside.last().copied();
+                inside.push(at);
+                let mut node = Node { object: None, parent, depth, y: None, letters: 0, traits: traits::TEXT };
+                if random.random_bool(readable) {
+                    match random.random_range(0..7) {
+                        0 => node.letters = random.random_range(1..40),
+                        which => node.traits = [traits::BUTTON, traits::LINK, traits::SEARCH_FIELD, traits::ADJUSTABLE, traits::TEXT_FIELD, traits::SWITCH][which - 1],
+                    }
+                }
+                node
+            })
+            .collect()
+    }
+
+    /// The same page with its things in any order.
+    fn shuffled(random: &mut StdRng, nodes: &[Node]) -> Vec<Node> {
+        let mut order: Vec<usize> = (0..nodes.len()).collect();
+        order.shuffle(random);
+        let mut place = vec![0; nodes.len()];
+        for (new, old) in order.iter().enumerate() {
+            place[*old] = new;
+        }
+        order.iter().map(|old| Node { parent: nodes[*old].parent.map(|parent| place[parent]), ..nodes[*old].clone() }).collect()
+    }
+
+    #[test]
+    fn it_stops_at_the_same_things_in_the_same_order_as_the_long_way() {
+        let mut random = StdRng::seed_from_u64(27);
+        let (mut deepest_seen, mut largest_seen) = (0, 0);
+        for round in 0..1024 {
+            let count = match round % 4 {
+                0 => random.random_range(0..8),
+                1 => random.random_range(8..200),
+                _ => random.random_range(200..=MOST_ELEMENTS),
+            };
+            // nothing readable, all of it, hardly any, and some
+            let readable = [0.0, 1.0, 0.02, 0.4][round / 4 % 4];
+            // a mixed page, one as deep as iOS is asked to go, one long chain, and a flat one; with one root or several
+            let (deepest, down) = [(random.random_range(1..=48), 0.7), (48, 0.95), (MOST_ELEMENTS, 1.0), (2, 0.5)][round / 16 % 4];
+            let roots = if deepest < MOST_ELEMENTS { [0.0, 0.05][round / 64 % 2] } else { 0.0 };
+            let page = made_up(&mut random, count, deepest, readable, down, roots);
+            assert!(page.iter().enumerate().all(|(at, node)| node.parent.is_none_or(|parent| parent < at)));
+            assert_eq!(found(&page), stops_the_long_way(&page), "round {round}");
+            let mixed = shuffled(&mut random, &page);
+            assert_eq!(found(&mixed), stops_the_long_way(&mixed), "round {round}, out of order");
+            deepest_seen = deepest_seen.max(page.iter().map(|node| node.depth + 1).max().unwrap_or_default());
+            largest_seen = largest_seen.max(page.len());
+        }
+        assert!(deepest_seen > 1400 && largest_seen > 1400, "{deepest_seen} deep, {largest_seen} large");
+    }
+
+    #[test]
+    fn it_stops_at_what_is_innermost_of_what_can_be_read_or_used() {
+        let node = |parent: Option<usize>, letters: usize, traits: u64| Node { object: None, parent, depth: 0, y: None, letters, traits };
+        // a named box with a silent box in it, with a button and a picture; a named thing beside them, and one that is in nothing
+        let page = [node(None, 3, 0), node(Some(0), 0, 0), node(Some(1), 0, traits::BUTTON), node(Some(1), 0, traits::IMAGE), node(Some(0), 4, 0), node(None, 1, 0)];
+        assert_eq!(found(&page), [2, 4, 5].map(|at| std::ptr::from_ref(&page[at])));
     }
 
     /// An app whose pages lie in boxes in boxes. Every answer takes its time, however many are asked for at once.
