@@ -318,7 +318,7 @@ Every ability is one file in `mac/src/abilities`, so one is added or taken out w
 What others cannot do: whole exams, purchases under conditions, long books, long forms (`benchmark/README.md`). "Browser phone" is the same agent on a phone made of a browser: that finds mistakes and proves nothing about an iPhone.
 
 - [x] H1 A whole exam on a page that nobody made for it. Proof 2026-12-30, on the iPhone, in Safari: the official practice theory test for car drivers of the United Kingdom, 50 of 50, pass, 143 s, 62 thoughts, no question.
-- [~] H2 The benchmark. Browser phone, 2026-12-30, Claude Sonnet, the last run of each: 40 of 40 on pages of our own, 15 of 15 on public ones, after what failed at first was mended. Open: on the iPhone the book, the forms, the PDF and one order with the
+- [~] H2 The benchmark. Browser phone, 2026-12-30, Claude Sonnet, the last run of each: 40 of 40 on pages of our own, 15 of 15 on public ones, after what failed at first was mended. On the iPhone since 2026-12-31 the book and the regulation (H15). Open there: the forms, the PDF and one order with the
       owner's own yes; the ten that are kept back; the same for Siri and one other agent.
 - [~] H3 An account number is put where it belongs, and no model sees it (#302). Browser phone, 2026-12-30: two applications right in 15 of 15 and 13 of 13 points, one question each, which names the number by its last digits, where it was read and where it goes. Open: on the phone.
 - [~] H4 One purchase is one question, and its card names the shop as the browser does (#303). In the practice shop on the open web, 2026-12-30, one card for paying instead of three. Consent with the real judge 57 of 57. Open: on the phone.
@@ -336,7 +336,7 @@ What others cannot do: whole exams, purchases under conditions, long books, long
 - [~] H10 What was read further up or down on a long page is not looked for by scrolling. In an exam of forty questions 80 presses took 60 of 112 s. The phone brings back what it knows by
       itself: on the owner's iPhone, 2026-12-30, it stood on the screen after 0.06 to 0.16 s in Safari and after 0.06 to 0.43 s in Settings, where one screen of scrolling takes 0.7 to 1.5 s. And the
       long wait after a choice is kept for what cannot be undone; a clock on the page no longer counts as a page that slides away. The 102 lines of that exam, played again without a model on the phone made
-      of a browser: 58 s before, 21 s after. Open: the same exam on the iPhone. There reading a long page took 8 s for each `read down`, which comes next.
+      of a browser: 58 s before, 21 s after. Open: the same exam on the iPhone. There reading a long page took 8 s for each `read down`, which H15 has ended.
 - [~] H11 A request that comes to one message, booking or order is done in one go, whatever it needs of other apps. Until 2026-12-30 it was cut into parts as soon as one app needed what another one
       shows, and each part began a new talk. Twelve hard requests in English by somebody who did not know the code (`mac/tests/life-english`), simulated phone, 2026-12-30: 28 and 41 s in the middle with
       parts, on the Mac's agent and on the phone's, and 10 of 12 right on each; 17 and 21 s in one go, 12 of 12. The requests that are still cut, for several people or with several steps for good, 13 of 13 twice.
@@ -348,3 +348,7 @@ What others cannot do: whole exams, purchases under conditions, long books, long
       exams mean the day that has begun, and the answer says "bugün". 15 of 15 requests at one in the night, 2026-12-31. Open: on the phone.
 - [~] H14 Thirty patterns of real web pages, by somebody who does not know how pages are read here, each done by the names a person hears (`patterns_of_real_pages_are_done_by_their_names`, no model, 20 s). 24 worked at
       first; a press after which only a button goes grey no longer counts as one that changed nothing. Open: the same page on the phone.
+- [x] H15 A long page of the web is read where it lies, and a whole book in two pieces. Proof 2026-12-31, on the iPhone, in Safari, at home, every page made by others: a novel of 82,000 words, all eleven chapters summed up and
+      twelve questions about details answered, 12 of 12 right by the key that was written before (`benchmark/others.json`, P04), 48.6 s from his last word to the whole answer and 24 s to its first sentence, three thoughts. The same
+      book in pieces of 24,000 letters an hour before: 123.8 s, 23 thoughts, 12 of 12. A regulation of a ministry in Turkish with sums to be worked out from it (P08): 12.6 s, two thoughts, every point right. Before that one
+      `read down` took 8 s for five screens. What it costs: 240,000 letters are found in 1.2 s, read in 2.1 s and brought to rest in 0.7 s. Other apps are still gone through screen by screen. Open: over mobile data.

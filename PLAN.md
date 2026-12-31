@@ -21,7 +21,7 @@ What was proved, part by part, is in [docs/proofs.md](docs/proofs.md); a letter 
   practice tests for drivers, forms of a government, a regulation, open data. The sixteenth is a PDF and waits for the phone.
   Ten long plans over Notes, Calendar and Reminders (`benchmark/phone-tasks.json`), on the simulated phone: 20 of 20, 18 s in the median. Twelve hard requests on a phone that speaks English
   (`mac/tests/life-english`): done in one go instead of in parts, 17 instead of 28 s (H11).
-  **On the iPhone itself the official practice theory test for drivers of the United Kingdom: 50 of 50 in 143 s.**
+  **On the iPhone itself: the official practice theory test for drivers of the United Kingdom, 50 of 50 in 143 s; a novel of 82,000 words summed up and twelve questions about it answered, all right, in 49 s.**
 - **Built, and not or hardly tried on the phone:** the vault, photos and files in a request, jobs of several parts without the Mac, a plan whose time comes while the phone is locked, Siri (#280), a plan for a
   place (#285), the app without the tunnel for a free account (#279).
 
@@ -40,8 +40,8 @@ owner's stand over all of it: the computer goes (2026-12-28), and no overenginee
 3. **iOS 27.3.1, before 12 January 2027** (F8), because the beta ends on the 19th. Step by step in `research_notes/2026-12-28-to-ios-27.3.1.md`. Before it Apple's developer
    image is taken off once, to see that it comes back by itself.
 4. **Long requests are faster.** Ten thoughts of 1.1 to 1.4 s are most of the time. The way of a similar request from before halves them: 56 instead of 123 in the
-   exam. On long pages it is not the thinking: on the iPhone one `read down` took 8 s and a press further up 5 s (2026-12-30). The press is solved (H10); next the reading, by asking the phone for the
-   whole page at once. Open: both on the phone, at home and on mobile data, and whether it is us that makes the phone stutter.
+   exam. On long pages it is not the thinking: on the iPhone one `read down` took 8 s and a press further up 5 s (2026-12-30). The press is solved (H10), and so is the reading: a novel
+   of 82,000 words in 48.6 s, twelve of twelve questions right (H15, 2026-12-31). Open: both on mobile data, the exam once more, and whether it is us that makes the phone stutter.
 5. **He is heard.** After every request he can go on talking for half a minute without a call, and what was said is not forgotten (his wish of 2026-12-31, V4). "Hey ajan" once more right after an
    answer, a soft voice, AirPods, English words in Turkish sentences, and nobody else taken for him (#204). Ten calls of each,
    counted in the log. From 2027-01-03 on, `pauses` in the log says whether the second of silence after a complete sentence can be halved: below 1 in 50 it can.
