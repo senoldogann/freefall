@@ -224,7 +224,13 @@ pub async fn read_on<D: Device>(phone: &mut D, owner: &str, now: Screen, directi
         match read_web(phone, owner, &now, direction, pages, most, end).await {
             Ok(Some(read)) => return Ok(read),
             Ok(None) => {}
-            Err(error) => info!(%error, "the page was not read at once"),
+            Err(error) => {
+                info!(%error, "the page was not read at once");
+                // of one with more than ten thousand things no answer came within 5.7 s, and whoever waits as long for one has no reader any more (on the phone, 2026-12-31)
+                if matches!(error, PhoneError::Ax(AxError::Closed | AxError::Timeout(_))) {
+                    phone.reopen_eyes().await?;
+                }
+            }
         }
     }
     let mut read = Pages { now, ..Pages::default() };
