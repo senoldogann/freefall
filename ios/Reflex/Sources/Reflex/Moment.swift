@@ -370,5 +370,5 @@ extension Moment {
 extension Calendar {
     /// How far away is what he calls tomorrow. Whoever is still up after midnight means the day that has begun already: "yarın sekize alarm kur" at half past twelve is for this
     /// morning, and set for the next one nothing would wake him.
-    func daysToTomorrow(_ now: Date) -> Int { component(.hour, from: now) < 4 ? 0 : 1 }
+    public func daysToTomorrow(_ now: Date) -> Int { component(.hour, from: now) < 4 ? 0 : 1 }
 }
