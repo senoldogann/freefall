@@ -148,6 +148,8 @@ actor Loudspeaker {
     private nonisolated let format: AVAudioFormat
     private nonisolated let state = Mutex(State())
     private var isOpen = false
+    /// The sound was taken without a microphone.
+    private var isAlone = false
     private var watching: Task<Void, Never>?
 
     init() {
@@ -174,6 +176,11 @@ actor Loudspeaker {
 
     /// While the microphone is open.
     func open() throws {
+        isAlone = false
+        try run()
+    }
+
+    private func run() throws {
         guard Sound.canBeMade(by: .sharedInstance()) else { throw Sound.Missing() }
         isOpen = true
         // it stops by itself when the microphone comes or goes, or headphones do
@@ -196,18 +203,23 @@ actor Loudspeaker {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playback, mode: .spokenAudio, options: [.mixWithOthers])
             try session.setActive(true)
+            isAlone = true
         }
-        try open()
+        try run()
     }
 
     private func reopen() {
         guard isOpen, !engine.isRunning else { return }
-        try? open()
+        try? run()
         if state.withLock({ $0.isWanted }) { try? player.playAudio() }
     }
 
+    /// A microphone is wanted now. Behind another app iOS gives none to whoever plays already without one ("cannot interrupt others"): a request that was written is done and answered
+    /// while the app plays, and a press on the button during that was refused (2026-12-31).
+    func makeWay() { if isAlone { close() } }
+
     func close() {
-        isOpen = false
+        (isOpen, isAlone) = (false, false)
         engine.stop()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
