@@ -271,6 +271,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if fold(item.full_value()) == fold(choice) {
             return Ok(());
         }
+        if self.is_under_a_bar(item) {
+            self.bring(item.object).await?;
+        }
         let before = self.now.clone();
         self.press(item).await?;
         let start = Instant::now();
@@ -278,6 +281,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             let listed = offered(&before, &self.now);
             if let Some(chosen) = chosen(&listed, choice) {
                 return self.press(chosen).await;
+            }
+            if self.pick(item, &before, choice).await? {
+                return Ok(());
             }
             // a list that is there and stands still gets no other choices; one thing alone may be a bar that has come back
             if listed.len() > 1 || start.elapsed() >= PATIENCE {
@@ -324,6 +330,14 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         refuse(format!("\"{}\" is open now and has no \"{choice}\", only: {}. Tap the one that is meant", item.label, names.join(", ")))
     }
 
+    /// Safari says yes to a press on a list or on a field for a day over half of which its bar lies, and opens nothing (simulator with iOS 27.2, 2026-12-31).
+    fn is_under_a_bar(&self, item: &Item) -> bool {
+        /// The bar begins so far above its buttons.
+        const EDGE: f64 = 16.0;
+        let is_bar = |other: &Item| !other.is_web && other.frame.y > self.now.frame.height / 2.0;
+        item.is_web && self.now.items.iter().any(|other| is_bar(other) && other.frame.y - EDGE < item.frame.y + item.frame.height)
+    }
+
     /// Moves a list that lies over the page by a part of itself. A menu of iOS does not do so when it is asked, only for a finger, and that has to stay on it: beside it one would
     /// close it. If it `is_far`, the finger leaves at full speed and the list rolls on by some fifty rows.
     async fn scroll_list(&mut self, strip: Option<(Spot, Spot)>, direction: Direction, is_far: bool) -> Result<bool, Stop> {
@@ -360,7 +374,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.risk_of_slide(item).or_else(|| guard::risk_of_item(item, &self.now))
     }
 
-    async fn turn(&mut self, item: &Item, value: &str) -> Result<(), Stop> {
+    pub(super) async fn turn(&mut self, item: &Item, value: &str) -> Result<(), Stop> {
         self.leave_page();
         let turned = self.phone.turn(item.object, &item.value, value).await;
         let now = self.did(item.object, turned).await?;
@@ -446,7 +460,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
 }
 
 /// What can be pressed now and was not there before.
-fn came(before: &Screen, now: &Screen) -> Vec<Item> {
+pub(super) fn came(before: &Screen, now: &Screen) -> Vec<Item> {
     now.items.iter().filter(|item| !item.role.is_passive() && before.items.iter().all(|old| old.object != item.object)).cloned().collect()
 }
 

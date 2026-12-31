@@ -28,10 +28,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let entries = self.task.vault;
         let Some(entry) = entries.iter().find(|entry| entry.name == name) else { return refuse(format!("there is no \"{name}\" in the vault. {BY_HAND}")) };
         let Some(part) = entry.parts.iter().find(|one| one.name == part) else { return refuse(format!("\"{name}\" has no part \"{part}\"")) };
-        let item = match self.only_field(aim) {
-            Some(item) => item,
-            None => self.locate(aim, seen, may_go_back).await?,
-        };
+        let item = self.field_meant(aim, "", seen, may_go_back).await?;
         let mut item = self.with_its_address(item).await?;
         let place = self.may_fill(entry, part, &item)?;
         if !self.opened.iter().any(|opened| opened.entry == entry.name && opened.place == place) {

@@ -230,11 +230,15 @@ function readPage({ sight, keyboard }) {
       const isRadio = type === "radio" || role === "radio";
       add(node, { kind: isRadio ? "text" : "button", label: name(node), value: on, traits: [...(isRadio ? [] : ["button"]), "toggle", ...state(node)] }, from);
     } else if (tag === "SELECT") {
-      add(node, { kind: "button", label: labelled(node), value: clean(node.selectedOptions[0]?.textContent), traits: ["button", ...state(node)] }, from);
+      add(node, { label: labelled(node), value: clean(node.selectedOptions[0]?.textContent), traits: ["popup", ...state(node)] }, from);
     } else if (type === "range" || role === "slider") {
       add(node, { label: labelled(node), value: node.getAttribute("aria-valuetext") ?? node.value ?? node.getAttribute("aria-valuenow") ?? "", traits: ["adjustable", ...state(node)] }, from);
     } else if (["button", "submit", "reset", "file", "image", "color"].includes(type)) {
       add(node, { kind: "button", label: type === "file" ? labelled(node) || "Choose File" : name(node), traits: ["button", ...state(node)] }, from);
+    } else if (["date", "time"].includes(type)) {
+      // no key gets into it: a press opens a calendar or wheels, and it shows what is chosen as the phone writes it
+      const [year, month, day] = node.value.split("-").map(Number);
+      add(node, { label: labelled(node), value: type === "date" && node.value ? `${day}.${month}.${year}` : node.value, traits: ["popup", ...state(node)] }, from);
     } else if (tag === "INPUT" || tag === "TEXTAREA" || (node.isContentEditable && !node.parentElement?.isContentEditable)) {
       const isSearch = type === "search" || role === "searchbox";
       const kind = type === "password" ? "password" : isSearch ? "search" : "field";
@@ -392,7 +396,11 @@ const commands = {
       const element = node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
       return element.tagName === "SELECT" && !element.disabled ? [...element.options].map((option) => ({ label: option.label, selected: option.selected, disabled: option.disabled })) : null;
     });
+    const calendar = await element.evaluate((node) => (["date", "time"].includes(node.type) && !node.disabled && !node.readOnly ? { kind: node.type, value: node.value } : null));
+    // Safari opens nothing over half of which its bar lies, and says yes to the press all the same
+    if ((options || calendar) && (await element.evaluate((node, sight) => node.getBoundingClientRect().bottom * visualViewport.scale > sight, SIGHT))) return {};
     if (options) return { picker: options };
+    if (calendar) return { calendar };
     await remember();
     await doing(() =>
       element.evaluate((node) => {
@@ -420,6 +428,21 @@ const commands = {
         select.dispatchEvent(new Event("input", { bubbles: true }));
         select.dispatchEvent(new Event("change", { bubbles: true }));
       }, index),
+    );
+    return {};
+  },
+
+  /// What was chosen on a calendar or its wheels.
+  async write({ id, value }) {
+    const element = await node(id);
+    if (!element) return { gone: true };
+    await remember();
+    await doing(() =>
+      element.evaluate((input, value) => {
+        input.value = value;
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+      }, value),
     );
     return {};
   },

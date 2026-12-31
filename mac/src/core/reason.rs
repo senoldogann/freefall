@@ -32,6 +32,7 @@ const REASONS: &[(&str, &str)] = &[
     ("nothing has changed on this page meanwhile", "nothing_came"),
     ("it was pressed already", "pressed_already"),
     ("it stopped at", "wheel_stopped"),
+    ("a calendar is open and did not go on", "calendar_stuck"),
     ("the text did not arrive", "text_not_there"),
     ("the field is gone", "gone"),
     ("is gone", "gone"),

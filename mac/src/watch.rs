@@ -222,7 +222,7 @@ async fn come_to_rest(phone: &impl Device, owner: &str, from: &Screen, seen: Scr
 ///
 /// `end` is the last thing of a page that was read to its end already. With no `pages` at all only a page of the web is read, and nothing on the screen moves.
 pub async fn read_on<D: Device>(phone: &mut D, owner: &str, now: Screen, direction: Direction, pages: usize, most: usize, end: Option<ObjectRef>) -> Result<Pages, PhoneError> {
-    if now.keyboard_top.is_none() && now.items.iter().any(|item| item.is_web) {
+    if now.items.iter().any(|item| item.is_web) {
         match read_web(phone, owner, &now, direction, pages, most, end).await {
             Ok(Some(read)) => return Ok(read),
             Ok(None) => {}

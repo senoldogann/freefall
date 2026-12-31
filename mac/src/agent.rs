@@ -1,6 +1,7 @@
 //! One task from the owner's words to the result: Claude writes the way, the phone walks it, and only what does not
 //! fit goes back to Claude.
 
+mod calendar;
 mod deeds;
 mod early;
 mod errand;
@@ -31,6 +32,7 @@ use crate::brain::BrainError;
 use crate::core::action::{self, Action, Aim, Direction, Unreadable};
 use crate::core::agreed::Agreed;
 use crate::core::atlas::{self, Atlas, Said, Told};
+use crate::core::calendar::is_moment;
 use crate::core::catalog::{App, Catalog};
 use crate::core::command::{Command, Place};
 use crate::core::conceal;
@@ -980,12 +982,12 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 self.hold(&item).await?;
             }
             Action::Type(aim, text) => {
-                let item = match self.only_field(&aim) {
-                    Some(item) => item,
-                    None => self.locate(&aim, seen, was_just_opened).await?,
-                };
-                let item = self.field_under(item).await?;
-                self.write(&item, &text, seen, lines).await?;
+                let item = self.field_meant(&aim, &text, seen, was_just_opened).await?;
+                if item.role == Role::Button && is_moment(&text) {
+                    self.set(&item, &text).await?;
+                } else {
+                    self.write(&item, &text, seen, lines).await?;
+                }
             }
             Action::Fill(aim, entry, part) => self.fill(&aim, &entry, &part, seen, was_just_opened).await?,
             Action::Set(aim, value) => {
