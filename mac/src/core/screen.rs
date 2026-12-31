@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::ax::{Element, ObjectRef, Rect, Skeleton, traits};
+use crate::ax::{self, Element, ObjectRef, Rect, Skeleton, traits};
 
 use super::numbers::Noted;
 use super::words::fold;
@@ -177,6 +177,8 @@ fn role(element: &Element) -> Option<Role> {
         kind::IMAGE => Role::Image,
         _ if element.has(traits::TEXT) => Role::Text,
         _ if element.has(traits::IMAGE) => Role::Image,
+        // a number may be asked for, a dot is not
+        0 if ax::is_mark(&element.label, &element.value, element.traits) => return element.label.contains(char::is_alphanumeric).then_some(Role::Text),
         // a cell or custom view that VoiceOver reads out
         _ if !element.label.is_empty() || !element.value.is_empty() => Role::Button,
         _ => return None,
@@ -251,6 +253,8 @@ fn item(element: &Element, role: Role) -> Item {
         None if role.takes_text() && !element.is_focused => (value, ""),
         None => ("", value),
     };
+    // nothing but a name, as a choice of a list on a page has it
+    let label = if element.has(traits::WEB) && role == Role::Button && !element.has(traits::BUTTON) { said_once(label) } else { label };
     Item {
         object: element.object,
         role,
@@ -262,6 +266,15 @@ fn item(element: &Element, role: Role) -> Item {
         is_focused: element.is_focused,
         is_web: element.has(traits::WEB),
         frame: element.frame,
+    }
+}
+
+/// The words of a choice are its title and its description on a page of the web, and WebKit puts both together: "Red, Red".
+fn said_once(label: &str) -> &str {
+    let half = label.len().saturating_sub(2) / 2;
+    match (label.get(..half), label.get(half..half + 2), label.get(half + 2..)) {
+        (Some(title), Some(", "), Some(description)) if !title.is_empty() && title == description => title,
+        _ => label,
     }
 }
 
@@ -1023,6 +1036,26 @@ pub(crate) mod tests {
         assert_eq!(find_in_other_order("Kapıcı Osman", &chats), None);
         let two = page(&[(9, 1, "Mehmet Ali, Selam", ""), (9, 1, "Mehmet Ali, Tamam", "")]);
         assert_eq!(find_in_other_order("Ali Mehmet", &two), None);
+    }
+
+    /// As Safari tells `<li role="option">` (iPhone simulator with iOS 27.2, 2026-12-31).
+    #[test]
+    fn a_choice_that_is_told_twice_is_read_once() {
+        let web = |label: &str, traits: u64| Element { label: label.into(), traits: traits::WEB | traits, frame: Rect { x: 8.0, y: 90.0, width: 300.0, height: 30.0 }, ..ax::blank(ObjectRef { pid: 7, id: 2, is_app: false }) };
+        let name = |element: Element| item(&element, role(&element).expect("a role")).label;
+        for (told, read) in [("Kırmızı, Kırmızı", "Kırmızı"), ("New York, NY, New York, NY", "New York, NY"), ("Kırmızı, mavi", "Kırmızı, mavi"), ("çç", "çç")] {
+            assert_eq!(name(web(told, 0)), read);
+        }
+        assert_eq!([", ", ",", ""].map(said_once), [", ", ",", ""]);
+        assert_eq!(name(web("Bir, Bir", traits::TEXT)), "Bir, Bir");
+    }
+
+    #[test]
+    fn the_mark_before_a_line_of_a_list_is_no_button() {
+        const WEB: u64 = traits::WEB | traits::SCROLLABLE | traits::TEXT_OPERATIONS;
+        let list = page(&[(0, WEB, "•", ""), (48, WEB | traits::TEXT, "bread", ""), (0, WEB, "2", ""), (9, WEB | traits::BUTTON, "B 56", ""), (0, WEB, "12.", ""), (0, WEB, "Sil", ""), (0, WEB | traits::POPUP, "Size", "Large")]);
+        let told: Vec<(Role, &str)> = list.items.iter().map(|item| (item.role, item.label.as_str())).collect();
+        assert_eq!(told, [(Role::Text, "bread"), (Role::Text, "2"), (Role::Button, "B 56"), (Role::Text, "12."), (Role::Button, "Sil"), (Role::Button, "Size")]);
     }
 
     #[test]
