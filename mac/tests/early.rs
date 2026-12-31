@@ -395,8 +395,8 @@ async fn return_alone_reads_the_page() {
     const ALONE: &[Line] = &[(THINKS, "tap \"Mesaj\""), (THINKS, "enter"), (THINKS, "done \"Yazdım.\"")];
     let run = carry_out(&Case { lines: ALONE, ..returns() }).await;
     assert!(run.between < Duration::from_millis(100), "{:?}", run.between);
-    // as many as before a page that was just read could count
-    assert_eq!((run.looks, run.questions), (7, 49));
+    // as many as before a page that was just read could count, and one whether the key still stands there before it sends
+    assert_eq!((run.looks, run.questions), (7, 50));
 }
 
 /// Whoever judges and the owner are asked the very same about a page that was read once, and without their yes nothing is pressed.
