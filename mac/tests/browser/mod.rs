@@ -7,6 +7,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::process::Stdio;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -172,6 +173,9 @@ pub struct Shared {
 pub struct Eyes {
     shared: Arc<Shared>,
     others: Arc<SimulatedPhone>,
+    /// How long each question about the screen takes, as over a line: ANSWER_MS=40. Otherwise only as long as the browser.
+    takes: Duration,
+    questions: AtomicUsize,
 }
 
 pub struct BrowserPhone {
@@ -191,6 +195,9 @@ pub struct Whereabouts {
     pub loads: u64,
     #[allow(dead_code, reason = "the tasks of the benchmark do not count them")]
     pub pushes: u64,
+    /// How many questions about its screen the phone was asked.
+    #[allow(dead_code, reason = "the tasks of the benchmark do not count them")]
+    pub questions: usize,
 }
 
 fn reference(id: u64, is_app: bool) -> Data {
@@ -442,6 +449,10 @@ impl Eyes {
 
 impl Translator for Eyes {
     async fn ask(&self, request: Request) -> Result<Response, AxError> {
+        self.questions.fetch_add(1, Ordering::Relaxed);
+        if !self.takes.is_zero() {
+            tokio::time::sleep(self.takes).await;
+        }
         if self.is_elsewhere() {
             return self.others.eyes().ask(request).await;
         }
@@ -531,7 +542,7 @@ impl BrowserPhone {
         let world = World::new();
         let state = State { front: SAFARI.into(), is_old: true, ..State::default() };
         let shared = Arc::new(Shared { page: tokio::sync::Mutex::new(page), state: Mutex::new(state) });
-        let eyes = Eyes { shared, others: Arc::new(world.phone(&Fate::new(&[]))) };
+        let eyes = Eyes { shared, others: Arc::new(world.phone(&Fate::new(&[]))), takes: Duration::from_millis(std::env::var("ANSWER_MS").ok().and_then(|ms| ms.parse().ok()).unwrap_or_default()), questions: AtomicUsize::new(0) };
         eyes.ask_page(json!({ "do": "go", "url": start })).await.map_err(|error| error.to_string())?;
         Ok(Self { eyes, others: world.phone(&Fate::new(&[])), secrets: Mutex::default(), engine })
     }
@@ -545,8 +556,9 @@ impl BrowserPhone {
     }
 
     pub fn whereabouts(&self) -> Whereabouts {
+        let questions = self.eyes.questions.load(Ordering::Relaxed);
         let state = lock(&self.eyes.shared.state);
-        Whereabouts { url: state.url.clone(), title: state.title.clone(), loads: state.loads, pushes: state.pushes }
+        Whereabouts { url: state.url.clone(), title: state.title.clone(), loads: state.loads, pushes: state.pushes, questions }
     }
 
     /// All that stands on the page of the receipt. Safari is left there.

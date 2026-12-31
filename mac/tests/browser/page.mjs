@@ -102,6 +102,8 @@ await context.addInitScript(() => {
 
 /// Everything that VoiceOver would read, in its order. Runs in the page.
 function readPage({ sight, keyboard }) {
+  // the bar of Safari lies over some lines, and those below it can be read again; for a page of a test that asks for it
+  const COVERED = window.barLiesOver ? { from: 150, to: 90 } : { from: 0, to: 0 };
   const known = window.freefall;
   // a page that says nothing about phones is laid out for a wide window and shown smaller
   const zoom = visualViewport.scale;
@@ -157,7 +159,8 @@ function readPage({ sight, keyboard }) {
     }
     const x = rect.x + rect.width / 2;
     const y = rect.y + rect.height / 2;
-    let inSight = rect.width > 1 && rect.height > 1 && x >= 0 && x <= innerWidth && y >= 0 && y * zoom <= sight;
+    const isCovered = y * zoom > sight - COVERED.from && y * zoom < sight - COVERED.to;
+    let inSight = rect.width > 1 && rect.height > 1 && x >= 0 && x <= innerWidth && y >= 0 && y * zoom <= sight && !isCovered;
     for (let box = node.parentElement; inSight && box && box !== document.body && box !== document.documentElement; box = box.parentElement) {
       if (getComputedStyle(box).overflow === "visible") continue;
       const edge = box.getBoundingClientRect();
@@ -249,7 +252,7 @@ const isWriting = () =>
   });
 
 /// The field with the cursor stands over the keyboard, and a page can be pushed further up while it is there.
-const makeRoom = () =>
+const makeRoom = () => asking(() =>
   page.evaluate(
     ({ room, sight }) => {
       const focused = document.activeElement;
@@ -262,7 +265,7 @@ const makeRoom = () =>
       }
     },
     { room: SIGHT - OVER_KEYBOARD, sight: OVER_KEYBOARD },
-  );
+  ));
 
 /// What the pages said before something was done on them, the last at the end. Pages of others keep no receipt.
 const trail = [];
@@ -273,6 +276,20 @@ async function remember() {
   if (trail.length > KEPT) trail.shift();
 }
 
+const isLeaving = (error) => /context was destroyed|navigation/i.test(error.message);
+
+/// Asks the page something. On a Mac that is busy a page may go away later than anybody waits for it; then the one that comes is asked, as an iPhone tells of the new page.
+async function asking(what) {
+  for (let left = 3; ; left--) {
+    try {
+      return await what();
+    } catch (error) {
+      if (!left || !isLeaving(error)) throw error;
+      await page.waitForLoadState("domcontentloaded", { timeout: LOADS }).catch(() => {});
+    }
+  }
+}
+
 /// Waits for what came of doing something: another page, or a question of the page, which would let nothing else be answered.
 async function doing(what) {
   const asked = new Promise((done) => (hasAsked = done));
@@ -281,7 +298,7 @@ async function doing(what) {
   const arrived = page.waitForEvent("framenavigated", { predicate: (frame) => frame === page.mainFrame(), timeout: 5000 }).catch(() => {});
   const done = what().catch((error) => {
     // the page went away under what was done to it, which is what a link does
-    if (!/context was destroyed|navigation/i.test(error.message)) throw error;
+    if (!isLeaving(error)) throw error;
   });
   await Promise.race([done, asked]);
   if (dialog) {
@@ -298,10 +315,12 @@ async function doing(what) {
 
 /// The one thing with this number, or nothing if it is gone.
 async function node(id) {
-  const handle = await page.evaluateHandle((id) => {
-    const found = window.freefall.nodes.get(id);
-    return found?.isConnected ? found : null;
-  }, id);
+  const handle = await asking(() =>
+    page.evaluateHandle((id) => {
+      const found = window.freefall?.nodes.get(id);
+      return found?.isConnected ? found : null;
+    }, id),
+  );
   return handle.asElement();
 }
 
@@ -313,9 +332,11 @@ const commands = {
 
   async read() {
     if (dialog) return { dialog: { message: dialog.message(), isQuestion: dialog.type() !== "alert" }, url: page.url(), items: [], loads };
-    const writing = await isWriting();
-    const read = await page.evaluate(readPage, { sight: writing ? OVER_KEYBOARD : SIGHT, keyboard: null });
-    return { ...read, url: page.url(), loads };
+    return asking(async () => {
+      const writing = await isWriting();
+      const read = await page.evaluate(readPage, { sight: writing ? OVER_KEYBOARD : SIGHT, keyboard: null });
+      return { ...read, url: page.url(), loads };
+    });
   },
 
   async press({ id }) {

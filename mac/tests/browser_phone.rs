@@ -115,13 +115,15 @@ async fn run_with(folder: &Path, start: &str, words: &str, script: Writes) -> Op
             println!("{ms:>6.0} ms {named} | {}", problem.unwrap_or_default());
         }
     };
+    let begun = std::time::Instant::now();
     let work = Agent::run(&mut phone, &mut mind, &catalog, task, Start::Blank, &tell);
     let report = tokio::time::timeout(Duration::from_secs(240), work).await.expect("it ends").expect("a report");
+    let takes = begun.elapsed();
     // the sender went with the task, so he has been asked everything
     let cards = yes.await.expect("every card");
     let at = phone.whereabouts();
     println!("--- what the agent is told of {start} at first:\n{}\n", mind.asked.first().map_or("", String::as_str));
-    println!("--- in {}, ended on {} ({}) after {} pages\n", phone.engine, at.title, at.url, at.loads);
+    println!("--- in {}, ended on {} ({}) after {} pages, {takes:.2?} and {} questions\n", phone.engine, at.title, at.url, at.loads, at.questions);
     let receipt = phone.receipt().await.expect("a receipt");
     Some(Went { outcome: report.outcome, asked: mind.asked, pictures: mind.pictures, cards, receipt, pushes: at.pushes })
 }
@@ -583,7 +585,8 @@ async fn what_is_called_by_its_name_is_found_anywhere_on_a_page() {
     // from the middle up, each line once and from top to bottom
     let read = went.asked[1].split("<read>").nth(1).and_then(|rest| rest.split("</read>").next()).expect("a reading");
     let numbers: Vec<usize> = read.split("Line ").skip(1).filter_map(|rest| rest.split('.').next()?.parse().ok()).collect();
-    assert!(numbers.first() == Some(&1) && numbers.windows(2).all(|two| two[1] == two[0] + 1) && numbers.len() > 150, "{numbers:?}");
+    // but for those that are on the screen, which are told there
+    assert!(numbers.first() == Some(&1) && numbers.windows(2).all(|two| two[1] > two[0]) && numbers.len() > 150, "{numbers:?}");
     // only for the last name somebody went to the end, to see whether more comes there
     assert!(went.pushes <= 1, "{}", went.pushes);
 }
@@ -598,6 +601,30 @@ async fn a_field_that_the_page_has_chosen_itself_is_written_into() {
     let Some(went) = run_on("converter.html", CONVERTER, "How many kilometres are 50 miles?", script).await else { return };
     assert!(matches!(went.outcome, Outcome::Done(_)) && went.asked.len() == 1, "{:?}\n{}", went.outcome, went.asked.join("\n---\n"));
     assert!(went.receipt.contains("50 miles"), "{}", went.receipt);
+}
+
+/// The bar of Safari lies over a line or two, and below it the page goes on. Nobody was told of what lay there, and an answer of an exam was "not on this page" (on the phone,
+/// 2026-12-31).
+#[tokio::test]
+async fn what_a_bar_lies_over_is_read_and_pressed() {
+    let answers: String = (1..=60).map(|number| format!(r#"<p><button onclick="localStorage.setItem('done', JSON.stringify([...JSON.parse(localStorage.getItem('done') ?? '[]'), 'Answer {number}'])); this.after(' Taken.')">Answer {number}</button></p>"#)).collect();
+    let page = format!(r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Answers</title><script>window.barLiesOver = true</script><h1>Answers</h1>{answers}<p style="height: 160px"></p>"#);
+    let folder = phone::nowhere();
+    std::fs::create_dir_all(&folder).expect("a folder");
+    for (name, text) in [("answers.html", page.as_str()), ("receipt.html", &std::fs::read_to_string(pages().join("receipt.html")).expect("the receipt")), ("page.js", &std::fs::read_to_string(pages().join("page.js")).expect("its script"))] {
+        std::fs::write(folder.join(name), text).expect("written");
+    }
+    let script: Script = |message| if message.contains("to its end.") { &[r#"done "Read.""#] } else { &["read down 5"] };
+    let Some(went) = run_in(&folder, "answers.html", "Read all the answers.", script).await else { return };
+    let told: BTreeSet<usize> = went.asked.concat().split("\"Answer ").skip(1).filter_map(|rest| rest.split('"').next()?.parse().ok()).collect();
+    assert!(told.iter().copied().eq(1..=60), "never told: {:?}", (1..=60).filter(|number| !told.contains(number)).collect::<Vec<_>>());
+    let seen: Vec<usize> = went.asked[0].split("\"Answer ").skip(1).filter_map(|rest| rest.split('"').next()?.parse().ok()).collect();
+    let covered = (seen[0]..seen[seen.len() - 1]).find(|number| !seen.contains(number)).expect("the bar lies over one");
+    // and it is pressed without anybody having read the page
+    let names: &'static [&'static str] = Box::leak(Box::new([&*Box::leak(format!("tap \"Answer {covered}\"").into_boxed_str()), "done \"Done.\""]));
+    let went = run_with(&folder, "answers.html", "Press it.", Box::new(move |_| names)).await.expect("the same browser");
+    std::fs::remove_dir_all(&folder).expect("removed");
+    assert!(went.receipt.contains(&format!("Answer {covered}")) && went.asked.len() == 1, "{covered}: {}\n{}", went.receipt, went.asked.join("\n---\n"));
 }
 
 /// What nobody who thinks may see is cut out of a page that is read at once as well.
