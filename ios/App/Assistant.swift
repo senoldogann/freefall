@@ -1251,7 +1251,10 @@ final class Assistant {
                 } else if let said = voiceStretches.last, asked.last != said.to, case let now = ContinuousClock.now,
                     LateWord.isMissing(from: now - said.from, to: now - said.to, lastWord: lastWordAt.map { now - $0 }, asked: asked.count) {
                     asked.append(said.to)
-                    Task { await ear.askForWords() }
+                    Task {
+                        await ear.askForWords()
+                        link.send(.note("asked for a word that is late"))
+                    }
                 }
                 try? await Task.sleep(for: .milliseconds(20))
             }
