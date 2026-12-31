@@ -105,6 +105,8 @@ pub mod traits {
     /// AXRuntime.
     pub const WEB: u64 = 1 << 17;
     pub const TEXT_FIELD: u64 = 1 << 18;
+    /// A text field that the keys go to (`isEditing` in github.com/cashapp/AccessibilitySnapshot).
+    pub const EDITING: u64 = 1 << 21;
     pub const BACK_BUTTON: u64 = 1 << 27;
     pub const TAB: u64 = 1 << 28;
     pub const SWITCH: u64 = 1 << 53;
@@ -416,6 +418,7 @@ fn element(object: ObjectRef, answer: &Data) -> Element {
     };
     let reading_order = objects(attribute::READING_ORDER);
     let description = text(attribute::VALUE_DESCRIPTION);
+    let given = number(attribute::TRAITS) as u64;
     Element {
         label: text(attribute::LABEL),
         // a wheel's value is a row number, its description is what the row says
@@ -427,8 +430,10 @@ fn element(object: ObjectRef, answer: &Data) -> Element {
             _ => Rect::default(),
         },
         kind: number(attribute::TYPE) as i64,
-        traits: number(attribute::TRAITS) as u64,
-        is_focused: number(attribute::FOCUSED) == 1,
+        traits: given,
+        // a page can put the cursor into a field by itself, and then no key gets there before somebody has pressed it: what was written went nowhere, and it took 5 s until a finger
+        // came (on the phone, 2026-12-31)
+        is_focused: number(attribute::FOCUSED) == 1 && (given & traits::WEB == 0 || given & traits::EDITING != 0),
         children: if reading_order.is_empty() { objects(attribute::CHILDREN) } else { reading_order },
         ..blank(object)
     }
@@ -460,6 +465,17 @@ mod tests {
     use super::*;
 
     const ANSWERS: Duration = Duration::from_millis(100);
+
+    #[test]
+    fn a_field_of_the_web_has_the_cursor_only_if_keys_get_there() {
+        let field = |given: u64| {
+            let answer = Data::Map(vec![(Data::Int(attribute::FOCUSED.into()), Data::Int(1)), (Data::Int(attribute::TRAITS.into()), Data::Int(given.into()))]);
+            element(ObjectRef { pid: 7, id: 1, is_app: false }, &answer).is_focused
+        };
+        // as a page of a converter had it that put the cursor there by itself, and after somebody had pressed the field
+        assert!(!field(0x22_0006_0000) && field(0x22_0026_0000));
+        assert!(field(traits::TEXT_FIELD), "an app of its own says it as it is");
+    }
 
     /// An app whose pages lie in boxes in boxes. Every answer takes its time, however many are asked for at once.
     struct Boxes {

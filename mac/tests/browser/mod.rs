@@ -234,6 +234,7 @@ fn traits_of(named: &Value) -> u64 {
         "link" => traits::LINK,
         "image" => traits::IMAGE,
         "selected" => traits::SELECTED,
+        "editing" => traits::EDITING,
         "text" => traits::TEXT,
         "disabled" => traits::DISABLED,
         "search" => traits::SEARCH_FIELD | traits::TEXT_FIELD,

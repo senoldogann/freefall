@@ -168,7 +168,8 @@ function readPage({ sight, keyboard }) {
 
   const items = [];
   const add = (node, item, from) => {
-    const traits = [...(item.traits ?? []), ...from.traits];
+    const takesKeys = document.activeElement === node && window.takesKeys === node;
+    const traits = [...(item.traits ?? []), ...from.traits, ...(takesKeys ? ["editing"] : [])];
     const value = from.level && !item.value ? from.level : (item.value ?? "");
     items.push({ id: idOf(node), kind: item.kind ?? "text", label: item.label ?? "", value, placeholder: item.placeholder ?? "", traits, focused: document.activeElement === node, ...place(node) });
   };
@@ -235,7 +236,8 @@ function readPage({ sight, keyboard }) {
   walk(modals.at(-1) ?? document.body, { traits: [] });
 
   const focused = document.activeElement;
-  const isWriting = focused && (focused.tagName === "TEXTAREA" || focused.isContentEditable || (focused.tagName === "INPUT" && !["checkbox", "radio", "button", "submit", "range", "file"].includes(focused.type)));
+  // the keyboard comes for whoever has pressed a field, and not for a page that puts the cursor there by itself
+  const isWriting = focused && window.takesKeys === focused && (focused.tagName === "TEXTAREA" || focused.isContentEditable || (focused.tagName === "INPUT" && !["checkbox", "radio", "button", "submit", "range", "file"].includes(focused.type)));
   const key = !isWriting ? null : focused.type === "search" ? "search" : focused.tagName === "INPUT" && focused.form ? "go" : "return";
   return { items, key: keyboard ?? key, title: document.title };
 }
@@ -243,7 +245,7 @@ function readPage({ sight, keyboard }) {
 const isWriting = () =>
   page.evaluate(() => {
     const focused = document.activeElement;
-    return Boolean(focused && (focused.tagName === "TEXTAREA" || focused.isContentEditable || (focused.tagName === "INPUT" && !["checkbox", "radio", "button", "submit", "range", "file"].includes(focused.type))));
+    return Boolean(focused && window.takesKeys === focused && (focused.tagName === "TEXTAREA" || focused.isContentEditable || (focused.tagName === "INPUT" && !["checkbox", "radio", "button", "submit", "range", "file"].includes(focused.type))));
   });
 
 /// The field with the cursor stands over the keyboard, and a page can be pushed further up while it is there.
@@ -251,7 +253,7 @@ const makeRoom = () =>
   page.evaluate(
     ({ room, sight }) => {
       const focused = document.activeElement;
-      const writing = focused && focused.matches("input:not([type=checkbox]):not([type=radio]), textarea, [contenteditable]");
+      const writing = focused && window.takesKeys === focused && focused.matches("input:not([type=checkbox]):not([type=radio]), textarea, [contenteditable]");
       document.documentElement.style.paddingBottom = writing ? `${room}px` : "";
       if (writing) {
         const rect = focused.getBoundingClientRect();
@@ -328,8 +330,10 @@ const commands = {
     await doing(() =>
       element.evaluate((node) => {
         const element = node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
-        if (element.matches("input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=file]), textarea, [contenteditable]")) element.focus();
-        else {
+        if (element.matches("input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=file]), textarea, [contenteditable]")) {
+          element.focus();
+          window.takesKeys = element;
+        } else {
           document.activeElement?.blur();
           element.click();
         }
@@ -366,7 +370,10 @@ const commands = {
         ({ x, y }) => {
           const hit = document.elementFromPoint(x / visualViewport.scale, y / visualViewport.scale);
           if (!hit) return;
-          if (hit.matches("input, textarea")) hit.focus();
+          if (hit.matches("input, textarea")) {
+            hit.focus();
+            window.takesKeys = hit;
+          }
           hit.click();
         },
         { x, y },
@@ -379,6 +386,8 @@ const commands = {
   async type({ id, text }) {
     const element = await node(id);
     if (!element) return { typed: false };
+    // as in Safari: a page may put the cursor into a field, but no key gets there before somebody has pressed it
+    if (!(await element.evaluate((node) => window.takesKeys === node))) return { typed: false, why: "no key gets there" };
     await remember();
     try {
       await element.fill(text, { timeout: 2000 });
