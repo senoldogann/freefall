@@ -60,12 +60,14 @@ use farewell::{Farewell, Joining};
 use heed::within;
 use known::Lesson;
 use membership::{SignIns, watch_sign_in};
-use talk::{Conversation, Guess, judge};
+use talk::{Conversation, Guess, is_thought_about, judge};
 use work::{Begun, Unproven, Wish};
 
 const TICK: Duration = Duration::from_secs(1);
 const BETWEEN_REPAIRS: Duration = Duration::from_secs(60);
 /// Shorter than the pause after which the app takes a sentence for finished.
+/// Not shorter still: the recognizer writes the next word after 200 to 300 ms, and with 150 ms the rehearsed sentences of 2026-12-31 had 82 instead of 32 thoughts thrown
+/// away. After each of them the next one meets a Claude that is not warm yet.
 const SHORT_PAUSE: Duration = Duration::from_millis(300);
 const BETWEEN_SEARCHES: Duration = Duration::from_secs(2);
 /// A phone that goes sooner than this may only have let the Mac in, and its services failed.
@@ -652,7 +654,7 @@ impl Service {
                         ahead.finish().await;
                         phone.open(&named.bundle_id, None).await?;
                         self.keeper.opened(&named.bundle_id);
-                    } else if opened_early.is_none() && speaking::has_use_for_page(lines) && !phone.is_locked().await? {
+                    } else if opened_early.is_none() && speaking::has_use_for_page(lines) && !is_thought_about(&text, guess.as_ref()) && !phone.is_locked().await? {
                         ahead.look(|last| phone.look_ahead(last));
                     }
                 }

@@ -13,7 +13,7 @@ use tracing::{info, warn};
 use super::appointment::BEFORE_OWED;
 use super::asleep::{go_over, reach};
 use super::heed::within;
-use super::talk::Guess;
+use super::talk::{Guess, is_thought_about};
 use super::work::{Begun, Wish};
 use super::farewell::Farewell;
 use super::{now, BETWEEN_SEARCHES, SENTENCE, ServeError, Service, TICK, Wanted, may_repair, next, pause, repair, rest};
@@ -387,7 +387,9 @@ impl Service {
                     (self.talk.by_phrase, self.talk.is_called) = (by_phrase, is_called);
                     let is_known = is_called && self.known(&text, &self.catalog, self.talk.just_now()).is_some();
                     hearing = (!is_known).then(|| (text.clone(), Instant::now()));
-                    within_phone.look();
+                    if !is_thought_about(&text, guess.as_ref()) {
+                        within_phone.look();
+                    }
                     if let Some(app) = app.as_ref().filter(|_| is_known) {
                         app.send(ToApp::Known { text });
                     }
