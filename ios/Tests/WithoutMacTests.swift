@@ -15,6 +15,92 @@ struct WithoutMacTests {
         try #require(isTrue(), what)
     }
 
+    private func onReconnect() -> [ToMac] {
+        var sent: [ToMac] = []
+        assistant.resumeListening { sent.append($0) }
+        return sent
+    }
+
+    private func startSpeaking() -> AsyncThrowingStream<String, any Error>.Continuation {
+        assistant.turnToOwner()
+        let (words, speech) = AsyncThrowingStream<String, any Error>.makeStream()
+        assistant.follow(words, for: .seconds(8))
+        return speech
+    }
+
+    private func expectOnlyListening() throws {
+        let sent = onReconnect()
+        try #require(sent.count == 1)
+        if case .listening = sent[0] { return }
+        Issue.record("Expected only listening")
+    }
+
+    @Test("a correction to silence or a local order replaces even a partial the Mac could have heard", arguments: ["", "  \t\n", "saat kaç"])
+    func correctedBeforeReconnect(to correction: String) async throws {
+        defer { assistant.stop() }
+        let speech = startSpeaking()
+        defer { speech.finish() }
+        speech.yield("Deneme")
+        try await wait(for: "the first words") { assistant.heard == "Deneme" }
+        speech.yield(correction)
+        try await wait(for: "the correction") { assistant.heard == correction }
+        try expectOnlyListening()
+    }
+
+    @Test("stopping discards the partial even if another request begins at once")
+    func reconnectAfterStop() async throws {
+        defer { assistant.stop() }
+        assistant.stop()
+        #expect(onReconnect().isEmpty)
+        let speech = startSpeaking()
+        defer { speech.finish() }
+        speech.yield("Deneme")
+        try await wait(for: "the first words") { assistant.heard == "Deneme" }
+        // The recognizer has queued one last correction before the stop button is pressed.
+        speech.yield("Deneme sayfasında")
+        assistant.stop()
+        #expect(onReconnect().isEmpty)
+        assistant.turnToOwner()
+        await Task.yield()
+        #expect(assistant.heard.isEmpty)
+        try expectOnlyListening()
+    }
+
+    @Test("after handover the Mac gets no partial even though the words are still on screen")
+    func reconnectAfterHandover() async throws {
+        let alone = assistant.here.isAlone
+        assistant.here.isAlone = { false }
+        defer {
+            assistant.stop()
+            assistant.here.isAlone = alone
+        }
+        let speech = startSpeaking()
+        speech.yield("Deneme sayfasında ne yazıyor?")
+        speech.finish()
+        try await wait(for: "handover") { assistant.phase == .working }
+        #expect(!assistant.heard.isEmpty && onReconnect().isEmpty)
+    }
+
+    @Test("a Mac that arrives mid-sentence hears only the latest words, immediately after listening")
+    func reconnectWhileSpeaking() async throws {
+        defer { assistant.stop() }
+        let speech = startSpeaking()
+        assistant.wasCalledByPhrase()
+        defer { speech.finish() }
+        let latest = "Deneme sayfasında  ne yazıyor?"
+        speech.yield("Deneme")
+        speech.yield("Deneme sayfasında")
+        speech.yield(latest)
+        try await wait(for: "the latest words") { assistant.heard == latest }
+        let sent = onReconnect()
+        try #require(sent.count == 2)
+        guard case .listening = sent[0], case let .hearing(text, byPhrase, isCalled) = sent[1] else {
+            Issue.record("Expected listening followed by hearing")
+            return
+        }
+        #expect(text == latest && byPhrase && isCalled)
+    }
+
     @Test("a request that was typed is answered, and the app is still there after the audio would have ended it")
     func typed() async throws {
         assistant.ask("saat kaç")
