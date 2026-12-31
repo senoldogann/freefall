@@ -11,6 +11,8 @@ import { createInterface } from "node:readline";
 const WIDTH = 440;
 /// Between the status bar and Safari's bar below, and what is left of it over the keyboard and the bar above that.
 const SIGHT = 796;
+/// So much of the page lies below the bar of Safari.
+const BAR = 98;
 const OVER_KEYBOARD = 514;
 /// So long a press is given to lead somewhere, counted from its end. A busy machine that was slow to press is as slow to go on, and gets longer, up to a second.
 const NAVIGATES = 80;
@@ -110,7 +112,7 @@ await context.addInitScript(() => {
 });
 
 /// Everything that VoiceOver would read, in its order. Runs in the page.
-function readPage({ sight, keyboard }) {
+function readPage({ sight, told, keyboard }) {
   // the bar of Safari lies over some lines, and those below it can be read again; for a page of a test that asks for it
   const COVERED = window.barLiesOver ? { from: 150, to: 90 } : { from: 0, to: 0 };
   const known = window.freefall;
@@ -176,7 +178,7 @@ function readPage({ sight, keyboard }) {
     const x = rect.x + rect.width / 2;
     const y = rect.y + rect.height / 2;
     const isCovered = y * zoom > sight - COVERED.from && y * zoom < sight - COVERED.to;
-    let inSight = rect.width > 1 && rect.height > 1 && x >= 0 && x <= innerWidth && y >= 0 && y * zoom <= sight && !isCovered;
+    let inSight = rect.width > 1 && rect.height > 1 && x >= 0 && x <= innerWidth && y >= 0 && y * zoom <= told && !isCovered;
     for (let box = node.parentElement; inSight && box && box !== document.body && box !== document.documentElement; box = box.parentElement) {
       if (getComputedStyle(box).overflow === "visible") continue;
       const edge = box.getBoundingClientRect();
@@ -219,7 +221,7 @@ function readPage({ sight, keyboard }) {
     const type = tag === "INPUT" ? node.type : "";
     if (tag === "LI" && markOf(node) && firstOf(node)?.nodeType === Node.ELEMENT_NODE) {
       const { x, y } = node.getBoundingClientRect();
-      items.push({ id: idOf(node), kind: "text", label: markOf(node), value: "", placeholder: "", traits: [], focused: false, frame: [x * zoom - 16, y * zoom, 7, 20], inSight: y >= 0 && y * zoom < sight });
+      items.push({ id: idOf(node), kind: "text", label: markOf(node), value: "", placeholder: "", traits: [], focused: false, frame: [x * zoom - 16, y * zoom, 7, 20], inSight: y >= 0 && y * zoom < told });
     }
     const below = () => {
       for (const child of node.shadowRoot?.childNodes ?? node.childNodes) walk(child, from);
@@ -384,7 +386,8 @@ const commands = {
     if (dialog) return { dialog: { message: dialog.message(), isQuestion: dialog.type() !== "alert" }, url: page.url(), items: [], loads };
     return asking(async () => {
       const writing = await isWriting();
-      const read = await page.evaluate(readPage, { sight: writing ? OVER_KEYBOARD : SIGHT, keyboard: null });
+      // an iPhone tells what lies below the bar of Safari, too, down to the edge of the screen (2026-12-31)
+      const read = await page.evaluate(readPage, { sight: writing ? OVER_KEYBOARD : SIGHT, told: writing ? OVER_KEYBOARD : SIGHT + BAR, keyboard: null });
       return { ...read, url: page.url(), loads };
     });
   },
@@ -399,8 +402,8 @@ const commands = {
       return element.tagName === "SELECT" && !element.disabled ? [...element.options].map((option) => ({ label: option.label, selected: option.selected, disabled: option.disabled })) : null;
     });
     const calendar = await element.evaluate((node) => (["date", "time"].includes(node.type) && !node.disabled && !node.readOnly ? { kind: node.type, value: node.value } : null));
-    // Safari opens nothing over half of which its bar lies, and says yes to the press all the same
-    if ((options || calendar) && (await element.evaluate((node, sight) => node.getBoundingClientRect().bottom * visualViewport.scale > sight, SIGHT))) return {};
+    // such a field is touched where it stands, and below the bar of Safari that touch is for the bar
+    if ((options || calendar) && (await element.evaluate((node, sight) => node.getBoundingClientRect().bottom * visualViewport.scale > sight, SIGHT))) return { bar: true };
     if (options) return { picker: options };
     if (calendar) return { calendar };
     await remember();
