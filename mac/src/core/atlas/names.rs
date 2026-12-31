@@ -81,9 +81,11 @@ impl Said {
     }
 
     /// Line by line, because the first line of a note becomes its name.
-    pub fn and(self, text: &str) -> Self {
+    pub fn and(mut self, text: &str) -> Self {
         let lines = text.lines().filter(|line| !line.trim().is_empty()).map(|line| Text { folded: fold(line), words: endings::words(line) });
-        Self(self.0.into_iter().chain(lines).collect())
+        // behind what is there: gathered anew each time, hundreds of facts would be moved hundreds of times
+        self.0.extend(lines);
+        self
     }
 
     /// What stands on a row, "Destek Grubu, Ali: Geliyorum, 12:30". Its first part is the heading of the page that opens.

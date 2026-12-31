@@ -1,5 +1,7 @@
 //! A screen as the model reads it: a short numbered list.
 
+use std::collections::HashMap;
+
 use crate::ax::{Element, ObjectRef, Rect, Skeleton, traits};
 
 use super::numbers::Noted;
@@ -360,22 +362,58 @@ pub fn cut_lines(screen: &Screen) -> Vec<String> {
     said(screen).filter(|item| line(item, screen, most) != line(item, screen, WHOLE)).map(|item| line(item, screen, WHOLE)).collect()
 }
 
+/// So far apart two ways may be, in points, and still be the same one.
+const NEAR: f64 = 3.0;
+
 /// What stands on a page now that it was moved and did not stand on it before, line by line, and whether the two
 /// readings share a line that moved. Without a shared line the page went on by more than a screen, so lines between
 /// them may have been skipped unseen. What is written twice was moved together with its neighbours or is something
 /// else, so the way they moved tells one from the other.
 pub fn came(before: &Screen, now: &Screen) -> (Vec<String>, bool) {
-    const NEAR: f64 = 3.0;
-    let is_same = |a: &Item, b: &Item| a.role == b.role && a.label == b.label && a.value == b.value;
-    let moves = |item: &Item| before.items.iter().filter(|old| is_same(old, item)).map(|old| old.frame.y - item.frame.y).collect::<Vec<_>>();
+    // where each line stood, by what it says
+    let mut stood: HashMap<(Role, &str, &str), Vec<f64>> = HashMap::new();
+    for old in &before.items {
+        stood.entry((old.role, &old.label, &old.value)).or_default().push(old.frame.y);
+    }
+    let moves = |item: &Item| stood.get(&(item.role, item.label.as_str(), item.value.as_str())).map_or_else(Vec::new, |places| places.iter().map(|y| y - item.frame.y).collect::<Vec<_>>());
     // the bars above and below stay where they are
     let moving: Vec<(&Item, Vec<f64>)> = now.items.iter().map(|item| (item, moves(item))).filter(|(_, moves)| !moves.iter().any(|by| by.abs() < NEAR)).collect();
-    let agree = |by: f64| moving.iter().filter(|(_, moves)| moves.iter().any(|other| (other - by).abs() < NEAR)).count();
-    let moved = moving.iter().flat_map(|(_, moves)| moves).copied().max_by_key(|by| agree(*by));
+    let moved = most_shared(&moving);
     let is_new = |moves: &[f64]| moved.is_none_or(|by| !moves.iter().any(|other| (other - by).abs() < NEAR));
     // nothing moved, or a line that moved is shared: either way nothing was skipped unseen
     let overlaps = moving.is_empty() || moved.is_some();
     (moving.iter().filter(|(item, moves)| is_new(moves) && !(item.label.is_empty() && item.value.is_empty())).map(|(item, _)| line(item, now, WHOLE)).collect(), overlaps)
+}
+
+/// The way that most lines can have gone, of several with as many the one named last. A list whose buttons are all called
+/// alike names as many ways as it has rows for every row, so the lines are not asked about each way one by one: the ways
+/// are gone through from the shortest on, and only counted is who comes within reach and who is left behind.
+fn most_shared(moving: &[(&Item, Vec<f64>)]) -> Option<f64> {
+    let named = || moving.iter().enumerate().flat_map(|(line, (_, ways))| ways.iter().map(move |by| (*by, line)));
+    // a place that is no number is near to none
+    let mut ways: Vec<(f64, usize, usize)> = named().enumerate().filter(|(_, (by, _))| by.is_finite()).map(|(at, (by, line))| (by, at, line)).collect();
+    ways.sort_by(|a, b| a.0.total_cmp(&b.0));
+    // how many ways of each line are within reach, and of how many lines there is one
+    let (mut of_line, mut lines, mut from, mut to) = (vec![0_usize; moving.len()], 0, 0, 0);
+    let mut most: Option<((usize, usize), f64)> = None;
+    for &(by, at, _) in &ways {
+        while to < ways.len() && ways[to].0 - by < NEAR {
+            let line = ways[to].2;
+            lines += usize::from(of_line[line] == 0);
+            of_line[line] += 1;
+            to += 1;
+        }
+        while ways[from].0 - by <= -NEAR {
+            let line = ways[from].2;
+            of_line[line] -= 1;
+            lines -= usize::from(of_line[line] == 0);
+            from += 1;
+        }
+        if most.is_none_or(|(best, _)| (lines, at) > best) {
+            most = Some(((lines, at), by));
+        }
+    }
+    most.map(|(_, by)| by).or_else(|| named().last().map(|(by, _)| by))
 }
 
 /// The first `limit` letters, and how many follow them.
@@ -636,6 +674,9 @@ fn without_numbers(text: &str) -> String {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    use rand::rngs::StdRng;
+    use rand::{Rng, SeedableRng};
+
     use super::*;
 
     pub fn element(kind: i64, bits: u64, label: &str, value: &str, y: f64) -> Element {
@@ -726,6 +767,88 @@ pub(crate) mod tests {
         assert_eq!(came(&shown(3), &shown(3)).0, [""; 0]);
         // nothing of the page before is left
         assert_eq!(came(&page(&[(48, 0, "Bir", "")]), &page(&[(48, 0, "İki", ""), (48, 0, "Üç", "")])), (vec!["text \"İki\"".to_owned(), "text \"Üç\"".to_owned()], false));
+    }
+
+    /// [`came`] as it was until 2026-12-31: every line asked about every way, which is simple to believe and slow.
+    fn came_one_by_one(before: &Screen, now: &Screen) -> (Vec<String>, bool) {
+        let is_same = |a: &Item, b: &Item| a.role == b.role && a.label == b.label && a.value == b.value;
+        let moves = |item: &Item| before.items.iter().filter(|old| is_same(old, item)).map(|old| old.frame.y - item.frame.y).collect::<Vec<_>>();
+        let moving: Vec<(&Item, Vec<f64>)> = now.items.iter().map(|item| (item, moves(item))).filter(|(_, moves)| !moves.iter().any(|by| by.abs() < NEAR)).collect();
+        let agree = |by: f64| moving.iter().filter(|(_, moves)| moves.iter().any(|other| (other - by).abs() < NEAR)).count();
+        let moved = moving.iter().flat_map(|(_, moves)| moves).copied().max_by_key(|by| agree(*by));
+        let is_new = |moves: &[f64]| moved.is_none_or(|by| !moves.iter().any(|other| (other - by).abs() < NEAR));
+        let overlaps = moving.is_empty() || moved.is_some();
+        (moving.iter().filter(|(item, moves)| is_new(moves) && !(item.label.is_empty() && item.value.is_empty())).map(|(item, _)| line(item, now, WHOLE)).collect(), overlaps)
+    }
+
+    /// A list of so many items, of which each is called by one of the first `names` of these, and the same list moved on.
+    /// Rows hold several things side by side, and places are off by about as much as still counts as the same.
+    fn moved_list(random: &mut StdRng, count: usize, names: usize) -> (Screen, Screen) {
+        const NAMES: [&str; 14] = ["Sil", "Kabul et", "Paylaş", "", "Delete", "Accept", "Share", "İptal", "Uzat", "Renew", "Tamam", "Görüşürüz", "Ali", "Saat kaçta"];
+        const OFF: [f64; 8] = [0.0, 0.0, 0.0, 0.1, 1.5, 2.999, 3.0, -3.001];
+        let beside = random.random_range(1..=3);
+        let height = [44.0, 60.0, 60.5][random.random_range(0..3)];
+        // all that there is to scroll through
+        let all: Vec<Item> = (0..count * 2)
+            .map(|number| {
+                let role = [Role::Button, Role::Button, Role::Text, Role::Switch][random.random_range(0..4)];
+                let mut item = item(&element(9, 0, NAMES[random.random_range(0..names)], ["", "", "", "1", "açık"][random.random_range(0..5)], 0.0), role);
+                item.frame.x = 20.0 + 100.0 * (number % beside) as f64;
+                item.frame.y = 100.0 + height * (number / beside) as f64;
+                item
+            })
+            .collect();
+        let shown = |random: &mut StdRng, from: usize, by: f64| {
+            let mut screen = page(&[]);
+            screen.items = all.iter().skip(from).take(count).cloned().collect();
+            for item in &mut screen.items {
+                item.frame.y += OFF[random.random_range(0..OFF.len())] - by;
+            }
+            // a bar that stays where it is
+            screen.items.extend(all.first().cloned());
+            screen
+        };
+        let before = shown(random, 0, 0.0);
+        let rows = [0, 1, 2, count / beside / 2, count / beside, count / beside + 3][random.random_range(0..6)];
+        let by = height * rows as f64 + [0.0, 0.0, 2.0, 3.0, 17.0, -300.0][random.random_range(0..6)];
+        let now = shown(random, (rows * beside).min(all.len()), by);
+        (before, now)
+    }
+
+    #[test]
+    fn what_came_is_the_same_as_when_every_line_was_asked_about_every_way() {
+        let mut random = StdRng::seed_from_u64(2026);
+        let (mut told, mut skipped) = (0, 0);
+        for case in 0..1500 {
+            let count = if case % 50 == 0 { 60 } else { random.random_range(0..25) };
+            let names = random.random_range(1..=14);
+            let (before, mut now) = moved_list(&mut random, count, names);
+            if case % 40 == 1 && !now.items.is_empty() {
+                let at = random.random_range(0..now.items.len());
+                now.items[at].frame.y = [f64::NAN, f64::INFINITY, f64::NEG_INFINITY][case % 3];
+            }
+            for (before, now) in [(&before, &now), (&now, &before)] {
+                let came = came(before, now);
+                assert_eq!(came, came_one_by_one(before, now), "case {case}:\n{}\n{}", render(before), render(now));
+                told += usize::from(!came.0.is_empty());
+                skipped += usize::from(!came.1);
+            }
+        }
+        // or the lists would not try much
+        assert!(told > 1000 && skipped > 100, "{told} {skipped}");
+    }
+
+    #[test]
+    fn a_long_list_of_buttons_that_are_all_called_alike() {
+        let mut random = StdRng::seed_from_u64(31);
+        for (count, names) in [(180, 1), (180, 3), (500, 1)] {
+            let (before, now) = moved_list(&mut random, count, names);
+            assert_eq!(came(&before, &now), came_one_by_one(&before, &now), "{count} with {names}");
+        }
+        // no place at all that is a number: the way that was named last is taken, and it is near to none
+        let (before, mut now) = moved_list(&mut random, 5, 1);
+        now.items.iter_mut().for_each(|item| item.frame.y = f64::NAN);
+        assert_eq!(came(&before, &now), came_one_by_one(&before, &now));
     }
 
     #[test]
