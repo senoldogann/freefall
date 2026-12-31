@@ -102,6 +102,8 @@ await context.addInitScript(() => {
 
 /// Everything that VoiceOver would read, in its order. Runs in the page.
 function readPage({ sight, keyboard }) {
+  // the bar of Safari lies over some lines, and those below it can be read again; for a page of a test that asks for it
+  const COVERED = window.barLiesOver ? { from: 150, to: 90 } : { from: 0, to: 0 };
   const known = window.freefall;
   // a page that says nothing about phones is laid out for a wide window and shown smaller
   const zoom = visualViewport.scale;
@@ -157,7 +159,8 @@ function readPage({ sight, keyboard }) {
     }
     const x = rect.x + rect.width / 2;
     const y = rect.y + rect.height / 2;
-    let inSight = rect.width > 1 && rect.height > 1 && x >= 0 && x <= innerWidth && y >= 0 && y * zoom <= sight;
+    const isCovered = y * zoom > sight - COVERED.from && y * zoom < sight - COVERED.to;
+    let inSight = rect.width > 1 && rect.height > 1 && x >= 0 && x <= innerWidth && y >= 0 && y * zoom <= sight && !isCovered;
     for (let box = node.parentElement; inSight && box && box !== document.body && box !== document.documentElement; box = box.parentElement) {
       if (getComputedStyle(box).overflow === "visible") continue;
       const edge = box.getBoundingClientRect();

@@ -276,8 +276,12 @@ async fn read_web<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction
     let Some((web, mut stops)) = web else { return Ok(None) };
     let place = |stops: &[(ObjectRef, usize)], object: ObjectRef| stops.iter().position(|(stop, _)| *stop == object);
     let mut read = Pages { now: now.clone(), ..Pages::default() };
-    // up to here it is known, and whoever has seen the last thing of a page asks for what comes behind it
-    let mut last = end.and_then(|end| place(&stops, end)).or_else(|| stops.iter().rposition(|(object, _)| is_seen(object))).unwrap_or_default();
+    // what the bar of a browser lies over is not on the screen, and the lines below the bar are: up to the first gap all is known. An answer of an exam that lay there was "not on this
+    // page" (on the phone, 2026-12-31)
+    let first = stops.iter().position(|(object, _)| is_seen(object)).unwrap_or_default();
+    let gap = first + stops[first..].iter().take_while(|(object, _)| is_seen(object)).count();
+    // and whoever has seen the last thing of a page asks for what comes behind it
+    let mut last = end.and_then(|end| place(&stops, end)).unwrap_or(gap.saturating_sub(1));
     let is_at_end = last + 1 == stops.len();
     if is_at_end && pages == 0 {
         read.end = Some(stops[last].0);
@@ -309,7 +313,7 @@ async fn read_web<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction
         let objects = stops[beside].iter().map(|(object, _)| *object);
         let page = ax::read_these(phone.eyes(), root, if direction == Direction::Down { objects.collect() } else { objects.rev().collect() }).await?;
         let whole = crate::agent::shown(phone, page, owner);
-        let new: HashSet<ObjectRef> = stops[last + 1..=to].iter().map(|(object, _)| *object).collect();
+        let new: HashSet<ObjectRef> = stops[last + 1..=to].iter().map(|(object, _)| *object).filter(|object| !is_seen(object)).collect();
         let more: Vec<Item> = whole.items.into_iter().filter(|item| new.contains(&item.object)).collect();
         let read_ms = ms() - found_ms;
         let found = screen::lines(&Screen { items: more.clone(), ..Screen::default() });
