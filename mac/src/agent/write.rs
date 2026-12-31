@@ -20,7 +20,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if !item.role.takes_text() {
             return refuse(format!("a {} takes no text", item.role.name()));
         }
-        if !guard::may_type(text, item, &self.now.bundle_id, self.task.words) {
+        if !guard::may_type(text, item, &self.now.bundle_id, &self.his_words()) {
             return refuse("the phone does not open such addresses; search for it, or go there by pressing");
         }
         if item.role == Role::Password || self.phone.is_secret(item.object) {
