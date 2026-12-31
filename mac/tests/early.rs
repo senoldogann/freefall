@@ -25,7 +25,7 @@ use tokio::time::Instant;
 const THINKS: u64 = 880;
 const NEXT: u64 = THINKS + 130;
 const JUDGES: Duration = Duration::from_millis(800);
-/// With this to type takes 1.3 s here, as it does on the phone in the median (33 times in the log of 2026-12-31).
+/// With this to type takes at most 1.1 s here, a little less than on the phone, where it is 1.35 s in the median (33 times in the log of 2026-12-31).
 const LIKE_THE_PHONE: Pace = Pace { answer: Duration::from_millis(80), blank: Duration::ZERO };
 
 const SAID: &str = "WhatsApp'tan Ali'ye geliyorum yaz";
