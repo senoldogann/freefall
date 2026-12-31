@@ -3,6 +3,9 @@
 //! One thing has one value: his music app is Spotify or Deezer, never both. That is settled when something is learned,
 //! because a model that is told both cannot know which of them is over.
 
+use std::borrow::Borrow;
+use std::cell::{LazyCell, OnceCell};
+use std::collections::BTreeSet;
 use std::sync::LazyLock;
 use crate::language::{Both, Language, both};
 
@@ -116,20 +119,52 @@ fn slot_words(slot: &str) -> Vec<String> {
     words
 }
 
-fn is_same_slot(a: Option<&str>, b: Option<&str>) -> bool {
-    matches!((a.map(slot_words), b.map(slot_words)), (Some(a), Some(b)) if !a.is_empty() && a == b)
+/// A name as it is looked for in sentences that are split into words already.
+#[derive(Clone)]
+struct Sought {
+    words: Vec<String>,
+    is_proper: bool,
 }
 
-/// Whether both are for the same person, app or place: "anne" and "annem" are.
-fn is_same_said(a: &Name, b: &Name) -> bool {
-    let is_form = |a: &str, b: &str| endings::is_form_of(&endings::words(a), &endings::words(b), is_proper(b));
-    is_form(&a.said, &b.said) || is_form(&b.said, &a.said)
+impl Sought {
+    fn new(name: &str) -> Self {
+        Self { words: endings::words(name), is_proper: is_proper(name) }
+    }
+
+    /// Whether these words are this name with nothing but the ending of a case behind it.
+    fn is_said_as(&self, said: &[String]) -> bool {
+        endings::is_form_of(said, &self.words, self.is_proper)
+    }
+
+    fn is_in(&self, sentence: &[String]) -> bool {
+        !self.words.is_empty() && sentence.windows(self.words.len()).any(|part| self.is_said_as(part))
+    }
 }
 
-/// Whoever is called the same cannot be two people.
-pub(super) fn is_about_the_same(fact: &Fact, slot: Option<&str>, name: Option<&Name>) -> bool {
-    let is_other_meaning = matches!((&fact.name, name), (Some(a), Some(b)) if is_same_said(a, b) && fold(&a.means) != fold(&b.means));
-    is_same_slot(fact.slot.as_deref(), slot) || is_other_meaning
+/// What a fact is about, read from its slot and name once, so that one can be held against many others.
+#[derive(Clone)]
+pub(super) struct Topic {
+    slot: Vec<String>,
+    /// How he says it, and whom he means by that.
+    name: Option<(Sought, String)>,
+}
+
+impl Topic {
+    pub(super) fn new(slot: Option<&str>, name: Option<&Name>) -> Self {
+        Self { slot: slot.map(slot_words).unwrap_or_default(), name: name.map(|name| (Sought::new(&name.said), fold(&name.means))) }
+    }
+
+    /// Whoever is called the same cannot be two people.
+    pub(super) fn is_same(&self, other: &Self) -> bool {
+        let is_same_slot = !self.slot.is_empty() && self.slot == other.slot;
+        // "anne" and "annem" are one
+        let is_other_meaning = || self.name.as_ref().zip(other.name.as_ref()).is_some_and(|((a, meant), (b, also))| (b.is_said_as(&a.words) || a.is_said_as(&b.words)) && meant != also);
+        is_same_slot || is_other_meaning()
+    }
+}
+
+fn is_about_the_same(fact: &Fact, slot: Option<&str>, name: Option<&Name>) -> bool {
+    Topic::new(fact.slot.as_deref(), fact.name.as_ref()).is_same(&Topic::new(slot, name))
 }
 
 fn says_the_same(fact: &Fact, new: &New) -> bool {
@@ -157,10 +192,10 @@ pub fn learned(memory: &Memory, new: &New, today: Date) -> Memory {
 }
 
 /// Without the oldest if they are more than anybody tells.
-pub(super) fn newest(facts: Vec<Fact>) -> Vec<Fact> {
+pub(super) fn newest<F: Borrow<Fact>>(facts: Vec<F>) -> Vec<F> {
     let surplus = facts.len().saturating_sub(MOST_FACTS);
-    let oldest: Vec<u32> = facts.iter().filter(|fact| !fact.is_locked).take(surplus).map(|fact| fact.id).collect();
-    facts.into_iter().filter(|fact| !oldest.contains(&fact.id)).collect()
+    let oldest: Vec<u32> = facts.iter().map(Borrow::borrow).filter(|fact| !fact.is_locked).take(surplus).map(|fact| fact.id).collect();
+    facts.into_iter().filter(|fact| !oldest.contains(&fact.borrow().id)).collect()
 }
 
 /// The memory once these are no longer true. What was only counted has no past worth keeping.
@@ -170,35 +205,73 @@ pub fn ended(memory: &Memory, ids: &[u32], today: Date) -> Memory {
     Memory { facts: memory.facts.iter().filter(|fact| !is_over(fact) || fact.source != Source::Counted).map(after).collect(), ..memory.clone() }
 }
 
+/// A fact whose sentence is split into words once, when a word is first looked for in it.
+struct Read<'a> {
+    fact: &'a Fact,
+    words: OnceCell<Vec<String>>,
+}
+
+impl Read<'_> {
+    fn says(&self, sought: &Sought) -> bool {
+        sought.is_in(self.words.get_or_init(|| endings::words(&self.fact.text)))
+    }
+}
+
 /// The memory without these and without what they replaced. Nothing of their words stays in it, also not behind a sentence
 /// about something else that was learned from the same words.
 pub fn forgotten(memory: &Memory, ids: &[u32], today: Date) -> Memory {
     // who throws away what is over anyway has nothing against what is true now
     let chosen: Vec<&Fact> = memory.facts.iter().filter(|fact| ids.contains(&fact.id) && is_live(fact, today)).collect();
+    // Many facts say the same words, and each is looked for once. And nothing is read before there is something to hold it against.
     let Traces { names, things } = traces(&chosen);
-    let speaks_of_it = |fact: &Fact| names.iter().chain(&things).any(|word| says(&fact.text, word));
-    let is_history = |fact: &Fact| !is_live(fact, today) && (speaks_of_it(fact) || chosen.iter().any(|gone| is_about_the_same(gone, fact.slot.as_deref(), fact.name.as_ref())));
-    let (gone, kept): (Vec<&Fact>, Vec<&Fact>) = memory.facts.iter().partition(|fact| ids.contains(&fact.id) || is_history(fact));
+    let words = LazyCell::new(|| names.iter().chain(&things).collect::<BTreeSet<&String>>().into_iter().map(|word| Sought::new(word)).collect::<Vec<_>>());
+    let topics = LazyCell::new(|| chosen.iter().map(|fact| Topic::new(fact.slot.as_deref(), fact.name.as_ref())).collect::<Vec<_>>());
+    let is_about_one = |fact: &Fact| {
+        let topic = Topic::new(fact.slot.as_deref(), fact.name.as_ref());
+        topics.iter().any(|gone| gone.is_same(&topic))
+    };
+    let facts: Vec<Read> = memory.facts.iter().map(|fact| Read { fact, words: OnceCell::new() }).collect();
+    let is_history = |read: &Read| !is_live(read.fact, today) && (words.iter().any(|word| read.says(word)) || is_about_one(read.fact));
+    let (gone, kept): (Vec<&Read>, Vec<&Read>) = facts.iter().partition(|read| ids.contains(&read.fact.id) || is_history(read));
+    let gone: Vec<&Fact> = gone.into_iter().map(|read| read.fact).collect();
     let Traces { names, things } = traces(&gone);
     // whom he means by a word is known for as long as a sentence that he can see says it
-    let lost: Vec<&String> = names.iter().chain(&things).filter(|word| !kept.iter().any(|fact| says(&fact.text, word))).collect();
-    let is_from_there = |fact: &Fact| fact.source != Source::Counted && (lost.iter().any(|word| says(&fact.quote, word)) || gone.iter().any(|gone| is_one_sentence(&gone.quote, &fact.quote)));
-    let cleaned = |fact: &&Fact| Fact {
+    let is_unsaid = |word: &&String| {
+        let word = LazyCell::new(|| Sought::new(word));
+        !kept.iter().any(|read| read.says(&word))
+    };
+    let lost: BTreeSet<&String> = names.iter().chain(&things).collect::<BTreeSet<_>>().into_iter().filter(is_unsaid).collect();
+    let words = LazyCell::new(|| lost.iter().map(|word| Sought::new(word)).collect::<Vec<_>>());
+    let says_lost = |text: &str| {
+        let said = endings::words(text);
+        words.iter().any(|word| word.is_in(&said))
+    };
+    let quotes = LazyCell::new(|| gone.iter().map(|gone| fold(&gone.quote)).collect::<Vec<_>>());
+    let is_in_one = |quote: &str| {
+        let quote = fold(quote);
+        quotes.iter().any(|gone| is_part_of(gone, &quote))
+    };
+    let is_from_there = |fact: &Fact| fact.source != Source::Counted && (!lost.is_empty() && says_lost(&fact.quote) || !gone.is_empty() && is_in_one(&fact.quote));
+    let cleaned = |fact: &Fact| Fact {
         name: fact.name.clone().filter(|name| !lost.contains(&&name.means)),
-        slot: fact.slot.clone().filter(|slot| !lost.iter().any(|word| says(slot, word))),
+        slot: fact.slot.clone().filter(|slot| !says_lost(slot)),
         quote: if is_from_there(fact) { String::new() } else { fact.quote.clone() },
-        ..(*fact).clone()
+        ..fact.clone()
     };
     let until = today.saturating_add(DAYS_TO_GO.days());
     let marks = chosen.iter().flat_map(|fact| marks(fact.slot.as_deref(), fact.name.as_ref(), &fact.text)).map(|mark| Gone { mark, until });
-    Memory { facts: kept.iter().map(cleaned).collect(), gone: memory.gone.iter().cloned().chain(marks).collect(), last_id: memory.last_id }
+    Memory { facts: kept.iter().map(|read| cleaned(read.fact)).collect(), gone: memory.gone.iter().cloned().chain(marks).collect(), last_id: memory.last_id }
 }
 
 /// Whether one of these is a part of the other. "Anneme" alone is in many sentences.
 pub fn is_one_sentence(a: &str, b: &str) -> bool {
-    let (a, b) = (fold(a), fold(b));
+    is_part_of(&fold(a), &fold(b))
+}
+
+/// The same of two that are folded already.
+fn is_part_of(a: &str, b: &str) -> bool {
     let (part, whole) = if a.len() < b.len() { (a, b) } else { (b, a) };
-    part.split_whitespace().count() > 2 && whole.contains(&part)
+    part.split_whitespace().count() > 2 && whole.contains(part)
 }
 
 /// The memory after the owner wrote one of its sentences anew. A name that the sentence does not say any more is wrong. The old sentence is gone, so that a phone which
@@ -384,8 +457,7 @@ pub fn is_heeded(fact: &Fact, pattern: &str, lines: &str) -> bool {
 
 /// Whether a sentence says this name, as in "Foodora'yı aç" or "Foodorayı aç".
 pub fn says(sentence: &str, name: &str) -> bool {
-    let (sentence, words) = (endings::words(sentence), endings::words(name));
-    !words.is_empty() && sentence.windows(words.len()).any(|part| endings::is_form_of(part, &words, is_proper(name)))
+    Sought::new(name).is_in(&endings::words(sentence))
 }
 
 /// Say little about what a request is about.
@@ -537,6 +609,9 @@ pub(super) fn longest_number(text: &str) -> usize {
 #[cfg(test)]
 #[path = "../../tests/forty/mod.rs"]
 mod forty;
+
+#[cfg(test)]
+pub(super) mod pairwise;
 
 #[cfg(test)]
 mod tests {
