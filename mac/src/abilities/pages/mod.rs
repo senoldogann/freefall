@@ -14,6 +14,11 @@ mod photos;
 mod settings;
 mod store;
 
+#[cfg(test)]
+pub(super) mod as_before;
+
+use std::sync::LazyLock;
+
 use super::{Ability, Deed, Lines, Saying, Trouble, Work, spoken};
 use crate::core::action::all_quoted;
 use crate::core::catalog::Catalog;
@@ -88,37 +93,74 @@ pub const PAGE: Ability = Ability {
 const PAGE_WORDS: [&str; 5] = ["ayarlari", "ayari", "sayfasi", "bolumu", "menusu"];
 const ENGLISH_PAGE_WORDS: [&str; 4] = ["seddings", "bage", "secdion", "menu"];
 
-/// The words of a name without "ayarları", and whether that was there.
-pub(super) fn parts(name: &str) -> (Vec<String>, bool) {
-    let mut words = endings::words(name);
-    let page_words: &[&str] = match Language::now() {
-        Language::Turkish => &PAGE_WORDS,
-        Language::English => {
-            // "Sounds and Haptics" is "Sounds & Haptics"
-            words.retain(|word| word != "and");
-            &ENGLISH_PAGE_WORDS
-        }
-    };
-    let is_page = words.len() > 1 && words.last().is_some_and(|last| page_words.contains(&last.as_str()));
-    words.truncate(words.len() - usize::from(is_page));
-    (words, is_page)
+/// A name as it is compared: its words without "ayarları", and whether that was there.
+pub(super) struct Name {
+    words: Vec<String>,
+    pub(super) is_page: bool,
 }
 
-/// Whether this is what somebody means. "Kamera" does not mean the page "Kamera ayarları", but "Pil Sağlığı ayarları" means "Pil
-/// Sağlığı". What is his he may call so: "pil sağlığım".
-pub(super) fn is_meant(name: &str, said: &str) -> bool {
-    let ((name, needs_word), (said, has_word)) = (parts(name), parts(said));
-    // only Turkish hangs something on a name
-    let is_it = match Language::now() {
-        Language::Turkish => endings::is_form_of(&said, &name, false),
-        Language::English => said == name,
-    };
-    (has_word || !needs_word) && is_it
+impl Name {
+    pub(super) fn read(name: &str, language: Language) -> Self {
+        let mut words = endings::words(name);
+        let page_words: &[&str] = match language {
+            Language::Turkish => &PAGE_WORDS,
+            Language::English => {
+                // "Sounds and Haptics" is "Sounds & Haptics"
+                words.retain(|word| word != "and");
+                &ENGLISH_PAGE_WORDS
+            }
+        };
+        let is_page = words.len() > 1 && words.last().is_some_and(|last| page_words.contains(&last.as_str()));
+        words.truncate(words.len() - usize::from(is_page));
+        Self { words, is_page }
+    }
+
+    /// Whether this is what somebody means. "Kamera" does not mean the page "Kamera ayarları", but "Pil Sağlığı ayarları" means "Pil
+    /// Sağlığı". What is his he may call so: "pil sağlığım".
+    fn is_meant_by(&self, said: &Self, language: Language) -> bool {
+        // only Turkish hangs something on a name
+        let is_it = match language {
+            Language::Turkish => endings::is_form_of(&said.words, &self.words, false),
+            Language::English => said.words == self.words,
+        };
+        (said.is_page || !self.is_page) && is_it
+    }
 }
+
+/// The names of a table in both languages, read once: every part of a sentence asks for one, and reading them all each time took
+/// longer than the rest of the lookup.
+pub(super) struct Names<T> {
+    turkish: Vec<(Name, T)>,
+    english: Vec<(Name, T)>,
+}
+
+impl<T: Copy> Names<T> {
+    /// Every one with its Turkish and its English names, in the order in which the first one counts.
+    pub(super) fn of(table: impl Iterator<Item = (T, &'static [&'static str], &'static [&'static str])>) -> Self {
+        let (mut turkish, mut english) = (Vec::new(), Vec::new());
+        for (one, turkish_names, english_names) in table {
+            turkish.extend(turkish_names.iter().map(|name| (Name::read(name, Language::Turkish), one)));
+            english.extend(english_names.iter().map(|name| (Name::read(name, Language::English), one)));
+        }
+        Self { turkish, english }
+    }
+
+    /// The first that one of its names says.
+    pub(super) fn find(&self, said: &Name, language: Language) -> Option<T> {
+        let names = match language {
+            Language::Turkish => &self.turkish,
+            Language::English => &self.english,
+        };
+        names.iter().find(|(name, _)| name.is_meant_by(said, language)).map(|(_, one)| *one)
+    }
+}
+
+static NAMES: LazyLock<Names<(&'static App, &'static Page)>> = LazyLock::new(|| Names::of(ALL.into_iter().flat_map(|app| app.pages.iter().map(move |page| ((app, page), page.turkish, page.english)))));
 
 /// The page that is called so, and the app it belongs to.
 fn find(said: &str) -> Option<(&'static App, &'static Page)> {
-    ALL.into_iter().find_map(|app| app.pages.iter().find(|page| page.names().iter().any(|name| is_meant(name, said))).map(|page| (app, page)))
+    let language = Language::now();
+    NAMES.find(&Name::read(said, language), language)
 }
 
 /// Whether such a page is there. An app of Apple's can be removed.
@@ -135,6 +177,11 @@ pub async fn show<D: Device>(name: &str, phone: &mut D, catalog: &Catalog) -> Re
     };
     phone.open(bundle_id, Some(&link)).await?;
     Ok(())
+}
+
+#[cfg(test)]
+pub(super) fn every_name() -> impl Iterator<Item = &'static str> {
+    ALL.into_iter().flat_map(|app| app.pages).flat_map(|page| page.turkish.iter().chain(page.english)).copied()
 }
 
 #[cfg(test)]
@@ -175,6 +222,31 @@ mod tests {
             ("Camera settings", Some("Camera settings")), ("Camera", None), ("Safari", None), ("settings", None), ("Pil Sağlığı", None),
         ] {
             assert_eq!(first(said), expected, "{said}");
+        }
+    }
+
+    #[test]
+    fn a_page_is_found_as_it_was_when_every_name_was_read_each_time() {
+        let which = |found: Option<(&App, &Page)>| found.map(|(app, page)| (app.bundle_id, page.link, page.turkish, page.english));
+        let before = |said: &str| ALL.into_iter().find_map(|app| app.pages.iter().find(|page| page.names().iter().any(|name| as_before::is_meant(name, said))).map(|page| (app, page)));
+        for language in [Language::Turkish, Language::English] {
+            language.within(|| {
+                for said in as_before::sentences() {
+                    assert_eq!(which(find(&said)), which(before(&said)), "{language:?} {said:?}");
+                }
+            });
+        }
+    }
+
+    #[test]
+    fn a_page_is_found_the_same_the_thousandth_time_and_after_200_words() {
+        let long = "komşunun köpeği ".repeat(100);
+        for _ in 0..1000 {
+            assert_eq!(find("Pil Sağlığım").map(|(_, page)| page.link), Some("settings-navigation://com.apple.Settings.Battery/BATTERY_HEALTH_TITLE"));
+            assert!(find("komşunun köpeğini").is_none());
+        }
+        for said in [long.clone(), format!("{long}ayarları"), format!("{long}Pil Sağlığı"), format!("Pil Sağlığı {long}")] {
+            assert!(find(&said).is_none(), "{said}");
         }
     }
 
