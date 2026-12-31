@@ -143,8 +143,8 @@ fn name_and_state(rest: &str) -> Option<(String, bool)> {
 
 /// Whoever says "Bluetooth ayarları" means the page and not the switch.
 pub fn switch(said: &str) -> Option<&'static Switch> {
-    let (_, is_page) = parts(said);
-    SWITCHES.iter().find(|switch| !is_page && switch.names().iter().any(|name| is_meant(name, said)))
+    let said = parts(said);
+    SWITCHES.iter().find(|switch| !said.1 && switch.names().iter().any(|name| is_meant(name, &said)))
 }
 
 /// So long a page may take to show its switches.

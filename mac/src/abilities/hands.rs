@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use super::{Lines, Saying, Spoken, habits_for, spoken};
 use crate::core::action;
 use crate::core::guard::{self, Risk};
-use crate::core::habit::{self, Habit};
+use crate::core::habit::{self, Fixed, Said};
 use crate::core::screen::{Item, Role, Screen, begins_with, is_named};
 
 /// He sees what they do, so there is nothing to tell him.
@@ -30,7 +30,7 @@ const PRESSING: Spoken = spoken(
 const OPENING: Spoken = spoken(&["*'ı aç"], &["turn on *", "switch on *", "turn * on", "open *"]);
 const CLOSING: Spoken = spoken(&["*'ı kapat"], &["turn off *", "switch off *", "turn * off"]);
 
-static WAYS: LazyLock<[Vec<Habit>; 3]> = LazyLock::new(|| [PRESSING, OPENING, CLOSING].map(|said| habits_for(said, &Lines::Same(&["tap \"*1\""]))));
+static WAYS: LazyLock<[Vec<Fixed>; 3]> = LazyLock::new(|| [PRESSING, OPENING, CLOSING].map(|said| habits_for(said, &Lines::Same(&["tap \"*1\""]))));
 
 /// The lines for a request that names one thing on this page and nothing else. A name that fits several things is left to somebody
 /// who thinks.
@@ -54,7 +54,8 @@ pub fn is_told_to_press(said: &str, screen: &Screen) -> bool {
 /// `None` if he does not say what to do with it.
 fn told_to_press(said: &str, screen: &Screen) -> Option<Option<Vec<String>>> {
     let [pressing, opening, closing] = &*WAYS;
-    let named = |habits: &[Habit]| habit::recall(habits, said, &[]).and_then(|(_, lines)| action::all_quoted(&lines[0]).pop());
+    let said = Said::new(said);
+    let named = |habits: &[Fixed]| habit::recall_fixed(habits, &said, &[]).and_then(|(_, lines)| action::all_quoted(&lines[0]).pop());
     if let Some(name) = named(closing) {
         // of what is no switch nobody knows what closes it
         return Some(switch(&name, screen).map(|item| set(item, false)));
