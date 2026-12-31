@@ -402,6 +402,14 @@ async fn run(phone: &mut Phone, what: &str, rest: &str) -> Outcome<String> {
                         let nodes = ax::nodes(&answer);
                         let stands = ax::stops(&nodes).cloned().collect::<Vec<_>>();
                         lines += &format!("\n     inside it: {} nodes, {} deep, in {took:.0} ms, {} to stop at", nodes.len(), nodes.iter().map(|node| node.depth).max().unwrap_or_default(), stands.len());
+                        // a page may leave something out until somebody comes near (`content-visibility: auto`), and only its own length and what stands far away show it
+                        let ends = |all: &mut dyn Iterator<Item = &ax::Node>| all.filter_map(|node| node.frame).map(|frame| frame.y + frame.height).fold(f64::NEG_INFINITY, f64::max);
+                        let nameless = stands.iter().filter(|node| node.label.trim().is_empty() && node.value.trim().is_empty()).count();
+                        lines += &format!(
+                            "\n     the page itself is {:?}; the lowest of its boxes ends at {:.0}, the last thing at {:.0}; {nameless} things without a word; what it keeps back: {:?}",
+                            nodes.first().and_then(|node| node.frame).map(|frame| (frame.y.round(), frame.height.round())), ends(&mut nodes.iter().skip(1)), ends(&mut stands.iter()),
+                            ax::told_by(phone.eyes(), part).await.map(|told| told.map(|told| told.untold)).ok().flatten(),
+                        );
                         stops.extend(stands);
                     }
                     Err(error) => lines += &format!("\n     inside it: refused after {:.0} ms: {error}", ms(start)),

@@ -6,7 +6,7 @@ use tokio::time::Instant;
 
 use super::press::WRITES_ITS_SUM;
 use super::{Agent, Moving, NO_PICTURE, NO_PICTURE_OF_NUMBER, Next, PICTURE_FAILED, QUIET, QUIET_SCROLL, Stop, refuse};
-use crate::ax::{Act, ObjectRef};
+use crate::ax::{Act, ObjectRef, Untold};
 use crate::core::action::{Direction, MOST_PAGES};
 use crate::core::atlas::Step;
 use crate::core::ledger::State;
@@ -237,7 +237,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     }
 
     /// Goes on page by page and returns all that stands there and was not seen yet, without anybody thinking in between.
-    pub(super) async fn read_on(&mut self, direction: Direction, pages: usize) -> Result<String, Stop> {
+    pub(super) async fn read_on(&mut self, direction: Direction, pages: usize) -> Result<Next, Stop> {
         let is_seen = !self.is_unseen;
         let start = tokio::time::Instant::now();
         // whoever has just seen it come to rest has read it
@@ -260,11 +260,14 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             }
             Err(error) => return Err(error.into()),
         };
+        if read.untold == Untold::Texts {
+            return self.picture_what_is_not_told(direction, pages).await;
+        }
         self.steps.push(Step::Scrolled);
         self.went_by(&read, is_hurried);
         // what lies over the page is not read by this
         self.read_at = (read.is_still && self.panel.is_none()).then(Instant::now);
-        let Pages { found, is_all, has_gap, end, .. } = read;
+        let Pages { found, is_all, has_gap, end, untold, .. } = read;
         self.read_last = [here.as_slice(), found.as_slice()].concat();
         self.end = end.map(|end| (direction, end));
         let found = if direction == Direction::Down { [here, found].concat() } else { [found, here].concat() };
@@ -285,7 +288,20 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             Direction::Up => format!("This is not all of it. If what you look for is not here, your only line now is read up {further}."),
             Direction::Down => format!("This is not all of it. If what you look for is not here, your only line now is read down {further}."),
         };
-        Ok(format!("this stands there, from top to bottom{what}:\n<read>\n{}\n</read>\n{rest}{gap}", prompt::disarm(&found.join("\n"))))
+        let empty = if untold == Untold::Stretch { " More than a screen of it has nothing on it that can be read: a large picture, or a text that this page keeps back. If that matters, picture down 10 shows it." } else { "" };
+        Ok(Next::Read(format!("this stands there, from top to bottom{what}:\n<read>\n{}\n</read>\n{rest}{gap}{empty}", prompt::disarm(&found.join("\n")))))
+    }
+
+    /// Where a page keeps its texts back they are told nowhere, so pictures of it come in place of them, without another thought.
+    async fn picture_what_is_not_told(&mut self, direction: Direction, screens: usize) -> Result<Next, Stop> {
+        const KEPT_BACK: &str = "This page keeps its texts from being read, also those that are on the screen: a list of it has at most the names of its buttons.";
+        if direction == Direction::Up {
+            return refuse(format!("{KEPT_BACK} Write scroll top and then picture down 10"));
+        }
+        match self.picture_on(screens.min(MOST_PAGES)).await? {
+            Next::Pictured { pictures, text } => Ok(Next::Pictured { pictures, text: format!("{KEPT_BACK} So these are pictures of it: {text} Go on with picture down 10 and never with read down. What you see in them can be pressed by its name.") }),
+            other => Ok(other),
+        }
     }
 
     /// Keeps of what came by whatever a press, a yes or a number may depend on.

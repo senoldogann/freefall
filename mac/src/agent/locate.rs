@@ -322,11 +322,12 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             return Ok(None);
         }
         for direction in [Direction::Down, Direction::Up] {
-            if self.look_beyond(direction).await?.end.is_none() {
-                return Ok(None);
-            }
+            let has_seen_all = self.look_beyond(direction).await?.end.is_some();
             if let Some(item) = self.bring_back(name).await? {
                 return Ok(Some(Sought::Here(item)));
+            }
+            if !has_seen_all {
+                return Ok(None);
             }
         }
         let out = Screen { items: self.out.clone(), ..Screen::default() };

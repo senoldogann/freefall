@@ -308,11 +308,59 @@ pub struct Stop {
     pub told: Option<Element>,
 }
 
-/// What stands on such a page from its beginning to its end, also what lies off the screen, in order. `None` if another process has a part in it, of which this answer says nothing.
-pub async fn stops_of(translator: &impl Translator, web: ObjectRef) -> Result<Option<Vec<Stop>>, AxError> {
+/// What a page keeps back, as far as that shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Untold {
+    #[default]
+    Nothing,
+    /// More than a screen of it has nothing on it: a large picture, or a text that is not told.
+    Stretch,
+    /// Its texts. It leaves them to be drawn once somebody comes near (`content-visibility: auto`), and WebKit goes past what is not drawn when it collects the words (`TextIterator`). A
+    /// button or a heading has its name once it is drawn, and a text is never told, not even where it is on the screen (iPhone simulator with iOS 27.2, 2026-12-31).
+    Texts,
+}
+
+/// What stands on such a page from its beginning to its end, also what lies off the screen, in order.
+#[derive(Debug, Clone)]
+pub struct Told {
+    pub stops: Vec<Stop>,
+    pub untold: Untold,
+}
+
+/// `None` if another process has a part in it, of which this answer says nothing.
+pub async fn told_by(translator: &impl Translator, web: ObjectRef) -> Result<Option<Told>, AxError> {
     let page = nodes(&snapshot(translator, web, &[native::LABEL, native::VALUE, native::TRAITS, native::FRAME]).await?);
     let processes: HashSet<i64> = page.iter().skip(1).filter_map(|node| node.object).map(|object| object.pid).collect();
-    Ok((processes.len() < 2).then(|| stops(&page).filter_map(|node| Some(Stop { object: node.object?, letters: node.letters(), told: node.told() })).collect()))
+    let all = || stops(&page).filter_map(|node| Some(Stop { object: node.object?, letters: node.letters(), told: node.told() })).collect();
+    Ok((processes.len() < 2).then(|| Told { stops: all(), untold: untold(&page) }))
+}
+
+/// Of an exam of fifty questions 188 of 212 buttons had no name, and it was told as read to its end (on the phone, 2026-12-31). How long a page is it says itself: "The size of the web area
+/// should be the content size, not the clipped size." (WebKit, `AccessibilityRenderObject::boundingBoxRect`)
+fn untold(page: &[Node]) -> Untold {
+    const SCREEN: f64 = 1000.0;
+    /// So many of them without a name are no oversight.
+    const NAMELESS: usize = 6;
+    let is_far = |frame: Rect| frame.y > 1.5 * SCREEN || frame.y + frame.height < -0.5 * SCREEN;
+    let is_heading = |node: &Node| node.traits & traits::HEADER != 0;
+    let has_name = |node: &Node| !node.label.trim().is_empty() || !node.value.trim().is_empty() && !is_heading(node);
+    // buttons and headings are there before they are drawn, and texts are not
+    let (named, texts): (Vec<&Node>, Vec<&Node>) = stops(page).filter(|node| node.frame.is_some_and(is_far)).partition(|node| node.traits & traits::BUTTON != 0 || is_heading(node));
+    let nameless = named.iter().filter(|node| !has_name(node)).count();
+    if nameless >= NAMELESS && nameless * 2 > named.len() && texts.len() * 2 < nameless {
+        return Untold::Texts;
+    }
+    let mut places: Vec<(f64, f64)> = stops(page).filter_map(|node| node.frame).map(|frame| (frame.y, frame.y + frame.height)).collect();
+    places.sort_by(|one, other| one.0.total_cmp(&other.0));
+    let end = page.iter().filter_map(|node| node.frame).map(|frame| frame.y + frame.height).fold(f64::NEG_INFINITY, f64::max);
+    let mut reached = places.first().map_or(end, |(top, _)| *top);
+    let is_empty_somewhere = places.into_iter().chain([(end, end)]).any(|(top, bottom)| {
+        let is_empty = top - reached > SCREEN;
+        reached = reached.max(bottom);
+        is_empty
+    });
+    if is_empty_somewhere { Untold::Stretch } else { Untold::Nothing }
 }
 
 /// So many of the things that are known already are asked all the same, spread over the page.
@@ -606,6 +654,27 @@ mod tests {
         for (name, traits) in [("list of choices", 0x122_0002_0000), ("field", 0x22_0006_0000), ("switch", 0x20_0022_0002_0001), ("tab", 0x22_1002_0008)] {
             assert!(!is_told(traits), "{name}");
         }
+    }
+
+    #[test]
+    fn a_page_that_keeps_its_texts_back_is_known_by_what_has_no_name() {
+        let node = |traits: u64, label: &str, value: &str, y: usize| Node { object: Some(ObjectRef { pid: 7, id: y as u64 + 2, is_app: false }), parent: Some(0), depth: 1, label: label.into(), value: value.into(), frame: Some(Rect { x: 8.0, y: y as f64, width: 380.0, height: 40.0 }), traits };
+        let page = |things: Vec<Node>| {
+            let end = things.iter().filter_map(|node| node.frame).map(|frame| frame.y + frame.height).fold(0.0, f64::max);
+            let whole = Node { object: None, parent: None, depth: 0, label: "Page".into(), value: String::new(), frame: Some(Rect { x: 0.0, y: 0.0, width: 402.0, height: end }), traits: 0 };
+            std::iter::once(whole).chain(things).collect::<Vec<_>>()
+        };
+        const BUTTON: u64 = 0x22_0002_0001;
+        const TEXT: u64 = 0x22_0002_0040;
+        const HEADING: u64 = 0x22_0003_0000;
+        let every = |step: usize, thing: &dyn Fn(usize) -> Vec<Node>| page((0..60).flat_map(|at| thing(at * step)).collect());
+        // as Safari has told an exam and a text in a simulator (iOS 27.2, 2026-12-31): near the screen a button and a heading have their names, and a text is nowhere
+        let drawn = |y: usize, name: &'static str| if y < 1200 { name } else { "" };
+        assert_eq!(untold(&every(200, &|y| vec![node(BUTTON, drawn(y, "A yes"), "", y), node(BUTTON, drawn(y, "B no"), "", y + 50)])), Untold::Texts);
+        assert_eq!(untold(&every(400, &|y| vec![node(HEADING, drawn(y, "Part"), "2", y)])), Untold::Texts);
+        // a talk among many, with a heart and an arrow under each line that nobody has named
+        assert_eq!(untold(&every(200, &|y| vec![node(TEXT, "Somebody says something", "", y), node(BUTTON, "", "", y + 50), node(BUTTON, "", "", y + 100)])), Untold::Nothing);
+        assert_eq!(untold(&every(1200, &|y| vec![node(TEXT, "A line between two large pictures", "", y)])), Untold::Stretch);
     }
 
     /// An update of iOS may tell a page in another way than the things on it, and then nobody may be told the wrong words.

@@ -695,6 +695,36 @@ async fn a_page_that_is_still_on_its_way_is_awaited_and_read_at_once() {
     assert_eq!(phone.whereabouts().pushes, 0, "it was pushed on");
 }
 
+/// A page may leave its lines to be drawn once somebody comes near them, and then iOS tells none of its texts. An exam of fifty questions was told as 188 buttons without a name and "the page to
+/// its end"; it was read up and down three times for its questions, 14 s, before anybody took a picture (on the phone, 2026-12-31).
+#[tokio::test]
+async fn a_page_that_keeps_its_texts_back_is_pictured() {
+    let page = |rest: &str| format!(r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Lazy</title><h1>A page</h1>{rest}
+<script>function note(line) {{ localStorage.setItem("done", JSON.stringify([...JSON.parse(localStorage.getItem("done") ?? "[]"), line])); event.target.closest("button").append(", chosen") }}</script>"#);
+    let answers = |number: usize| ["yes", "no"].map(|answer| format!("<li><button type=\"button\" onclick=\"note('{number} {answer}')\"><b>{number}</b> <span>is {answer}</span></button></li>")).concat();
+    let exam: String = (1..=40).map(|number| format!("<div data-drawn-when-near><p>Question {number}, about this and that?</p><ol>{}</ol></div>", answers(number))).collect();
+    let text: String = (1..=12).map(|part| format!("<section data-drawn-when-near><h2>Part {part}</h2>{}</section>", (1..=12).map(|line| format!("<p>Line {part}.{line} of it.</p>")).collect::<String>())).collect();
+    let script: Script = |message| if message.contains("pictures come with this") {
+        // what he has seen in them stands further down, one after the other
+        &[r#"tap "3 is yes""#, r#"tap "17 is no""#, r#"expect "17 is no, chosen""#, r#"done "Done.""#]
+    } else {
+        &["read down 1"]
+    };
+    let Some(went) = run_on("exam.html", &page(&exam), "Do this exam.", script).await else { return };
+    assert_eq!(went.asked.len(), 2, "{}", went.asked.join("\n---\n"));
+    assert!(went.pictures.len() == 2 && !went.asked[1].contains("to its end"), "{} pictures\n{}", went.pictures.len(), went.asked[1]);
+    assert!(["3 yes", "17 no"].iter().all(|answer| went.receipt.contains(answer)), "{}", went.receipt);
+    // with nothing to press on it, its headings show it
+    let script: Script = |message| if message.contains("pictures come with this") { &[r#"done "Done.""#] } else { &["read down 1"] };
+    let Some(went) = run_on("text.html", &page(&text), "Read this text.", script).await else { return };
+    assert!(went.asked.len() == 2 && went.pictures.len() == 2, "{} pictures\n{}", went.pictures.len(), went.asked.join("\n---\n"));
+    // a large picture without a name says nothing either, and the text around it is read as ever
+    let around = |from: usize| (from..from + 40).map(|line| format!("<p>Line {line} of it.</p>")).collect::<String>();
+    let script: Script = |message| if message.contains("Line 80 ") { &[r#"done "Done.""#] } else { &["read down 5"] };
+    let Some(went) = run_on("picture.html", &page(&format!("{}<div style=\"height: 1400px\"></div>{}", around(1), around(41))), "Read this text.", script).await else { return };
+    assert!(went.asked.len() == 2 && went.pictures.is_empty() && went.asked[1].contains("More than a screen of it has nothing on it"), "{}", went.asked.join("\n---\n"));
+}
+
 /// Of an article with more than ten thousand things on it no answer came within 5.7 s, and the reader was gone with it (on the phone, 2026-12-31). It is read screen by screen then.
 #[tokio::test]
 async fn a_page_too_large_to_be_told_at_once_is_read_all_the_same() {
