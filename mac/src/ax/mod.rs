@@ -109,6 +109,11 @@ pub mod traits {
     pub const EDITING: u64 = 1 << 21;
     pub const BACK_BUTTON: u64 = 1 << 27;
     pub const TAB: u64 = 1 << 28;
+    /// Where a link leads somebody has been already. This one and the next two are kAXVisitedTrait, kAXScrollableTrait and kAXTextOperationsAvailableTrait of AXRuntime.
+    pub const VISITED: u64 = 1 << 32;
+    /// iOS gives these two to everything on a page of the web (1,662 things of six pages, 2026-12-31).
+    pub const SCROLLABLE: u64 = 1 << 33;
+    pub const TEXT_OPERATIONS: u64 = 1 << 37;
     pub const SWITCH: u64 = 1 << 53;
 }
 
@@ -240,7 +245,7 @@ impl Node {
     /// secret, of which this answer does not say anything.
     pub fn told(&self) -> Option<Element> {
         const PLAIN: u64 = traits::TEXT | traits::LINK | traits::HEADER;
-        const BESIDES: u64 = traits::IMAGE | traits::WEB | traits::SELECTED | traits::DISABLED;
+        const BESIDES: u64 = traits::IMAGE | traits::WEB | traits::SELECTED | traits::DISABLED | traits::VISITED | traits::SCROLLABLE | traits::TEXT_OPERATIONS;
         let (object, frame) = self.object.zip(self.frame)?;
         let is_plain = self.traits & PLAIN != 0 && self.traits & !(PLAIN | BESIDES) == 0;
         is_plain.then(|| Element { label: self.label.clone(), value: self.value.clone(), frame, traits: self.traits, ..blank(object) })
@@ -585,6 +590,18 @@ mod tests {
             let id = request.object.map(|object| object.id).unwrap_or_default();
             let fields = [(attribute::LABEL, Data::Text(format!("{} {id}", self.name))), (attribute::TRAITS, Data::Int((traits::TEXT | traits::WEB).into())), (attribute::FRAME, Data::Rect(0.0, 0.0, 100.0, 20.0))];
             Ok(Response { kind: request.kind, notification: 0, error: 0, result: Data::Map(fields.into_iter().map(|(name, value)| (Data::Int(name.into()), value)).collect()) })
+        }
+    }
+
+    /// The traits as the phone gives them. No page of a test had the two that everything has there, so on the phone nothing was known and each thing was asked (2026-12-31).
+    #[test]
+    fn of_a_text_a_heading_and_a_link_nothing_more_can_be_known() {
+        let is_told = |traits: u64| Node { object: Some(ObjectRef { pid: 7, id: 2, is_app: false }), parent: None, depth: 1, label: "Kosullar".into(), value: String::new(), frame: Some(Rect::default()), traits }.told().is_some();
+        for (name, traits) in [("text", 0x22_0002_0040), ("link", 0x22_0002_0042), ("link to where he has been", 0x23_0002_0042), ("heading", 0x22_0003_0040), ("picture that leads somewhere", 0x22_0002_0006)] {
+            assert!(is_told(traits), "{name}");
+        }
+        for (name, traits) in [("button", 0x22_0002_0001), ("list of choices", 0x122_0002_0000), ("field", 0x22_0006_0000), ("switch", 0x20_0022_0002_0001), ("something without a kind", 0x22_0002_0000)] {
+            assert!(!is_told(traits), "{name}");
         }
     }
 
