@@ -258,6 +258,9 @@ final class Ear {
 
     func finish() async { try? await close()?.finalizeAndFinishThroughEndOfInput() }
 
+    /// Has what was heard so far written down now (`LateWord`).
+    func askForWords() async { try? await analyzer?.finalize(through: nil) }
+
     /// His sentence is over, but the talk may go on after the answer. Until then the microphone stays open and nobody gets what it hears: behind
     /// other apps iOS opens none again that was closed more than 3 s ago (`_CMSUtility_IsAllowedToStartRecording`, iOS 27.2; seen on 2026-12-27).
     func pause() async {

@@ -62,7 +62,7 @@ struct FollowUpTests {
         #expect(!FollowUp.mayBeCall("") && !FollowUp.mayBeCall("anne telefonumu gördün mü"))
     }
 
-    @Test(arguments: ["Tamam", "Teşekkürler.", "Tamam, teşekkür ederim!", "Yok sağ ol", "HAYIR", "Bu kadar", "gerek yok", "Artık dinleme", "Mikrofonu kapat."])
+    @Test(arguments: ["Tamam", "Teşekkürler.", "Tamam, teşekkür ederim!", "Yok sağ ol", "HAYIR", "Bu kadar", "gerek yok", "Artık dinleme", "Mikrofonu kapat.", "Dur"])
     func thanksEndTheTalk(said: String) { #expect(FollowUp.isFarewell(said)) }
 
     @Test(arguments: ["", "Tamam, ışığı da aç", "Yok, yarına kur", "Bu şarkıyı aç", "Teşekkür notu yaz", "saat kaç", "Dinlemeyi bıraktığım kitabı aç", "Spotify'ı kapat"])
