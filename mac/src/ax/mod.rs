@@ -308,17 +308,45 @@ pub async fn stops_of(translator: &impl Translator, web: ObjectRef) -> Result<Op
     Ok((processes.len() < 2).then(|| stops(&page).filter_map(|node| Some(Stop { object: node.object?, letters: node.letters(), told: node.told() })).collect()))
 }
 
-/// These things of the app `root` in the order given, as if the screen were so long that all of them stood on it. Only what is not known yet is asked for: to have each text of a page
-/// told once more took 1.5 of the 2.4 s of 600 things (on the phone, 2026-12-31).
-pub async fn read_these(translator: &impl Translator, root: ObjectRef, stops: Vec<Stop>) -> Result<Page, AxError> {
-    let (top, bundle_id) = tokio::try_join!(look_at(translator, root), bundle_id(translator, root))?;
-    let look = |stop: Stop| async move {
-        match stop.told {
-            Some(element) => Ok(element),
-            None => look_at(translator, stop.object).await,
+/// So many of the things that are known already are asked all the same, spread over the page.
+const CHECKED: usize = 8;
+
+/// Whether a thing that is asked says what the page has said of it. Its place is left out, for a page may have moved meanwhile.
+fn is_as_told(told: &Element, asked: &Element) -> bool {
+    /// `XCUIElementType` numbers that make something else of a thing than its traits do: a button, a field, a switch, a tab and the like.
+    const SAYS_MORE: [i64; 12] = [9, 33, 39, 40, 41, 44, 45, 49, 50, 52, 79, 80];
+    let is_near = |one: f64, other: f64| (one - other).abs() < 1.0;
+    let is_as_large = is_near(told.frame.width, asked.frame.width) && is_near(told.frame.height, asked.frame.height);
+    (&told.label, &told.value, told.traits) == (&asked.label, &asked.value, asked.traits) && is_as_large && asked.placeholder.is_empty() && !SAYS_MORE.contains(&asked.kind)
+}
+
+/// What each of these says. Where it is not asked, that is what is known of it.
+async fn looks(translator: &impl Translator, stops: &[Stop], is_asked: impl Fn(usize) -> bool) -> Vec<Result<Element, AxError>> {
+    let look = |(at, stop): (usize, &Stop)| {
+        let (object, told) = (stop.object, stop.told.clone().filter(|_| !is_asked(at)));
+        async move {
+            match told {
+                Some(element) => Ok(element),
+                None => look_at(translator, object).await,
+            }
         }
     };
-    let looks: Vec<Result<Element, AxError>> = futures_util::stream::iter(stops.into_iter().map(look)).buffered(MOST_AT_ONCE).collect().await;
+    futures_util::stream::iter(stops.iter().enumerate().map(look)).buffered(MOST_AT_ONCE).collect().await
+}
+
+/// These things of the app `root` in the order given, as if the screen were so long that all of them stood on it. Only what is not known yet is asked for: to have each text of a page
+/// told once more took 1.5 of the 2.4 s of 600 things (on the phone, 2026-12-31). If one of those that are asked all the same says something else, all of them are asked: another version
+/// of iOS may tell a whole page in another way.
+pub async fn read_these(translator: &impl Translator, root: ObjectRef, stops: Vec<Stop>) -> Result<Page, AxError> {
+    let known: Vec<usize> = stops.iter().enumerate().filter(|(_, stop)| stop.told.is_some()).map(|(at, _)| at).collect();
+    let checked: HashSet<usize> = known.iter().step_by(known.len().div_ceil(CHECKED).max(1)).copied().collect();
+    let (top, bundle_id, first) = tokio::join!(look_at(translator, root), bundle_id(translator, root), looks(translator, &stops, |at| checked.contains(&at)));
+    let (top, bundle_id) = (top?, bundle_id?);
+    let others = stops.iter().zip(&first).filter(|(stop, look)| matches!((&stop.told, look), (Some(told), Ok(asked)) if !is_as_told(told, asked))).count();
+    let looks = if others == 0 { first } else {
+        tracing::warn!(others, checked = checked.len(), "a page said something else than the things on it, so each of them is asked");
+        looks(translator, &stops, |_| true).await
+    };
     // what went away meanwhile is not there any more
     let looks: Vec<Element> = looks.into_iter().filter(|look| !matches!(look, Err(AxError::Refused { .. }))).collect::<Result<_, _>>()?;
     let edge = |of: fn(&Rect) -> f64, pick: fn(f64, f64) -> f64| looks.iter().map(|element| of(&element.frame)).fold(of(&top.frame), pick);
@@ -542,6 +570,38 @@ mod tests {
             let children = self.inside.get(&id).map(|inside| inside.iter().map(reference).collect()).unwrap_or_default();
             let result = Data::Map(vec![(Data::Int(attribute::READING_ORDER.into()), Data::List(children))]);
             Ok(Response { kind: request.kind, notification: 0, error: i64::from(!is_there), result })
+        }
+    }
+
+    /// A page whose things are called by their number, and how often anything was asked.
+    struct Lines {
+        name: &'static str,
+        asked: std::sync::atomic::AtomicUsize,
+    }
+
+    impl Translator for Lines {
+        async fn ask(&self, request: Request) -> Result<Response, AxError> {
+            self.asked.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let id = request.object.map(|object| object.id).unwrap_or_default();
+            let fields = [(attribute::LABEL, Data::Text(format!("{} {id}", self.name))), (attribute::TRAITS, Data::Int((traits::TEXT | traits::WEB).into())), (attribute::FRAME, Data::Rect(0.0, 0.0, 100.0, 20.0))];
+            Ok(Response { kind: request.kind, notification: 0, error: 0, result: Data::Map(fields.into_iter().map(|(name, value)| (Data::Int(name.into()), value)).collect()) })
+        }
+    }
+
+    /// An update of iOS may tell a page in another way than the things on it, and then nobody may be told the wrong words.
+    #[tokio::test]
+    async fn what_a_page_has_said_is_believed_only_as_long_as_the_things_on_it_say_the_same() {
+        let stop = |id: u64| {
+            let object = ObjectRef { pid: 7, id, is_app: false };
+            let told = Element { label: format!("Line {id}"), traits: traits::TEXT | traits::WEB, frame: Rect { x: 0.0, y: 0.0, width: 100.0, height: 20.0 }, ..blank(object) };
+            Stop { object, letters: 7, told: Some(told) }
+        };
+        for (name, questions) in [("Line", 2 + CHECKED), ("Row", 2 + CHECKED + 400)] {
+            let lines = Lines { name, asked: 0.into() };
+            let page = read_these(&lines, ObjectRef { pid: 7, id: 1, is_app: true }, (100..500).map(stop).collect()).await.expect("a page");
+            let said: Vec<String> = page.elements.iter().skip(1).map(|element| element.label.clone()).collect();
+            assert_eq!(said, (100..500).map(|id| format!("{name} {id}")).collect::<Vec<_>>());
+            assert_eq!(lines.asked.into_inner(), questions);
         }
     }
 
