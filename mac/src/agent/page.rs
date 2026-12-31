@@ -24,8 +24,9 @@ const WRITTEN_PAGE_LEAVES: Duration = Duration::from_millis(750);
 /// phone 20 of 445 thoughts said no more than to wait, 54 s in all (log of 2026-12-27 to 29).
 const LONGEST_ARRIVAL: Duration = Duration::from_secs(4);
 
-/// So long a page that was read on until it held still counts as the one that is there. Reading it once more took 0.19 s (57 times in the log of December 2026).
-const JUST_READ: Duration = Duration::from_millis(100);
+/// So long a page that was read on until it held still, or on which a text has just arrived, counts as the one that is there. Reading it once more took 0.19 s (57 times in the
+/// log of December 2026).
+pub(super) const JUST_READ: Duration = Duration::from_millis(100);
 
 const LONGEST_SETTLE: Duration = Duration::from_millis(1800);
 

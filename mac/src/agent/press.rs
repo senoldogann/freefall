@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
+use super::page::JUST_READ;
 use super::permit::Pressed;
 use super::{ARRIVAL, Agent, Next, PATIENCE, QUIET, QUIET_SCROLL, Stop, doubt, miss, refuse};
 use crate::ax::{self, Act, AxError, ObjectRef};
@@ -372,10 +373,13 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         Ok(())
     }
 
-    /// Return sends, orders or searches, depending on what the key says.
-    pub(super) async fn enter(&mut self) -> Result<(), Stop> {
+    /// Return sends, orders or searches, depending on what the key says. `wrote_at`: when the page was read, if the line before this one has written a text.
+    pub(super) async fn enter(&mut self, wrote_at: Option<Instant>) -> Result<(), Stop> {
         self.may_change()?;
-        self.now = self.glance().await?;
+        // the keyboard of iOS comes back a moment after ours has gone, and without its key nobody knows what Return does
+        if self.now.return_object.is_none() || wrote_at.is_none_or(|at| at.elapsed() >= JUST_READ) {
+            self.now = self.glance().await?;
+        }
         // in a search field Return searches, whatever stands on the key
         let is_search = self.now.items.iter().any(|item| item.is_focused && item.role == Role::Search);
         let label = self.now.return_key.clone().unwrap_or_default();
