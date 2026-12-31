@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
+use super::locate::{QUIET_IN_PLACE, was_chosen};
 use super::{ARRIVAL, Agent, AgentError, Moving, Next, Outcome, PATIENCE, QUIET, Stop, refuse};
 use crate::ax::{AxError, ObjectRef};
 use crate::core::action::Direction;
@@ -164,6 +165,17 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
 
     /// Lets the page come to rest, for whoever has to read all of it. Returns whether it was seen to hold still.
     pub(super) async fn rest(&mut self) -> Result<bool, AgentError> {
+        self.come_to_rest(QUIET).await
+    }
+
+    /// The same for whoever thinks and is told of it, which takes longer than any page may still slide. So one on which something was chosen is not held back: it was told 0.65 s after
+    /// the press, however long it had held still. Whoever presses next without a thought goes by `rest`, for what he presses may be for good.
+    pub(super) async fn rest_to_be_told(&mut self) -> Result<bool, AgentError> {
+        self.come_to_rest(QUIET_IN_PLACE).await
+    }
+
+    /// `chosen`: so long after the press a page may still make way on which something was chosen.
+    async fn come_to_rest(&mut self, chosen: Duration) -> Result<bool, AgentError> {
         let is_fresh = self.read_at.take().is_some_and(|at| at.elapsed() < JUST_READ);
         let Some(Moving { from, since, awaited }) = self.moving.take() else {
             if !is_fresh {
@@ -180,7 +192,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         loop {
             let Looked { screen, is_still } = self.look(wait).await?;
             let last = std::mem::replace(&mut self.now, screen);
-            let is_sliding = since.elapsed() < QUIET && contains_page(&self.now, &from);
+            let is_sliding = since.elapsed() < QUIET && contains_page(&self.now, &from) && (since.elapsed() < chosen || !was_chosen(&from, &self.now));
             let is_there = !self.now.is_loading && !self.now.items.is_empty();
             let is_awaited = awaited.as_ref().is_some_and(|words| since.elapsed() < ARRIVAL && !screen::mentions(&self.now, words) && !(since.elapsed() > QUIET && finds_nothing(&self.now)));
             let is_at_rest = is_there && !is_sliding && !is_awaited && (is_still || screen::reads_much_the_same(&self.now, &last));

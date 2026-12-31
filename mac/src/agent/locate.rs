@@ -28,7 +28,7 @@ const GLIMPSE: Duration = Duration::from_millis(300);
 
 /// So long a page counts as sliding on which only something was selected. A row of a list is selected for a moment, too, before its page comes. The
 /// number is a guess until a phone has shown it.
-const QUIET_IN_PLACE: Duration = Duration::from_millis(250);
+pub(super) const QUIET_IN_PLACE: Duration = Duration::from_millis(250);
 
 /// Scrolling for a name ends after this long: a list of settings is through by then, and a feed has no end.
 pub(super) const LONGEST_SEARCH: Duration = Duration::from_millis(2500);
@@ -38,6 +38,12 @@ pub(super) const LONGEST_SEARCH: Duration = Duration::from_millis(2500);
 fn stays_in_place(before: &Screen, now: &Screen) -> bool {
     let missing = |one: &Screen, other: &Screen| one.items.iter().filter(|item| other.items.iter().all(|there| there.object != item.object)).cloned().collect::<Vec<_>>();
     missing(before, now).iter().all(|item| item.is_web && item.role.is_passive()) && missing(now, before).iter().all(|item| item.is_web)
+}
+
+/// Whether a choice was made on a page of the web, and the page stays where it is. "Sending" below a button that was pressed is no such thing: there another page is on its way.
+pub(super) fn was_chosen(before: &Screen, now: &Screen) -> bool {
+    let is_another = |old: &Item, new: &Item| old.object == new.object && !new.role.takes_text() && (old.is_selected, &old.value) != (new.is_selected, &new.value);
+    stays_in_place(before, now) && now.items.iter().filter(|item| item.is_web && !item.role.is_passive()).any(|new| before.items.iter().any(|old| is_another(old, new)))
 }
 
 /// What came of looking for a name on the whole page.
@@ -451,6 +457,13 @@ mod tests {
         let before = page(&[bar.clone(), answer.clone(), clock]);
         let is_in_place = |now: &[Item]| stays_in_place(&before, &page(now));
         assert!(is_in_place(&before.items) && is_in_place(&[bar.clone(), answer.clone(), item(4, Role::Text, true), item(5, Role::Text, true)]));
+        // what came below an answer comes of a choice only if one was made, and not where what can be pressed has made way for something else
+        let marked = Item { is_selected: true, ..answer.clone() };
+        let ticked = Item { value: "1".into(), ..answer.clone() };
+        assert!([&marked, &ticked].into_iter().all(|chosen| was_chosen(&before, &page(&[bar.clone(), chosen.clone(), item(4, Role::Text, true)]))));
+        assert!(!was_chosen(&before, &page(&[before.items.clone(), vec![item(4, Role::Text, true)]].concat())));
+        assert!(!was_chosen(&before, &page(&[bar.clone(), Item { object: ObjectRef { pid: 1, id: 9, is_app: false }, ..marked.clone() }])));
+        assert!(!was_chosen(&before, &page(&[bar.clone(), marked, item(6, Role::Button, false)])));
         // an answer that has gone, and a page of an app that comes over this one
         assert!(!is_in_place(&[bar.clone(), item(4, Role::Text, true)]));
         assert!(!is_in_place(&[before.items.clone(), vec![item(6, Role::Button, false)]].concat()));
