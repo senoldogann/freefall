@@ -1041,9 +1041,10 @@ impl Job {
             let found = if found.is_empty() { String::new() } else { format!(": {}", found.join(", ")) };
             format!("{}. {state}: {} (in {}){found}", other.number, self.fill(&other.goal), other.app)
         };
+        // "in the sen form" was understood so that he had done it himself: 13 of 82 parts ended with "yazdın" or "sildin sayılır" (exam of 2026-12-31)
         let form = match Language::now() {
-            Language::Turkish => "in the sen form",
-            Language::English => "in English, speaking to him as \"you\"",
+            Language::Turkish => "that say what you did yourself (\"yazdım\", never \"yazdın\") and call him \"sen\" and not \"siz\"",
+            Language::English => "in English that say what you did yourself (\"I wrote\", never \"you wrote\") and call him \"you\"",
         };
         let mut text = format!("one part of a longer job. Do your part, nothing else, and end it with done and a few words to the owner {form}, without a form of address in front. What he asked about and was found out before belongs into them, too: he has not heard it yet.\nThe owner said: \"{}\"\nThe parts:\n", self.words);
         text += &self.parts.iter().map(line).collect::<Vec<_>>().join("\n");
