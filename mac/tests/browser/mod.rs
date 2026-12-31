@@ -52,6 +52,7 @@ const RETURN: u64 = 11;
 const ALERT: u64 = 12;
 const CANCEL: u64 = 13;
 const OK: u64 = 14;
+const STOP: u64 = 15;
 /// The choices of a list that was opened, and the icons of the home screen.
 const CHOICES: u64 = 100;
 const ICONS: u64 = 500;
@@ -165,7 +166,21 @@ struct State {
     focused: Option<u64>,
     /// So long the way to the phone and back takes, as over a line: ANSWER_MS=40. Otherwise only as long as the browser.
     lag: Duration,
+    coming: Option<Coming>,
+    /// How long the next page takes to come.
+    next: Option<Duration>,
 }
+
+/// How a page comes that was opened, seen on the phone on 2026-12-31: for half a second or two there is nothing of it, and one that was open already is there with other numbers until it
+/// has been loaded anew. Here that happens at the worst moment, when all of it is asked for the first time.
+#[derive(Clone, Copy)]
+struct Coming {
+    until: tokio::time::Instant,
+    is_as_before: bool,
+}
+
+/// What the numbers of a page are away from those it has once it was loaded anew.
+const BEFORE: u64 = 1 << 40;
 
 pub struct Shared {
     page: tokio::sync::Mutex<Page>,
@@ -251,7 +266,7 @@ fn traits_of(named: &Value) -> u64 {
         "toggle" => traits::SWITCH,
         _ => 0,
     };
-    named.as_array().into_iter().flatten().filter_map(Value::as_str).fold(traits::WEB, |all, name| all | of(name))
+    named.as_array().into_iter().flatten().filter_map(Value::as_str).fold(traits::WEB | traits::SCROLLABLE | traits::TEXT_OPERATIONS, |all, name| all | of(name))
 }
 
 /// What stands on the page, and whether it can be seen.
@@ -312,8 +327,16 @@ impl Eyes {
             (state.shown, state.is_old) = (icons(), false);
             return Ok(());
         }
-        let read = self.ask_page(json!({ "do": "read" })).await?;
+        let mut read = self.ask_page(json!({ "do": "read" })).await?;
         let mut state = lock(&self.shared.state);
+        let coming = state.coming;
+        let is_empty = coming.is_some_and(|coming| tokio::time::Instant::now() < coming.until);
+        if let Some(items) = read["items"].as_array_mut() {
+            items.retain(|_| !is_empty);
+            for item in items.iter_mut().filter(|_| coming.is_some_and(|coming| coming.is_as_before)) {
+                item["id"] = json!(item["id"].as_u64().unwrap_or_default() + BEFORE);
+            }
+        }
         state.url = read["url"].as_str().unwrap_or_default().to_owned();
         state.title = read["title"].as_str().unwrap_or(&state.title).to_owned();
         state.loads = read["loads"].as_u64().unwrap_or_default();
@@ -353,7 +376,9 @@ impl Eyes {
             let button = |id, label: &str, x| element(id, 9, traits::BUTTON, label, "", [x, 880.0, 44.0, 44.0]);
             let mut field = element(ADDRESS, 49, traits::TEXT_FIELD, "Address", &shown_address(&state.url), [112.0, 880.0, 260.0, 44.0]);
             field.identifier = "TabBarItemTitle".into();
-            shown.extend([button(BACK, "Back", 12.0), button(FORWARD, "Forward", 62.0), field, button(PAGE_MENU, "Page Menu", 384.0)]);
+            // a cross as long as the page is on its way, and the arrow that loads it anew after that, by the names of Apple's symbols
+            let stop = button(STOP, if is_empty { "Close" } else { "refresh" }, 330.0);
+            shown.extend([button(BACK, "Back", 12.0), button(FORWARD, "Forward", 62.0), field, stop, button(PAGE_MENU, "Page Menu", 384.0)]);
             if is_menu_open {
                 shown.push(element(RELOAD, 9, traits::BUTTON, "Reload", "", [200.0, 810.0, 220.0, 44.0]));
             }
@@ -381,7 +406,7 @@ impl Eyes {
         let answer = match id {
             BACK => self.ask_page(json!({ "do": "back" })).await?["moved"].clone(),
             FORWARD => self.ask_page(json!({ "do": "forward" })).await?["moved"].clone(),
-            RELOAD => self.ask_page(json!({ "do": "reload" })).await?["moved"].clone(),
+            RELOAD | STOP => self.ask_page(json!({ "do": "reload" })).await?["moved"].clone(),
             CANCEL | OK => self.ask_page(json!({ "do": "dialog", "accept": id == OK })).await?["moved"].clone(),
             PAGE_MENU => {
                 let mut state = lock(&self.shared.state);
@@ -472,6 +497,9 @@ impl Translator for Eyes {
                 ("pid".into(), Data::Int((PID + 1).into())), ("objectID".into(), Data::Int(ROOT.into())), ("isApplicationElement".into(), Data::Bool(false)),
             ]) }, &[], Vec::new())])),
             (2, _) if request.attribute == 52 => {
+                if let Some(coming) = &mut lock(&self.shared.state).coming {
+                    coming.is_as_before = false;
+                }
                 self.read().await?;
                 let page = lock(&self.shared.state).page.iter().map(|element| {
                     let freefall::ax::Rect { x, y, width, height } = element.frame;
@@ -569,6 +597,12 @@ impl BrowserPhone {
         state.lag = state.lag.max(lag);
     }
 
+    /// The next page that is opened comes only after so long, as on the phone.
+    #[allow(dead_code, reason = "the pages of the benchmark are there at once")]
+    pub fn comes_after(&self, time: Duration) {
+        lock(&self.eyes.shared.state).next = Some(time);
+    }
+
     pub fn whereabouts(&self) -> Whereabouts {
         let questions = self.eyes.questions.load(Ordering::Relaxed);
         let state = lock(&self.eyes.shared.state);
@@ -637,6 +671,8 @@ impl Device for BrowserPhone {
             SAFARI => {
                 if let Some(link) = link {
                     self.tell(json!({ "do": "go", "url": link })).await?;
+                    let mut state = lock(&self.eyes.shared.state);
+                    state.coming = state.next.take().map(|time| Coming { until: tokio::time::Instant::now() + time, is_as_before: true });
                 }
                 Ok(PID)
             }

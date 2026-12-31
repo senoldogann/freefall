@@ -80,7 +80,15 @@ const context = await browser.newContext({
 });
 // nothing is fetched from anywhere else, unless the task is about pages of others; Safari says so much of a page it cannot reach
 const OFFLINE = { contentType: "text/html", body: '<meta name="viewport" content="width=device-width"><h1>Safari cannot open the page</h1><p>The iPhone is not connected to the internet.</p>' };
-if (!isInTheWorld) await context.route("**/*", (route) => ([origin, second].includes(new URL(route.request().url()).origin) ? route.continue() : route.fulfill(OFFLINE)));
+// and the pages once more under a name that the owner can say: the phone opens no address of a site that he has not named
+const NAMED = "https://sayfa.example";
+if (!isInTheWorld) {
+  await context.route("**/*", async (route) => {
+    const asked = new URL(route.request().url());
+    if ([origin, second].includes(asked.origin)) return route.continue();
+    return route.fulfill(asked.origin === NAMED ? { response: await route.fetch({ url: `${origin}${asked.pathname}` }) } : OFFLINE);
+  });
+}
 const page = await context.newPage();
 let loads = 0;
 page.on("load", () => loads++);
