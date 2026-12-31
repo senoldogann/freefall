@@ -51,10 +51,18 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     }
 
     /// Looks in the browser `name` for the site of an address that the owner has not named, and returns what the site is called. Nothing but that goes out, and the site is reached by a press.
-    /// Whoever was only refused thought twice, for 3 s, before he searched (three requests of the owner's, December 2026). `None` if it is no browser or no site.
+    /// Whoever was only refused thought twice, for 3 s, before he searched (three requests of the owner's, December 2026). `None` if it is no browser or no site, or if the site is open there.
     pub(super) async fn search_for_site(&mut self, name: &str, address: &str) -> Result<Option<String>, Stop> {
         let is_browser = self.catalog.find(name).is_some_and(|app| guard::is_browser(&app.bundle_id));
         let Some(site) = guard::site_of(address).filter(|_| is_browser) else { return Ok(None) };
+        // a part of a job goes on where the one before has left the site
+        if self.task.request != self.task.words {
+            self.open(name, None).await?;
+            self.rest().await?;
+        }
+        if self.passed.site(&self.now).and_then(|shown| guard::site_of(shown.rsplit(", ").next()?)).as_ref() == Some(&site) {
+            return Ok(None);
+        }
         self.find(name, &site).await?;
         Ok(Some(site))
     }

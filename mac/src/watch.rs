@@ -271,14 +271,19 @@ async fn read_web<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction
     let ms = || begun.elapsed().as_millis() as u64;
     let root = ax::front_app(phone.eyes()).await?;
     let is_seen = |object: &ObjectRef| now.items.iter().any(|item| item.object == *object);
-    let mut web = None;
+    let (mut web, mut others) = (None, Vec::new());
     for shown in ax::webs(phone.eyes(), root).await? {
-        if let Some(stops) = way_of(phone, shown, direction).await?.filter(|stops| stops.iter().any(|stop| is_seen(&stop.object))) {
-            web = Some((shown, stops));
+        let stops = way_of(phone, shown, direction).await?;
+        if stops.as_ref().is_some_and(|stops| stops.iter().any(|stop| is_seen(&stop.object))) {
+            web = stops.map(|stops| (shown, stops));
             break;
         }
+        others.push(stops.map(|stops| stops.len()));
     }
-    let Some((web, mut stops)) = web else { return Ok(None) };
+    let Some((web, mut stops)) = web else {
+        info!(things = ?others, seen = now.items.iter().filter(|item| item.is_web).count(), ms = ms(), "none of the pages is the one on the screen");
+        return Ok(None);
+    };
     let place = |stops: &[Stop], object: ObjectRef| stops.iter().position(|stop| stop.object == object);
     let mut read = Pages { now: now.clone(), ..Pages::default() };
     // what the bar of a browser lies over is not on the screen, and the lines below the bar are: up to the first gap all is known. An answer of an exam that lay there was "not on this
