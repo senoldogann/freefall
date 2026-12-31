@@ -521,7 +521,8 @@ pub fn shown(phone: &impl Device, page: ax::Page, owner: &str) -> Screen {
     if bundle_id == guard::VAULT {
         return Screen { app: name, bundle_id, has_secret: true, ..Screen::default() };
     }
-    placed(Screen { bundle_id, has_secret, has_masked_number, ..screen::encode(&name, &elements) }, accounts)
+    let screen = Screen { bundle_id, has_secret, has_masked_number, ..screen::encode(&name, &elements) };
+    placed(Screen { is_loading: screen.is_loading || screen::is_without_its_page(&screen), ..screen }, accounts)
 }
 
 /// The page with the numbers that were cut out of it, each with the place where it stood there.

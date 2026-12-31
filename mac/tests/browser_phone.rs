@@ -672,6 +672,29 @@ async fn a_long_page_is_told_in_a_few_answers() {
     assert!(questions < 80, "{questions} questions");
 }
 
+/// The bars of Safari are there at once and hold still, and were taken for the page: it was read screen by screen then, with a finger, and took 4 s instead of half a one. The same
+/// happened where the page had been open already and was loaded anew between two looks (3 of 8 pages on the phone, 2026-12-31).
+#[tokio::test]
+async fn a_page_that_is_still_on_its_way_is_awaited_and_read_at_once() {
+    let folder = phone::nowhere();
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let lines: String = (1..=120).map(|line| format!("<p>Line {line} of it.</p>")).collect();
+    std::fs::write(folder.join("slow.html"), format!(r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Slow</title><h1>A page</h1>{lines}"#)).expect("written");
+    std::fs::write(folder.join("empty.html"), r#"<!doctype html><meta charset="utf-8"><title>Before</title><p>Another page.</p>"#).expect("written");
+    let Some(mut phone) = open(&folder, "empty.html").await else { return };
+    phone.read_front("", &Screen::default()).await.expect("a page");
+    phone.comes_after(Duration::from_millis(700));
+    let mut team = Team::new(&[r#"open "Safari" at "https://sayfa.example/slow.html""#, "read down 5"], &["harmless"]);
+    team.claude.then(&["answer \"Read.\""]);
+    let report = carry_out_on(&mut phone, "Open sayfa.example/slow.html and read it.", Vec::new(), None, &mut team).await;
+    std::fs::remove_dir_all(&folder).expect("removed");
+    assert_eq!(report.outcome, Outcome::Answer("Read.".into()));
+    let told = &team.claude.asked[1];
+    let unseen: Vec<usize> = (1..=120).filter(|line| told.split("</read>").next().is_none_or(|read| read.matches(&format!("Line {line} of it.")).count() != 1)).collect();
+    assert!(unseen.is_empty(), "never told, or twice: {unseen:?}\n{told}");
+    assert_eq!(phone.whereabouts().pushes, 0, "it was pushed on");
+}
+
 /// A novel has half a million letters, and in pieces of 24,000 it took 21 thoughts on the phone (2026-12-31).
 #[tokio::test]
 async fn a_whole_book_is_read_in_a_few_pieces() {

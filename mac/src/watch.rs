@@ -270,20 +270,18 @@ async fn read_web<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction
     let begun = Instant::now();
     let ms = || begun.elapsed().as_millis() as u64;
     let root = ax::front_app(phone.eyes()).await?;
-    let is_seen = |object: &ObjectRef| now.items.iter().any(|item| item.object == *object);
-    let (mut web, mut others) = (None, Vec::new());
-    for shown in ax::webs(phone.eyes(), root).await? {
-        let stops = way_of(phone, shown, direction).await?;
-        if stops.as_ref().is_some_and(|stops| stops.iter().any(|stop| is_seen(&stop.object))) {
-            web = stops.map(|stops| (shown, stops));
-            break;
-        }
-        others.push(stops.map(|stops| stops.len()));
+    let mut now = now.clone();
+    let (mut web, mut others) = page_in_sight(phone, root, &now, direction).await?;
+    // Safari shows a page that was open already, and has loaded it anew 0.3 to 0.8 s later: it says the same then, and nothing of what was seen is there any more (2026-12-31)
+    if web.is_none() && others.iter().flatten().any(|things| *things > 0) {
+        now = phone.read_front(owner, &now).await?;
+        (web, others) = page_in_sight(phone, root, &now, direction).await?;
     }
     let Some((web, mut stops)) = web else {
         info!(things = ?others, seen = now.items.iter().filter(|item| item.is_web).count(), ms = ms(), "none of the pages is the one on the screen");
         return Ok(None);
     };
+    let is_seen = |object: &ObjectRef| now.items.iter().any(|item| item.object == *object);
     let place = |stops: &[Stop], object: ObjectRef| stops.iter().position(|stop| stop.object == object);
     let mut read = Pages { now: now.clone(), ..Pages::default() };
     // what the bar of a browser lies over is not on the screen, and the lines below the bar are: up to the first gap all is known. An answer of an exam that lay there was "not on this
@@ -346,6 +344,21 @@ async fn read_web<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction
         read.is_still = phone.read_front(owner, &read.now).await.is_ok_and(|after| stands_still(&read.now, &after));
     }
     Ok((read.is_all || read.end.is_some() || !read.found.is_empty()).then_some(read))
+}
+
+/// A page of the web and the things on it.
+type Web = (ObjectRef, Vec<Stop>);
+
+/// The page of the web of which something stands on this screen, or how many things there are on each of the others.
+async fn page_in_sight<D: Device>(phone: &mut D, root: ObjectRef, now: &Screen, direction: Direction) -> Result<(Option<Web>, Vec<Option<usize>>), PhoneError> {
+    let mut others = Vec::new();
+    for web in ax::webs(phone.eyes(), root).await? {
+        match way_of(phone, web, direction).await? {
+            Some(stops) if stops.iter().any(|stop| now.items.iter().any(|item| item.object == stop.object)) => return Ok((Some((web, stops)), others)),
+            stops => others.push(stops.map(|stops| stops.len())),
+        }
+    }
+    Ok((None, others))
 }
 
 /// The things of a page in the order in which somebody comes by them who goes this way.

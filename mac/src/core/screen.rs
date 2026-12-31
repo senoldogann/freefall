@@ -195,6 +195,16 @@ const MOST_SHOWN: usize = 6000;
 /// What a page says of itself while it has nothing else to say yet.
 const LOADING: [&str; 4] = [" yukleniyor ", " lutfen bekleyin ", " loading ", " ladataan "];
 
+/// The cross beside the address of Safari, with which a page is stopped that is still on its way. Once it is there an arrow stands in its place, "yenile": both are called what Apple's
+/// symbols are called (on the phone, 2026-12-31).
+const CROSS: [&str; 2] = [" kapat ", " close "];
+
+/// Whether this is a browser that has nothing of its page yet. Its bars are there at once and hold still, for half a second at home and for two now and then.
+pub fn is_without_its_page(screen: &Screen) -> bool {
+    let is_in_bar = |names: &[&str]| screen.items.iter().any(|item| names.contains(&fold(&item.label).as_str()));
+    super::guard::is_browser(&screen.bundle_id) && !screen.items.iter().any(|item| item.is_web) && is_in_bar(&CROSS) && is_in_bar(&[" adres ", " address "])
+}
+
 /// Turns the elements of the app in front, its root first, into the list. `app` is its name.
 pub fn encode(app: &str, elements: &[Element]) -> Screen {
     let frame = elements.first().map(|root| root.frame).unwrap_or_default();
@@ -1013,6 +1023,17 @@ pub(crate) mod tests {
         assert_eq!(find_in_other_order("Kapıcı Osman", &chats), None);
         let two = page(&[(9, 1, "Mehmet Ali, Selam", ""), (9, 1, "Mehmet Ali, Tamam", "")]);
         assert_eq!(find_in_other_order("Ali Mehmet", &two), None);
+    }
+
+    #[test]
+    fn a_browser_says_that_its_page_is_still_on_its_way() {
+        let safari = |rows: &[(i64, u64, &str, &str)]| Screen { bundle_id: "com.apple.mobilesafari".into(), ..page(rows) };
+        let (address, cross, arrow) = ((9, 1, "Adres", "ornek.fi"), (9, 1, "Kapat", ""), (9, 1, "yenile", ""));
+        assert!(is_without_its_page(&safari(&[address, cross])));
+        // a document that is no page of the web has come, and so has a page whose pictures are still missing
+        assert!(!is_without_its_page(&safari(&[address, arrow])) && !is_without_its_page(&safari(&[(48, traits::TEXT | traits::WEB, "Koşullar", ""), address, cross])));
+        // its bookmarks have a cross of their own, and other apps ask for addresses
+        assert!(!is_without_its_page(&safari(&[(9, 1, "Yer İmleri", ""), cross])) && !is_without_its_page(&page(&[address, cross])));
     }
 
     #[test]
