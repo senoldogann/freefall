@@ -19,7 +19,7 @@ use crate::image::{self, ImageError};
 use crate::phone::{Development, KnownSecrets, LOCK_CHANGED, News, Phone, PhoneError};
 use crate::ports::Device;
 use crate::remote::{self, PortSource, RouteFailure, Stage, Step, Through};
-use crate::watch::{Looked, Pages, Until, look_until, read_on};
+use crate::watch::{Looked, Pages, Until, look_through, look_until, read_on};
 use crate::way::{Route, Way};
 
 /// Where the tunnel of the app leads, and where the phone seems to be when it calls itself (`ios/Route`).
@@ -326,16 +326,20 @@ pub async fn perform<D: Device>(phone: &mut D, op: BridgeOp, last_app: &str) -> 
                 Err(e) => map_ax_error(e),
             }
         }
-        BridgeOp::ReadOn { direction, pages, most, asks_for_code, end } => {
+        BridgeOp::ReadOn { direction, pages, most, asks_for_code, end, name } => {
             let owner = if asks_for_code { "doğrulama kodu" } else { "" };
             let now = match phone.read_front(owner, &Screen::default()).await {
                 Ok(now) => now,
                 Err(e) => return map_ax_error(e),
             };
-            match read_on(phone, owner, now, direction, pages, most, end).await {
-                Ok(Pages { found, now, is_all, has_gap, left, end, is_still, untold }) => {
-                    let secrets = now.items.iter().chain(&left).map(|item| item.object).filter(|object| phone.is_secret(*object)).collect();
-                    BridgeReply::Read { found, screen: now, secrets, is_all, has_gap, left, end, is_still, untold }
+            let read = match name {
+                Some(name) => look_through(phone, owner, now, most, &name).await,
+                None => read_on(phone, owner, now, direction, pages, most, end).await,
+            };
+            match read {
+                Ok(Pages { found, now, is_all, has_gap, left, end, is_still, untold, above, .. }) => {
+                    let secrets = now.items.iter().chain(&left).chain(above.iter().flat_map(|above| &above.left)).map(|item| item.object).filter(|object| phone.is_secret(*object)).collect();
+                    BridgeReply::Read { found, screen: now, secrets, is_all, has_gap, left, end, is_still, untold, above }
                 }
                 Err(e) => BridgeReply::Error { text: e.to_string() },
             }

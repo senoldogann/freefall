@@ -178,6 +178,17 @@ struct State {
     /// The page has so much on it that nobody is told all of it in time, and then the reader is gone until a new one is asked for.
     is_too_large: bool,
     is_reader_gone: bool,
+    mishap: Option<Mishap>,
+}
+
+/// What goes wrong right after all of a page was told.
+#[allow(dead_code, reason = "nothing goes wrong on the pages of the benchmark")]
+#[derive(Clone, Copy, Debug)]
+pub enum Mishap {
+    /// The page is loaded anew, and nothing that was told is there any more.
+    Reload,
+    /// The reader does not answer any more until a new one is asked for.
+    BreakOff,
 }
 
 /// How a page comes that was opened, seen on the phone on 2026-12-31: for half a second or two there is nothing of it, and one that was open already is there with other numbers until it
@@ -200,6 +211,8 @@ pub struct Eyes {
     shared: Arc<Shared>,
     others: Arc<SimulatedPhone>,
     questions: AtomicUsize,
+    /// How often it was asked how a whole app or a whole page is built.
+    snapshots: AtomicUsize,
 }
 
 pub struct BrowserPhone {
@@ -222,6 +235,8 @@ pub struct Whereabouts {
     /// How many questions about its screen the phone was asked.
     #[allow(dead_code, reason = "the tasks of the benchmark do not count them")]
     pub questions: usize,
+    #[allow(dead_code, reason = "the tasks of the benchmark do not count them")]
+    pub snapshots: usize,
 }
 
 fn reference(id: u64, is_app: bool) -> Data {
@@ -528,6 +543,7 @@ impl Eyes {
 impl Translator for Eyes {
     async fn ask(&self, request: Request) -> Result<Response, AxError> {
         self.questions.fetch_add(1, Ordering::Relaxed);
+        self.snapshots.fetch_add(usize::from(request.kind == 2 && request.attribute == 52), Ordering::Relaxed);
         self.travel().await;
         if self.is_elsewhere() {
             return self.others.eyes().ask(request).await;
@@ -559,6 +575,15 @@ impl Translator for Eyes {
                     built(reference(element.object.id, false), &told, Vec::new())
                 }).collect();
                 let freefall::ax::Rect { x, y, width, height } = lock(&self.shared.state).whole;
+                let mishap = lock(&self.shared.state).mishap.take();
+                match mishap {
+                    Some(Mishap::Reload) => {
+                        self.ask_page(json!({ "do": "reload" })).await?;
+                        lock(&self.shared.state).is_old = true;
+                    }
+                    Some(Mishap::BreakOff) => lock(&self.shared.state).is_reader_gone = true,
+                    None => {}
+                }
                 answer(0, built(reference(ROOT, false), &[(2003, Data::Rect(x, y, width, height))], page))
             }
             (2, _) => answer(0, Data::Text(lock(&self.shared.state).front.clone())),
@@ -642,7 +667,7 @@ impl BrowserPhone {
         let lag = Duration::from_millis(std::env::var("ANSWER_MS").ok().and_then(|ms| ms.parse().ok()).unwrap_or_default());
         let state = State { front: SAFARI.into(), is_old: true, lag, ..State::default() };
         let shared = Arc::new(Shared { page: tokio::sync::Mutex::new(page), state: Mutex::new(state) });
-        let eyes = Eyes { shared, others: Arc::new(world.phone(&Fate::new(&[]))), questions: AtomicUsize::new(0) };
+        let eyes = Eyes { shared, others: Arc::new(world.phone(&Fate::new(&[]))), questions: AtomicUsize::new(0), snapshots: AtomicUsize::new(0) };
         eyes.ask_page(json!({ "do": "go", "url": start })).await.map_err(|error| error.to_string())?;
         Ok(Self { eyes, others: world.phone(&Fate::new(&[])), secrets: Mutex::default(), engine })
     }
@@ -674,10 +699,16 @@ impl BrowserPhone {
         lock(&self.eyes.shared.state).is_too_large = true;
     }
 
+    /// This goes wrong as soon as all of the page has been told once.
+    #[allow(dead_code, reason = "nothing goes wrong on the pages of the benchmark")]
+    pub fn suffers(&self, mishap: Mishap) {
+        lock(&self.eyes.shared.state).mishap = Some(mishap);
+    }
+
     pub fn whereabouts(&self) -> Whereabouts {
-        let questions = self.eyes.questions.load(Ordering::Relaxed);
+        let (questions, snapshots) = (self.eyes.questions.load(Ordering::Relaxed), self.eyes.snapshots.load(Ordering::Relaxed));
         let state = lock(&self.eyes.shared.state);
-        Whereabouts { url: state.url.clone(), title: state.title.clone(), loads: state.loads, pushes: state.pushes, questions }
+        Whereabouts { url: state.url.clone(), title: state.title.clone(), loads: state.loads, pushes: state.pushes, questions, snapshots }
     }
 
     /// All that stands on the page of the receipt. Safari is left there.

@@ -17,7 +17,7 @@ use crate::core::{guard, links, prompt};
 use crate::picture;
 use crate::phone::{PhoneError, Spot};
 use crate::ports::{Device, Mind};
-use crate::watch::{self, Pages};
+use crate::watch::{self, Above, Pages};
 
 /// The model gets no more letters than this at once, or it would read for seconds. All it has read is sent to it again with every thought, so reading
 /// much in few thoughts costs less than the same in many.
@@ -321,7 +321,20 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     pub(super) async fn look_beyond(&mut self, direction: Direction) -> Result<Pages, Stop> {
         let is_hurried = self.read_what_came().await?;
         self.turn_page();
-        let read = match self.phone.read_on(self.task.words, self.now.clone(), direction, 0, MOST_LOOKED_THROUGH, None).await {
+        let read = self.phone.read_on(self.task.words, self.now.clone(), direction, 0, MOST_LOOKED_THROUGH, None).await;
+        self.learn(read, is_hurried)
+    }
+
+    /// The same for what is called `name`: where that is not below the screen, the phone has looked above it as well.
+    pub(super) async fn look_through(&mut self, name: &str) -> Result<Pages, Stop> {
+        let is_hurried = self.read_what_came().await?;
+        self.turn_page();
+        let read = self.phone.look_through(self.task.words, self.now.clone(), MOST_LOOKED_THROUGH, name).await;
+        self.learn(read, is_hurried)
+    }
+
+    fn learn(&mut self, read: Result<Pages, PhoneError>, is_hurried: bool) -> Result<Pages, Stop> {
+        let read = match read {
             Ok(read) => read,
             // whoever looks for something there scrolls for it then
             Err(PhoneError::Ax(_)) => return Ok(Pages::default()),
@@ -329,6 +342,11 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         };
         self.went_by(&read, is_hurried);
         Ok(read)
+    }
+
+    /// Learns what was read above the screen together with what stands below it.
+    pub(super) fn went_by_above(&mut self, Above { found, left, .. }: Above) {
+        self.went_by(&Pages { found, left, now: self.now.clone(), ..Pages::default() }, false);
     }
 
     /// A picture of this screen and of each one below it, without anybody thinking in between: for what stands in no list, such as a

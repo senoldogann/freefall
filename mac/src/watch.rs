@@ -13,7 +13,7 @@ use tracing::info;
 use crate::ax::{self, Act, AxError, ObjectRef, Stop, Told, Translator, Untold};
 use crate::core::action::Direction;
 use crate::core::numbers::Noted;
-use crate::core::screen::{self, Item, Screen};
+use crate::core::screen::{self, Found, Item, Screen};
 use crate::phone::{PhoneError, Spot};
 use crate::ports::Device;
 
@@ -195,6 +195,20 @@ pub struct Pages {
     pub is_still: bool,
     /// What a page of the web keeps back. If these are its texts, nothing was read, and nothing of it moved.
     pub untold: Untold,
+    /// What stands above the screen on a page of the web that was looked through below it for a name in vain. `None` if nobody has looked there.
+    pub above: Option<Above>,
+    /// Some of what a page of the web had said to have was gone when it was looked at, so the page may be another one by now.
+    pub has_lost: bool,
+}
+
+/// What stands the other way on a page of the web, out of the same answer of that page.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Above {
+    pub found: Vec<String>,
+    /// What can be pressed there.
+    pub left: Vec<Item>,
+    /// Nothing stands above it.
+    pub is_all: bool,
 }
 
 /// The longest wait for a page that was pushed on to change, and to come to rest.
@@ -222,17 +236,14 @@ async fn come_to_rest(phone: &impl Device, owner: &str, from: &Screen, seen: Scr
 ///
 /// `end` is the last thing of a page that was read to its end already. With no `pages` at all only a page of the web is read, and nothing on the screen moves.
 pub async fn read_on<D: Device>(phone: &mut D, owner: &str, now: Screen, direction: Direction, pages: usize, most: usize, end: Option<ObjectRef>) -> Result<Pages, PhoneError> {
-    if now.items.iter().any(|item| item.is_web) {
-        match read_web(phone, owner, &now, direction, pages, most, end).await {
-            Ok(Some(read)) => return Ok(read),
-            Ok(None) => {}
-            Err(error) => {
-                info!(%error, "the page was not read at once");
-                // of one with more than ten thousand things no answer came within 5.7 s, and whoever waits as long for one has no reader any more (on the phone, 2026-12-31)
-                if matches!(error, PhoneError::Ax(AxError::Closed | AxError::Timeout(_))) {
-                    phone.reopen_eyes().await?;
-                }
-            }
+    if has_web(&now) {
+        let read = match page_on_screen(phone, owner, &now, direction).await {
+            Ok(Some(page)) => read_web(phone, owner, page, direction, pages, most, end).await,
+            Ok(None) => Ok(None),
+            Err(error) => Err(error),
+        };
+        if let Some(read) = or_not_at_once(phone, read).await? {
+            return Ok(read);
         }
     }
     let mut read = Pages { now, ..Pages::default() };
@@ -267,16 +278,62 @@ pub async fn read_on<D: Device>(phone: &mut D, owner: &str, now: Screen, directi
     Ok(read)
 }
 
-/// So often a page of the web that gets longer at its end is followed at once.
-const MOST_ROUNDS: usize = 5;
+/// Looks for what is called `name` on a page of the web, where nothing on the screen moves for it: below the screen, and only if it is not there by itself, above it. That is
+/// the same list from its other end, and to ask for all of it once more took three answers of the phone, however far away it is (in a browser, 2026-12-31).
+pub async fn look_through<D: Device>(phone: &mut D, owner: &str, now: Screen, most: usize, name: &str) -> Result<Pages, PhoneError> {
+    let read = if has_web(&now) { below_and_above(phone, owner, &now, most, name).await } else { Ok(None) };
+    Ok(or_not_at_once(phone, read).await?.unwrap_or(Pages { now, ..Pages::default() }))
+}
 
-/// What stands below the screen on a page of the web, or above it, read where it lies. The usual reading is told of nothing but what can be seen, so a long page had to be pushed on
-/// screen by screen: 8 s for five of them on the phone (2026-12-30). What was read to its end stays where it is, and `end` says up to where: to go there and see whether more comes
-/// took 1.5 of the 2.5 s of each reading, and of most pages that is all there is (2026-12-31). Whoever asks again from that `end` is shown what comes there. `None` if there is no
-/// such page.
-async fn read_web<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction: Direction, pages: usize, most: usize, end: Option<ObjectRef>) -> Result<Option<Pages>, PhoneError> {
-    let begun = Instant::now();
-    let ms = || begun.elapsed().as_millis() as u64;
+/// All of a page of the web is told at once, also with the keyboard up.
+fn has_web(now: &Screen) -> bool {
+    now.items.iter().any(|item| item.is_web)
+}
+
+async fn below_and_above<D: Device>(phone: &mut D, owner: &str, now: &Screen, most: usize, name: &str) -> Result<Option<Pages>, PhoneError> {
+    let Some(page) = page_on_screen(phone, owner, now, Direction::Down).await? else { return Ok(None) };
+    let mut other_way = page.clone();
+    let Some(mut read) = read_web(phone, owner, page, Direction::Down, 0, most, None).await? else { return Ok(None) };
+    let below = Screen { items: read.left.clone(), ..Screen::default() };
+    if read.end.is_none() || read.has_lost || matches!(screen::find_to_press(name, &below), Found::One(_)) {
+        return Ok(Some(read));
+    }
+    other_way.told.stops.reverse();
+    other_way.now = read.now.clone();
+    if let Some(above) = read_web(phone, owner, other_way, Direction::Up, 0, most, None).await?.filter(|above| !above.has_lost) {
+        read.above = Some(Above { found: above.found, left: above.left, is_all: above.end.is_some() });
+        read.now = above.now;
+    }
+    Ok(Some(read))
+}
+
+/// What was read at once, or nothing if that did not work. The phone has a reader again then.
+async fn or_not_at_once<D: Device>(phone: &mut D, read: Result<Option<Pages>, PhoneError>) -> Result<Option<Pages>, PhoneError> {
+    let error = match read {
+        Ok(read) => return Ok(read),
+        Err(error) => error,
+    };
+    info!(%error, "the page was not read at once");
+    // of one with more than ten thousand things no answer came within 5.7 s, and whoever waits as long for one has no reader any more (on the phone, 2026-12-31)
+    if matches!(error, PhoneError::Ax(AxError::Closed | AxError::Timeout(_))) {
+        phone.reopen_eyes().await?;
+    }
+    Ok(None)
+}
+
+/// A page of the web of which something is on the screen `now`, and all that stands on it.
+#[derive(Clone)]
+struct WebPage {
+    root: ObjectRef,
+    web: ObjectRef,
+    told: Told,
+    now: Screen,
+    asked: Instant,
+}
+
+/// `None` if there is no such page.
+async fn page_on_screen<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction: Direction) -> Result<Option<WebPage>, PhoneError> {
+    let asked = Instant::now();
     let root = ax::front_app(phone.eyes()).await?;
     let mut now = now.clone();
     let (mut web, mut others) = page_in_sight(phone, root, &now, direction).await?;
@@ -285,10 +342,24 @@ async fn read_web<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction
         now = phone.read_front(owner, &now).await?;
         (web, others) = page_in_sight(phone, root, &now, direction).await?;
     }
-    let Some((web, Told { mut stops, untold })) = web else {
-        info!(things = ?others, seen = now.items.iter().filter(|item| item.is_web).count(), ms = ms(), "none of the pages is the one on the screen");
+    let Some((web, told)) = web else {
+        let (seen, ms) = (now.items.iter().filter(|item| item.is_web).count(), asked.elapsed().as_millis() as u64);
+        info!(things = ?others, seen, ms, "none of the pages is the one on the screen");
         return Ok(None);
     };
+    Ok(Some(WebPage { root, web, told, now, asked }))
+}
+
+/// So often a page of the web that gets longer at its end is followed at once.
+const MOST_ROUNDS: usize = 5;
+
+/// What stands below the screen on a page of the web, or above it, read where it lies. The usual reading is told of nothing but what can be seen, so a long page had to be pushed on
+/// screen by screen: 8 s for five of them on the phone (2026-12-30). What was read to its end stays where it is, and `end` says up to where: to go there and see whether more comes
+/// took 1.5 of the 2.5 s of each reading, and of most pages that is all there is (2026-12-31). Whoever asks again from that `end` is shown what comes there. `None` if nothing
+/// came of it.
+async fn read_web<D: Device>(phone: &mut D, owner: &str, page: WebPage, direction: Direction, pages: usize, most: usize, end: Option<ObjectRef>) -> Result<Option<Pages>, PhoneError> {
+    let WebPage { root, web, told: Told { mut stops, untold }, now, asked } = page;
+    let ms = || asked.elapsed().as_millis() as u64;
     // for whoever only looks for a name it is still worth something
     if untold == Untold::Texts && pages > 0 {
         info!(things = stops.len(), ms = ms(), "the page keeps its texts back");
@@ -335,7 +406,11 @@ async fn read_web<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction
         // with what stands before it on the page, because what is written beside a number says whether it may be told
         let beside = if direction == Direction::Down { last.saturating_sub(BESIDE)..=to } else { last..=(to + BESIDE).min(stops.len() - 1) };
         let these = stops[beside].iter().cloned();
-        let page = ax::read_these(phone.eyes(), root, if direction == Direction::Down { these.collect() } else { these.rev().collect() }).await?;
+        let these: Vec<Stop> = if direction == Direction::Down { these.collect() } else { these.rev().collect() };
+        let count = these.len();
+        let page = ax::read_these(phone.eyes(), root, these).await?;
+        // the app itself comes first
+        read.has_lost |= page.elements.len() <= count;
         let whole = crate::agent::shown(phone, page, owner);
         let new: HashSet<ObjectRef> = stops[last + 1..=to].iter().map(|stop| stop.object).filter(|object| !is_seen(object)).collect();
         let more: Vec<Item> = whole.items.into_iter().filter(|item| new.contains(&item.object)).collect();
