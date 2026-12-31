@@ -23,6 +23,9 @@ use crate::watch::{self, Pages};
 /// much in few thoughts costs less than the same in many.
 const MOST_READ: usize = 24_000;
 
+/// Letters of a page that is looked through for a name.
+const MOST_LOOKED_THROUGH: usize = 60_000;
+
 /// Whoever asks for more screens than the phone goes through at once is reading a book, and gets so much of a page of the web for each of them. A novel in pieces
 /// of 24,000 letters took 21 thoughts and 88 s (2026-12-31).
 const READ_OF_A_SCREEN: usize = MOST_READ / MOST_PAGES;
@@ -174,6 +177,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.passed = std::mem::take(&mut self.passed).turned(&self.now);
         if is_unread && self.passed.is_fresh {
             self.out.clear();
+            self.end = None;
         }
     }
 
@@ -213,7 +217,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         // of a page that was seen, only what was cut is still to be given, and not again what the last reading gave whole
         let here = if is_seen { screen::cut_lines(&self.now).into_iter().filter(|line| !self.read_last.contains(line)).collect() } else { screen::lines(&self.now) };
         self.turn_page();
-        let Pages { found, now, is_all, has_gap, left } = match self.phone.read_on(self.task.words, self.now.clone(), direction, pages.min(MOST_PAGES), pages.max(MOST_PAGES) * READ_OF_A_SCREEN).await {
+        let end = self.end.take().filter(|(way, _)| *way == direction).map(|(_, end)| end);
+        let read = match self.phone.read_on(self.task.words, self.now.clone(), direction, pages.min(MOST_PAGES), pages.max(MOST_PAGES) * READ_OF_A_SCREEN, end).await {
             Ok(pages) => pages,
             // a reader that is stuck is replaced, as wherever a page is read
             Err(PhoneError::Ax(_)) => {
@@ -223,15 +228,10 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             Err(error) => return Err(error.into()),
         };
         self.steps.push(Step::Scrolled);
-        self.passed = std::mem::take(&mut self.passed).scrolled(&self.now, &found, is_hurried);
-        if has_gap {
-            self.passed = std::mem::take(&mut self.passed).skipped();
-        }
-        self.is_unseen |= !screen::reads_the_same(&self.now, &now);
-        self.out = screen::out_of_sight(&self.out, &Screen { items: [left, std::mem::take(&mut self.now.items)].concat(), ..Screen::default() }, &now);
-        self.now = now;
-        self.task.numbers.note(&self.now.numbers);
+        self.went_by(&read, is_hurried);
+        let Pages { found, is_all, has_gap, end, .. } = read;
         self.read_last = [here.as_slice(), found.as_slice()].concat();
+        self.end = end.map(|end| (direction, end));
         let found = if direction == Direction::Down { [here, found].concat() } else { [found, here].concat() };
         if found.is_empty() {
             return refuse("there is nothing more in that direction");
@@ -243,10 +243,41 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let further = pages.max(5);
         let rest = match direction {
             _ if is_all => "That is all there is.".to_owned(),
+            _ if self.end.is_some() => {
+                let (edge, way) = if direction == Direction::Down { ("end", "down") } else { ("top", "up") };
+                format!("That is the page to its {edge}. Only a list may load more there: if what you look for is missing in one, or nothing of it may be missing, your next line is read {way} {further}.")
+            }
             Direction::Up => format!("This is not all of it. If what you look for is not here, your only line now is read up {further}."),
             Direction::Down => format!("This is not all of it. If what you look for is not here, your only line now is read down {further}."),
         };
         Ok(format!("this stands there, from top to bottom{what}:\n<read>\n{}\n</read>\n{rest}{gap}", prompt::disarm(&found.join("\n"))))
+    }
+
+    /// Keeps of what came by whatever a press, a yes or a number may depend on.
+    fn went_by(&mut self, read: &Pages, is_hurried: bool) {
+        self.passed = std::mem::take(&mut self.passed).scrolled(&self.now, &read.found, is_hurried);
+        if read.has_gap {
+            self.passed = std::mem::take(&mut self.passed).skipped();
+        }
+        self.is_unseen |= !screen::reads_the_same(&self.now, &read.now);
+        let all = Screen { items: [read.left.as_slice(), &self.now.items].concat(), ..Screen::default() };
+        self.out = screen::out_of_sight(&self.out, &all, &read.now);
+        self.now = read.now.clone();
+        self.task.numbers.note(&self.now.numbers);
+    }
+
+    /// Learns what stands further down or up on a page of the web, of which whoever thinks is told nothing. With no `pages` nothing on the screen moves.
+    pub(super) async fn look_beyond(&mut self, direction: Direction, pages: usize, end: Option<ObjectRef>) -> Result<Pages, Stop> {
+        let is_hurried = self.read_what_came().await?;
+        self.turn_page();
+        let read = match self.phone.read_on(self.task.words, self.now.clone(), direction, pages, MOST_LOOKED_THROUGH, end).await {
+            Ok(read) => read,
+            // whoever looks for something there scrolls for it then
+            Err(PhoneError::Ax(_)) => return Ok(Pages::default()),
+            Err(error) => return Err(error.into()),
+        };
+        self.went_by(&read, is_hurried);
+        Ok(read)
     }
 
     /// A picture of this screen and of each one below it, without anybody thinking in between: for what stands in no list, such as a

@@ -94,7 +94,7 @@ pub enum BridgeOp {
     AxAsk { request: WireRequest, #[serde(default, skip_serializing_if = "Option::is_none")] turning: Option<Turning> },
     ReopenEyes,
     /// Reads on from the page in front, at most so many pages and letters.
-    ReadOn { direction: Direction, pages: usize, most: usize, asks_for_code: bool },
+    ReadOn { direction: Direction, pages: usize, most: usize, asks_for_code: bool, #[serde(default, skip_serializing_if = "Option::is_none")] end: Option<ObjectRef> },
     Open { bundle_id: String, link: Option<String> },
     /// The same, answered when it is in front.
     GoTo { bundle_id: String, link: Option<String> },
@@ -157,7 +157,7 @@ pub enum BridgeReply {
     Acted { was_done: bool, screen: Option<Screen>, secrets: Vec<ObjectRef>, is_still: bool },
     Panel { screen: Option<Screen>, secrets: Vec<ObjectRef> },
     /// An app from before 2026-12-31 does not say what can be pressed on the pages that were left.
-    Read { found: Vec<String>, screen: Screen, secrets: Vec<ObjectRef>, is_all: bool, #[serde(default)] has_gap: bool, #[serde(default, skip_serializing_if = "Vec::is_empty")] left: Vec<Item> },
+    Read { found: Vec<String>, screen: Screen, secrets: Vec<ObjectRef>, is_all: bool, #[serde(default)] has_gap: bool, #[serde(default, skip_serializing_if = "Vec::is_empty")] left: Vec<Item>, #[serde(default, skip_serializing_if = "Option::is_none")] end: Option<ObjectRef> },
     Ax { response: Response },
     /// What a wheel shows after it was turned.
     Turned { value: String },
@@ -404,11 +404,11 @@ impl Device for BridgeDevice {
         if has_reached(&now, wanted) { Ok(now) } else { watch::turn(&self.eyes, object, &now, wanted).await }
     }
 
-    async fn read_on(&mut self, owner: &str, _now: Screen, direction: Direction, pages: usize, most: usize) -> Result<Pages, PhoneError> {
-        decode(self.sender.call(BridgeOp::ReadOn { direction, pages, most, asks_for_code: conceal::asks_for_code(owner) }).await, ax_bridge, |reply| {
-            let BridgeReply::Read { found, screen, secrets, is_all, has_gap, left } = reply else { return None };
+    async fn read_on(&mut self, owner: &str, _now: Screen, direction: Direction, pages: usize, most: usize, end: Option<ObjectRef>) -> Result<Pages, PhoneError> {
+        decode(self.sender.call(BridgeOp::ReadOn { direction, pages, most, asks_for_code: conceal::asks_for_code(owner), end }).await, ax_bridge, |reply| {
+            let BridgeReply::Read { found, screen, secrets, is_all, has_gap, left, end } = reply else { return None };
             self.record_secrets(secrets);
-            Some(Pages { found, now: screen, is_all, has_gap, left })
+            Some(Pages { found, now: screen, is_all, has_gap, left, end })
         })
     }
 
