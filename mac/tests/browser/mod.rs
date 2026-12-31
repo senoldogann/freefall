@@ -56,6 +56,7 @@ const ALERT: u64 = 12;
 const CANCEL: u64 = 13;
 const OK: u64 = 14;
 const STOP: u64 = 15;
+const SMALL_BAR: u64 = 16;
 /// The choices of a list that was opened, and the icons of the home screen.
 const CHOICES: u64 = 100;
 const ICONS: u64 = 500;
@@ -117,6 +118,7 @@ impl Page {
 
 /// So many choices are seen at once.
 const MENU: usize = 11;
+const MENU_TOP: f64 = BAR_TOP - 50.0 * MENU as f64;
 
 /// A list that is open lies over everything else, and opens where its choice is.
 #[derive(Clone)]
@@ -137,6 +139,12 @@ impl Choices {
 
     fn seen(&self) -> impl Iterator<Item = (usize, &Value)> {
         self.all.iter().enumerate().skip(self.first).take(MENU)
+    }
+
+    /// Which one a finger chooses that is lifted there. A list that is longer than the screen moves under it instead.
+    fn under(&self, y: f64) -> Option<u64> {
+        let at = ((y - MENU_TOP) / 50.0) as usize;
+        (y >= MENU_TOP && self.all.len() <= MENU && at < self.all.len()).then_some(CHOICES + at as u64)
     }
 
     /// False if it was at its end.
@@ -168,6 +176,8 @@ struct State {
     is_menu_open: bool,
     /// The list has just closed. A phone that has much to do tells the page once more without the bars of Safari then (a simulator beside a build, 2026-12-31).
     is_bare: bool,
+    /// A finger has moved the page down, and Safari shows nothing but the address since, as a button. A touch at the top only makes its bars large again (a simulator, 2026-12-31).
+    is_small: bool,
     /// What stands in the address field while the cursor is in it.
     address: Option<String>,
     /// The field of the page that has the cursor.
@@ -357,7 +367,9 @@ impl Eyes {
         }
         state.url = read["url"].as_str().unwrap_or_default().to_owned();
         state.title = read["title"].as_str().unwrap_or(&state.title).to_owned();
-        state.loads = read["loads"].as_u64().unwrap_or_default();
+        let loads = read["loads"].as_u64().unwrap_or_default();
+        state.is_small &= loads == state.loads;
+        state.loads = loads;
         state.is_old = false;
         if let Some(message) = read["dialog"]["message"].as_str() {
             let mut shown = vec![element(ALERT, 48, traits::TEXT, message, "", [40.0, 380.0, 360.0, 60.0])];
@@ -382,10 +394,9 @@ impl Eyes {
         let key = read["key"].as_str().filter(|_| address.is_none());
         state.focused = key.and_then(|_| shown.iter().find(|element| element.is_focused).map(|element| element.object.id)).or(state.focused.filter(|_| key.is_some()));
         if let Some(choices) = &choices {
-            let top = BAR_TOP - 50.0 * MENU as f64;
             shown = choices.seen().map(|(at, choice)| {
                 let state = if choice["selected"] == true { traits::SELECTED } else { 0 } | if choice["disabled"] == true { traits::DISABLED } else { 0 };
-                element(CHOICES + at as u64, 9, traits::BUTTON | state, choice["label"].as_str().unwrap_or_default(), "", [60.0, top + 50.0 * (at - choices.first) as f64, 320.0, 44.0])
+                element(CHOICES + at as u64, 9, traits::BUTTON | state, choice["label"].as_str().unwrap_or_default(), "", [60.0, MENU_TOP + 50.0 * (at - choices.first) as f64, 320.0, 44.0])
             }).collect();
         }
         if let Some(key) = address.as_ref().map(|_| "go").or(key) {
@@ -398,6 +409,8 @@ impl Eyes {
             }
             // Safari shows no address while the keyboard is up
             shown.extend(keyboard(key));
+        } else if state.is_small {
+            shown.push(element(SMALL_BAR, 9, traits::BUTTON, "Address", &shown_address(&state.url), [170.0, HEIGHT - 40.0, 100.0, 20.0]));
         } else if !std::mem::take(&mut state.is_bare) {
             let button = |id, label: &str, x| element(id, 9, traits::BUTTON, label, "", [x, BAR_TOP + 16.0, 48.0, 48.0]);
             let mut field = element(ADDRESS, 49, traits::TEXT_FIELD, "Address", &shown_address(&state.url), [112.0, BAR_TOP + 30.0, 210.0, 20.0]);
@@ -440,6 +453,10 @@ impl Eyes {
                 Value::Null
             }
             ADDRESS => self.open_address().await?,
+            SMALL_BAR => {
+                lock(&self.shared.state).is_small = false;
+                Value::Null
+            }
             DONE => {
                 lock(&self.shared.state).address = None;
                 self.ask_page(json!({ "do": "blur" })).await?["moved"].clone()
@@ -772,7 +789,8 @@ impl Device for BrowserPhone {
         }
         let (x, y) = (spot.x * WIDTH, spot.y * HEIGHT);
         if spot.y < 0.03 {
-            return self.tell(json!({ "do": "top" })).await.map(drop);
+            let was_small = std::mem::take(&mut lock(&self.eyes.shared.state).is_small);
+            return if was_small { Ok(()) } else { self.tell(json!({ "do": "top" })).await.map(drop) };
         }
         // what is not of the page is hit where it stands, and of two on top of each other the later one
         let bar = lock(&self.eyes.shared.state).shown.iter().rev().find(|element| element.object.id < ICONS * 2 && element.frame.contains((x, y))).map(|element| element.object.id);
@@ -795,7 +813,14 @@ impl Device for BrowserPhone {
         if self.eyes.is_elsewhere() {
             return self.others.slide(start, end).await;
         }
-        self.tell(json!({ "do": "slide", "dy": (start.y - end.y) * HEIGHT })).await.map(drop)
+        let chosen = lock(&self.eyes.shared.state).choices.as_ref().and_then(|choices| choices.under(end.y * HEIGHT));
+        match chosen {
+            Some(id) => self.eyes.press(id).await.map(drop).map_err(broken),
+            None => {
+                lock(&self.eyes.shared.state).is_small = start.y > end.y;
+                self.tell(json!({ "do": "slide", "dy": (start.y - end.y) * HEIGHT })).await.map(drop)
+            }
+        }
     }
 
     fn prepare_typing(&mut self, _text: &str) -> impl Future<Output = Result<(), PhoneError>> + use<> {

@@ -408,7 +408,11 @@ const commands = {
     const calendar = await element.evaluate((node) => (["date", "time"].includes(node.type) && !node.disabled && !node.readOnly ? { kind: node.type, value: node.value } : null));
     // such a field is touched where it stands, and below the bar of Safari that touch is for the bar
     if ((options || calendar) && (await element.evaluate((node, sight) => node.getBoundingClientRect().bottom * visualViewport.scale > sight, SIGHT))) return { bar: true };
-    if (options) return { picker: options };
+    if (options) {
+      // the field that had the cursor says first that it has changed, and where a page writes the list anew for it, nothing opens
+      await page.evaluate(() => document.activeElement?.blur());
+      return (await node(id)) ? { picker: options } : {};
+    }
     if (calendar) return { calendar };
     await remember();
     await doing(() =>

@@ -50,6 +50,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     }
 
     async fn put_down(&mut self, item: &Item, text: &str, on_map: Pressed) -> Result<(), Stop> {
+        let before = self.now.clone();
         self.put(item, text).await?;
         self.steps.push(Step::Wrote(on_map));
         if item.role != Role::Search {
@@ -63,7 +64,15 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.now = self.glance().await?;
         self.wrote_at = Some(Instant::now());
         self.is_unseen = true;
+        self.is_covered(item, &before);
         Ok(())
+    }
+
+    /// Of a page of the web that lies under the keyboard iOS tells nothing, and the next field of a form often does.
+    pub(super) fn is_covered(&mut self, item: &Item, before: &Screen) {
+        if item.is_web {
+            self.out = screen::out_of_sight(&self.out, before, &self.now);
+        }
     }
 
     /// Now and then a field does not take the text, in Notes four times in a row (2026-12-25): the cursor was not there any

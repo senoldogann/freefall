@@ -32,7 +32,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             Action::Need(need, what) => return Ok(Some(Next::End(Outcome::Needs(self.gate(*need, what).await?)))),
             Action::Done(_) | Action::Answer(_) | Action::AnswerValue(_) => {
                 return match self.task.book.missing() {
-                    Some(name) => refuse(format!("hand on {name} first, with keep {name} \"text\" or keep {name} value of \"Label\"")),
+                    Some(name) => refuse(format!("hand on {name} first, with keep {name} \"text\", as it stands on the screen or stood on a page you saw before, or with keep {name} value of \"Label\"")),
                     None => Ok(None),
                 };
             }
@@ -54,12 +54,14 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
     }
 
-    /// Only what can be read counts, on the page or in what our app said. Whatever else a model hands on it made up.
+    /// Only what can be read counts, on the page, on one that was shown before or in what our app said. Whatever else a model hands on it made up.
     async fn keep(&mut self, name: &str, texts: &[String]) -> Result<(), Stop> {
         let start = Instant::now();
         loop {
             let told = self.told.join(" . ");
-            let Some(text) = texts.iter().find(|text| !stands_on(text, &self.now, &told)) else {
+            // a sum is often shown only before the yes to it, and never again
+            let was_shown = |text: &String| self.shown.iter().any(|page| is_quoted(text, page));
+            let Some(text) = texts.iter().find(|text| !stands_on(text, &self.now, &told) && !was_shown(text)) else {
                 return self.task.book.keep(name, texts, &self.refusals)?.or_else(refuse);
             };
             if start.elapsed() > ARRIVAL || (self.moving.is_none() && start.elapsed() > PATIENCE) {
@@ -122,6 +124,12 @@ fn stands_on(text: &str, screen: &Screen, told: &str) -> bool {
     !text.trim().is_empty() && text.split_whitespace().all(|word| page.contains(&format!(" {word} ")))
 }
 
+/// Whether a text stands there word for word. In all that was shown in a request single words and digits stand somewhere, whatever is made of them.
+fn is_quoted(text: &str, page: &str) -> bool {
+    let text = fold(text);
+    !text.trim().is_empty() && fold(page).contains(&text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -135,6 +143,17 @@ mod tests {
         }
         for text in ["Kar yağacak", "-3°", "2026-12-26", "49 €, 95", "", "15:30"] {
             assert!(!stands_on(text, &forecast, "Yarın: 15:00 Dişçi."), "{text}");
+        }
+    }
+
+    #[test]
+    fn of_a_page_that_is_gone_only_a_quotation_is_handed_on() {
+        let before = "heading \"Review the change\"\ntext \"To pay now\" = €0.70\ntext \"New price\" = €23.60\nbutton \"Bot, 49,90 €\"";
+        for text in ["€0.70", "0.70 €", "To pay now €0.70", "new price", "49,90 €"] {
+            assert!(is_quoted(text, before), "{text}");
+        }
+        for text in ["€23.70", "€0.60", "0.7", "price new", " . ", ""] {
+            assert!(!is_quoted(text, before), "{text}");
         }
     }
 }

@@ -250,15 +250,19 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         // of a page that was seen, only what was cut is still to be given, and not again what the last reading gave whole
         let here = if is_seen { screen::cut_lines(&self.now).into_iter().filter(|line| !self.read_last.contains(line)).collect() } else { screen::lines(&self.now) };
         self.turn_page();
-        let end = self.end.take().filter(|(way, _)| *way == direction).map(|(_, end)| end);
-        let read = match self.phone.read_on(self.task.words, self.now.clone(), direction, pages.min(MOST_PAGES), pages.max(MOST_PAGES) * READ_OF_A_SCREEN, end).await {
-            Ok(pages) => pages,
-            // a reader that is stuck is replaced, as wherever a page is read
-            Err(PhoneError::Ax(_)) => {
-                self.phone.reopen_eyes().await?;
-                return refuse("the page could not be read on; look and try again");
+        let mut end = self.end.take().filter(|(way, _)| *way == direction).map(|(_, end)| end);
+        let read = loop {
+            match self.phone.read_on(self.task.words, self.now.clone(), direction, pages.min(MOST_PAGES), pages.max(MOST_PAGES) * READ_OF_A_SCREEN, end).await {
+                // who has seen all of a page asks for what comes behind its end
+                Ok(read) if end.is_none() && !read.is_all && read.end.is_some() && read.found.is_empty() && here.is_empty() => end = read.end,
+                Ok(read) => break read,
+                // a reader that is stuck is replaced, as wherever a page is read
+                Err(PhoneError::Ax(_)) => {
+                    self.phone.reopen_eyes().await?;
+                    return refuse("the page could not be read on; look and try again");
+                }
+                Err(error) => return Err(error.into()),
             }
-            Err(error) => return Err(error.into()),
         };
         if read.untold == Untold::Texts {
             return self.picture_what_is_not_told(direction, pages).await;
@@ -274,6 +278,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if found.is_empty() {
             return refuse("there is nothing more in that direction");
         }
+        self.shown.push(found.join("\n"));
         let what = if is_seen { ", without what you saw whole before" } else { "" };
         // told only that there may be more, one of five answers was that nothing is there
         let back = if direction == Direction::Down { "up" } else { "down" };

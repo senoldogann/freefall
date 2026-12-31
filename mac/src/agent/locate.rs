@@ -5,6 +5,7 @@ use std::time::Duration;
 use futures_util::future::join_all;
 use tokio::time::Instant;
 
+use super::page::is_another_page;
 use super::{ARRIVAL, Agent, PATIENCE, QUIET, QUIET_SCROLL, Refusal, Stop, Trace, missing, refuse};
 use crate::ax::{self, AxError, ObjectRef};
 use crate::core::action::{Aim, Direction};
@@ -90,23 +91,30 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 let is_for_good = (stakes::is_grave(name) || guard::risk_of_control(name, &self.now).is_some()) && self.known_tick(aim, seen).is_none();
                 // a mere text of that name on the screen is not what is meant where something else is called the same: "A1" stands before a paragraph and beside its list
                 let is_here = match screen::find_to_press(name, &self.now) {
+                    _ if self.is_named_only_out_of_sight(name) => false,
                     Found::None => false,
                     Found::One(item) => !item.role.is_passive(),
                     Found::Several(_) => true,
                 };
                 let is_ticked = self.moving.as_ref().is_some_and(|moving| moving.is_tick);
+                let has_come = self.moving.as_ref().is_some_and(|moving| is_another_page(&moving.from, &self.now)) && !self.now.is_loading;
                 if !is_for_good && !is_here && let Some(item) = self.bring_back(name).await? {
                     return Ok(item);
                 }
                 // Nor is anything on its way where something was only ticked. Some pages write everything anew for that, and what stands further up and down has to be asked for once more: it was
                 // waited for 0.9 s each time (five times in a shopping plan on the phone, 2026-12-31)
-                let asked = if is_ticked && !is_for_good && !is_here { self.ask_the_page(name).await? } else { None };
+                // And where another page has come already nothing of the old one can be meant any more: each of nine lamps further down a list was waited for (a shop in a simulator, 2026-12-31)
+                let asked = if (is_ticked || has_come) && !is_for_good && !is_here { self.ask_the_page(name).await? } else { None };
                 if let Some(Sought::Here(item)) = asked {
                     return Ok(item);
                 }
                 // on a page that whoever thinks has seen at rest, and on which nothing was done since, nothing is on its way
                 let is_at_rest = !self.is_unseen && self.moving.is_none();
-                if let Some(item) = self.appears(name, if may_go_back || is_at_rest { GLIMPSE } else { PATIENCE }).await? {
+                let appeared = match self.appears(name, if may_go_back || is_at_rest { GLIMPSE } else { PATIENCE }).await {
+                    Err(Stop::Refused(_)) if self.is_named_only_out_of_sight(name) => None,
+                    appeared => appeared?,
+                };
+                if let Some(item) = appeared {
                     return self.under_its_heading(item, name).await;
                 }
                 if is_for_good && let Some(item) = self.bring_back(name).await? {
@@ -135,8 +143,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 if may_go_back && let Some(item) = self.further_back(name, |_, _| true).await? {
                     return Ok(item);
                 }
-                let sought = match asked {
+                let sought = match asked.filter(|_| is_ticked) {
                     Some(sought) => sought,
+                    // more of a page that has only just come may be there by now
                     None => self.search(name).await?,
                 };
                 if let Sought::Here(item) = sought {
@@ -166,6 +175,12 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.now = self.glance().await?;
         // what is still there may have been pressed all the same
         Ok(!self.now.items.iter().any(|item| item.object == *object))
+    }
+
+    /// Whether something that was read further up or down is called just so and nothing on the screen is: "Oct" is the box below, and not "Move Oct–Dec down" (an exam in a simulator, 2026-12-31).
+    pub(super) fn is_named_only_out_of_sight(&self, name: &str) -> bool {
+        let is_named = |item: &Item| !item.role.is_passive() && screen::is_named(item, name);
+        self.out.iter().any(is_named) && !self.now.items.iter().any(is_named)
     }
 
     /// What was seen further up or down on this page under this name, if it was one thing only.
@@ -425,10 +440,29 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
 
     /// iOS scrolls to the top when the status bar is touched.
     pub(super) async fn scroll_to_top(&mut self) -> Result<(), Stop> {
-        self.phone.touch(Spot { x: 0.25, y: 0.012 }, Duration::ZERO).await?;
+        let of_the_page = |screen: &Screen| screen.items.iter().filter(|item| item.is_web).map(|item| (item.object, item.frame)).collect::<Vec<_>>();
+        let mut has_moved = self.is_brought_to_the_top().await?;
+        // the first touch may only have made the bars of a browser large again
+        for _ in 0..if guard::is_browser(&self.now.bundle_id) { 2 } else { 1 } {
+            if !has_moved {
+                let before = of_the_page(&self.now);
+                self.phone.touch(Spot { x: 0.25, y: 0.012 }, Duration::ZERO).await?;
+                self.stir(QUIET_SCROLL).await?;
+                has_moved = of_the_page(&self.now) != before;
+            }
+        }
         self.steps.push(Step::Top);
-        self.stir(QUIET_SCROLL).await?;
         Ok(())
+    }
+
+    /// A page of the web tells its first thing, and iOS brings it up. The touch above takes 0.5 to 4 s, and while the bars of Safari are small it only makes them large again: the page stayed where
+    /// it was, and was looked at five times over (an exam in a simulator, 2026-12-31).
+    async fn is_brought_to_the_top(&mut self) -> Result<bool, Stop> {
+        if !self.now.items.iter().any(|item| item.is_web) {
+            return Ok(false);
+        }
+        let Some(first) = self.look_beyond(Direction::Up).await?.end else { return Ok(false) };
+        Ok(self.now.items.iter().any(|item| item.object == first) || self.bring(first).await?)
     }
 
     pub(super) fn spot(&self, item: &Item) -> Spot {

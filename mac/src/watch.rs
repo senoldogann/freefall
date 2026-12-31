@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 use tracing::info;
 
-use crate::ax::{self, Act, AxError, ObjectRef, Stop, Told, Translator, Untold};
+use crate::ax::{self, Act, AxError, ObjectRef, Rect, Stop, Told, Translator, Untold};
 use crate::core::action::Direction;
 use crate::core::numbers::Noted;
 use crate::core::screen::{self, Item, Screen};
@@ -295,37 +295,49 @@ async fn read_web<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction
         return Ok(Some(Pages { now, untold, ..Pages::default() }));
     }
     let is_all = untold != Untold::Texts;
-    let is_seen = |object: &ObjectRef| now.items.iter().any(|item| item.object == *object);
     let place = |stops: &[Stop], object: ObjectRef| stops.iter().position(|stop| stop.object == object);
+    let mut known: HashSet<ObjectRef> = now.items.iter().map(|item| item.object).collect();
+    // Some pages keep a bar on the screen wherever they are, and it stands first or last of all. From one at the top on, whoever read down read once more all that lies above the screen
+    let (top, bottom) = now.items.iter().filter(|item| item.is_web).fold((f64::INFINITY, f64::NEG_INFINITY), |(top, bottom), item| (item.frame.y.min(top), (item.frame.y + item.frame.height).max(bottom)));
+    let lies_that_way = |frame: Rect| if direction == Direction::Down { frame.y + frame.height > top } else { frame.y < bottom };
+    stops.retain(|stop| known.contains(&stop.object) || stop.frame.is_none_or(lies_that_way));
     let mut read = Pages { now: now.clone(), untold, ..Pages::default() };
+    // Where all of a page stands on the screen it cannot be pushed on. That was tried all the same, and took 1.7 s for each of the short pages of a shop (on the phone, 2026-12-31)
+    let is_whole = pages > 0 && is_all && height <= now.frame.height && stops.iter().all(|stop| known.contains(&stop.object));
+    read.is_all = is_whole;
     // what the bar of a browser lies over is not on the screen, and the lines below the bar are: up to the first gap all is known. An answer of an exam that lay there was "not on this
     // page" (on the phone, 2026-12-31)
-    let first = stops.iter().position(|stop| is_seen(&stop.object)).unwrap_or_default();
-    let gap = first + stops[first..].iter().take_while(|stop| is_seen(&stop.object)).count();
+    let first = stops.iter().position(|stop| known.contains(&stop.object)).unwrap_or_default();
+    let gap = first + stops[first..].iter().take_while(|stop| known.contains(&stop.object)).count();
     // and whoever has seen the last thing of a page asks for what comes behind it
     let mut last = end.and_then(|end| place(&stops, end)).unwrap_or(gap.saturating_sub(1));
-    let is_at_end = last + 1 == stops.len();
-    if is_at_end && pages == 0 && is_all {
+    known.extend(stops[..=last].iter().map(|stop| stop.object));
+    let is_at_end = stops.iter().all(|stop| known.contains(&stop.object));
+    // Who comes to the end of a page for the first time is told that, and asks once more if a list may load more there: to go and see took 1.3 of the 1.5 s of such a reading (a shop in a
+    // simulator, 2026-12-31)
+    let is_new_there = is_at_end && is_all && (pages == 0 || end.is_none());
+    if is_new_there {
         read.end = Some(stops[last].object);
     }
-    // Where all of a page stands on the screen it cannot be pushed on. That was tried all the same, and took 1.7 s for each of the short pages of a shop (on the phone, 2026-12-31)
-    let is_whole = pages > 0 && is_all && height <= now.frame.height && stops.iter().all(|stop| is_seen(&stop.object));
-    read.is_all = is_whole;
-    for _ in 0..if is_whole { 0 } else if is_at_end { pages.min(MOST_ROUNDS) } else { 1 } {
+    for _ in 0..if is_whole || is_new_there { 0 } else if is_at_end { pages.min(MOST_ROUNDS) } else { 1 } {
         if is_at_end {
-            let at = stops[last].object;
-            read.now = with_numbers(go_to(phone, owner, &read.now, at).await?, &read.now.numbers);
+            read.now = with_numbers(go_to(phone, owner, &read.now, stops[last].object).await?, &read.now.numbers);
             let Pushed { page, has_moved, .. } = push(phone, owner, &read.now, direction).await?;
             if has_moved {
                 read.now = with_numbers(page.screen, &read.now.numbers);
             }
             let Some(Told { stops: grown, .. }) = way_of(phone, web, direction).await? else { break };
-            let Some(still) = place(&grown, at) else { break };
-            (stops, last) = (grown, still);
-            if last + 1 == stops.len() {
-                read.is_all = true;
-                read.is_still = page.is_still;
-                break;
+            // what a list has more stands before whatever ends the page still, such as a bar that stays on the screen
+            let stays = grown.iter().rev().zip(stops.iter().rev()).take_while(|(new, old)| new.object == old.object).count();
+            let before = &grown[..grown.len() - stays];
+            match before.iter().rposition(|stop| known.contains(&stop.object)) {
+                Some(still) if still + 1 < before.len() => (stops, last) = (grown, still),
+                None if stays == 0 => break,
+                _ => {
+                    read.is_all = true;
+                    read.is_still = page.is_still;
+                    break;
+                }
             }
         }
         let found_ms = ms();
@@ -340,7 +352,7 @@ async fn read_web<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction
         let these = stops[beside].iter().cloned();
         let page = ax::read_these(phone.eyes(), root, if direction == Direction::Down { these.collect() } else { these.rev().collect() }).await?;
         let whole = crate::agent::shown(phone, page, owner);
-        let new: HashSet<ObjectRef> = stops[last + 1..=to].iter().map(|stop| stop.object).filter(|object| !is_seen(object)).collect();
+        let new: HashSet<ObjectRef> = stops[last + 1..=to].iter().map(|stop| stop.object).filter(|object| !known.contains(object)).collect();
         let more: Vec<Item> = whole.items.into_iter().filter(|item| new.contains(&item.object)).collect();
         let read_ms = ms() - found_ms;
         let found = screen::lines(&Screen { items: more.clone(), ..Screen::default() });
@@ -350,8 +362,10 @@ async fn read_web<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction
         info!(things = stops.len(), read = to - last, letters, found_ms, read_ms, moved_ms = ms() - found_ms - read_ms, "read at once");
         read.left = screen::out_of_sight(&read.left, &Screen { items: [std::mem::take(&mut read.now.items), more].concat(), ..Screen::default() }, &next);
         read.now = with_numbers(with_numbers(next, &whole.numbers), &read.now.numbers);
-        last = to;
-        read.end = (has_room && is_all).then(|| stops[to].object);
+        // to go to a bar that is always there would move nothing
+        last = stops[..=to].iter().rposition(|stop| new.contains(&stop.object)).unwrap_or(to);
+        known.extend(stops[..=to].iter().map(|stop| stop.object));
+        read.end = (has_room && is_all).then(|| stops[last].object);
         if !has_room {
             break;
         }

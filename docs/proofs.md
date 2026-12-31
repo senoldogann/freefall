@@ -379,4 +379,7 @@ What others cannot do: whole exams, purchases under conditions, long books, long
       phone the same afternoon, silently, on the Wi-Fi at home: the exam, 40 points in 198 s, after the first mending in 131, then in 120, with answers marked where they stand in 97 and with boxes, too, in 74; the first day of the plan, 300.05 € with its coupon, in 78 s; the train, 17.8 and then 14.7 s; a form
       with a day, a time, a day of next year and one of 1985, 38.5 and then 20.4 s. Only the phone showed that it tells the button that closes a calendar, which a simulator does not (#393), and that a list below the bar of Safari is
       touched through the bar, so that the address opened (#394). The lines of a run done once more without a model showed that a list which was pressed while the one before it was closing did not open, and that the finger that was
-      to move it opened the tabs of Safari. Open: an order with a payment, whose card wants his yes; mobile data.
+      to move it opened the tabs of Safari. Ten more tasks that evening, in the simulator: seven were right at first and all ten after what they showed was mended. A lamp and a pan chosen among all of a shop, with its best
+      voucher, up to the last look, 82 s; a travel set, 114 s; a return, a cancelled order and a new basket, 147 s; two trains changed within what each may cost, 105 s, before 198 s and told as not done; an exam of ten pages with tables
+      and graphs, 40 points in 246 s; an application of six pages with an account number that no model has seen, 213 s, of which the hands of the simulator type 95; three plans that are changed or taken up again, 153, 77 and 54 s; and an
+      order looked up in 12 s. Open: an order with a payment, whose card wants his yes; mobile data.

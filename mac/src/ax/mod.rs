@@ -322,6 +322,8 @@ pub struct Stop {
     pub letters: usize,
     /// What is known of it already.
     pub told: Option<Element>,
+    /// In points of the screen, also where it lies off it.
+    pub frame: Option<Rect>,
 }
 
 /// What a page keeps back, as far as that shows.
@@ -361,7 +363,7 @@ pub fn is_mark(label: &str, value: &str, traits: u64) -> bool {
 pub async fn told_by(translator: &impl Translator, web: ObjectRef) -> Result<Option<Told>, AxError> {
     let page = nodes(&snapshot(translator, web, &[native::LABEL, native::VALUE, native::TRAITS, native::FRAME]).await?);
     let processes: HashSet<i64> = page.iter().skip(1).filter_map(|node| node.object).map(|object| object.pid).collect();
-    let all = || stops(&page).filter_map(|node| Some(Stop { object: node.object?, letters: node.letters(), told: node.told() })).collect();
+    let all = || stops(&page).filter_map(|node| Some(Stop { object: node.object?, letters: node.letters(), told: node.told(), frame: node.frame })).collect();
     let height = page.iter().filter_map(|node| node.frame).map(|frame| frame.height).fold(0.0, f64::max);
     Ok((processes.len() < 2).then(|| Told { stops: all(), untold: untold(&page), height }))
 }
@@ -750,7 +752,7 @@ mod tests {
         let stop = |id: u64| {
             let object = ObjectRef { pid: 7, id, is_app: false };
             let told = Element { label: format!("Line {id}"), traits: traits::TEXT | traits::WEB, frame: Rect { x: 0.0, y: 0.0, width: 100.0, height: 20.0 }, ..blank(object) };
-            Stop { object, letters: 7, told: Some(told) }
+            Stop { object, letters: 7, frame: Some(told.frame), told: Some(told) }
         };
         for (name, questions) in [("Line", 2 + CHECKED), ("Row", 2 + CHECKED + 400)] {
             let lines = Lines { name, asked: 0.into() };

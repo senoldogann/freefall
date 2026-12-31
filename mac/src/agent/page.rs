@@ -46,10 +46,12 @@ fn contains_page(new: &Screen, old: &Screen) -> bool {
 /// mistake. While anything of it can still be read, as behind "Sending", it is waited for like any other: without that, a form of three steps on one page sent
 /// two of them empty and said it was done (browser phone, 2026-12-31). The heading has to be another one too, for a page that only draws itself anew.
 fn has_made_way(old: &Screen, new: &Screen) -> bool {
-    guard::is_browser(&old.bundle_id)
-        && old.items.iter().any(|item| item.is_focused && item.is_web && item.role.takes_text())
-        && headings(old) != headings(new)
-        && !old.items.iter().filter(|item| item.is_web).any(|item| new.items.iter().any(|other| other.object == item.object))
+    old.items.iter().any(|item| item.is_focused && item.is_web && item.role.takes_text()) && is_another_page(old, new)
+}
+
+/// Whether another page of the web is there, with nothing left of the old one.
+pub(super) fn is_another_page(old: &Screen, new: &Screen) -> bool {
+    guard::is_browser(&old.bundle_id) && headings(old) != headings(new) && !old.items.iter().filter(|item| item.is_web).any(|item| new.items.iter().any(|other| other.object == item.object))
 }
 
 /// The value next to a name; some rows read "iOS Sürümü, 27.2" as one label.

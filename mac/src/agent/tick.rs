@@ -115,6 +115,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 let is_known = self.now.items.iter().chain(&self.out).any(|known| known.object == wanted.object);
                 if is_known { Some(wanted) } else { screen::same_tick(wanted, seen, &self.now) }
             }
+            Aim::Name(name) if self.is_named_only_out_of_sight(name) => return self.tick_out_of_sight(name),
             Aim::Name(name) => match screen::find_to_press(name, &self.now) {
                 Found::One(item) if !item.role.is_passive() => Some(item),
                 Found::Several(_) => None,
