@@ -655,11 +655,29 @@ pub fn is_searched_for(screen: &Screen, words: &str) -> bool {
     !wanted.trim().is_empty() && screen.items.iter().any(|item| item.role == Role::Search && has_all(&item.value))
 }
 
-/// The same, but for a few things that never stop changing, such as the names on a map or a clock that runs.
+/// The same, but for a few things that never stop changing, such as the names on a map or a clock that runs. On a page of less than ten things
+/// one clock is already more than a few, so it counts as what it was before (`is_same_clock`).
 pub fn reads_much_the_same(a: &Screen, b: &Screen) -> bool {
-    let is_on = |item: &Item, screen: &Screen| screen.items.iter().any(|other| other.role == item.role && other.label == item.label);
+    let is_on = |item: &Item, screen: &Screen| screen.items.iter().any(|other| other.role == item.role && (other.label == item.label || is_same_clock(item, other)));
     let shared = a.items.iter().filter(|item| is_on(item, b)).count();
     a.app == b.app && a.return_key.is_some() == b.return_key.is_some() && shared * 10 >= a.items.len().max(b.items.len()) * 9
+}
+
+/// Whether nothing but a time is different in what two things of one kind say, at the same place: in a list that moves another row has another
+/// time. Of what can be pressed something else has to be the same, too, for "18:00" and "19:00" are two buttons.
+fn is_same_clock(a: &Item, b: &Item) -> bool {
+    let ((x1, y1), (x2, y2)) = (a.frame.center(), b.frame.center());
+    if (x1 - x2).hypot(y1 - y2) >= NEAR {
+        return false;
+    }
+    let (rest, other) = (without_times(&a.label), without_times(&b.label));
+    rest == other && rest != a.label && other != b.label && (a.role.is_passive() || !rest.is_empty())
+}
+
+/// A text without a clock that runs in it, or a countdown. Other numbers stay, for they may be all that tells one page of a course from the next.
+pub fn without_times(text: &str) -> String {
+    let is_time = |word: &&str| word.contains(':') && word.contains(|letter: char| letter.is_numeric());
+    text.split_whitespace().filter(|word| !is_time(word)).collect::<Vec<_>>().join(" ")
 }
 
 /// The same but for its numbers: a time that runs or a count that goes down says nothing new.
@@ -709,6 +727,44 @@ pub(crate) mod tests {
         assert!(closing(&shown("kapat", 861.0)).is_some());
         // what stands anywhere else may close something that nobody wants closed
         assert!(closing(&shown("kapat", 500.0)).is_none() && closing(&shown("Bitti", 861.0)).is_none());
+    }
+
+    /// On fewer than ten things one clock was more than a tenth of the page, so it never came to rest.
+    #[test]
+    fn a_clock_that_runs_keeps_no_short_page_from_its_rest() {
+        const TEXT: i64 = 48;
+        let others = ["Pause", "Cancel", "Sound", "Label", "Repeat", "Lap", "Reset", "Help"];
+        let with = |clock: &str, others: &[&str]| page(&[&[(TEXT, 0, clock, "")][..], &others.iter().map(|name| (9, traits::BUTTON, *name, "")).collect::<Vec<_>>()].concat());
+        for more in 0..=others.len() {
+            for (before, after) in [("12:34:01", "12:34:02"), ("00:01", "00:02"), ("14:05", "14:06"), ("00:01,23", "00:01,31"), ("Kalan 02:59", "Kalan 02:58"), ("9:59", "10:00")] {
+                let (a, b) = (with(before, &others[..more]), with(after, &others[..more]));
+                assert!(reads_much_the_same(&a, &b) && !reads_the_same(&a, &b), "{before} with {more} more");
+            }
+            // what is no time is still something else, and so is a time that has only just come
+            for (before, after) in [("3 left", "2 left"), ("%41", "%42"), ("Ready", "Done"), ("--:--", "03:20"), ("Loading", "03:20"), ("Kalan 02:59", "Geçen 02:58")] {
+                assert!(!reads_much_the_same(&with(before, &others[..more]), &with(after, &others[..more])), "{before} with {more} more");
+            }
+        }
+        // the clock runs, and something else has changed, come or gone
+        let before = with("00:01", &["Pause", "Cancel"]);
+        for now in [&["Resume", "Cancel"][..], &["Pause"], &["Pause", "Cancel", "Lap"], &[]] {
+            assert!(!reads_much_the_same(&before, &with("00:02", now)) && !reads_much_the_same(&with("00:02", now), &before), "{now:?}");
+        }
+    }
+
+    #[test]
+    fn times_that_are_the_page_itself_are_no_clock() {
+        let rows = |kind: i64, bits: u64, times: &[&str]| page(&times.iter().map(|time| (kind, bits, *time, "")).collect::<Vec<_>>());
+        // another day of a page to book on: its hours are what is pressed
+        assert!(!reads_much_the_same(&rows(9, traits::BUTTON, &["18:00", "18:30"]), &rows(9, traits::BUTTON, &["19:00", "19:30"])));
+        // a list of hours that slides by half a row
+        let hours = rows(48, 0, &["09:00", "10:00", "11:00"]);
+        let mut slid = rows(48, 0, &["10:00", "11:00", "12:00"]);
+        slid.items.iter_mut().for_each(|item| item.frame.y += 30.0);
+        assert!(!reads_much_the_same(&hours, &slid));
+        // an alarm that he moves from one time to another is at rest at once: whoever waits gets the newer reading, and `reads_the_same` tells them apart
+        let alarm = |time: &str| page(&[(48, traits::HEADER, "Alarm", ""), (9, traits::BUTTON, time, ""), (9, traits::BUTTON, "Kaydet", "")]);
+        assert!(reads_much_the_same(&alarm("Saat 07:30"), &alarm("Saat 08:00")) && !reads_the_same(&alarm("Saat 07:30"), &alarm("Saat 08:00")));
     }
 
     #[test]
