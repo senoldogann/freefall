@@ -106,9 +106,17 @@ pub fn wheels(opened: &[Item]) -> Vec<&Item> {
     wheels
 }
 
-/// What lies around either of them, over all of this screen. A press there closes it, and what was chosen stays. The buttons below the calendar are not told.
-pub fn around(opened: &[Item], screen: Rect) -> Option<&Item> {
-    opened.iter().find(|item| !item.is_web && item.frame.width >= screen.width && item.frame.height >= screen.height)
+/// What closes either of them and keeps what was chosen, if one is open. An iPhone tells the two buttons below, the last of which does it. In a simulator they are one bar without a name for each,
+/// and there is something around, over all of the screen, that closes it (iOS 27.2, 2026-12-31).
+pub fn way_out(opened: &[Item], screen: Rect) -> Option<&Item> {
+    let is_around = |item: &&Item| item.frame.width >= screen.width && item.frame.height >= screen.height;
+    let calendar = Calendar::read(opened);
+    let is_open = calendar.is_some() || !wheels(opened).is_empty();
+    let is_of_it = |item: &Item| calendar.as_ref().is_some_and(|calendar| calendar.head.object == item.object || calendar.days.iter().any(|day| day.object == item.object));
+    let buttons = || opened.iter().filter(|item| item.role == Role::Button && !item.is_web);
+    let place = |item: &Item| (item.frame.y, item.frame.x);
+    let last = || buttons().filter(|item| is_open && !is_of_it(item)).max_by(|one, other| place(one).partial_cmp(&place(other)).unwrap_or(std::cmp::Ordering::Equal));
+    buttons().find(is_around).or_else(last)
 }
 
 #[cfg(test)]

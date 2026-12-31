@@ -36,14 +36,14 @@ fn opened(before: &Screen, now: &Screen, field: &Item) -> Option<Opened> {
         () if Calendar::read(&came).is_some() || !calendar::wheels(&came).is_empty() => Some(Opened::Calendar),
         () if is_written_anew() => Some(Opened::Nothing),
         // a list of the page itself, or a menu of iOS with a choice in it
-        () if came.iter().any(|item| item.is_web) || calendar::around(&came, now.frame).is_some() && came.len() > 1 => Some(Opened::Other),
+        () if came.iter().any(|item| item.is_web) || calendar::way_out(&came, now.frame).is_some() && came.len() > 1 => Some(Opened::Other),
         () => None,
     }
 }
 
-/// What lies around a calendar or wheels that have opened since `before`.
-fn around(before: &Screen, now: &Screen) -> Option<Item> {
-    calendar::around(&came(before, now), now.frame).cloned()
+/// What closes the calendar or the wheels that have opened since `before`. `None` if they are closed.
+fn way_out(before: &Screen, now: &Screen) -> Option<Item> {
+    calendar::way_out(&came(before, now), now.frame).cloned()
 }
 
 impl<D: Device, M: Mind> Agent<'_, D, M> {
@@ -84,10 +84,10 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// Closes what is open, if the page has not done so by writing its field anew, and returns the field once it can be seen again. The bars of Safari come back last: until then a press does
     /// nothing, and to whoever pressed the next field they were what had opened for it.
     async fn close(&mut self, before: &Screen, field: &Item) -> Result<Item, Stop> {
-        let is_whole = |now: &Screen| around(before, now).is_none() && now.items.iter().any(|item| !item.is_web);
+        let is_whole = |now: &Screen| way_out(before, now).is_none() && now.items.iter().any(|item| !item.is_web);
         for _ in 0..MOST_PRESSES {
-            if around(before, &self.now).is_some() {
-                self.press_until(|now| around(before, now), |now| around(before, now).is_none().then_some(())).await?;
+            if way_out(before, &self.now).is_some() {
+                self.press_until(|now| way_out(before, now), |now| way_out(before, now).is_none().then_some(())).await?;
             }
             if let Some(field) = self.until(|now| screen::relocate(field, now).filter(|_| is_whole(now)).cloned()).await? {
                 return Ok(field);
@@ -115,7 +115,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             calendar.days.get(usize::from(day.day().unsigned_abs()) - 1).map(|cell| (*cell).clone())
         };
         if !self.until(cell).await?.is_some_and(|cell| cell.is_selected) {
-            self.press_until(cell, |now| (cell(now).is_some_and(|cell| cell.is_selected) || around(before, now).is_none()).then_some(())).await?;
+            self.press_until(cell, |now| (cell(now).is_some_and(|cell| cell.is_selected) || way_out(before, now).is_none()).then_some(())).await?;
         }
         Ok(true)
     }

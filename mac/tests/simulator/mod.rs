@@ -24,8 +24,8 @@ use tokio::sync::oneshot;
 const SAFARI: &str = "com.apple.mobilesafari";
 /// The phone waits so long for an answer, too.
 const LONGEST: Duration = Duration::from_secs(6);
-/// So long a page may take to come. The first one after a start took 8 s.
-const COMES: Duration = Duration::from_secs(30);
+/// So long a page may take to come. The first one after a start took more than 30 s now and then.
+const COMES: Duration = Duration::from_secs(90);
 
 type Waiting = Arc<Mutex<HashMap<u32, oneshot::Sender<Vec<u8>>>>>;
 
