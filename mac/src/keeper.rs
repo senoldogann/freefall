@@ -297,7 +297,10 @@ impl Keeper {
         if self.own.is_own(&app, shown.at) || is_private || fact::is_shunned(self.facts.now(), &app, at.date()) {
             return Ok(());
         }
-        self.usage.change(usage::noted(self.usage.now(), &app, at))
+        match usage::noted(self.usage.now(), &app, at) {
+            Some(diary) => self.usage.change(diary),
+            None => Ok(()),
+        }
     }
 
     // Forgetting
@@ -829,12 +832,30 @@ mod tests {
     }
 
     #[test]
+    fn coming_back_soon_leaves_the_disk_alone() {
+        let mut home = home();
+        let see = |keeper: &mut Keeper, app: &str, minutes: i64| {
+            keeper.saw(&Shown { at: Instant::now(), apps: vec![app.to_owned()] }, NOW.saturating_add(jiff::Span::new().minutes(minutes))).expect("written")
+        };
+        let file = |home: &Home| std::fs::read(home.folder.0.join("usage.sealed")).expect("there");
+        see(&mut home.keeper, "com.spotify.client", 0);
+        see(&mut home.keeper, "net.whatsapp.WhatsApp", 1);
+        // every writing is sealed anew, so the same bytes mean that nothing was written
+        let before = file(&home);
+        see(&mut home.keeper, "com.spotify.client", 10);
+        assert_eq!((file(&home) == before, home.keeper.usage.now().uses.len()), (true, 2));
+        see(&mut home.keeper, "net.whatsapp.WhatsApp", 40);
+        assert_eq!((file(&home) == before, home.keeper.usage.now().uses.len()), (false, 3));
+    }
+
+    #[test]
     fn it_is_counted_once_a_day() {
         let mut home = home();
         for day in 18..=22 {
             for hour in [8, 13, 20] {
                 let at = jiff::civil::datetime(2026, 12, day, hour, 0, 0, 0);
-                home.keeper.usage.change(usage::noted(home.keeper.usage.now(), "com.spotify.client", at)).expect("written");
+                let diary = usage::noted(home.keeper.usage.now(), "com.spotify.client", at).expect("a new use");
+                home.keeper.usage.change(diary).expect("written");
             }
         }
         assert_eq!(home.keeper.tick(&mut home.habits, NOW).ok(), Some(true));
