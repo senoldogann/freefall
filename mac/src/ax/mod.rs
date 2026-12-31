@@ -63,9 +63,20 @@ mod attribute {
     pub const TYPE: i64 = 61;
     pub const VALUE_DESCRIPTION: i64 = 64;
     pub const TRAITS: i64 = 77;
+    /// `AXPAttributeUserTestingSnapshot`
+    pub const SNAPSHOT: i64 = 52;
 
     pub const ALL: [i64; 11] =
         [CHILDREN, READING_ORDER, FRAME, IDENTIFIER, FOCUSED, LABEL, PLACEHOLDER, VALUE, TYPE, VALUE_DESCRIPTION, TRAITS];
+}
+
+/// iOS's own numbers of the same, which stand in the answer about a whole page (`snapshot`). Others have asked iPhones for them (github.com/ipbtools/ipb). Numbers that nobody has
+/// named are never tried: that has ended SpringBoard.
+pub mod native {
+    pub const LABEL: i64 = 2001;
+    pub const FRAME: i64 = 2003;
+    pub const TRAITS: i64 = 2004;
+    pub const VALUE: i64 = 2006;
 }
 
 /// What can be done to an element without a finger.
@@ -188,6 +199,97 @@ pub async fn scan(translator: &impl Translator, frame: Rect, columns: u32, rows:
 pub async fn app_by_process(translator: &impl Translator, pid: i64) -> Result<ObjectRef, AxError> {
     let request = Request { params: vec![("pid", Param::Int(pid))], ..plain(kind::APP_BY_PROCESS, None) };
     ask(translator, request).await?.result.object().ok_or_else(|| AxError::Archive(format!("process {pid} shows nothing")))
+}
+
+/// How a whole page is built, as iOS hands it to its own tests, in one answer: what is in what, also what lies off the screen. A page of the web belongs to a process of its
+/// own, whose element stands empty in its place and is asked for once more.
+pub async fn snapshot(translator: &impl Translator, root: ObjectRef, attributes: &[i64]) -> Result<Data, AxError> {
+    const DEEPEST: i64 = 48;
+    let most = MOST_ELEMENTS as i64;
+    let options = [
+        ("attributes", Param::Ints(attributes.to_vec())), ("maxDepth", Param::Int(DEEPEST)), ("maxChildren", Param::Int(most)), ("maxArrayCount", Param::Int(most)),
+        ("traverseFromParentsToChildren", Param::Bool(true)), ("snapshotKeyHonorModalViews", Param::Bool(false)),
+    ];
+    let options = Param::Map(options.map(|(name, value)| (name.to_owned(), value)).to_vec());
+    let request = Request { attribute: attribute::SNAPSHOT, params: vec![("parameter", options)], ..plain(kind::ATTRIBUTE, Some(root)) };
+    Ok(ask(translator, request).await?.result)
+}
+
+/// One of the things in such an answer.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Node {
+    pub object: Option<ObjectRef>,
+    pub parent: Option<usize>,
+    pub depth: usize,
+    /// Its middle, in points from the top of the screen.
+    pub y: Option<f64>,
+    /// How much it has to say.
+    pub letters: usize,
+    pub traits: u64,
+}
+
+/// All of them, each after the one it is in.
+pub fn nodes(answer: &Data) -> Vec<Node> {
+    let (mut nodes, mut stack) = (Vec::new(), vec![(answer, None, 0)]);
+    while let Some((node, parent, depth)) = stack.pop() {
+        let Data::Map(fields) = node else { continue };
+        let field = |name: &str| fields.iter().find(|(key, _)| key.text() == name).map(|(_, value)| value);
+        let told = |number: i64| match field("UIAccessibilitySnapshotKeyAttributes") {
+            Some(Data::Map(told)) => told.iter().find(|(key, _)| key.int() == Some(number.into())).map(|(_, value)| value),
+            _ => None,
+        };
+        let letters = |number: i64| told(number).map_or(0, |value| value.text().trim().len());
+        if let Some(Data::List(children)) = field("UIAccessibilitySnapshotKeyChildren") {
+            stack.extend(children.iter().rev().map(|child| (child, Some(nodes.len()), depth + 1)));
+        }
+        nodes.push(Node {
+            object: field("UIAccessibilitySnapshotKeyElement").and_then(Data::object),
+            parent,
+            depth,
+            y: match told(native::FRAME) {
+                Some(Data::Rect(_, y, _, height)) => Some(y + height / 2.0),
+                _ => None,
+            },
+            letters: letters(native::LABEL) + letters(native::VALUE),
+            traits: told(native::TRAITS).and_then(Data::int).unwrap_or_default() as u64,
+        });
+    }
+    nodes
+}
+
+/// What VoiceOver would stop at: whatever has a name or can be used and has nothing of that kind in it.
+pub fn stops(nodes: &[Node]) -> impl Iterator<Item = &Node> {
+    const USED: u64 = traits::BUTTON | traits::LINK | traits::SEARCH_FIELD | traits::ADJUSTABLE | traits::TEXT_FIELD | traits::SWITCH;
+    let counts = |node: &Node| node.letters > 0 || node.traits & USED != 0;
+    let holds: HashSet<usize> = nodes.iter().filter(|node| counts(node)).flat_map(|node| std::iter::successors(node.parent, |at| nodes[*at].parent)).collect();
+    nodes.iter().enumerate().filter(move |(at, node)| counts(node) && !holds.contains(at)).map(|(_, node)| node)
+}
+
+/// The pages of the web that the app `root` shows, each of which belongs to a process of its own.
+pub async fn webs(translator: &impl Translator, root: ObjectRef) -> Result<Vec<ObjectRef>, AxError> {
+    let app = nodes(&snapshot(translator, root, &[native::LABEL]).await?);
+    Ok(app.iter().filter_map(|node| node.object).filter(|object| object.pid != root.pid).collect())
+}
+
+/// What stands on such a page from its beginning to its end, also what lies off the screen, in order and with how much each of them says. `None` if another process has a part in
+/// it, of which this answer says nothing.
+pub async fn stops_of(translator: &impl Translator, web: ObjectRef) -> Result<Option<Vec<(ObjectRef, usize)>>, AxError> {
+    let page = nodes(&snapshot(translator, web, &[native::LABEL, native::VALUE, native::TRAITS, native::FRAME]).await?);
+    let processes: HashSet<i64> = page.iter().skip(1).filter_map(|node| node.object).map(|object| object.pid).collect();
+    Ok((processes.len() < 2).then(|| stops(&page).filter_map(|node| Some((node.object?, node.letters))).collect()))
+}
+
+/// These things of the app `root` in the order given, as if the screen were so long that all of them stood on it.
+pub async fn read_these(translator: &impl Translator, root: ObjectRef, objects: Vec<ObjectRef>) -> Result<Page, AxError> {
+    let (top, bundle_id) = tokio::try_join!(look_at(translator, root), bundle_id(translator, root))?;
+    let looks: Vec<Result<Element, AxError>> = futures_util::stream::iter(objects.into_iter().map(|object| look_at(translator, object))).buffered(MOST_AT_ONCE).collect().await;
+    // what went away meanwhile is not there any more
+    let looks: Vec<Element> = looks.into_iter().filter(|look| !matches!(look, Err(AxError::Refused { .. }))).collect::<Result<_, _>>()?;
+    let edge = |of: fn(&Rect) -> f64, pick: fn(f64, f64) -> f64| looks.iter().map(|element| of(&element.frame)).fold(of(&top.frame), pick);
+    let (above, under) = (edge(|frame| frame.y, f64::min), edge(|frame| frame.y + frame.height, f64::max));
+    let top = Element { frame: Rect { y: above, height: under - above, ..top.frame }, children: Vec::new(), ..top };
+    let elements = std::iter::once(top).chain(looks.into_iter().map(|element| Element { parent: Some(0), depth: 1, children: Vec::new(), ..element })).collect();
+    Ok(Page { elements, bundle_id })
 }
 
 /// Returns whether the element says it did it.

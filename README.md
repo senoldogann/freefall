@@ -33,13 +33,13 @@
 | What it was told | What came of it | Time |
 |---|---|---|
 | *“Do the whole practice theory test for me, all fifty questions.”* Some are about road signs, which are only pictures | **50 of 50**, on the iPhone | 2 min 23 s |
-| *“I lead a reading circle tonight and haven't opened the book.”* 82,000 words, and twelve questions from the others | All eleven chapters summed up, all twelve questions answered | 1 min 29 s |
+| *“I lead a reading circle tonight and haven't opened the book.”* 82,000 words, and twelve questions from the others | All eleven chapters summed up, **all twelve questions right**, on the iPhone | 49 s |
 | *“The cheapest hammer, the cheapest pliers they have in stock …”* Five things, for less than 90 dollars, in a shop it had never seen | Ordered as a guest, after a yes to paying | 2 min 4 s |
 | *“Which visa do I need for each of these three trips?”* Twenty-five pages of a government's site | One table: what is needed, what it costs, how early to apply | 1 min 5 s |
 | *“Continue the workshop application. It will be a partnership now …”* Six pages to fill in from the papers beside it, with an account number that the model never gets to see | Every field right, kept as a draft, nothing handed in | 35 s |
 | *“Sit this exam for me.”* Three of them, forty questions each | 40 of 40, three times | 1 min 52 s to 2 min 37 s |
 
-<sub>30 December 2026, with Claude Sonnet, one run each. Only the first was done on an iPhone. The others were done by the same agent on a stand-in for one, made of a browser: that finds mistakes, but it is no phone. The shop is one for practising and sends nothing,
+<sub>30 and 31 December 2026, with Claude Sonnet, one run each. The first two were done on an iPhone; the book took 2 min 4 s an hour before, when it was still read in small pieces. The others were done by the same agent on a stand-in for one, made of a browser: that finds mistakes, but it is no phone. The shop is one for practising and sends nothing,
 the exams and the application are our own. Of 55 such tasks all were right in the end: what failed at first was mended and asked again. [All of them, and how they are judged](benchmark/README.md).</sub>
 
 <br>

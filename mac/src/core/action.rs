@@ -217,7 +217,7 @@ pub fn parse(line: &str) -> Result<Action, Unreadable> {
         "scroll" => Action::Scroll(direction(rest).ok_or_else(unreadable)?),
         "read" => {
             let (way, pages) = rest.split_once(char::is_whitespace).unwrap_or((rest, "5"));
-            Action::ReadOn(direction(way).ok_or_else(unreadable)?, pages.trim().parse::<usize>().map_err(|_| unreadable())?.clamp(1, MOST_PAGES))
+            Action::ReadOn(direction(way).ok_or_else(unreadable)?, pages.trim().parse::<usize>().map_err(|_| unreadable())?.clamp(1, MOST_OF_A_BOOK))
         }
         "back" => Action::Back,
         "home" => Action::Home,
@@ -277,8 +277,11 @@ pub fn parse(line: &str) -> Result<Action, Unreadable> {
     })
 }
 
-/// Nobody waits longer than it takes to read so many pages at once.
-const MOST_PAGES: usize = 10;
+/// Nobody waits longer than it takes to go through so many screens at once.
+pub const MOST_PAGES: usize = 10;
+
+/// Of a page of the web, which is read where it lies, as much at once as stands on so many screens.
+const MOST_OF_A_BOOK: usize = 100;
 
 fn direction(word: &str) -> Option<Direction> {
     match word.to_lowercase().as_str() {
@@ -397,7 +400,7 @@ mod tests {
             ("scroll down", Action::Scroll(Direction::Down)),
             ("read down 3", Action::ReadOn(Direction::Down, 3)),
             ("read up", Action::ReadOn(Direction::Up, 5)),
-            ("read down 400", Action::ReadOn(Direction::Down, 10)),
+            ("read down 400", Action::ReadOn(Direction::Down, 100)),
             ("picture", Action::Picture),
             ("picture down", Action::PictureOn(5)),
             ("picture down 400", Action::PictureOn(10)),

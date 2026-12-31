@@ -119,6 +119,9 @@ async fn main() -> Outcome<()> {
     if steps == ["power"] {
         return read_power(udid).await;
     }
+    if std::env::var("LOG").is_ok() {
+        freefall::log::start();
+    }
     let start = Instant::now();
     // `home`: only through the network at home, where the phone has to prove itself (src/neighbour.rs)
     if steps == ["home"] {
@@ -375,6 +378,83 @@ async fn run(phone: &mut Phone, what: &str, rest: &str) -> Outcome<String> {
                 Some(object) => format!("{} in {:.0} ms", built(&ax::look_at(phone.eyes(), object).await?), ms(start)),
                 None => "nothing".into(),
             }
+        }
+        // whole: the page of the web in front in one answer. How long it takes, how much of it lies off the screen, and whether it holds what the usual reading shows. Numbers only, no
+        // text of it
+        "whole" => {
+            let start = Instant::now();
+            let usual = page(phone, None).await?;
+            let mut lines = format!("the usual reading: {} elements in {:.0} ms", usual.len(), ms(start));
+            let height = usual[0].frame.height;
+            let root = ax::front_app(phone.eyes()).await?;
+            let start = Instant::now();
+            let app = ax::nodes(&ax::snapshot(phone.eyes(), root, &[ax::native::LABEL]).await?);
+            lines += &format!("\n     the app: {} nodes in {:.0} ms", app.len(), ms(start));
+            let mut stops = Vec::new();
+            for part in app.iter().filter_map(|node| node.object).filter(|object| object.pid != root.pid) {
+                let start = Instant::now();
+                match ax::snapshot(phone.eyes(), part, &[ax::native::LABEL, ax::native::VALUE, ax::native::TRAITS, ax::native::FRAME]).await {
+                    Ok(answer) => {
+                        let took = ms(start);
+                        let nodes = ax::nodes(&answer);
+                        let stands = ax::stops(&nodes).cloned().collect::<Vec<_>>();
+                        lines += &format!("\n     inside it: {} nodes, {} deep, in {took:.0} ms, {} to stop at", nodes.len(), nodes.iter().map(|node| node.depth).max().unwrap_or_default(), stands.len());
+                        stops.extend(stands);
+                    }
+                    Err(error) => lines += &format!("\n     inside it: refused after {:.0} ms: {error}", ms(start)),
+                }
+            }
+            // another way in, should the element in the app lead nowhere: by the process that the things on the page belong to
+            if let Some(process) = usual.iter().map(|element| element.object.pid).find(|pid| *pid != root.pid) {
+                let start = Instant::now();
+                let told = match ax::app_by_process(phone.eyes(), process).await {
+                    Ok(top) => match ax::snapshot(phone.eyes(), top, &[ax::native::LABEL, ax::native::VALUE, ax::native::TRAITS, ax::native::FRAME]).await {
+                        Ok(answer) => format!("{} nodes", ax::nodes(&answer).len()),
+                        Err(error) => format!("no answer: {error}"),
+                    },
+                    Err(error) => format!("no such app: {error}"),
+                };
+                lines += &format!("\n     by the process of the page: {told} in {:.0} ms", ms(start));
+            }
+            let is_seen = |y: f64| (0.0..height).contains(&y);
+            let kinds = |all: Vec<String>| {
+                let mut counted = std::collections::BTreeMap::new();
+                all.into_iter().for_each(|kind| *counted.entry(kind).or_insert(0) += 1);
+                counted.into_iter().map(|(kind, count)| format!("{count} {kind}")).collect::<Vec<_>>().join(", ")
+            };
+            let shown: Vec<_> = usual.iter().filter(|element| element.object.pid != root.pid && element.children.is_empty() && is_seen(element.frame.center().1)).collect();
+            let missing = shown.iter().filter(|element| !stops.iter().any(|stop| stop.object == Some(element.object)));
+            let more = stops.iter().filter(|stop| stop.y.is_some_and(is_seen) && !usual.iter().any(|element| stop.object == Some(element.object)));
+            lines += &format!(
+                "\n     {} above the screen, {} below, {} without a place; of {} that the usual reading shows there missing: {}; on the screen and not in the usual reading: {}",
+                stops.iter().filter(|stop| stop.y.is_some_and(|y| y < 0.0)).count(), stops.iter().filter(|stop| stop.y.is_some_and(|y| y >= height)).count(),
+                stops.iter().filter(|stop| stop.y.is_none()).count(), shown.len(),
+                kinds(missing.map(|element| format!("type {} traits {:x}", element.kind, element.traits)).collect()), kinds(more.map(|stop| format!("traits {:x}", stop.traits)).collect()),
+            );
+            let start = Instant::now();
+            let objects = stops.iter().filter_map(|stop| stop.object).collect::<Vec<_>>();
+            match ax::read_these(phone.eyes(), root, objects).await {
+                Ok(page) => {
+                    let took = ms(start);
+                    let off = page.elements.iter().skip(1).filter(|element| !is_seen(element.frame.center().1));
+                    let (mut without_a_place, mut silent, mut all) = (0, 0, 0);
+                    for element in off {
+                        all += 1;
+                        without_a_place += usize::from(element.frame.width < 1.0);
+                        silent += usize::from(element.label.is_empty() && element.value.is_empty());
+                    }
+                    lines += &format!("\n     each of them asked as usual: {} in {took:.0} ms; off the screen {all}, of these {without_a_place} without a place and {silent} without a word", page.elements.len() - 1);
+                }
+                Err(error) => lines += &format!("\n     refused after {:.0} ms: {error}", ms(start)),
+            }
+            lines
+        }
+        // read-down:<screens>: what one such line of the agent takes, and with LOG=1 where its time goes. Numbers only
+        "read-down" => {
+            let now = freefall::agent::shown(phone, ax::read_front(phone.eyes(), &Default::default()).await?, "");
+            let start = Instant::now();
+            let read = phone.read_on("", now, Direction::Down, rest.parse()?, 24_000).await?;
+            format!("{} lines, {} letters in {:.0} ms, {}, {} to press out of sight", read.found.len(), read.found.iter().map(String::len).sum::<usize>(), ms(start), if read.is_all { "all of it" } else { "not all of it" }, read.left.len())
         }
         // reach:<screens>: goes down so many screens and then asks for one thing of each of them by itself, without scrolling back: how long until it stands on the screen, and
         // whether it is still the same thing under the same number

@@ -23,6 +23,8 @@ pub enum Param {
     Text(String),
     /// A place on the screen, in points.
     Point(f64, f64),
+    Bool(bool),
+    Map(Vec<(String, Param)>),
 }
 
 /// An `AXPTranslatorRequest`.
@@ -231,6 +233,11 @@ fn encode_param(writer: &mut Writer, param: &Param) -> Value {
             let text = writer.add(Value::String(format!("{{{x}, {y}}}")));
             writer.instance("NSValue", vec![("NS.pointval", text), ("NS.special", Value::Integer(1.into()))])
         }
+        Param::Bool(value) => writer.add(Value::Boolean(*value)),
+        Param::Map(entries) => {
+            let entries = entries.iter().map(|(key, param)| (key.as_str(), encode_param(writer, param))).collect();
+            writer.map(entries)
+        }
         Param::Ints(values) => {
             let items = values.iter().map(|value| writer.add(Value::Integer((*value).into()))).collect();
             writer.list(items)
@@ -238,8 +245,8 @@ fn encode_param(writer: &mut Writer, param: &Param) -> Value {
     }
 }
 
-/// Archives nest a handful of levels; anything deeper is a cycle.
-const DEEPEST: usize = 64;
+/// A whole page nests six levels of an archive for each of its own, of which it has up to 48; anything deeper is a cycle.
+const DEEPEST: usize = 400;
 
 pub fn decode(bytes: &[u8]) -> Result<Data, AxError> {
     let broken = |what: &str| AxError::Archive(what.to_owned());

@@ -52,7 +52,8 @@ fn a_turkish_phone_tells_the_model_what_it_always_told() {
     // 2026-12-30: whoever judges hears that a box below a contract confirms nothing by itself, and that what did not work was not done
     // 2026-12-30: one message, booking or order is no job, whatever it needs of other apps
     // 2026-12-31: what he wants researched is looked up in his own words, too
-    assert_eq!(sum(&told), "fa936b6293092eb998ab27f290ca228a9b42cab8c1097df38b663ed8624bcd49");
+    // 2026-12-31: a whole book is read with read down 100
+    assert_eq!(sum(&told), "423bf17aa4005872d2198b73767524bf050521cd4d03062f21ad47dc307e7401");
     assert_eq!(sum(&Language::Turkish.within(|| self::told(&catalog()))), sum(&told));
 }
 
