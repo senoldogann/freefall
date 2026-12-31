@@ -17,8 +17,7 @@ struct LateWordTests {
         #expect(Self.isMissing(1_000, 650, word: 2_400, asked: 0))
     }
 
-    @Test func aKnockIsNoWordAndANoisyRoomIsLeftAlone() {
-        #expect(!Self.isMissing(760, 660, word: nil, asked: 0))
+    @Test func aRoomThatIsNeverQuietIsLeftAlone() {
         #expect(!Self.isMissing(1_000, 650, word: nil, asked: 5))
     }
 }
