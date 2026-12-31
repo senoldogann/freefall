@@ -77,6 +77,7 @@ struct FreefallApp: App {
             guard Key.read().key == key else { return }
             if let mode = TrustMode(rawValue: words.replacing("mode:", with: "")) { Assistant.shared.trust = Assistant.shared.trust.with(mode, until: nil); return }
             if words == "diary" { Assistant.shared.tellDiary(); return }
+            if words == "bench:afm" { Assistant.shared.rehearseAFM(); return }
             if words == "invite" { Task { try? await Assistant.shared.ownWay.invite() }; return }
             // try:<provider>:<model>, use:<provider>:<model>, key:<provider>:<an invented key>
             let parts = words.split(separator: ":", maxSplits: 2).map(String.init)
