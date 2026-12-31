@@ -70,7 +70,11 @@ final class Assistant {
 
     fileprivate(set) var phase: Phase = .idle
     fileprivate(set) var heard = ""
-    private(set) var status = ""
+    private(set) var markdown = Markdown("")
+    private(set) var status: String {
+        get { markdown.text }
+        set { if !markdown.text.utf8.elementsEqual(newValue.utf8) { markdown = Markdown(newValue) } }
+    }
     /// Steps taken for the request at hand.
     private(set) var steps = 0
     private(set) var isMacThere = false
@@ -880,7 +884,7 @@ final class Assistant {
             await mouth.finishClosing()
             // whatever came since has a voice of its own, and may still need the loudspeaker
             guard !Task.isCancelled else { return }
-            await mouth.say(Markdown.aloud(status), as: Voice.chosen)
+            await mouth.say(markdown.aloud, as: Voice.chosen)
             guard !Task.isCancelled, reading == id else { return }
             reading = nil
             rest(for: Self.timeToRead)
@@ -941,7 +945,7 @@ final class Assistant {
             let words = try await ear.listenOn()
             guard !Task.isCancelled else { return await ear.finish() }
             link.send(.note("listens on for \(Int(patience / .seconds(1))) s, app is \(Self.place)"))
-            island.show(IslandState(phase: .listening, text: Markdown.opening(status), altitude: altitude, inquiry: nil, outfit: Wardrobe.outfit, doing: nil))
+            island.show(IslandState(phase: .listening, text: markdown.opening, altitude: altitude, inquiry: nil, outfit: Wardrobe.outfit, doing: nil))
             follow(words, for: patience)
             Mouth.announceWhileListening(Phase.listening.title)
         } catch {
@@ -1964,7 +1968,9 @@ final class Assistant {
         let turn = remember(heard, text, kept: kept, result == .landed)
         // one that the Mac goes on with has not ended, and is heard further
         if let request, left?.id != request { trails.end(request.uuidString, turn: turn, text, hasWorked: result == .landed, at: .now) }
-        let isSaidBySiri = siri.tell(.answered(Self.aloud(text)))
+        // Keep this answer even if the status changes while its opening is being said.
+        let answer = markdown
+        let isSaidBySiri = siri.tell(.answered(Self.aloud(answer)))
         // an answer that is being said once more would close the loudspeaker under this one
         hearing?.cancel()
         let id = UUID()
@@ -1976,10 +1982,10 @@ final class Assistant {
                 // its opening is being said already, and is said to its end
                 await early.saying.value
                 guard !Task.isCancelled, telling == id else { return }
-                let rest = Markdown.isLong(text) ? said("Tamamı Freefall'da yazıyor.", "The rest is in Freefall.") : Markdown.aloud(text, after: early.opening)
+                let rest = answer.isLong ? said("Tamamı Freefall'da yazıyor.", "The rest is in Freefall.") : answer.aloud(after: early.opening)
                 if !rest.isEmpty { await mouth.say(rest) }
             } else {
-                await mouth.say(Self.aloud(text))
+                await mouth.say(Self.aloud(answer))
             }
             guard !Task.isCancelled, telling == id else { return }
             reading = nil
@@ -1992,9 +1998,9 @@ final class Assistant {
     }
 
     /// Nobody wants to listen to a whole summary, and he may be in another app.
-    private static func aloud(_ text: String) -> String {
-        let opening = Markdown.opening(text)
-        return Markdown.isLong(text) ? said("\(opening) Tamamı Freefall'da yazıyor.", "\(opening) The rest is in Freefall.") : Markdown.aloud(text)
+    private static func aloud(_ answer: Markdown) -> String {
+        let opening = answer.opening
+        return answer.isLong ? said("\(opening) Tamamı Freefall'da yazıyor.", "\(opening) The rest is in Freefall.") : answer.aloud
     }
 
     /// A page that moved or a button that was pressed is its own answer. It is no past request either, to be asked for again.
@@ -2258,7 +2264,7 @@ final class Assistant {
         if phase != .asking { inquiry = nil }
         guard phase != .idle else { return }
         if phase != .working { doing = nil }
-        let state = IslandState(phase: phase, text: Markdown.opening(text), altitude: altitude, inquiry: inquiry, outfit: Wardrobe.outfit, doing: doing)
+        let state = IslandState(phase: phase, text: markdown.opening, altitude: altitude, inquiry: inquiry, outfit: Wardrobe.outfit, doing: doing)
         if let problem = island.show(state) { link.send(.note("no island: \(problem)")) }
     }
 

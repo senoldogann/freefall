@@ -54,10 +54,16 @@ public struct Answer: Hashable, Sendable {
 
     /// `question` is what he asked, in his words. Empty if nobody knows it.
     public init(_ text: String, to question: String) {
+        self.init(text, to: question, parsed: nil)
+    }
+
+    init(_ text: String, to question: String, parsed: Markdown?) {
+        // The screen trims the answer first. Leading spaces can change the depth of its first point.
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        isWritten = Markdown.isIn(text)
+        let markdown = if let parsed, parsed.text.utf8.elementsEqual(text.utf8) { parsed } else { Markdown(text) }
+        isWritten = markdown.isWritten
         guard !isWritten else {
-            (essence, besides, unfolded) = Self.written(text)
+            (essence, besides, unfolded) = Self.written(markdown)
             return
         }
         let lines = text.split(whereSeparator: \.isNewline).count
@@ -74,9 +80,10 @@ public struct Answer: Hashable, Sendable {
     }
 
     /// Its opening is what matters most, and everything else stays in the order in which it was written.
-    private static func written(_ text: String) -> (String, String?, Unfolded?) {
-        let blocks = Markdown.blocks(of: text), opening = Markdown.opening(text)
-        guard opening != Markdown.plain(text) || opening.count > short else { return (opening, nil, nil) }
+    private static func written(_ markdown: Markdown) -> (String, String?, Unfolded?) {
+        let opening = markdown.opening
+        guard opening != markdown.plain || opening.count > short else { return (opening, nil, nil) }
+        let blocks = markdown.blocks
         let essence = clipped(Prose.sentences(of: opening).first ?? opening).shown
         guard case let .text(first)? = blocks.first, blocks.count > 1, first.plain.count <= longestHeadline else { return (essence, nil, Unfolded(headline: nil, blocks: blocks)) }
         return (essence, nil, Unfolded(headline: withoutColon(first.plain), blocks: Array(blocks.dropFirst())))

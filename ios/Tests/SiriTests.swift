@@ -37,6 +37,17 @@ struct SiriDoorTests {
 struct SiriWaitTests {
     private let siri = SiriWait()
 
+    @Test("no answer is prepared for Siri when it is not waiting")
+    func notWaiting() {
+        var prepared = false
+        func reply() -> SiriReply {
+            prepared = true
+            return .answered("Deneme")
+        }
+        let heard = siri.tell(reply())
+        #expect(!heard && !prepared)
+    }
+
     @Test("what comes of it in time Siri says, and once")
     func answered() async {
         let reply = await siri.reply(for: .seconds(5)) {
