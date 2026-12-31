@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Says days and times the way a person would, on the screen in digits and out loud in words.
 public struct Turkish: Sendable {
@@ -39,7 +40,9 @@ public struct Turkish: Sendable {
     }
 
     /// The times in a sentence of the Mac, which writes "08:00", the way they are written here.
-    public static func dotted(_ text: String) -> String { text.replacing(/\b(\d{2}):(\d{2})\b/) { "\($0.1).\($0.2)" } }
+    public static func dotted(_ text: String) -> String {
+        patterns.withLock { patterns in text.replacing(patterns.clockTime) { "\($0.1).\($0.2)" } }
+    }
 
     /// "07.00'de"
     public func at(_ date: Date) -> String {
@@ -103,19 +106,23 @@ public struct Turkish: Sendable {
     /// A text as it is to be read out: numbers, times, money and signs in words. Voices that learned from books stumble over
     /// digits.
     public static func spoken(_ text: String) -> String {
+        patterns.withLock { spoken(text, with: $0) }
+    }
+
+    private static func spoken(_ text: String, with patterns: Patterns) -> String {
         var text = text
         for (short, long) in abbreviations { text = text.replacing(short, with: long) }
         // addresses: ali@example.com, www.hsl.fi
-        text = text.replacing(/(?:https?:\/\/|www\.)/, with: "")
-        text = text.replacing(/[\w.\-]+@[\w\-]+(?:\.[\w\-]+)+|\b[a-z][\w\-]*(?:\.[a-z][\w\-]*)*\.(?:com|net|org|gov|edu|tr|fi|de|io|app)\b/) {
+        text = text.replacing(patterns.address, with: "")
+        text = text.replacing(patterns.mailOrSite) {
             $0.0.replacing("@", with: " et ").replacing(".", with: " nokta ")
         }
         // a code means nothing as a number
-        text = text.replacing(/((?:[Kk]od|[Şş]ifre|PIN|[Pp]in)\p{L}*:?\s)(\d{4,8})(?!\d)/) { "\($0.1)\(digits(String($0.2)))" }
+        text = text.replacing(patterns.code) { "\($0.1)\(digits(String($0.2)))" }
         // a telephone number in the groups people say it in
-        text = text.replacing(/\b0(\d{3})\s?(\d{3})\s?(\d{2})\s?(\d{2})\b/.wordBoundaryKind(.simple)) { "sıfır \($0.1), \($0.2), \($0.3), \($0.4)" }
+        text = text.replacing(patterns.mobile) { "sıfır \($0.1), \($0.2), \($0.3), \($0.4)" }
         // any country's, with a plus or a leading nought, read group by group as written
-        text = text.replacing(/(^|[^\d+])(\+\d{1,3}(?:[ \-]\d{2,7})+|0\d{2,3}(?:[ \-]\d{2,7})+|\+\d{7,15})(?!\d)/) { match in
+        text = text.replacing(patterns.telephone) { match in
             let groups = match.2.split(whereSeparator: { $0 == " " || $0 == "-" }).map(String.init)
             let digits = groups.joined().filter(\.isNumber).count
             guard (7...15).contains(digits) else { return String(match.0) }
@@ -129,70 +136,72 @@ public struct Turkish: Sendable {
             }.joined(separator: ", ")
         }
         // a date: 29.12.2026
-        text = text.replacing(/\b(0?[1-9]|[12]\d|3[01])\.(0?[1-9]|1[0-2])\.((?:19|20)\d\d)\b/.wordBoundaryKind(.simple)) { "\(Int($0.1) ?? 0) \(months[(Int($0.2) ?? 1) - 1]) \($0.3)" }
-        text = text.replacing(/([₺€$£])\s?(\d+(?:\.\d{3})*(?:,\d+)?)/) { "\($0.2) \($0.1)" }
+        text = text.replacing(patterns.date) { "\(Int($0.1) ?? 0) \(months[(Int($0.2) ?? 1) - 1]) \($0.3)" }
+        text = text.replacing(patterns.signBefore) { "\($0.2) \($0.1)" }
         // the points of 1.250.000 are only there for the eye. A longer number without them is no amount and is read digit by digit
-        text = text.replacing(/(^|[^\d.,])(\d{1,3}(?:\.\d{3})+)(?!\d)(,\d+)?/) { match in
+        text = text.replacing(patterns.points) { match in
             let plain = match.2.replacing(".", with: ""), fraction = match.3 ?? ""
             guard plain.count > 9, let rest = Int(plain.suffix(9)) else { return "\(match.1)\(plain)\(fraction)" }
             return "\(match.1)\(plain.dropLast(9)) milyar" + (rest == 0 && fraction.isEmpty ? "" : " \(rest)\(fraction)")
         }
-        text = text.replacing(/milyar\s?(₺|TL|€|\$|£)(['’](\p{L}+))?(?![\p{L}\d])/) {
+        text = text.replacing(patterns.billions) {
             "milyar \(units[String($0.1)] ?? String($0.1))\(ending($0.2, $0.3, unit: String($0.1), word: units[String($0.1)] ?? ""))"
         }
-        text = text.replacing(/(\d+),(\d\d)\s?(₺|TL|€|\$|£)(['’](\p{L}+))?/) { match in
+        text = text.replacing(patterns.coinAmount) { match in
             let (whole, part) = coins[String(match.3)] ?? ("", "")
             // a nought half is not said, and the ending follows the word that remains
             if Int(match.2) == 0 { return "\(match.1) \(whole)\(ending(match.4, match.5, unit: String(match.3), word: whole))" }
             if Int(match.1) == 0 { return "\(Int(match.2) ?? 0) \(part)\(ending(match.4, match.5, unit: String(match.3), word: part))" }
             return "\(match.1) \(whole) \(Int(match.2) ?? 0) \(part)\(ending(match.4, match.5, unit: String(match.3), word: part))"
         }
-        text = text.replacing(/(\d)\s?(₺|TL|€|\$|£|km\/sa|km\/s|m\/s|m2|km|m²|cm|mm|m|kg|gr|g|dk|sn|sa|GB|MB|TB|kWh)(['’](\p{L}+))?(?![\p{L}\d])/) {
+        text = text.replacing(patterns.unit) {
             "\($0.1) \(units[String($0.2)] ?? String($0.2))\(ending($0.3, $0.4, unit: String($0.2), word: units[String($0.2)] ?? ""))"
         }
-        text = text.replacing(/(\d)G(?![\p{L}\d])/) { "\($0.1) ge" }
-        text = text.replacing(/%\s?(\d+)/) { "yüzde \($0.1)" }
-        text = text.replacing(/(\d+)\s?%/) { "yüzde \($0.1)" }
+        text = text.replacing(patterns.generation) { "\($0.1) ge" }
+        text = text.replacing(patterns.percentBefore) { "yüzde \($0.1)" }
+        text = text.replacing(patterns.percentAfter) { "yüzde \($0.1)" }
         // "9-10 arası" is a span, "3-1" a score, "-2" a temperature
-        text = text.replacing(/(\d)\s?[-–]\s?(\d[\d.:]*)(?=\s+aras)/) { "\($0.1) ile \($0.2)" }
-        text = text.replacing(/(\d)[-–](\d)/) { "\($0.1) \($0.2)" }
-        text = text.replacing(/(^|\s)[-−–](\d)/) { "\($0.1)eksi \($0.2)" }
-        text = text.replacing(/(^|[\s(])\+(\d)/) { "\($0.1)artı \($0.2)" }
-        text = text.replacing(/(\d+)\s?°C?/) { "\($0.1) derece" }
+        text = text.replacing(patterns.span) { "\($0.1) ile \($0.2)" }
+        text = text.replacing(patterns.score) { "\($0.1) \($0.2)" }
+        text = text.replacing(patterns.minus) { "\($0.1)eksi \($0.2)" }
+        text = text.replacing(patterns.plus) { "\($0.1)artı \($0.2)" }
+        text = text.replacing(patterns.degree) { "\($0.1) derece" }
         // a version only after sürüm, iOS, macOS or a word with an inner capital. After the last an ending makes a time of it: "WhatsApp 07.00'de"
-        text = text.replacing(/(^|[^\p{L}])(\p{L}+)(:?)\s(\d+(?:\.\d+)+)(?:['’](\p{L}+))?(?!\d|\.\d|['’]\p{L})/) { match in
+        text = text.replacing(patterns.version) { match in
             let word = String(match.2)
             let isSurely = word.lowercased().hasPrefix("sürüm") || word == "iOS" || word == "macOS"
             guard isSurely || (match.5 == nil && word.dropFirst().contains(where: \.isUppercase)) else { return String(match.0) }
             return "\(match.1)\(word)\(match.3) \(match.4.split(separator: ".").map(number).joined(separator: " nokta "))\(match.5 ?? "")"
         }
         // a day and month with no year is a date only when the day cannot be an hour: 29.12'de, but 07.05'te is a time
-        text = text.replacing(/(^|[^\d.,])(2[4-9]|3[01])\.(0?[1-9]|1[0-2])(['’](\p{L}+))?(?!\.\d|\d)/) { match in
+        text = text.replacing(patterns.dayAndMonth) { match in
             var month = months[(Int(match.3) ?? 1) - 1]
             let said = ending(match.4, match.5, unit: "", word: month)
             if month.hasSuffix("k"), let first = said.first, "aeıioöuü".contains(first) { month = String(month.dropLast()) + "ğ" }
             return "\(match.1)\(Int(match.2) ?? 0) \(month)\(said)"
         }
         // a time: 07.00, 15:30, with the ending of its case
-        text = text.replacing(/(^|[^\d.,])([01]?\d|2[0-3]|24)[.:]([0-5]\d)(['’]\p{L}+)?(?![.:]?\d)/) { match in
+        text = text.replacing(patterns.time) { match in
             guard let hour = Int(match.2), let minute = Int(match.3), hour < 24 || minute == 0 else { return String(match.0) }
             return match.1 + clock(hour, minute, ending: match.4.map { String($0.dropFirst()) } ?? "")
         }
-        text = text.replacing(/(\d+),(\d+)/) { "\(number($0.1)) virgül \($0.2.hasPrefix("0") ? digits(String($0.2)) : number($0.2))" }
+        text = text.replacing(patterns.decimal) { "\(number($0.1)) virgül \($0.2.hasPrefix("0") ? digits(String($0.2)) : number($0.2))" }
         // a version: 27.2, 27.3.1
-        text = text.replacing(/(\d+(?:\.\d+)+)(?!\d)/) { $0.1.split(separator: ".").map(number).joined(separator: " nokta ") }
+        text = text.replacing(patterns.dotted) { $0.1.split(separator: ".").map(number).joined(separator: " nokta ") }
         // "2.000.000.000. sırada" has become "2 milyar. sırada" above
-        text = text.replacing(/milyar\.(?=\s\p{Ll})/, with: "milyarıncı")
+        text = text.replacing(patterns.billionth, with: "milyarıncı")
         // "3. sırada", but not "Saat 3. Sonra"
-        text = text.replacing(/\b(\d+)\.(?=\s\p{Ll})/.wordBoundaryKind(.simple)) { ordinal(Int($0.1) ?? 0) }
-        text = text.replacing(/(\d+)['’](\p{L}+)/) { "\(number($0.1))\($0.2)" }
-        return text.replacing(/\d+/) { number($0.0) }
+        text = text.replacing(patterns.ordinal) { ordinal(Int($0.1) ?? 0) }
+        text = text.replacing(patterns.numberWithEnding) { "\(number($0.1))\($0.2)" }
+        return text.replacing(patterns.number) { number($0.0) }
     }
 
     /// The same for the iPhone's own voice, which reads numbers by itself and only stumbles over these.
     public static func readable(_ text: String) -> String {
-        text.replacing(/(^|[^\d.,])([01]?\d|2[0-3])\.([0-5]\d)(?=['’\s,!?]|\.?$|\.\s)/) { "\($0.1)\($0.2):\($0.3)" }
-            .replacing(/((?:[Kk]od|[Şş]ifre|PIN|[Pp]in)\p{L}*:?\s)(\d{4,8})(?!\d)/) { "\($0.1)\(digits(String($0.2)))" }
+        patterns.withLock { patterns in
+            text.replacing(patterns.readableTime) { "\($0.1)\($0.2):\($0.3)" }
+                .replacing(patterns.code) { "\($0.1)\(digits(String($0.2)))" }
+        }
     }
 
     /// The ending written after a unit fits how the unit is spelled, not the word said: "500 TL'ye" is liraya, after the
@@ -286,9 +295,20 @@ public struct Turkish: Sendable {
 
     /// Foreign names spelled the way a Turk says them, for a voice that has only ever read Turkish.
     public static func sounded(_ text: String) -> String {
-        let text = names.reduce(text) { text, name in text.replacing(name.0) { "\($0.1)\(name.1)" } }
+        patterns.withLock { sounded(text, with: $0) }
+    }
+
+    private static func sounded(_ text: String, with patterns: Patterns) -> String {
+        var text = text
+        // A pattern costs far more than a look for its letters, so only a name whose letters are there is searched for.
+        var small = text.lowercased()
+        // As code units: `contains` on the bytes is not specialised and costs more than the patterns it is to spare.
+        for name in patterns.names where small.range(of: name.start, options: .literal) != nil {
+            text = text.replacing(name.pattern) { "\($0.1)\(name.sound)" }
+            small = text.lowercased()
+        }
         // TBMM and THY cannot be read as words
-        return text.replacing(/(^|[^\p{L}])([BCÇDFGHJKLMNPRSŞTVYZ]{2,6})(?!\p{L})/) { "\($0.1)\($0.2.map { letters[$0] ?? String($0) }.joined(separator: " "))" }
+        return text.replacing(patterns.capitals) { "\($0.1)\($0.2.map { letters[$0] ?? String($0) }.joined(separator: " "))" }
     }
 
     private static let letters: [Character: String] = [
@@ -296,9 +316,50 @@ public struct Turkish: Sendable {
         "R": "re", "S": "se", "Ş": "şe", "T": "te", "V": "ve", "Y": "ye", "Z": "ze",
     ]
 
+    private static let patterns = Mutex(Patterns())
+}
+
+/// Building the patterns costs many times what running them on a short answer does, so each is built once. A Regex is not
+/// Sendable, and behind a lock it does not have to be.
+private struct Patterns {
+    let clockTime = /\b(\d{2}):(\d{2})\b/
+    let address = /(?:https?:\/\/|www\.)/
+    let mailOrSite = /[\w.\-]+@[\w\-]+(?:\.[\w\-]+)+|\b[a-z][\w\-]*(?:\.[a-z][\w\-]*)*\.(?:com|net|org|gov|edu|tr|fi|de|io|app)\b/
+    let mobile = /\b0(\d{3})\s?(\d{3})\s?(\d{2})\s?(\d{2})\b/.wordBoundaryKind(.simple)
+    let telephone = /(^|[^\d+])(\+\d{1,3}(?:[ \-]\d{2,7})+|0\d{2,3}(?:[ \-]\d{2,7})+|\+\d{7,15})(?!\d)/
+    let date = /\b(0?[1-9]|[12]\d|3[01])\.(0?[1-9]|1[0-2])\.((?:19|20)\d\d)\b/.wordBoundaryKind(.simple)
+    let signBefore = /([₺€$£])\s?(\d+(?:\.\d{3})*(?:,\d+)?)/
+    let points = /(^|[^\d.,])(\d{1,3}(?:\.\d{3})+)(?!\d)(,\d+)?/
+    let billions = /milyar\s?(₺|TL|€|\$|£)(['’](\p{L}+))?(?![\p{L}\d])/
+    let coinAmount = /(\d+),(\d\d)\s?(₺|TL|€|\$|£)(['’](\p{L}+))?/
+    let unit = /(\d)\s?(₺|TL|€|\$|£|km\/sa|km\/s|m\/s|m2|km|m²|cm|mm|m|kg|gr|g|dk|sn|sa|GB|MB|TB|kWh)(['’](\p{L}+))?(?![\p{L}\d])/
+    let generation = /(\d)G(?![\p{L}\d])/
+    let percentBefore = /%\s?(\d+)/
+    let percentAfter = /(\d+)\s?%/
+    let span = /(\d)\s?[-–]\s?(\d[\d.:]*)(?=\s+aras)/
+    let score = /(\d)[-–](\d)/
+    let minus = /(^|\s)[-−–](\d)/
+    let plus = /(^|[\s(])\+(\d)/
+    let degree = /(\d+)\s?°C?/
+    let version = /(^|[^\p{L}])(\p{L}+)(:?)\s(\d+(?:\.\d+)+)(?:['’](\p{L}+))?(?!\d|\.\d|['’]\p{L})/
+    let dayAndMonth = /(^|[^\d.,])(2[4-9]|3[01])\.(0?[1-9]|1[0-2])(['’](\p{L}+))?(?!\.\d|\d)/
+    let time = /(^|[^\d.,])([01]?\d|2[0-3]|24)[.:]([0-5]\d)(['’]\p{L}+)?(?![.:]?\d)/
+    let decimal = /(\d+),(\d+)/
+    let dotted = /(\d+(?:\.\d+)+)(?!\d)/
+    let billionth = /milyar\.(?=\s\p{Ll})/
+    let ordinal = /\b(\d+)\.(?=\s\p{Ll})/.wordBoundaryKind(.simple)
+    let numberWithEnding = /(\d+)['’](\p{L}+)/
+    let number = /\d+/
+    let readableTime = /(^|[^\d.,])([01]?\d|2[0-3])\.([0-5]\d)(?=['’\s,!?]|\.?$|\.\s)/
+    let code = /((?:[Kk]od|[Şş]ifre|PIN|[Pp]in)\p{L}*:?\s)(\d{4,8})(?!\d)/
+    let capitals = /(^|[^\p{L}])([BCÇDFGHJKLMNPRSŞTVYZ]{2,6})(?!\p{L})/
+
     /// Found by letting the voices say each spelling and choosing one that dictation wrote down as the name. What suits one of
     /// the two networks suits the other.
-    private nonisolated(unsafe) static let names: [(Regex<(Substring, Substring)>, String)] = [
+    ///
+    /// `start` is what every way of writing a name begins with: its letters up to the first sign of a pattern, so no
+    /// pattern here may make one of those letters optional.
+    let names: [(pattern: Regex<(Substring, Substring)>, sound: String, start: String)] = [
         ("WhatsApp", "vatsap"), ("App Store", "ep stor"), ("Apple", "epıl"), ("iPhone", "ayfon"), ("iPad", "aypet"), ("iCloud", "ayklaud"),
         ("iOS", "ayoes"), ("MacBook", "mekbuk"), ("Mac", "mek"), ("AirPods", "eyrpods"), ("FaceTime", "feystaym"), ("Face ID", "feys aydi"),
         ("YouTube", "yutub"), ("Spotify", "spotifay"), ("Netflix", "netfliks"), ("Google", "gugıl"), ("Gmail", "cimeyl"), ("Chrome", "krom"),
@@ -309,5 +370,8 @@ public struct Turkish: Sendable {
         ("Reddit", "redit"), ("Tinder", "tindır"), ("SoundCloud", "saund klaud"), ("Steam", "stiim"), ("Xbox", "eks boks"),
         ("Airbnb", "eyr bi en bi"), ("Samsung", "samsunk"), ("IKEA", "ikeya"), ("Nike", "nayki"), ("McDonald['’]?s", "mekdonılds"),
         ("Coca[- ]Cola", "koka kola"),
-    ].compactMap { name, sound in (try? Regex("(^|[^\\p{L}])\(name)(?!\\p{L})", as: (Substring, Substring).self).ignoresCase()).map { ($0, sound) } }
+    ].compactMap { name, sound in
+        (try? Regex("(^|[^\\p{L}])\(name)(?!\\p{L})", as: (Substring, Substring).self).ignoresCase())
+            .map { ($0, sound, name.prefix { $0.isLetter || $0 == " " }.lowercased()) }
+    }
 }
