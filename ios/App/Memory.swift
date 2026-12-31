@@ -1,3 +1,4 @@
+import Looks
 import Observation
 import Reflex
 
@@ -5,12 +6,26 @@ import Reflex
 @MainActor
 @Observable
 final class Memory {
-    private(set) var rows: [Remembered] = []
+    private(set) var rows: [Remembered] = [] {
+        didSet { shown = nil }
+    }
+    @ObservationIgnored private var shown: [MemoryEntry]?
 
     /// Takes what the owner wants to the Mac.
     @ObservationIgnored var onCorrection: (Correction) -> Void = { _ in }
 
     func show(_ rows: [Remembered]) { self.rows = rows }
+
+    /// The rows as the pages show them. Made when a page asks and kept until the rows change: each entry gets its text ready
+    /// for the search, and a page asks again with every letter that is typed.
+    var entries: [MemoryEntry] {
+        // read first, also when they are kept, so that a page is drawn anew when they change
+        let rows = rows
+        if let shown { return shown }
+        let made = rows.map(\.entry)
+        shown = made
+        return made
+    }
 
     // What he does shows at once. The Mac has the last word a moment later: it sends everything anew.
 
