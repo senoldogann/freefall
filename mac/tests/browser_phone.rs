@@ -905,6 +905,49 @@ async fn a_field_under_the_keyboard_is_brought_up() {
     assert!(went.asked.len() == 2 && went.receipt.contains("Robin Sample"), "{}", went.asked.join("\n---\n"));
 }
 
+/// What several pages say is gathered in one answer and told together. What is written after that without having seen it is not done, neither an end nor a press on the page itself.
+#[tokio::test]
+async fn several_pages_are_read_in_one_answer() {
+    let html = r##"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Lamps</title><main></main><script>
+const lamps = { Globe: 700, Clamp: 1100, Lantern: 900 };
+const show = () => {
+  const name = decodeURIComponent(location.hash.slice(1));
+  document.querySelector("main").innerHTML = name
+    ? `<h1>${name}</h1>${"<p>It shines.</p>".repeat(40)}<p>${lamps[name]} lumens</p><button onclick="localStorage.setItem('done', JSON.stringify(['${name}'])); this.after(' Added')">Put ${name} into the basket</button>`
+    : `<h1>Lamps</h1>${Object.keys(lamps).map((name) => `<p><a href="#${name}">${name}</a></p>`).join("")}`;
+};
+onhashchange = show; show();</script>"##;
+    let all = &[r#"tap "Globe""#, "read down 5", "back", r#"tap "Clamp""#, "read down 5", "back", r#"tap "Lantern""#, "read down 5"];
+    let script: Writes = Box::new(move |message| match message {
+        _ if ["700 lumens", "1100 lumens", "900 lumens"].iter().all(|light| message.contains(light)) => &["back", r#"tap "Clamp""#, "read down 5", r#"tap "Put Clamp into the basket""#],
+        _ if message.contains("Added") => &[r#"done "It is in the basket.""#],
+        _ if message.contains("1100 lumens") => &[r#"tap "Put Clamp into the basket""#, "look"],
+        _ => all,
+    });
+    let Some(went) = run_page("lamps.html", html, "The brightest lamp into the basket.", script).await else { return };
+    // the list, the three lamps, the page on which something is pressed only once it was seen, and what came of it
+    assert!(went.asked.len() == 4 && went.receipt.contains("Clamp"), "{}", went.asked.join("\n---\n"));
+
+    let script: Script = |message| if message.contains("you had not seen yet") { &[r#"answer "Clamp.""#] } else { &[r#"tap "Globe""#, "read down 5", "back", r#"tap "Clamp""#, "read down 5", "back", r#"answer "Globe.""#] };
+    let Some(went) = run_on("lamps.html", html, "Which lamp is the brightest?", script).await else { return };
+    assert!(matches!(&went.outcome, Outcome::Answer(text) if text == "Clamp.") && went.asked[1].contains("1100 lumens"), "{:?}\n{}", went.outcome, went.asked.join("\n---\n"));
+}
+
+/// What is expected may stand further up on the page, as the number beside "Basket" does. But after something was sent only what comes on the screen shows that it was: a menu may say "Sent" all
+/// the time.
+#[tokio::test]
+async fn what_is_expected_is_looked_for_on_the_whole_page() {
+    let html = |button: &str| format!(r##"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Lamp</title><p><a href="#basket" id="basket">Basket (0)</a> <a href="#sent">Sent</a></p><h1>Lamp</h1>
+<main></main><button onclick="basket.textContent = 'Basket (1)'">{button}</button><script>document.querySelector("main").innerHTML = "<p>It shines.</p>".repeat(60);</script>"##);
+    let script: Script = |message| if message.contains(r#"expect "Basket (1)": ok"#) { &[r#"done "It is in the basket.""#] } else { &[r#"tap "Add it""#, r#"expect "Basket (1)""#, "look"] };
+    let Some(went) = run_on("lamp.html", &html("Add it"), "Put the lamp into the basket.", script).await else { return };
+    assert!(went.asked.len() == 2 && went.asked[1].contains(r#"link "Basket (1)""#), "{}", went.asked.join("\n---\n"));
+
+    let script: Script = |message| if message.contains("is not on the screen") { &[r#"fail "Nobody knows.""#] } else { &[r#"tap "Send""#, r#"expect "Sent""#, r#"done "Sent.""#] };
+    let Some(went) = run_on("lamp.html", &html("Send"), "Send it.", script).await else { return };
+    assert!(matches!(went.outcome, Outcome::Failed(_)), "{:?}\n{}", went.outcome, went.asked.join("\n---\n"));
+}
+
 /// Boxes are ticked where they stand, too, but pressed twice they are as they were: one that "all of them" has ticked stays so when it is set, and one that is tapped changes. "Share" on a box may
 /// share something at once, so whoever judges is asked about it.
 #[tokio::test]

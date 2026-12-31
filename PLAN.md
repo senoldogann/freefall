@@ -41,7 +41,8 @@ owner's stand over all of it: the computer goes (2026-12-28), and no overenginee
    image is taken off once, to see that it comes back by itself.
 4. **Long requests are faster.** Ten thoughts of 1.1 to 1.4 s are most of the time. The way of a similar request from before halves them: 56 instead of 123 in the
    exam. On long pages it is not the thinking: on the iPhone one `read down` took 8 s and a press further up 5 s (2026-12-30). The press is solved (H10), and so is the reading: a novel
-   of 82,000 words in 48.6 s, twelve of twelve questions right (H15, 2026-12-31). Forms and long lists of the web are filled in (H16). Open: all of it on mobile data, and whether it is us that makes the phone stutter.
+   of 82,000 words in 48.6 s, twelve of twelve questions right (H15, 2026-12-31). Forms and long lists of the web are filled in (H16). What several pages say is
+   gathered in one thought (H20): a book of 24 chapters with 4 instead of 27 of them. Open: all of it on mobile data, and whether it is us that makes the phone stutter.
 5. **He is heard.** After every request he can go on talking for half a minute without a call, and what was said is not forgotten (his wish of 2026-12-31, V4). "Hey ajan" once more right after an
    answer, a soft voice, AirPods, English words in Turkish sentences, and nobody else taken for him (#204). Ten calls of each,
    counted in the log. From 2027-01-03 on, `pauses` in the log says whether the second of silence after a complete sentence can be halved: below 1 in 50 it can.

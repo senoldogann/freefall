@@ -105,8 +105,8 @@ const SCENARIOS: [Scenario; 20] = [
         said: "ornek.fi'deki sepetimi sipariş et ve teslimat gününü takvime ekle",
         plan: &["part 1 \"Sepetteki siparişi tamamla\" in \"Safari\" gives teslim sends proof \"Siparişin alındı\"", "part 2 \"{teslim} teslimatını takvime ekle\" in \"Takvim\" proof \"Teslimat\""],
         parts: &[
-            ("Sepetteki siparişi tamamla", &["open \"Safari\" at \"https://www.ornek.fi/sepet\"", "tap \"Giriş Yap\"", "look", "tap \"Siparişi Tamamla\"", "expect \"Siparişin alındı\"", "keep teslim \"29 Aralık\"", "done \"Siparişi verdim.\""]),
-            ("29 Aralık teslimatını takvime ekle", &["event \"Teslimat\" \"2099-12-29 10:00\""]),
+            ("Sepetteki siparişi tamamla", &["open \"Safari\" at \"https://www.ornek.fi/sepet\"", "tap \"Giriş Yap\"", "look", "tap \"Siparişi Tamamla\"", "expect \"Siparişin alındı\"", "keep teslim \"{delivery}\"", "done \"Siparişi verdim.\""]),
+            (" teslimatını takvime ekle", &["event \"Teslimat\" \"2099-12-29 10:00\""]),
         ],
         facts: &["sipariş: Kulaklık", "etkinlik: Teslimat"],
     },
@@ -269,7 +269,7 @@ impl Script {
         let Some(goal) = task.split_once("YOUR PART: ").and_then(|(_, rest)| rest.split_once(" (in ")).map(|(goal, _)| goal) else { return list(self.scenario.plan) };
         let part = self.scenario.parts.iter().find_map(|(words, lines)| goal.split_once(words).map(|(it, _)| (it, *lines)));
         let (it, lines) = part.unwrap_or_else(|| panic!("no lines for the part \"{goal}\""));
-        lines.iter().map(|line| self.in_own_words(&line.replace("{it}", it))).collect()
+        lines.iter().map(|line| self.in_own_words(&line.replace("{it}", it).replace("{delivery}", &phone::delivery()))).collect()
     }
 }
 

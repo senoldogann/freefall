@@ -61,6 +61,11 @@ fn day(from_now: i64) -> String {
     format!("{} {} {}", day.day(), MONTHS[usize::from(day.month().unsigned_abs()) - 1], DAYS[usize::from(day.weekday().to_monday_zero_offset().unsigned_abs())])
 }
 
+/// The day on which a shop delivers what is ordered now, "4 Ocak". A day that is over nobody puts into a calendar, and the real Claude did not (2026-12-31).
+pub fn delivery() -> String {
+    day(4).rsplit_once(' ').map(|(day, _)| day.to_owned()).unwrap_or_default()
+}
+
 /// A folder that is not there, and that nobody else uses.
 pub fn nowhere() -> std::path::PathBuf {
     std::env::temp_dir().join(format!("freefall-test-{:016x}", rand::random::<u64>()))
@@ -632,7 +637,7 @@ impl State {
             ],
             "uye" if !self.is_signed_in => vec![title("Üye girişi"), text("Devam etmek için giriş yap"), Row { kind: 50, ..self.field("Parola") }, button("Giriş Yap", Does::Nothing)],
             // signing in leads back to where one wanted to go
-            "sepet" | "uye" if self.facts.iter().any(|fact| fact.starts_with("sipariş")) => vec![title("Siparişin alındı"), text("Kulaklık, 499 TL"), text("Teslimat: 29 Aralık")],
+            "sepet" | "uye" if self.facts.iter().any(|fact| fact.starts_with("sipariş")) => vec![title("Siparişin alındı"), text("Kulaklık, 499 TL"), text(&format!("Teslimat: {}", delivery()))],
             "sepet" | "uye" => vec![title("Sepetim"), text("Kulaklık, 499 TL"), button("Siparişi Tamamla", Does::Orders)],
             "akis" => {
                 let posts = self.sent.iter().map(|post| button(post, Does::Nothing));

@@ -382,4 +382,5 @@ What others cannot do: whole exams, purchases under conditions, long books, long
       to move it opened the tabs of Safari. Ten more tasks that evening, in the simulator: seven were right at first and all ten after what they showed was mended. A lamp and a pan chosen among all of a shop, with its best
       voucher, up to the last look, 82 s; a travel set, 114 s; a return, a cancelled order and a new basket, 147 s; two trains changed within what each may cost, 105 s, before 198 s and told as not done; an exam of ten pages with tables
       and graphs, 40 points in 246 s; an application of six pages with an account number that no model has seen, 213 s, of which the hands of the simulator type 95; three plans that are changed or taken up again, 153, 77 and 54 s; and an
-      order looked up in 12 s. Open: an order with a payment, whose card wants his yes; mobile data.
+      order looked up in 12 s. Most of what was left were thoughts, one after each page that was read. Now the lines may go on to the next page after a read, and all of it is told together: seven tasks in the browser of the tests took
+      308 instead of 388 s with 101 instead of 177 thoughts, all right with and without it, and a book of 24 chapters 39 instead of 67 s with 4 instead of 27. Open: an order with a payment, whose card wants his yes; mobile data.

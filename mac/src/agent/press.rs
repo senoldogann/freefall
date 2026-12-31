@@ -114,8 +114,27 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if item.role.takes_value() || item.role.takes_text() || item.is_selected {
             return Ok(());
         }
+        // the number beside "Basket" stands at the top of a shop, and whoever is told that nothing changed puts the same thing in twice
+        if item.is_web && risk.is_none() && self.has_changed_out_of_sight().await? {
+            return Ok(());
+        }
         self.unmoved = Some((item.role, item.label.clone()));
-        doubt("nothing changed on the screen; tap it once more only if you are sure that it is the right thing")
+        let further_on = if item.is_web { ", and what stands further up or down may have: read that first" } else { "" };
+        doubt(format!("nothing changed on the screen{further_on}; tap it once more only if you are sure that it is the right thing"))
+    }
+
+    /// Whether something that was seen further up or down on this page says something else now.
+    async fn has_changed_out_of_sight(&mut self) -> Result<bool, Stop> {
+        let known = self.out.clone();
+        for direction in [Direction::Up, Direction::Down] {
+            if !known.is_empty() {
+                self.look_beyond(direction).await?;
+            }
+            if known.iter().any(|old| self.out.iter().any(|new| new.object == old.object && new.text() != old.text())) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// The same rules as for pressing: many things happen on a long press, too.

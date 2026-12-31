@@ -229,6 +229,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     pub(super) async fn expect(&mut self, text: &str) -> Result<(), Stop> {
         let (wanted, start) = (fold(text), Instant::now());
         let patience = if self.moving.is_some() { ARRIVAL } else { PATIENCE };
+        // The rest of the page is looked through once it could have answered, and once more before anybody gives up. But after a press that something may come of for good only what comes on the
+        // screen shows that it worked: "Sent" may stand in a menu further up all the time
+        let mut looks = if self.pressed_on.is_none() { vec![patience, QUIET] } else { Vec::new() };
         loop {
             let items = self.now.items.iter().map(Item::text);
             let is_there = fold(&items.collect::<Vec<_>>().join(" . ")).contains(&wanted);
@@ -236,12 +239,37 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             if is_there && (start.elapsed() > QUIET || !self.is_old(text)) {
                 return Ok(());
             }
+            if !is_there && looks.last().is_some_and(|at| start.elapsed() > *at) {
+                looks.pop();
+                if self.stands_further_on(&wanted).await? {
+                    return Ok(());
+                }
+                continue;
+            }
             if !is_there && start.elapsed() > patience {
                 return refuse(format!("\"{text}\" is not on the screen"));
             }
-            let longest = if is_there { QUIET } else { patience };
+            let longest = if is_there { QUIET } else { looks.last().copied().unwrap_or(patience) };
             self.now = self.glance_on(longest.saturating_sub(start.elapsed())).await?;
         }
+    }
+
+    /// Whether this stands further up or down on a page of the web, and brings it up if it can be pressed. The number beside "Basket" stands at the top of a shop, and whoever had put something in
+    /// further down waited 3 s for it and then had to think again (a shop in a simulator, 2026-12-31).
+    async fn stands_further_on(&mut self, wanted: &str) -> Result<bool, Stop> {
+        if !self.now.items.iter().any(|item| item.is_web) {
+            return Ok(false);
+        }
+        for direction in [Direction::Up, Direction::Down] {
+            if self.look_beyond(direction).await?.found.iter().any(|line| fold(line).contains(wanted)) {
+                let there = self.out.iter().find(|item| fold(&item.text()).contains(wanted)).map(|item| item.object);
+                if let Some(there) = there {
+                    self.bring(there).await?;
+                }
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// Whether the app says of this that it did not work, on the page on which something was just pressed. On another page it is only read.
