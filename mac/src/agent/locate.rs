@@ -127,7 +127,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                     return refuse(format!("there is no \"{name}\" on the part of this page that was looked through, and the page goes on. If it should be there, use the app's own search, or read down 5"));
                 }
                 self.steps.push(Step::Missed(name.clone()));
-                refuse(format!("there is no \"{name}\" on this page, not even further down"))
+                let nearest = screen::nearest(name, self.now.items.iter().chain(&self.out)).map(|item| format!("; nearest to it is \"{}\"", item.label)).unwrap_or_default();
+                refuse(format!("there is no \"{name}\" on this page, not even further down{nearest}"))
             }
         }
     }
@@ -257,7 +258,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             let left = if is_sliding { quiet.saturating_sub(self.moving.as_ref().map_or(quiet, |moving| moving.since.elapsed())) } else { hold.saturating_sub(still_since.elapsed()) };
             let next = self.glance_on(left).await?;
             let last = std::mem::replace(&mut self.now, next);
-            if !screen::reads_the_same(&self.now, &last) {
+            // a clock that runs brings no name nearer: in an exam against the time each answer further down was waited for 3 s (on the phone, 2026-12-31)
+            if !screen::reads_the_same_but_for_numbers(&self.now, &last) {
                 still_since = Instant::now();
             }
         }

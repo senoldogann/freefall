@@ -53,7 +53,7 @@ async fn push(world: &World, phone: &mut SimulatedPhone, now: Screen, is_as_befo
         look_until(phone, "", &now, &Until::of(Wait::ForChange(ms(300)), &now)).await.expect("a look");
         look_until(phone, "", &now, &Until::of(Wait::ForRest(ms(1800)), &now)).await.expect("a look").screen
     } else {
-        phone.read_on("", now, Direction::Down, 1, usize::MAX).await.expect("a page").now
+        phone.read_on("", now, Direction::Down, 1, usize::MAX, None).await.expect("a page").now
     };
     let (looks, questions, takes) = (world.looks() - looks, world.questions() - questions, start.elapsed());
     sleep(ms(3000)).await;

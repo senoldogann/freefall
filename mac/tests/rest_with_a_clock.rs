@@ -82,3 +82,20 @@ async fn a_request_on_a_page_with_a_clock_waits_less() {
         }
     }
 }
+
+/// A name that is not there is looked for elsewhere as soon as on a page without a clock. In an exam against the time each took 3 s (on the phone, 2026-12-31).
+#[tokio::test(start_paused = true)]
+async fn a_name_that_is_missing_is_not_waited_for_because_of_a_clock() {
+    let mut took = Vec::new();
+    for rows in [STILL, STOPWATCH] {
+        let world = world(rows, 40);
+        let mut team = Team::new(&["open \"Timer\"", "look"], &["harmless"]);
+        team.claude.then(&["tap \"Reset\""]);
+        team.claude.then(&["fail \"Yok.\""]);
+        let start = Instant::now();
+        let report = carry_out(&world, "timer", Vec::new(), &mut team).await;
+        assert!(matches!(report.outcome, Outcome::Failed(_)), "{:?}", report.outcome);
+        took.push(start.elapsed());
+    }
+    assert!(took[1] < took[0] + Duration::from_millis(300), "without a clock and with one: {took:?}");
+}

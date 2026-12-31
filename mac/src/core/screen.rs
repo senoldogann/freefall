@@ -1,6 +1,6 @@
 //! A screen as the model reads it: a short numbered list.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::ax::{Element, ObjectRef, Rect, Skeleton, traits};
 
@@ -548,6 +548,16 @@ pub fn find_to_read<'a>(name: &str, screen: &'a Screen) -> Found<'a> {
     best(screen, |item| fit(name, item) * 2 + i32::from(fit(name, item) > 0 && !item.value.is_empty()))
 }
 
+/// What can be pressed and has more than half of the longer words of this name, which is somewhere else or misread: "D Kulağı temiz bir bezle kapatılır" was "C Kulağı temiz ...".
+pub fn nearest<'a>(name: &str, items: impl Iterator<Item = &'a Item>) -> Option<&'a Item> {
+    let words = |text: &str| fold(text).split_whitespace().filter(|word| word.len() > 2).map(str::to_owned).collect::<HashSet<String>>();
+    let wanted = words(name);
+    let shared = |item: &Item| words(&item.label).intersection(&wanted).count();
+    // of several the first
+    let best = items.filter(|item| !item.role.is_passive()).map(|item| (shared(item), item)).reduce(|best, other| if other.0 > best.0 { other } else { best });
+    best.filter(|(count, _)| wanted.len() > 1 && count * 2 > wanted.len()).map(|(_, item)| item)
+}
+
 /// Whether a name says exactly what stands on an item, and not only something like it. A long one is the same by its whole length, too.
 pub fn is_named(item: &Item, name: &str) -> bool {
     fit(name, item) >= EXACT || item.whole.as_ref().is_some_and(|(label, _)| fold(label) == fold(name))
@@ -771,6 +781,17 @@ pub(crate) mod tests {
         // an alarm that he moves from one time to another is at rest at once: whoever waits gets the newer reading, and `reads_the_same` tells them apart
         let alarm = |time: &str| page(&[(48, traits::HEADER, "Alarm", ""), (9, traits::BUTTON, time, ""), (9, traits::BUTTON, "Kaydet", "")]);
         assert!(reads_much_the_same(&alarm("Saat 07:30"), &alarm("Saat 08:00")) && !reads_the_same(&alarm("Saat 07:30"), &alarm("Saat 08:00")));
+    }
+
+    #[test]
+    fn a_name_that_was_misread_leads_to_what_is_nearest() {
+        let answers = page(&[(9, 0, "A Soğuk suyla yıkanır", ""), (9, 0, "C Temiz bir bezle kapatılır ve yaralı kımıldatılmaz", ""), (48, 0, "D Temiz bir bezle kapatılır ve yaralı yatırılır, denir mi", ""), (9, 0, "Bitir", "")]);
+        let near = |name: &str| nearest(name, answers.items.iter()).map(|item| item.label.as_str());
+        assert_eq!(near("D Temiz bir bezle kapatılır ve yaralı oturtulur"), Some("C Temiz bir bezle kapatılır ve yaralı kımıldatılmaz"));
+        // half of the words, or one alone, is something else
+        for other in ["Siparişi bitir", "Yaralı taşınır", "Sil", ""] {
+            assert_eq!(near(other), None, "{other}");
+        }
     }
 
     #[test]
