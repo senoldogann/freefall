@@ -75,6 +75,9 @@ pub struct Item {
     /// It stands on a web page, whichever app shows that. An app on the phone that is older does not say so.
     #[serde(default)]
     pub is_web: bool,
+    /// One of several answers of a page. To choose it only marks it.
+    #[serde(default)]
+    pub is_answer: bool,
     pub frame: Rect,
 }
 
@@ -265,6 +268,7 @@ fn item(element: &Element, role: Role) -> Item {
         is_enabled: !element.has(traits::DISABLED),
         is_focused: element.is_focused,
         is_web: element.has(traits::WEB),
+        is_answer: element.has(traits::WEB) && element.has(traits::RADIO),
         frame: element.frame,
     }
 }

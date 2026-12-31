@@ -101,6 +101,8 @@ pub mod traits {
     pub const SEARCH_FIELD: u64 = 1 << 10;
     pub const ADJUSTABLE: u64 = 1 << 12;
     pub const HEADER: u64 = 1 << 16;
+    /// One of several, of which only one can be chosen on a page of the web (`_axRadioButtonTrait` of WebAccessibilityObjectWrapperIOS.mm; the number was seen in a simulator).
+    pub const RADIO: u64 = 1 << 20;
     /// WebKit gives it to everything that stands on a web page (WebAccessibilityObjectWrapperIOS.mm). The number is kAXWebContentTrait of
     /// AXRuntime.
     pub const WEB: u64 = 1 << 17;

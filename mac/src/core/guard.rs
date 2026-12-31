@@ -298,6 +298,9 @@ fn risk_by_label(item: &Item, screen: &Screen) -> Option<Risk> {
         let speaks_of_connection = || speaks_of(&CONNECTIONS) || Language::now() == Language::English && speaks_of(&ENGLISH_CONNECTIONS);
         let is_switch = item.role == Role::Switch;
         return Some(match () {
+            // "submit another request" in an exam: 6 of 74 answers were taken for a step that sends, shares or pays, and a second opinion on each took up to 4 s (on the phone, 2026-12-31).
+            // Whatever comes of an answer has a button of its own
+            () if item.is_answer => Risk::Setting,
             () if is_switch && speaks_of_connection() => Risk::Connection,
             () if is_switch && screen.bundle_id == SETTINGS => if speaks_of(&LOCKS) { Risk::Security } else { Risk::Setting },
             // "Otomatik ödeme" in the app of a shop is no setting
@@ -336,6 +339,11 @@ fn is_only_a_name(name: &str, screen: &Screen) -> bool {
     is_among(name.trim(), &LISTS, &ENGLISH_LISTS) || NAMED_BY_HIM.contains(&screen.bundle_id.as_str()) || name.split_whitespace().any(|word| NEWS.iter().any(|news| word.starts_with(news)))
 }
 
+/// Whether it puts a line of a list elsewhere, whatever that line says: "Move Lena submits her comment down".
+fn only_moves(name: &str) -> bool {
+    [" up ", " down ", " to the top ", " to the bottom "].iter().any(|end| name.ends_with(end)) && name.starts_with(" move ") || [" yukari tasi ", " asagi tasi "].iter().any(|end| name.ends_with(end))
+}
+
 /// A name that is longer is a text.
 const LONGEST_NAME: usize = 90;
 
@@ -353,7 +361,7 @@ pub fn risk_of_control(label: &str, screen: &Screen) -> Option<Risk> {
     if [" izin verme ", " don t allow "].iter().any(|no| name.contains(no)) {
         return None;
     }
-    if is_among(name.trim(), &LISTS, &ENGLISH_LISTS) || stakes::only_asks(&name) {
+    if is_among(name.trim(), &LISTS, &ENGLISH_LISTS) || stakes::only_asks(&name) || only_moves(&name) {
         return None;
     }
     if stakes::calls_off_an_order(&name) {
@@ -791,6 +799,25 @@ mod tests {
             let screen = Screen { app: app.into(), ..page(&[(kind, 0, "Ara", "")]) };
             assert_eq!(risk_of_item(&screen.items[0], &screen), calls.then_some(Risk::Call), "{kind} in {app}");
         }
+    }
+
+    /// Six of the 74 answers of an exam, and the button that puts one of its lines elsewhere. A box to tick is still taken at its word: some of them act at once.
+    #[test]
+    fn an_answer_only_marks_what_is_wanted_whatever_it_says() {
+        use crate::ax::traits::{BUTTON, RADIO, SWITCH, WEB};
+        let risk = |traits: u64, label: &str| {
+            let screen = page(&[(0, WEB | traits, label, "0")]);
+            Language::English.within(|| risk_of_item(&screen.items[0], &screen))
+        };
+        let answers = [
+            "The observed share of requests prompting at least one status question halved between X and Y.", "The technician traces a mismatch between the registered number and a transcription in a list.",
+            "A lapse in the expected record is insufficient grounds to submit another request for the visitor.", "Transfer to the delivery channel established", "Pay now", "Delete my account",
+        ];
+        assert!(answers.iter().all(|answer| risk(SWITCH | RADIO, answer) == Some(Risk::Setting)));
+        assert_eq!([risk(SWITCH, "Share my location"), risk(SWITCH, "Send my data to partners")], [Some(Risk::Publish), Some(Risk::Send)]);
+        let moves = ["Move Lenna submits her written comment. down", "Move Pay the rent up", "Faturayı öde yukarı taşı"];
+        assert_eq!(moves.map(|name| risk(BUTTON, name)), [None; 3]);
+        assert!(["Send up", "Pay down"].iter().all(|name| risk(BUTTON, name).is_some()));
     }
 
     #[test]
