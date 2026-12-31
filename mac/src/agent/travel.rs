@@ -26,7 +26,7 @@ const MOST_READ: usize = 24_000;
 impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// Goes to a page of an app by its link. Where the phone does not follow that, whoever wrote it wants to go to this app all the same.
     pub(super) async fn open_at(&mut self, name: &str, link: &str) -> Result<Next, Stop> {
-        let is_open_to_us = self.catalog.find(name).is_none_or(|app| guard::may_open(link, &app.bundle_id, &app.schemes, self.task.words));
+        let is_open_to_us = self.catalog.find(name).is_none_or(|app| guard::may_open(link, &app.bundle_id, &app.schemes, &self.his_words()));
         if is_open_to_us {
             self.open(name, Some(&links::with_whole_text(link))).await?;
             return Ok(Next::Line);
@@ -43,7 +43,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         let risk = link.and_then(guard::risk_of_link);
         if let Some(link) = link {
-            if !guard::may_open(link, &bundle_id, &schemes, self.task.words) {
+            if !guard::may_open(link, &bundle_id, &schemes, &self.his_words()) {
                 return refuse("the phone does not open such links; go there by pressing");
             }
             if risk.is_some() {
