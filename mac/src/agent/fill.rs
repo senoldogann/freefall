@@ -32,6 +32,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             Some(item) => item,
             None => self.locate(aim, seen, may_go_back).await?,
         };
+        self.is_still_meant(Some(aim), Some(&item)).await?;
         let mut item = self.with_its_address(item).await?;
         let place = self.may_fill(entry, part, &item)?;
         if !self.opened.iter().any(|opened| opened.entry == entry.name && opened.place == place) {

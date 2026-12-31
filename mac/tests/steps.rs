@@ -790,6 +790,117 @@ async fn only_a_web_page_that_has_made_way_is_not_waited_for() {
     assert!(inside_an_app + Duration::from_millis(50) >= native, "a web text in an app {inside_an_app:?}, an app {native:?}");
 }
 
+/// A form, and what comes over it by itself once its `rows` say so: iOS tells of nothing else then, and there is a button with the name of the one below it.
+fn form(rows: &str, over: &str) -> World {
+    let scene = format!("== com.apple.mobiletimer Saat\n# form\ntitle Adres\n{rows}button Devam -> !gönderildi; =son\n# son\ntitle Teşekkürler\n# üstte\ntitle Oturumun kapanıyor\n{over}button Vazgeç -> back\nbutton Devam -> !üsttekine basıldı; back\n");
+    World::staged(Scene::read(&scene), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO })
+}
+
+/// Names were written before the page was seen, and "Devam" pressed the button of whatever had come over the form meanwhile.
+#[tokio::test(start_paused = true)]
+async fn what_comes_over_a_form_by_itself_gets_none_of_its_steps() {
+    let further_down: String = (0..20).map(|number| format!("text Satır {number}\n")).collect();
+    let cases: [(&str, World, &[&str]); 6] = [
+        ("a press", form("field Ad -> üstte\n", ""), &["open \"Saat\"", "type \"Ad\" \"Ali\"", "tap \"Devam\""]),
+        ("a long press", form("field Ad -> üstte\n", ""), &["open \"Saat\"", "type \"Ad\" \"Ali\"", "hold \"Devam\""]),
+        ("another text", form("field Ad -> üstte\nfield Şehir\n", "field İpucu -> !üsttekine yazıldı\n"), &["open \"Saat\"", "type \"Ad\" \"Ali\"", "type \"Şehir\" \"Oulu\"", "tap \"Devam\""]),
+        ("the last text", form("field Ad\nfield Şehir -> üstte\n", ""), &["open \"Saat\"", "type \"Ad\" \"Ali\"", "type \"Şehir\" \"Oulu\"", "tap \"Devam\""]),
+        ("while the button is looked for", form(&format!("field Ad -> later 150 üstte\n{further_down}"), ""), &["open \"Saat\"", "type \"Ad\" \"Ali\"", "tap \"Devam\""]),
+        ("a switch", form("switch Fatura = 1 -> üstte\n", ""), &["open \"Saat\"", "set \"Fatura\" \"0\"", "tap \"Devam\""]),
+    ];
+    let mut wrong = Vec::new();
+    for (what, world, lines) in cases {
+        let mut team = Team::new(lines, &["harmless"]);
+        team.claude.then(&["tap \"Vazgeç\"", "tap \"Devam\"", "expect \"Teşekkürler\"", "done \"Oldu.\""]);
+        team.claude.then(&["done \"Oldu.\""]);
+        let report = carry_out(&world, "Formu doldur ve devam et", Vec::new(), &mut team).await;
+        let facts: Vec<String> = world.facts().into_iter().filter(|fact| !fact.starts_with("anahtar")).collect();
+        let is_told = team.claude.asked.get(1).is_some_and(|told| told.contains("came by itself") && told.contains("Oturumun kapanıyor"));
+        if (facts.as_slice(), report.thoughts, is_told) != (&["gönderildi".to_owned()], 2, true) {
+            wrong.push(format!("{what}: {facts:?}, {} thoughts, told: {:?}", report.thoughts, team.claude.asked.get(1)));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// Whenever it comes, also between the reading and the press: then the button is gone, and by its name the other one was found.
+#[tokio::test(start_paused = true)]
+async fn what_comes_over_a_form_at_any_moment_is_not_pressed() {
+    for after in (0..1200).step_by(5) {
+        let world = form(&format!("field Ad\nfield Şehir -> later {after} üstte\n"), "");
+        let mut team = Team::new(&["open \"Saat\"", "type \"Ad\" \"Ali\"", "type \"Şehir\" \"Oulu\"", "tap \"Devam\"", "look"], &["harmless"]);
+        team.claude.then(&["done \"Oldu.\""]);
+        carry_out(&world, "Formu doldur ve devam et", Vec::new(), &mut team).await;
+        assert!(!world.facts().contains(&"üsttekine basıldı".to_owned()), "{after} ms: {:?}", team.claude.asked);
+    }
+}
+
+/// The number is that of the button that was seen, and one of the same name took its place.
+#[tokio::test(start_paused = true)]
+async fn a_number_is_not_pressed_on_what_came_over_the_page() {
+    let world = form("field Ad -> üstte\n", "");
+    let mut team = Team::new(&["open \"Saat\"", "look"], &["harmless"]);
+    team.claude.then(&["type 2 \"Ali\"", "tap 3"]);
+    team.claude.then(&["tap \"Vazgeç\"", "tap \"Devam\"", "expect \"Teşekkürler\"", "done \"Oldu.\""]);
+    let report = carry_out(&world, "Formu doldur ve devam et", Vec::new(), &mut team).await;
+    assert_eq!((report.outcome, report.thoughts, world.facts()), (Outcome::Done("Oldu.".into()), 3, vec!["gönderildi".to_owned()]), "{:?}", team.claude.asked);
+}
+
+/// What was expected to come stops nobody: a button that comes with the text, under a keyboard, a page that was waited for by its words, what a switch asks back, and what a search finds.
+#[tokio::test(start_paused = true)]
+async fn what_was_expected_to_come_stops_nobody() {
+    const SCENE: &str = "== com.apple.mobiletimer Saat\n# mesaj keys\ntitle Ayşe\nfield Mesaj\n[Mesaj] button Gönder -> !gitti; =son\n# son\ntitle Teşekkürler\n\
+                         == fi.pano Pano\n# giriş\ntitle Giriş\nfield Kod -> hesap\nbutton Devam -> !boş\n# hesap\ntitle Hoş geldin\nbutton Devam -> !gitti; =bitti\n# bitti\ntitle Teşekkürler\n\
+                         == com.apple.Preferences Ayarlar\n# ayar\ntitle Yedekleme\nswitch Yedekle = 1 -> emin\n# emin\ntitle Emin misin?\nbutton Kapat -> !gitti; =kapandı\n# kapandı\ntitle Teşekkürler\n\
+                         == net.whatsapp.WhatsApp WhatsApp\n# liste\ntitle Sohbetler\nsearch Ara\nbutton Ali -> !başka biri\n# results\nsearch Ara\n~button Ali Kaya -> !gitti; tamam\n# tamam\ntitle Teşekkürler\n";
+    let cases: [&[&str]; 4] = [
+        &["open \"Saat\"", "type \"Mesaj\" \"Geliyorum\"", "tap \"Gönder\"", "expect \"Teşekkürler\"", "done \"Oldu.\""],
+        &["open \"Pano\"", "type \"Kod\" \"90100\"", "expect \"Hoş geldin\"", "tap \"Devam\"", "expect \"Teşekkürler\"", "done \"Oldu.\""],
+        &["open \"Ayarlar\"", "set \"Yedekle\" \"0\"", "tap \"Kapat\"", "expect \"Teşekkürler\"", "done \"Oldu.\""],
+        &["open \"WhatsApp\"", "type \"Ara\" \"Ali Kaya\"", "tap \"Ali Kaya\"", "expect \"Teşekkürler\"", "done \"Oldu.\""],
+    ];
+    for lines in cases {
+        let world = World::staged(Scene::read(SCENE), &[], &[], Pace { answer: Duration::from_millis(12), blank: Duration::ZERO });
+        let mut team = Team::new(lines, &["harmless"]);
+        team.claude.then(&["fail \"Olmadı.\""]);
+        let report = carry_out(&world, "Ayşe'ye geliyorum yaz", Vec::new(), &mut team).await;
+        assert_eq!((report.outcome, report.thoughts, world.facts().contains(&"gitti".to_owned())), (Outcome::Done("Oldu.".into()), 1, true), "{lines:?}: {:?}", team.claude.asked);
+    }
+}
+
+/// A form of four things and its button, with a look after each of them and in one go. A thought takes 1.2 s, as Claude's do on the phone.
+#[tokio::test(start_paused = true)]
+async fn a_form_is_filled_in_with_one_thought_for_its_page() {
+    const LINES: [&str; 5] = ["type \"Ad\" \"Ali\"", "type \"Şehir\" \"Oulu\"", "type \"Posta kodu\" \"90100\"", "set \"Fatura\" \"0\"", "tap \"Devam\""];
+    let filled = async |answers: Vec<&'static [&'static str]>| {
+        let world = form("field Ad\nfield Şehir\nfield Posta kodu\nswitch Fatura = 1\n", "");
+        let mut team = Team::new(&["open \"Saat\"", "look"], &["harmless"]);
+        team.claude.takes = Duration::from_millis(1200);
+        answers.into_iter().for_each(|lines| team.claude.then(lines));
+        let start = tokio::time::Instant::now();
+        let report = carry_out(&world, "Formu doldur ve devam et", Vec::new(), &mut team).await;
+        assert_eq!((report.outcome, world.facts()), (Outcome::Done("Oldu.".into()), vec!["anahtar Fatura: 0".to_owned(), "gönderildi".into()]), "{:?}", team.claude.asked);
+        (report.thoughts, start.elapsed())
+    };
+    let end: &[&str] = &["expect \"Teşekkürler\"", "done \"Oldu.\""];
+    let one_by_one = LINES.iter().map(|line| &*vec![*line, "look"].leak()).chain([end]).collect();
+    let (before, after) = (filled(one_by_one).await, filled(vec![&*[&LINES, end].concat().leak()]).await);
+    println!("a look after each: {before:?}, one go: {after:?}");
+    assert_eq!((before.0, after.0), (7, 2));
+    assert!(before.1 >= after.1 + Duration::from_secs(5), "{before:?}, {after:?}");
+}
+
+/// Nothing that was written after a line that did not fit is done, and whoever thinks goes on from there.
+#[tokio::test(start_paused = true)]
+async fn what_comes_after_a_line_that_does_not_fit_is_left_out() {
+    let world = form("field Ad\nfield Şehir -> !{Şehir}\n", "");
+    let mut team = Team::new(&["open \"Saat\"", "type \"Ad\" \"Ali\"", "tap \"Evet\"", "type \"Şehir\" \"Oulu\"", "tap \"Devam\""], &["harmless"]);
+    team.claude.then(&["type \"Şehir\" \"Turku\"", "tap \"Devam\"", "expect \"Teşekkürler\"", "done \"Oldu.\""]);
+    let report = carry_out(&world, "Formu doldur ve devam et", Vec::new(), &mut team).await;
+    assert!(team.claude.asked[1].contains("there is no \"Evet\"") && !team.claude.asked[1].contains("Oulu"), "{}", team.claude.asked[1]);
+    assert_eq!((report.outcome, report.thoughts, world.facts()), (Outcome::Done("Oldu.".into()), 2, vec!["Turku".to_owned(), "gönderildi".to_owned()]));
+}
+
 /// A sentence about what it is going to do, and no line that does it.
 const PROSE: &[&str] = &["Şimdi Saat uygulamasını açacağım."];
 

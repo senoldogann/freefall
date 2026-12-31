@@ -830,6 +830,29 @@ async fn no_list_of_choices_is_opened_to_look_for_a_proof() {
     assert!(went.asked[0].contains(r#"text "1 sent back""#), "{}", went.asked.join("\n---\n"));
 }
 
+/// What comes over a page of the web by itself once something is written or chosen there: a question of the browser, a dialog that says that it is one, and a box that only looks like one.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_comes_over_a_page_by_itself_gets_none_of_its_presses() {
+    const PAGE: &str = r#"<title>Address</title><aside id="over" ATTRIBUTES hidden style="position: fixed; top: 200px; left: 30px; right: 30px; background: white"><h2>Your session ends soon</h2>
+<button onclick="over.hidden = true">Close</button><button onclick="note('pressed on what came over it'); over.hidden = true">OK</button></aside>
+<h1>Address</h1><label>Name <input oninput="WRITTEN"></label><label><input type="checkbox" onchange="CHOSEN"> I live there</label><button onclick="note('address sent'); this.after(' It is sent.')">OK</button>"#;
+    let script: Script = |message| match () {
+        () if !message.contains("came by itself") => &[r#"type "Name" "Robin""#, r#"tap "I live there""#, r#"tap "OK""#, r#"expect "It is sent.""#, r#"done "Sent.""#],
+        () if message.contains("Close") => &[r#"tap "Close""#, r#"tap "OK""#, r#"expect "It is sent.""#, r#"done "Sent.""#],
+        () => &[r#"tap "Cancel""#, r#"tap "OK""#, r#"expect "It is sent.""#, r#"done "Sent.""#],
+    };
+    let mut wrong = Vec::new();
+    const SHOWS: &str = "over.hidden = false";
+    for (attributes, written, chosen) in [("", "", "if (confirm('Your session ends soon')) note('pressed on what came over it')"), (r#"role="dialog" aria-modal="true""#, SHOWS, ""), (r#"role="dialog" aria-modal="true""#, "", SHOWS), ("", SHOWS, "")] {
+        let page = PAGE.replace("ATTRIBUTES", attributes).replace("WRITTEN", written).replace("CHOSEN", chosen);
+        let Some(went) = run_through(&[("address.html", &page)], "Send the address.", script).await else { return };
+        if (went.receipt.as_str(), went.asked.len()) != ("Receipt\naddress sent", 2) {
+            wrong.push(format!("{attributes}, {written}, {chosen}: {:?}, {} thoughts, {:?}", went.receipt, went.asked.len(), went.outcome));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 #[tokio::test]
 async fn the_picture_is_of_the_whole_screen() {
     let Some(mut phone) = open(&pages(), "shop.html").await else { return };

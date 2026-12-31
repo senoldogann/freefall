@@ -191,6 +191,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     async fn move_on(&mut self) -> Result<(), Stop> {
         let is_hurried = self.read_what_came().await?;
         self.turn_page();
+        self.stay_scrolled();
         self.passed = std::mem::take(&mut self.passed).scrolled(&self.now, &[], is_hurried);
         Ok(())
     }
@@ -298,6 +299,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let all = Screen { items: [read.left.as_slice(), &self.now.items].concat(), ..Screen::default() };
         self.out = screen::out_of_sight(&self.out, &all, &read.now);
         self.now = read.now.clone();
+        self.stay_scrolled();
         self.task.numbers.note(&self.now.numbers);
     }
 

@@ -14,6 +14,7 @@ mod parts;
 mod permit;
 mod press;
 mod proof;
+mod stay;
 mod travel;
 mod write;
 
@@ -442,6 +443,8 @@ pub struct Agent<'a, D, M> {
     pressed_on: Option<Screen>,
     /// An app was just opened and may show the page the owner left it at.
     is_just_opened: bool,
+    /// What was written or chosen last, as long as nothing was done since that may lead away from there.
+    stay: Option<stay::Stay>,
     /// Sums that cannot be seen any more.
     passed: Passed,
     /// What the last reading gave, so that the next one does not give it again.
@@ -623,7 +626,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     fn new(phone: &'a mut D, catalog: &'a Catalog, task: Task<'a, M>, now: Screen, notify: &'a (dyn Fn(Event) + Sync)) -> Self {
         let said = task.facts.iter().chain(&task.his).fold(Said::new(&[task.request, task.words]), |said, text| said.and(text));
         Self {
-            phone, catalog: catalog.clone(), has_asked_for_apps: false, fresh_apps: None, sources: Vec::new(), task, record: Record::default(), now, panel: None, is_unseen: false, moving: None, early: None, left_writing: None, has_changed_something: false, pressed_on: None, is_just_opened: false, unmoved: None, passed: Passed::default(), read_last: Vec::new(), read_at: None, touched: None, out: Vec::new(), end: None, unfinished: 0, opened: Vec::new(), agreed: None, did_last: None, switched: Vec::new(), gap: None, came_from: None, refusals: Vec::new(), was_for_good: false, failed: None, written: Vec::new(),
+            phone, catalog: catalog.clone(), has_asked_for_apps: false, fresh_apps: None, sources: Vec::new(), task, record: Record::default(), now, panel: None, is_unseen: false, moving: None, early: None, left_writing: None, has_changed_something: false, pressed_on: None, is_just_opened: false, unmoved: None, stay: None, passed: Passed::default(), read_last: Vec::new(), read_at: None, touched: None, out: Vec::new(), end: None, unfinished: 0, opened: Vec::new(), agreed: None, did_last: None, switched: Vec::new(), gap: None, came_from: None, refusals: Vec::new(), was_for_good: false, failed: None, written: Vec::new(),
             trail: Vec::new(), way: Vec::new(), was_harmless: false, denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), people: Vec::new(), strangers: Vec::new(), searches: Vec::new(), said, steps: Vec::new(), notify,
         }
     }
@@ -744,7 +747,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     async fn walk(&mut self, mut lines: Lines<'_, M>) -> Result<Walk, AgentError> {
         let seen = self.now.clone();
         (self.notify)(Event::Shown { screen: screen::render(&self.now) });
-        self.is_unseen = false;
+        (self.is_unseen, self.stay) = (false, None);
         let mut asked = matches!(lines, Lines::Model(..)).then(Instant::now);
         if asked.is_some() {
             (self.notify)(Event::Starting { what: say!("Düşünüyorum", "Thinking"), doing: Doing::Thinking });
@@ -802,7 +805,8 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                     is_deed = !matches!(action, Action::Look | Action::Picture | Action::Wait | Action::Expect(_));
                     // what is looked up now is all that he hears, if nothing comes after it
                     let is_alone = said.is_empty() && self.parts.is_empty() && self.task.book.missing().is_none();
-                    self.take(action, &seen, &mut lines, is_alone).await
+                    // on the heap: a step holds all that any step may need, and a job of several parts came within 70 KB of the 2 MB that a thread has
+                    Box::pin(self.take(action, &seen, &mut lines, is_alone)).await
                 }
                 // whoever does otherwise than what is remembered sometimes explains that first; his way follows all the same
                 Err(Unreadable::Talk(words)) if walk.results.is_empty() => {
@@ -922,6 +926,17 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         if touches && guard::is_closed(&self.now) {
             return refuse("this is Freefall itself or the owner's passwords; only he presses here");
         }
+        if touches || matches!(action, Action::Scroll(_) | Action::Top) {
+            let aim = match &action {
+                Action::Tap(aim) | Action::Hold(aim) | Action::Type(aim, _) | Action::Fill(aim, ..) | Action::Set(aim, _) => Some(aim),
+                _ => None,
+            };
+            self.is_still_meant(aim, None).await?;
+        }
+        // whatever else is done may lead away from what was written or chosen
+        if !matches!(action, Action::Tap(_) | Action::Hold(_) | Action::Type(..) | Action::Fill(..) | Action::Set(..) | Action::Enter | Action::Scroll(_) | Action::Top | Action::Wait | Action::Expect(_)) {
+            self.stay = None;
+        }
         // every way to the phone but typing
         if number::sends_on(&action).into_iter().any(|text| !numbers::masks(text).is_empty()) {
             return refuse(number::NOT_THIS_WAY);
@@ -952,19 +967,29 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             }
             Action::Hold(aim) => {
                 let item = self.locate(&aim, seen, was_just_opened).await?;
+                self.is_still_meant(Some(&aim), Some(&item)).await?;
                 self.hold(&item).await?;
+                self.stay = None;
             }
             Action::Type(aim, text) => {
                 let item = match self.only_field(&aim) {
                     Some(item) => item,
                     None => self.locate(&aim, seen, was_just_opened).await?,
                 };
+                self.is_still_meant(Some(&aim), Some(&item)).await?;
                 let item = self.field_under(item).await?;
+                self.stay_for(&item, Some(&text));
                 self.write(&item, &text, seen, lines).await?;
             }
-            Action::Fill(aim, entry, part) => self.fill(&aim, &entry, &part, seen, was_just_opened).await?,
+            Action::Fill(aim, entry, part) => {
+                self.fill(&aim, &entry, &part, seen, was_just_opened).await?;
+                self.stay = None;
+            }
             Action::Set(aim, value) => {
                 let item = self.locate(&aim, seen, was_just_opened).await?;
+                self.is_still_meant(Some(&aim), Some(&item)).await?;
+                // before it is done, because the page may be moved for that, as while a long list is gone through
+                self.stay_for(&item, item.role.takes_text().then_some(&value));
                 if item.role.takes_text() {
                     self.write(&item, &value, seen, lines).await?
                 } else if numbers::masks(&value).is_empty() {
@@ -1012,6 +1037,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                     return refuse(format!("the app says that it did not work with \"{text}\""));
                 }
                 self.is_unseen &= !self.is_evident(&text);
+                self.has_expected(&text);
             }
             Action::Schedule { when, task } => {
                 self.may_change()?;

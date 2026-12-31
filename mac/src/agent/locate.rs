@@ -90,6 +90,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 if let Some(item) = self.appears(name, if may_go_back || is_at_rest { GLIMPSE } else { PATIENCE }).await? {
                     return self.under_its_heading(item, name).await;
                 }
+                // nobody goes through what came over the page, nor away from there
+                self.is_still_meant(Some(aim), None).await?;
                 if is_for_good && let Some(item) = self.bring_back(name).await? {
                     return Ok(item);
                 }
@@ -357,6 +359,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
 
     /// iOS scrolls to the top when the status bar is touched.
     pub(super) async fn scroll_to_top(&mut self) -> Result<(), Stop> {
+        self.stay_scrolled();
         self.phone.touch(Spot { x: 0.25, y: 0.012 }, Duration::ZERO).await?;
         self.steps.push(Step::Top);
         self.stir(QUIET_SCROLL).await?;

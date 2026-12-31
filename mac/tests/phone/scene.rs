@@ -226,7 +226,8 @@ impl State {
             };
             let does = match line.kind.as_str() {
                 "field" | "search" | "password" | "webfield" | "webpassword" => Does::Writes,
-                "switch" => Does::Script("turn".into()),
+                "switch" if line.script.is_empty() => Does::Script("turn".into()),
+                "switch" => Does::Script(format!("turn; {}", line.script)),
                 "back" => Does::Back,
                 _ if line.script.is_empty() => Does::Nothing,
                 _ => Does::Script(line.script.clone()),

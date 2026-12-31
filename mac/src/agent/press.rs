@@ -42,6 +42,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// Presses what a line speaks of, whatever that takes.
     pub(super) async fn tap(&mut self, aim: &Aim, seen: &Screen, may_go_back: bool) -> Result<Next, Stop> {
         let item = self.locate(aim, seen, may_go_back).await?;
+        // it may have come only while the name was looked for
+        self.is_still_meant(Some(aim), Some(&item)).await?;
         if let Some(offer) = self.offer_behind(&item) {
             self.sign_in(&item, &offer).await?;
             // whatever stands on the page now, nobody may go on without having seen it
@@ -49,7 +51,13 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         // the heading of a page: the way leads through a page that is open already
         if item.role != Role::Title {
+            let is_chosen = item.role == Role::Switch;
+            if is_chosen {
+                self.stay_for(&item, None);
+            }
             self.press(&item).await?;
+            // A press on anything else may lead anywhere. Not before it was done: if the button is gone, something may have come over it
+            self.stay.take_if(|_| !is_chosen);
         }
         Ok(Next::Line)
     }
@@ -376,6 +384,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     pub(super) async fn enter(&mut self) -> Result<(), Stop> {
         self.may_change()?;
         self.now = self.glance().await?;
+        self.is_still_meant(None, None).await?;
+        self.stay = None;
         // in a search field Return searches, whatever stands on the key
         let is_search = self.now.items.iter().any(|item| item.is_focused && item.role == Role::Search);
         let label = self.now.return_key.clone().unwrap_or_default();
