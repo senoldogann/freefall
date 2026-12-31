@@ -1121,8 +1121,10 @@ impl Eyes {
                 };
                 (String::new(), frame)
             };
+            // whoever has pressed it writes there, and iOS says so beside the cursor
+            let traits = row.traits | if is_focused { traits::EDITING } else { 0 };
             vec![
-                (33, Data::Text(row.label.clone())), (53, Data::Text(row.value.clone())), (61, Data::Int(row.kind.into())), (77, Data::Int(row.traits.into())),
+                (33, Data::Text(row.label.clone())), (53, Data::Text(row.value.clone())), (61, Data::Int(row.kind.into())), (77, Data::Int(traits.into())),
                 (28, Data::Bool(is_focused)), (25, Data::Text(identifier)), (21, frame),
             ]
         };

@@ -5,7 +5,7 @@ use std::time::Duration;
 use tokio::time::Instant;
 
 use super::permit::Pressed;
-use super::{ARRIVAL, Agent, Next, PATIENCE, QUIET, Stop, doubt, miss, refuse};
+use super::{ARRIVAL, Agent, Next, PATIENCE, QUIET, QUIET_SCROLL, Stop, doubt, miss, refuse};
 use crate::ax::{self, Act, AxError, ObjectRef};
 use crate::core::action::{Aim, Direction};
 use crate::core::atlas::Step;
@@ -26,6 +26,10 @@ pub(super) const WRITES_ITS_SUM: Duration = Duration::from_millis(1500);
 const MOST_WAITS: usize = 2;
 /// So long an open list is gone through for a choice. One of all countries has 250.
 const LONGEST_LIST: Duration = Duration::from_secs(10);
+/// A list of less than these is not gone through by its order.
+const FEWEST_ROWS: usize = 5;
+/// So quickly a finger goes over a list that is to roll on.
+const FLICK: Duration = Duration::from_millis(90);
 /// So many choices are told where the one that was meant is not among them.
 const MOST_NAMED: usize = 40;
 const SENDS: Both = both("Gönder", "Send");
@@ -267,30 +271,65 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.press(item).await?;
         let start = Instant::now();
         let mut listed = loop {
-            let listed = came(&before, &self.now);
+            let listed = offered(&before, &self.now);
             if let Some(chosen) = chosen(&listed, choice) {
                 return self.press(chosen).await;
             }
-            // a list that is there and stands still gets no other choices
-            if !listed.is_empty() || start.elapsed() >= PATIENCE {
+            // a list that is there and stands still gets no other choices; one thing alone may be a bar that has come back
+            if listed.len() > 1 || start.elapsed() >= PATIENCE {
                 break listed;
             }
             self.now = self.glance_on(PATIENCE.saturating_sub(start.elapsed())).await?;
         };
-        // one of all countries is longer than the screen and opens where the last choice is. A finger on the bar above would close it, so it goes up page by page
+        // where a finger stays on the list: it says so itself only while it holds still
+        let strip = strip_of(&listed, &self.now);
+        let learn = |listed: &mut Vec<Item>, seen: Vec<Item>| listed.extend(seen.into_iter().filter(|item| listed.iter().all(|known| known.label != item.label)).collect::<Vec<_>>());
+        // that of all countries has two hundred, and mostly they are in the order of the alphabet, so nobody has to go through all of them
+        while start.elapsed() < LONGEST_LIST {
+            if offered(&before, &self.now).len() < FEWEST_ROWS {
+                // it rolls on too quickly to be read
+                self.rest().await?;
+            }
+            let Place::Further(direction, is_far) = place_in(&offered(&before, &self.now), choice) else { break };
+            if !self.scroll_list(strip, direction, is_far).await? {
+                break;
+            }
+            if chosen(&offered(&before, &self.now), choice).is_some() {
+                // while it still rolls on, one row becomes another
+                self.rest().await?;
+                if let Some(chosen) = chosen(&offered(&before, &self.now), choice) {
+                    return self.press(chosen).await;
+                }
+            }
+            learn(&mut listed, offered(&before, &self.now));
+        }
+        // any other is longer than the screen, too, and opens where the last choice is. A finger on the bar above would close it, so it goes up page by page
+        let is_in_order = !matches!(place_in(&offered(&before, &self.now), choice), Place::NoOrder);
         for direction in [Direction::Down, Direction::Up] {
-            while !listed.is_empty() && start.elapsed() < LONGEST_LIST && self.scroll(direction, false).await? {
-                let seen = came(&before, &self.now);
+            while !is_in_order && !listed.is_empty() && start.elapsed() < LONGEST_LIST && self.scroll_list(strip, direction, false).await? {
+                let seen = offered(&before, &self.now);
                 if let Some(chosen) = chosen(&seen, choice) {
                     return self.press(chosen).await;
                 }
-                listed.extend(seen.into_iter().filter(|item| listed.iter().all(|known| known.label != item.label)).collect::<Vec<_>>());
+                learn(&mut listed, seen);
             }
         }
         // of very many only those that share a word with it are worth reading
         let is_like = |item: &&Item| listed.len() <= MOST_NAMED || fold(choice).split_whitespace().any(|word| word.len() > 2 && fold(&item.label).contains(word));
         let names: Vec<String> = listed.iter().filter(is_like).take(MOST_NAMED).map(|item| format!("\"{}\"", item.label)).collect();
         refuse(format!("\"{}\" is open now and has no \"{choice}\", only: {}. Tap the one that is meant", item.label, names.join(", ")))
+    }
+
+    /// Moves a list that lies over the page by a part of itself. A menu of iOS does not do so when it is asked, only for a finger, and that has to stay on it: beside it one would
+    /// close it. If it `is_far`, the finger leaves at full speed and the list rolls on by some fifty rows.
+    async fn scroll_list(&mut self, strip: Option<(Spot, Spot)>, direction: Direction, is_far: bool) -> Result<bool, Stop> {
+        if self.scroll(direction, false).await? {
+            return Ok(true);
+        }
+        let Some((upper, lower)) = strip else { return Ok(false) };
+        let (start, end) = if direction == Direction::Down { (lower, upper) } else { (upper, lower) };
+        if is_far { self.phone.drag(start, end, FLICK).await? } else { self.phone.slide(start, end).await? }
+        Ok(self.stir(QUIET_SCROLL).await?)
     }
 
     /// What it may be to draw this aside: "Kaydırarak onayla", "Slide to pay", or one without a name where the page says what is to be paid. The wheels on
@@ -403,6 +442,51 @@ fn came(before: &Screen, now: &Screen) -> Vec<Item> {
     now.items.iter().filter(|item| !item.role.is_passive() && before.items.iter().all(|old| old.object != item.object)).cloned().collect()
 }
 
+/// The upper and the lower end of a way for a finger that stays on this list.
+fn strip_of(listed: &[Item], now: &Screen) -> Option<(Spot, Spot)> {
+    let first = listed.first()?;
+    let top = listed.iter().map(|item| item.frame.y).fold(f64::INFINITY, f64::min).max(0.0);
+    let bottom = listed.iter().map(|item| item.frame.y + item.frame.height).fold(0.0, f64::max).min(now.frame.height);
+    let at = |part: f64| Spot { x: first.frame.center().0 / now.frame.width, y: (top + (bottom - top) * part) / now.frame.height };
+    Some((at(0.15), at(0.85)))
+}
+
+/// Where something stands in a list, seen from the part of it that is on the screen.
+#[derive(Debug, PartialEq)]
+enum Place {
+    /// That way, and whether it is far.
+    Further(Direction, bool),
+    /// It would have to be in sight.
+    Nowhere,
+    /// The list is in no order that anybody could go by.
+    NoOrder,
+}
+
+fn place_in(seen: &[Item], choice: &str) -> Place {
+    // a name in Turkish and one in English are in the same order by this, but for a few that nobody goes far for
+    let key = |name: &str| name.to_lowercase().chars().filter_map(|letter| "abcçdefgğhıijklmnoöpqrsştuüvwxyz".chars().position(|other| other == letter)).collect::<Vec<_>>();
+    // what closes the list lies beside its rows
+    let is_row = |item: &&Item| seen.first().is_some_and(|first| (first.frame.x - item.frame.x).abs() < 1.0);
+    let names: Vec<Vec<usize>> = seen.iter().filter(is_row).map(|item| key(&item.label)).collect();
+    // "Country 1", "Country 2" are the same name but for a number, and no order for "Finland"
+    let is_in_order = names.len() >= FEWEST_ROWS && names.windows(2).filter(|two| two[0] < two[1]).count() + 2 >= names.len();
+    // the first is often no name but "Choose one"
+    let first = names.windows(2).next().map(|two| if two[0] > two[1] { &two[1] } else { &two[0] });
+    let (Some(first), Some(last), wanted) = (first, names.last(), key(choice)) else { return Place::NoOrder };
+    let is_far = |name: &[usize]| wanted.first().zip(name.first()).is_some_and(|(a, b)| a.abs_diff(*b) > 2);
+    match () {
+        () if !is_in_order || wanted.is_empty() => Place::NoOrder,
+        () if wanted > *last => Place::Further(Direction::Down, is_far(last)),
+        () if wanted < *first => Place::Further(Direction::Up, is_far(first)),
+        () => Place::Nowhere,
+    }
+}
+
+/// What a list offers that has just opened: neither a field nor what lies all over the screen to close it.
+fn offered(before: &Screen, now: &Screen) -> Vec<Item> {
+    came(before, now).into_iter().filter(|item| !item.role.takes_text() && item.frame.height < now.frame.height / 3.0).collect()
+}
+
 /// "Vagon 5" is "Vagon 5, sessiz" where no other choice begins so.
 fn chosen<'a>(listed: &'a [Item], choice: &str) -> Option<&'a Item> {
     let mut beginning = listed.iter().filter(|item| item.label.split_once(',').is_some_and(|(name, _)| fold(name) == fold(choice)));
@@ -433,5 +517,31 @@ mod tests {
         for done in [Ok(true), Ok(false), Err(AxError::Closed), Err(AxError::Timeout(0)), Err(AxError::Archive(String::new()))] {
             assert!(written_after_press(written(), &done).is_empty());
         }
+    }
+
+    #[test]
+    fn a_list_in_the_order_of_the_alphabet_tells_where_something_is() {
+        let rows = |labels: &[&str]| {
+            let row = |(at, label): (usize, &&str)| Item {
+                object: ObjectRef { pid: 1, id: at as u64, is_app: false }, role: Role::Button, label: (*label).to_owned(), value: String::new(), whole: None, is_selected: false, is_enabled: true, is_focused: false, is_web: false,
+                frame: ax::Rect { x: 40.0, y: 44.0 * at as f64, width: 250.0, height: 44.0 },
+            };
+            labels.iter().enumerate().map(row).collect::<Vec<Item>>()
+        };
+        use Direction::{Down, Up};
+        let countries = rows(&["Choose a country", "Afghanistan", "Albania", "Algeria", "Andorra", "Angola"]);
+        assert_eq!(place_in(&countries, "Turkey"), Place::Further(Down, true));
+        assert_eq!(place_in(&countries, "Austria"), Place::Further(Down, false));
+        assert_eq!(place_in(&countries, "Algarve"), Place::Nowhere);
+        let near_the_end = rows(&["Suriye", "Şili", "Tacikistan", "Tanzanya", "Tayland", "Türkiye"]);
+        assert_eq!(place_in(&near_the_end, "Çekya"), Place::Further(Up, true));
+        assert_eq!(place_in(&near_the_end, "Uganda"), Place::Further(Down, false));
+        for in_no_order in [&["Uzunluk", "Alan", "Hacim", "Kütle", "Zaman", "Açı"][..], &["Kilometre (km)", "Metre (m)"], &["Raf 1", "Raf 2", "Raf 3", "Raf 4", "Raf 5", "Raf 6"]] {
+            assert_eq!(place_in(&rows(in_no_order), "Enerji"), Place::NoOrder);
+        }
+        // what closes a menu of iOS stands beside its rows and is called by another name
+        let mut with_a_way_out = countries;
+        with_a_way_out.push(Item { label: "Bağlamsal menüyü kapat".into(), frame: ax::Rect::default(), ..with_a_way_out[0].clone() });
+        assert_eq!(place_in(&with_a_way_out, "Austria"), Place::Further(Down, false));
     }
 }
