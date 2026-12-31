@@ -15,10 +15,12 @@ enum Prose {
         }
     }
 
+    private static let bullet = Pattern(/[-•*–]\s+/)
+
     static func pieces(of text: String) -> [Piece] {
         let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         let pieces = lines.flatMap { line -> [Piece] in
-            if let item = line.prefixMatch(of: /[-•*–]\s+/) { return [.item(String(line[item.range.upperBound...]), number: nil)] }
+            if let mark = bullet.prefixMatch(line) { return [.item(String(line[mark.endIndex...]), number: nil)] }
             return sentences(of: line).enumerated().map { .sentence($1, isNewLine: $0 == 0) }
         }
         // "2. Dünya Savaşı" begins with a number, too; a list has a first and a second
@@ -27,9 +29,11 @@ enum Prose {
         return zip(pieces, counted).map { piece, counted in counted.map { .item($0.rest, number: $0.number) } ?? piece }
     }
 
+    private static let numbered = Pattern(/(\d{1,2})([.)])\s+(\S.*)/)
+
     /// "1. Soğanı doğra."
     private static func counted(_ text: String) -> (number: Measure, rest: String)? {
-        guard let match = text.wholeMatch(of: /(\d{1,2})([.)])\s+(\S.*)/) else { return nil }
+        guard let match = numbered.wholeMatch(text) else { return nil }
         return (Measure(kind: .step, before: "", number: String(match.1), after: String(match.2)), String(match.3))
     }
 
@@ -63,8 +67,15 @@ enum Prose {
         return first.isUppercase || first.isNumber || "\"“‘(-−%₺€$".contains(first) || text.dropFirst().first?.isUppercase == true
     }
 
+    private static let named = Pattern(/(?:.*\s)?(?:[Nn]o[:.]?|[Ss]aat)\s?\d{1,2}/)
+
     /// The number of "No: 12." or "saat 9." says which one it is, so the point after it ends the sentence.
-    private static func isNamed(before index: String.Index, in text: Substring) -> Bool { text[..<index].wholeMatch(of: /(?:.*\s)?(?:[Nn]o[:.]?|[Ss]aat)\s?\d{1,2}/) != nil }
+    static func isNamed(before index: String.Index, in text: Substring) -> Bool {
+        // "saat 12" and the blank before it are the last eight letters at most. To match all that is before them for each point took far too long
+        // in a sentence of many "Dr.", and only a line that ends in it must not be there
+        let before = text[..<index], end = before.suffix(8)
+        return named.wholeMatch(end) != nil && !before[..<end.startIndex].contains(where: \.isNewline)
+    }
 
     /// "No: 12" has a colon that announces no list.
     static func isShortened(before index: String.Index, in text: String) -> Bool { isBeforeName(word(before: index, in: text[...])) }
@@ -127,17 +138,20 @@ enum Prose {
 
     // MARK: dashes
 
+    private static let money = Pattern(/[%₺€$£]|[\d.,]+(?:\s?[-–]\s?[\d.,]+)?\s?(?:TL|₺|€|\$|£|lira|avro|euro|dolar|sterlin|kuruş|°|derece)/)
+    private static let dash = Pattern(/\s[-–—]\s/)
+
     /// "Çınar Eczanesi - 600 m" is a name and a distance. The dash of "09.00 - 18.00", "2 - 1" and "market - 120 TL" belongs to the number.
     static func isSeparator(between before: some StringProtocol, and after: some StringProtocol) -> Bool {
         guard let last = before.last(where: { !$0.isWhitespace }), let first = after.first(where: { !$0.isWhitespace }) else { return false }
         guard first.isNumber || "%₺€$£".contains(first) else { return true }
         if last.isNumber || "°%:+-–".contains(last) { return false }
-        return after.trimmingCharacters(in: .whitespaces).prefixMatch(of: /[%₺€$£]|[\d.,]+(?:\s?[-–]\s?[\d.,]+)?\s?(?:TL|₺|€|\$|£|lira|avro|euro|dolar|sterlin|kuruş|°|derece)/) == nil
+        return money.prefixMatch(after.trimmingCharacters(in: .whitespaces)) == nil
     }
 
     /// The first dash that only stands between two things.
     static func separator(in text: String) -> Range<String.Index>? {
-        text.ranges(of: /\s[-–—]\s/).first { isSeparator(between: text[..<$0.lowerBound], and: text[$0.upperBound...]) }
+        dash.ranges(in: text).first { isSeparator(between: text[..<$0.lowerBound], and: text[$0.upperBound...]) }
     }
 
     /// Without the point at the end, which a row does not need. That of "vb." stays.
@@ -146,16 +160,25 @@ enum Prose {
         return String(text.dropLast())
     }
 
-    private static func word(before index: String.Index, in text: Substring) -> String {
-        text[..<index].split(whereSeparator: { $0.isWhitespace || "(\"“".contains($0) }).last.map(String.init) ?? ""
+    /// Looked for from its end: all the words before it, for each point of a long sentence, took far too long.
+    static func word(before index: String.Index, in text: Substring) -> String {
+        let before = text[..<index]
+        let isGap = { (letter: Character) in letter.isWhitespace || "(\"“".contains(letter) }
+        guard let last = before.lastIndex(where: { !isGap($0) }) else { return "" }
+        let start = before[..<last].lastIndex(where: isGap).map(before.index(after:)) ?? before.startIndex
+        return String(before[start...last])
     }
 
     /// Whether the point after a word is no end of a sentence although a capital letter follows: "Dr. Ayşe", "2. Levent", "M. Kemal", "T.C.".
     private static func isPart(of word: String) -> Bool {
-        isBeforeName(word) || word.wholeMatch(of: /\d{1,2}|\p{Lu}(?:\.\p{Lu})*/) != nil
+        isBeforeName(word) || numberOrInitials.wholeMatch(word) != nil
     }
 
-    private static func lowered(_ word: String) -> String { word.lowercased(with: Locale(identifier: "tr_TR")) }
+    private static let numberOrInitials = Pattern(/\d{1,2}|\p{Lu}(?:\.\p{Lu})*/)
+
+    private static let turkish = Locale(identifier: "tr_TR")
+
+    private static func lowered(_ word: String) -> String { word.lowercased(with: turkish) }
 
     private static func isBeforeName(_ word: String) -> Bool {
         switch Language.now {

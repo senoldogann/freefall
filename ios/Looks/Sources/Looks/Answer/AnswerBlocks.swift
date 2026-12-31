@@ -205,9 +205,12 @@ private struct Hairline: View {
 }
 
 extension Measure {
+    private static let ending = Pattern(/['’]\p{L}+$/)
+
     /// As it stands in a column of times: "09.30" of "09.30'da". In a sentence it needs the ending, here it only gets in the way.
     var bare: Measure {
-        let withoutEnding = { (text: String) in text.replacing(/['’]\p{L}+$/, with: "") }
+        // a table asks this of every row each time it is drawn, and most have no ending to take off
+        let withoutEnding = { (text: String) in text.unicodeScalars.contains { $0 == "'" || $0 == "’" } ? Self.ending.removed(from: text) : text }
         return Measure(kind: kind, before: withoutEnding(before), number: number, after: withoutEnding(after))
     }
 }
