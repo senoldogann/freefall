@@ -69,7 +69,9 @@ final class Assistant {
     static let shared = Assistant()
 
     fileprivate(set) var phase: Phase = .idle
-    fileprivate(set) var heard = ""
+    fileprivate(set) var heard = "" { didSet { mayRepeatHearing = false } }
+    /// Only the latest partial sent through the checks in `hear` can be repeated on a new line.
+    @ObservationIgnored private var mayRepeatHearing = false
     private(set) var markdown = Markdown("")
     private(set) var status: String {
         get { markdown.text }
@@ -1203,6 +1205,7 @@ final class Assistant {
 
     func follow(_ words: AsyncThrowingStream<String, any Error>, for patience: Duration) {
         hearing = Task {
+            guard !Task.isCancelled, let listening = hearing else { return }
             var lastNews = ContinuousClock.now
             var hasEnded = false
             var isSentenceOver = false
@@ -1216,11 +1219,14 @@ final class Assistant {
                 do {
                     var last = ""
                     for try await text in words where text != last {
+                        // A correction may already be queued when he stops and calls again, before the next poll cancels this reader.
+                        guard !listening.isCancelled, !Task.isCancelled else { return }
                         (last, lastNews, lastWordAt) = (text, .now, .now)
                         if isListeningOn { takeUp() }
                         hear(text)
                     }
                 } catch {
+                    guard !listening.isCancelled, !Task.isCancelled else { return }
                     // the answer that stands there has nothing to do with it
                     if isListeningOn { link.send(.note("cannot listen on: \(error)")) } else { status = localized("Sözlerini alamadım, yarıda kaldı. Bir daha söyler misin?") }
                     // half a sentence may ask for something else than the whole one
@@ -1328,6 +1334,8 @@ final class Assistant {
     /// Whether the phone does this at once also without a call: nothing of the owner's is told, or what was done a moment ago is taken back, and he hears that.
     private func needsNoJudge(_ order: Order) -> Bool { followUps == 0 || order.needsNoCall || order == .undo && hands.hasJustDone }
 
+    private var hearingForMac: ToMac { .hearing(heard, byPhrase: byPhrase, isCalled: followUps == 0) }
+
     /// Everything that happens with every new word.
     fileprivate func hear(_ text: String) {
         // the last words of a sentence can come after its end, and would bring its island back
@@ -1342,7 +1350,8 @@ final class Assistant {
         // what the phone does by itself nobody need think about. Without a call it may not be meant for us: then somebody thinks ahead, but nothing opens
         // before all of it is said
         if order.map({ !needsNoJudge($0) }) ?? true {
-            link.send(.hearing(text, byPhrase: byPhrase, isCalled: followUps == 0))
+            mayRepeatHearing = !alone.isOn
+            link.send(hearingForMac)
             if followUps == 0 { here.hears(text, mode: trust.current(at: .now).mode) }
         }
         island.show(IslandState(phase: .listening, text: text, altitude: altitude, inquiry: nil, outfit: Wardrobe.outfit, doing: nil))
@@ -1362,6 +1371,8 @@ final class Assistant {
     }
 
     fileprivate func handOver() {
+        // A local order can keep the listening screen up until it finishes.
+        mayRepeatHearing = false
         tellTimes()
         if wasSpoken { link.send(.note(ear.loudnessNote)) }
         // counted for a week before any pause is shortened: numbers and classes, never a word of his. The line waits
@@ -1635,6 +1646,7 @@ final class Assistant {
     }
 
     private func pairingChanged() {
+        mayRepeatHearing = false
         lookAtPlans()
         // what is being done in this app has nothing to do with a Mac, and no Mac may do it once more
         let hadOldWork = here.request == nil && (shownJob != nil || left != nil || (errand != nil && wasSent) || (phase == .asking && deciding == nil))
@@ -1660,6 +1672,12 @@ final class Assistant {
             finish(.failed, localized("Bunun olup olmadığını göremedim. Yeniden istemeden önce olmuş mu, bak."))
         }
         // An errand not yet given to any Mac stays here, as does locally composed text.
+    }
+
+    func resumeListening(_ send: (ToMac) -> Void) {
+        guard phase == .listening else { return }
+        send(.listening)
+        if mayRepeatHearing, !heard.allSatisfy(\.isWhitespace) { send(hearingForMac) }
     }
 
     private func macCame(_ isThere: Bool) {
@@ -1692,7 +1710,7 @@ final class Assistant {
             for done in unheard { link.send(.answered(done)) }
             unheard = []
             // nothing goes on while he speaks
-            if phase == .listening { link.send(.listening) }
+            resumeListening(link.send)
         }
         // no request waits for one that is not wanted
         if alone.isOn || errand?.attachment != nil { return }
