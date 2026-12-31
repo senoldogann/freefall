@@ -315,6 +315,8 @@ struct Walk {
     wants_picture: bool,
     /// Pictures that were taken on the way, of screens that are not there any more.
     pictures: Vec<Vec<u8>>,
+    /// The known lines after one that named something the page does not have. After any other refusal nobody is told of them.
+    rest: Vec<String>,
     /// A line did not fit what is on the phone. That the owner says no or the phone is out of reach says nothing about the way.
     does_not_fit: bool,
 }
@@ -357,6 +359,10 @@ enum Trace {
     Unknown,
     /// Nothing, if this has just made way for something else. The phone gives the same answer when it could not do something.
     Gone(ObjectRef),
+    /// Nothing: what the line names is not on the page, or not clearly.
+    Missing,
+    /// Nothing: the owner was asked and said no.
+    Unwanted,
 }
 
 enum Stop {
@@ -387,6 +393,11 @@ const ELSEWHERE: &str = "something else is in front now: it led there, iOS asks 
 
 fn refuse<T>(why: impl Into<String>) -> Result<T, Stop> {
     Err(Stop::Refused(Refusal { why: why.into(), trace: Trace::Nothing }))
+}
+
+/// The same where the page has nothing that is clearly called so.
+fn missing<T>(why: impl Into<String>) -> Result<T, Stop> {
+    Err(Stop::Refused(Refusal { why: why.into(), trace: Trace::Missing }))
 }
 
 /// The same after the phone was told to do it.
@@ -661,7 +672,11 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             is_out_of_date = walk.does_not_fit;
             self.rest().await?;
             self.survey();
-            before = format!("\nThese lines were carried out already:\n{}", walk.results.join("\n"));
+            before = format!("\nThese lines were carried out already:\n{}{}", walk.results.join("\n"), prompt::rest(&walk.rest));
+            // nobody is asked for what he does not want any more
+            if *self.task.stopped.borrow() {
+                return Ok(self.report(Outcome::Stopped, 0, is_out_of_date));
+            }
         }
         let mut message = None;
         if !is_asked || has_habit {
@@ -749,7 +764,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         if asked.is_some() {
             (self.notify)(Event::Starting { what: say!("Düşünüyorum", "Thinking"), doing: Doing::Thinking });
         }
-        let mut walk = Walk { results: Vec::new(), deeds: Vec::new(), end: None, wants_picture: false, pictures: Vec::new(), does_not_fit: false };
+        let mut walk = Walk { results: Vec::new(), deeds: Vec::new(), end: None, wants_picture: false, pictures: Vec::new(), rest: Vec::new(), does_not_fit: false };
         // what our app said, as long as nothing else came after it
         let mut said: Vec<String> = Vec::new();
         let mut is_question = false;
@@ -879,7 +894,15 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                     walk.wants_picture = picture;
                     return Ok(walk);
                 }
-                Err(Stop::Refused(_)) => {
+                // his no ends a way that nobody thought about: whoever was asked now would only look for another one
+                Err(Stop::Refused(Refusal { trace: Trace::Unwanted, .. })) if matches!(lines, Lines::Known(_)) => {
+                    walk.end = Some(Outcome::Failed(say!("Hayır dedin, o yüzden durdum.", "You said no, so I stopped.")));
+                    return Ok(walk);
+                }
+                Err(Stop::Refused(Refusal { trace, .. })) => {
+                    if let (Trace::Missing, Lines::Known(rest)) = (trace, &lines) {
+                        walk.rest = rest.as_slice().to_vec();
+                    }
                     lines.close()?;
                     walk.does_not_fit = self.denials == denials && self.phone.is_in_reach();
                     return Ok(walk);

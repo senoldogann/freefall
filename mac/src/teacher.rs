@@ -142,6 +142,9 @@ pub async fn learn(thinker: &Thinker, task: &Finished<'_>) -> Result<Result<(Str
 
 /// Asks for a habit and puts it where it belongs among the habits it may replace.
 pub async fn lesson(thinker: &Thinker, said: &str, names: &[Name], facts: &[Fact], ready: &Ready, broken: Option<&Habit>) -> Result<Result<(String, lesson::Stretch), Nothing>, BrainError> {
+    if broken.is_some_and(|broken| habit::was_only_held_up(broken, said, names, &ready.way)) {
+        return Ok(Err(Nothing::Worse));
+    }
     let learned = learn(thinker, &Finished { said, way: &ready.way, result: &ready.result, page: &ready.page, names, facts }).await?;
     Ok(learned.and_then(|(pattern, lines)| {
         let pattern = habit::place(broken, said, names, &pattern, &lines)?;

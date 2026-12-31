@@ -5,7 +5,7 @@ use crate::language::{Both, both};
 
 use tokio::time::Instant;
 
-use super::{Agent, Event, MOST_DENIALS, Moving, Outcome, Stop, doubt, now, refuse};
+use super::{Agent, Event, MOST_DENIALS, Moving, Outcome, Refusal, Stop, Trace, doubt, now, refuse};
 use crate::ax::ObjectRef;
 use crate::consent::{self, Question, Step};
 use crate::core::agreed::Agreed;
@@ -269,7 +269,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 }
                 self.denials += 1;
                 // his own no is about this very press
-                refuse(if step == Step::Declined { unwanted(risk) } else { refusal(risk, times, control) })
+                if step == Step::Declined { Err(Stop::Refused(Refusal { why: unwanted(risk), trace: Trace::Unwanted })) } else { refuse(refusal(risk, times, control)) }
             }
         }
     }

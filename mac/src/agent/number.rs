@@ -1,7 +1,7 @@
 //! Writes an account number that nobody has seen. The line holds its mask, the phone that read it has the number (`core::numbers`), and here it is
 //! decided whether it may go into this field: where it was read without a word, anywhere else only with the owner's yes.
 
-use super::{Agent, QUIET, Stop, doubt, now, refuse};
+use super::{Agent, QUIET, Refusal, Stop, Trace, doubt, now, refuse};
 use crate::consent::Inquiry;
 use crate::abilities::Work;
 use crate::core::action::Action;
@@ -114,6 +114,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             return Ok(());
         }
         self.denials += 1;
-        refuse("the owner did not agree to this account number being written here, so nothing was written; do not try again")
+        let why = "the owner did not agree to this account number being written here, so nothing was written; do not try again".into();
+        Err(Stop::Refused(Refusal { why, trace: if answer == Some(false) { Trace::Unwanted } else { Trace::Nothing } }))
     }
 }
