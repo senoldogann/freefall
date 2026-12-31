@@ -8,7 +8,7 @@ use tracing::{info, warn};
 
 use super::known::{From, Known};
 use super::question::{OpenQuestion, expired};
-use super::talk::{Guess, judge};
+use super::talk::{Guess, is_thought_about, judge};
 use super::{BROKE_OFF, ServeError, Service, next, now, shift};
 use crate::abilities;
 use crate::afar::{Afar, Reach};
@@ -186,12 +186,11 @@ impl Service {
             self.judge = judge(&self.talk.thinker);
         }
         let guess = match guess {
-            Some(guess) if fold(&guess.words) == fold(wish.words) => Some(guess),
-            Some(wrong) => {
+            Some(wrong) if !is_thought_about(wish.words, Some(&wrong)) => {
                 self.forget(Some(wrong));
                 None
             }
-            None => None,
+            guess => guess,
         };
         // whoever says "hayır, o değil" does not want the same again, but he says it once and not for every part of the job that it becomes
         if wish.share.is_none()

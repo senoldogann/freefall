@@ -178,10 +178,16 @@ pub(super) struct Guess {
     pub(super) searches: u8,
 }
 
+/// Whether somebody thinks about just these words already, and has seen the page. At the end of a sentence the recognizer writes it once more, with a full stop,
+/// some 10 ms before the app hands it over (10 of 80 requests in the log of 2026-12-31): a page read for that would be waited for and not used.
+pub(super) fn is_thought_about(words: &str, last: Option<&Guess>) -> bool {
+    last.is_some_and(|last| fold(&last.words) == fold(words))
+}
+
 impl Service {
     /// Whether somebody is to think about these words now. The same ones are not thought about twice.
     pub(super) fn is_to_be_guessed(&self, words: &str, last: Option<&Guess>) -> bool {
-        is_worth_a_guess(words, self.talk.is_called) && !last.is_some_and(|last| fold(&last.words) == fold(words))
+        is_worth_a_guess(words, self.talk.is_called) && !is_thought_about(words, last)
     }
 
     /// The owner paused. If that was all, the answer is on its way before anybody knows; if not, it is thrown away.
@@ -274,6 +280,58 @@ mod tests {
         let speech = "ve ".repeat(MOST_OVERHEARD + 1);
         assert!(is_worth_a_guess("onu sekize al", false) && is_worth_a_guess(&speech, true));
         assert!(!is_worth_a_guess(&speech, false) && !is_worth_a_guess("tamam", true));
+    }
+
+    fn guess(words: &str) -> Guess {
+        Guess { words: words.to_owned(), screen: Screen::default(), is_following: false, search: None, searches: 0 }
+    }
+
+    #[test]
+    fn a_full_stop_makes_no_other_sentence() {
+        let last = guess("ali'ye geliyorum yaz");
+        for same in ["ali'ye geliyorum yaz", "Ali'ye geliyorum yaz.", "Ali’ye geliyorum, yaz"] {
+            assert!(is_thought_about(same, Some(&last)), "{same}");
+        }
+        for other in ["Ali'ye geliyorum yaz ve gönder", "Ali'ye geliyorum", "Ayşe'ye geliyorum yaz"] {
+            assert!(!is_thought_about(other, Some(&last)), "{other}");
+        }
+        assert!(!is_thought_about("Ali'ye geliyorum yaz", None));
+    }
+
+    /// He says two words, pauses and is thought about, and the recognizer writes the last text again just before the app hands it over. How long the request then
+    /// waits for a page, which takes `READS` to read, and how often one was read.
+    async fn handed_over(last_text: &str, is_told_apart: bool) -> (Duration, u8) {
+        const READS: u64 = 330;
+        let (mut ahead, mut reads) = (crate::serve::ahead::Ahead::default(), 0);
+        let mut hear = |ahead: &mut crate::serve::ahead::Ahead, text: &str, last: Option<&Guess>| {
+            if !is_told_apart || !is_thought_about(text, last) {
+                ahead.look(|_| {
+                    reads += 1;
+                    tokio::spawn(async {
+                        tokio::time::sleep(Duration::from_millis(READS)).await;
+                        Ok(crate::ax::Page { elements: Vec::new(), bundle_id: "app".into() })
+                    })
+                });
+            }
+        };
+        hear(&mut ahead, "sekize kur", None);
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        assert!(ahead.page().await.is_some());
+        let asked = guess("sekize kur");
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        hear(&mut ahead, last_text, Some(&asked));
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        let handed_over = tokio::time::Instant::now();
+        assert!(ahead.page().await.is_some(), "the page from before is young enough, or a new one was read");
+        (handed_over.elapsed(), reads)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_text_that_is_thought_about_already_has_no_page_read() {
+        assert_eq!(handed_over("Sekize kur.", false).await, (Duration::from_millis(320), 2), "as it was");
+        assert_eq!(handed_over("Sekize kur.", true).await, (Duration::ZERO, 1));
+        // one word more is another request, and whoever thinks about it has to see the page
+        assert_eq!(handed_over("Sekize kur ve kapat", true).await, (Duration::from_millis(320), 2));
     }
 
     #[test]
