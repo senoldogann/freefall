@@ -101,14 +101,19 @@ impl Piece {
     }
 }
 
-/// Asks for the picture on a new connection to the service.
-pub async fn take<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S) -> Result<Picture, IdeviceError> {
+/// The picture begins among the first bytes of the answer.
+const BEGINNING: usize = 4096;
+
+/// Asks for the picture on a new connection to the service. `made` is told how many bytes it has as soon as it begins to come: from then on the screen may
+/// change. An answer that is no picture tells nothing.
+pub async fn take<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S, made: impl FnOnce(usize)) -> Result<Picture, IdeviceError> {
     let opening = call(OPENS, 0, "_requestChannelWithCode:identifier:", Some(vec![AuxValue::U32(CHANNEL.unsigned_abs()), AuxValue::Array(archived(PHOTOGRAPHER)?)]));
     stream.write_all(&[opening, call(ASKS, CHANNEL, "takeScreenshot", None)].concat()).await?;
     stream.flush().await?;
     let asked = Instant::now();
     let mut began = asked;
     let mut answer: Vec<u8> = Vec::new();
+    let (mut whole, mut made) = (0, Some(made));
     loop {
         let mut head = [0; PIECE_HEAD];
         stream.read_exact(&mut head).await?;
@@ -117,6 +122,7 @@ pub async fn take<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S) -> Result<P
         if is_ours && answer.capacity() == 0 {
             began = Instant::now();
             answer.reserve_exact(piece.length);
+            whole = piece.length;
         }
         if piece.is_only_a_head() {
             continue;
@@ -131,12 +137,24 @@ pub async fn take<S: AsyncRead + AsyncWrite + Unpin>(stream: &mut S) -> Result<P
             return Err(wrong("the answer is too long"));
         }
         answer.resize(start + piece.length, 0);
-        stream.read_exact(&mut answer[start..]).await?;
+        let beginning = answer.len().min(start.max(BEGINNING));
+        stream.read_exact(&mut answer[start..beginning]).await?;
+        if start < beginning
+            && let Some(at) = beginning_of_picture(&answer[..beginning])
+            && let Some(made) = made.take()
+        {
+            made(whole.saturating_sub(at));
+        }
+        stream.read_exact(&mut answer[beginning..]).await?;
         if piece.is_last() {
-            let start = answer.windows(PNG.len()).position(|bytes| bytes == PNG).ok_or_else(|| wrong(format!("no picture: {}", said(&answer))))?;
+            let start = beginning_of_picture(&answer).ok_or_else(|| wrong(format!("no picture: {}", said(&answer))))?;
             return Ok(Picture { at: start..answer.len(), answer, made: began - asked, came: began.elapsed() });
         }
     }
+}
+
+fn beginning_of_picture(answer: &[u8]) -> Option<usize> {
+    answer.windows(PNG.len()).position(|bytes| bytes == PNG)
 }
 
 /// The texts in an answer that is no picture: what iOS says about why there is none.
@@ -172,7 +190,10 @@ mod tests {
             // it stays on the line
             tokio::io::copy(&mut phone, &mut tokio::io::sink()).await
         });
-        let picture = tokio::time::timeout(Duration::from_secs(5), take(&mut mac)).await.expect("an end");
+        let mut told = None;
+        let picture = tokio::time::timeout(Duration::from_secs(5), take(&mut mac, |bytes| told = Some(bytes))).await.expect("an end");
+        // whoever is told moves the page, so it has to be a picture
+        assert_eq!(told, picture.as_ref().ok().map(|picture| picture.png().len()));
         sending.abort();
         picture
     }
@@ -187,6 +208,21 @@ mod tests {
             assert!(picture.png() == png, "in pieces of {step}");
             assert_eq!(picture.answer.capacity(), body.len(), "in pieces of {step}");
         }
+    }
+
+    #[tokio::test]
+    async fn that_it_is_made_is_told_while_it_still_comes() {
+        let body = [&[3; 16][..], &PNG, &[7; 300_000]].concat();
+        let message = sent(ASKS, &body, 65_000);
+        let (mut mac, mut phone) = tokio::io::duplex(1 << 20);
+        let (made, is_made) = tokio::sync::oneshot::channel();
+        let taking = tokio::spawn(async move { take(&mut mac, |bytes| _ = made.send(bytes)).await.map(|picture| picture.png().len()) });
+        // the rest is on its way
+        phone.write_all(&message[..10_000]).await.expect("sent");
+        assert_eq!(tokio::time::timeout(Duration::from_secs(5), is_made).await.expect("in time").expect("told"), body.len() - 16);
+        assert!(!taking.is_finished());
+        phone.write_all(&message[10_000..]).await.expect("sent");
+        assert_eq!(taking.await.expect("an end").expect("a picture"), body.len() - 16);
     }
 
     #[tokio::test]
