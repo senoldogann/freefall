@@ -1,6 +1,7 @@
 //! One task from the owner's words to the result: Claude writes the way, the phone walks it, and only what does not
 //! fit goes back to Claude.
 
+mod answer;
 mod calendar;
 mod deeds;
 mod early;
@@ -442,6 +443,8 @@ pub struct Agent<'a, D, M> {
     panel: Option<Place>,
     /// The screen changed since the model saw it or since its result was checked.
     is_unseen: bool,
+    /// Answers were marked since the page was read (`answer`).
+    has_marked: bool,
     /// The last step still shows its effect. Whoever needs all of the page has to let it come to rest; whoever needs
     /// one thing on it can go on as soon as that is there.
     moving: Option<Moving>,
@@ -639,7 +642,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     fn new(phone: &'a mut D, catalog: &'a Catalog, task: Task<'a, M>, now: Screen, notify: &'a (dyn Fn(Event) + Sync)) -> Self {
         let said = task.facts.iter().chain(&task.his).fold(Said::new(&[task.request, task.words]), |said, text| said.and(text));
         Self {
-            phone, catalog: catalog.clone(), has_asked_for_apps: false, fresh_apps: None, sources: Vec::new(), task, record: Record::default(), now, panel: None, is_unseen: false, moving: None, early: None, left_writing: None, has_changed_something: false, pressed_on: None, is_just_opened: false, unmoved: None, passed: Passed::default(), read_last: Vec::new(), read_at: None, wrote_at: None, touched: None, out: Vec::new(), end: None, unfinished: 0, opened: Vec::new(), agreed: None, did_last: None, switched: Vec::new(), gap: None, came_from: None, refusals: Vec::new(), was_for_good: false, failed: None, written: Vec::new(),
+            phone, catalog: catalog.clone(), has_asked_for_apps: false, fresh_apps: None, sources: Vec::new(), task, record: Record::default(), now, panel: None, is_unseen: false, has_marked: false, moving: None, early: None, left_writing: None, has_changed_something: false, pressed_on: None, is_just_opened: false, unmoved: None, passed: Passed::default(), read_last: Vec::new(), read_at: None, wrote_at: None, touched: None, out: Vec::new(), end: None, unfinished: 0, opened: Vec::new(), agreed: None, did_last: None, switched: Vec::new(), gap: None, came_from: None, refusals: Vec::new(), was_for_good: false, failed: None, written: Vec::new(),
             trail: Vec::new(), way: Vec::new(), was_harmless: false, denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), people: Vec::new(), strangers: Vec::new(), searches: Vec::new(), said, steps: Vec::new(), notify,
         }
     }
@@ -958,6 +961,11 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         }
         let was_just_opened = std::mem::take(&mut self.is_just_opened);
         match action {
+            // each of them sees to it itself
+            Action::Tap(_) | Action::Set(..) | Action::Look | Action::Picture => {}
+            _ => self.read_what_was_marked().await?,
+        }
+        match action {
             Action::Deed(Deed { work: Work::Tell(Command::Copy(text)), .. }) if !self.phone.is_in_reach() => return self.hand_over(Order::Copy { text }).await,
             Action::Open { app, link } if !self.phone.is_in_reach() => return self.visit(&app, link.as_deref()).await,
             Action::Find { app, words } if !self.phone.is_in_reach() => return self.visit_results(&app, &words).await,
@@ -984,7 +992,10 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             }
             Action::Fill(aim, entry, part) => self.fill(&aim, &entry, &part, seen, was_just_opened).await?,
             Action::Set(aim, value) => {
-                let item = self.locate(&aim, seen, was_just_opened).await?;
+                let item = match self.known_answer(&aim, seen) {
+                    Some(answer) => answer,
+                    None => self.locate(&aim, seen, was_just_opened).await?,
+                };
                 if item.role.takes_text() {
                     self.write(&item, &value, seen, lines).await?
                 } else if numbers::masks(&value).is_empty() {

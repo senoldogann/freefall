@@ -804,6 +804,36 @@ window.justBeforeAPress = () => { if ([1, 3].includes(++presses)) drawBar(); };<
     assert!(went.asked.len() == 2 && went.receipt.contains("basket opened") && went.receipt.contains("Small"), "{}\n{}", went.receipt, went.asked.join("\n---\n"));
 }
 
+/// Each answer was brought into sight and the page looked at after it, half a second for each of 81 in an exam on the phone (2026-12-31). iOS marks them where they stand, and they say so
+/// themselves. Here the page writes everything anew for each answer, or nothing, and the next page comes late.
+#[tokio::test]
+async fn the_answers_of_an_exam_are_marked_where_they_stand() {
+    let page = |draws_anew: bool| format!(r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Exam</title><div id="exam"></div>
+<script>let page = 1; const chosen = {{}};
+function draw() {{
+  exam.innerHTML = `<h1>Page ${{page}} of 2</h1>` + Array.from({{ length: 12 }}, (_, at) => at + 1).map((n) => `<h2>Question ${{page}}.${{n}}</h2>` + ["true", "false", "open"].map((word) =>
+    `<p><label><input type="radio" name="q${{n}}" value="${{word}}" ${{chosen[`${{page}}.${{n}}`] === word ? "checked" : ""}}> ${{page}}.${{n}} is ${{word}}</label></p>`).join("")).join("") + `<button type="button">Go on</button>`;
+  exam.querySelectorAll("input").forEach((input) => (input.onchange = () => {{ chosen[`${{page}}.${{input.name.slice(1)}}`] = input.value; if ({draws_anew}) draw(); }}));
+  exam.querySelector("button").onclick = () => setTimeout(() => {{ localStorage.setItem("done", JSON.stringify([JSON.stringify(chosen)])); page++; draw(); scrollTo(0, 0); }}, 300);
+}}
+draw();</script>"#);
+    // the first page by its words, out of their order, one of them twice, and the second by its numbers
+    let script: Script = |message| if message.contains("Page 3 of 2") {
+        &[r#"done "Done.""#]
+    } else if message.contains("2.12 is open") {
+        &[r#"tap "2.1 is false""#, r#"tap "2.12 is true""#, r#"set "2.6 is open" 1"#, r#"tap "Go on""#, r#"expect "Page 3 of 2""#]
+    } else if message.contains("1.12 is open") {
+        &[r#"tap "1.1 is false""#, r#"tap "1.12 is true""#, r#"tap "1.7 is open""#, r#"tap "1.1 is true""#, r#"set "1.4 is false" 1"#, r#"tap "Go on""#, "read down 9"]
+    } else {
+        &["read down 9"]
+    };
+    for draws_anew in [false, true] {
+        let Some(went) = run_on("exam.html", &page(draws_anew), "Do this exam.", script).await else { return };
+        let kept = r#"{"1.1":"true","1.12":"true","1.7":"open","1.4":"false","2.1":"false","2.12":"true","2.6":"open"}"#;
+        assert!(went.asked.len() == 4 && went.receipt.contains(kept), "{draws_anew}: {}\n{}", went.receipt, went.asked.join("\n---\n"));
+    }
+}
+
 /// Where only one field is on the screen, whatever is to be written goes there, however it is called, and a field for a day is none for whoever types. So a day that belonged further down would
 /// have been written over the name.
 #[tokio::test]
