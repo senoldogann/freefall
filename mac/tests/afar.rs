@@ -208,7 +208,7 @@ async fn what_the_phone_cannot_do_does_not_end_the_request() {
         loop {
             let (id, op) = pump.next().await;
             let reply = match op {
-                BridgeOp::Picture | BridgeOp::Touch { .. } => BridgeReply::Error { text: "not on this phone".into() },
+                BridgeOp::Picture { .. } | BridgeOp::Touch { .. } => BridgeReply::Error { text: "not on this phone".into() },
                 op => freefall::alone::perform(&mut own, op, "").await,
             };
             pump.answer(id, reply);

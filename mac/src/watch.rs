@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+use tokio::sync::oneshot;
 use tokio::time::Instant;
 use tracing::info;
 
@@ -14,7 +15,7 @@ use crate::ax::{self, Act, AxError, ObjectRef, Translator};
 use crate::core::action::Direction;
 use crate::core::numbers::Noted;
 use crate::core::screen::{self, Item, Screen};
-use crate::phone::{PhoneError, Spot};
+use crate::phone::{Moved, PhoneError, Spot};
 use crate::ports::Device;
 
 /// What a look waits for, and no longer than that.
@@ -453,6 +454,44 @@ fn stroke(now: &Screen, from: f64, to: f64) -> (Spot, Spot) {
     (Spot { x, y: from }, Spot { x, y: to })
 }
 
+/// Takes a picture with `shot` and moves the page on with `finger` as soon as iOS has made the picture, while it still comes and is made small: one after the
+/// other that was 100 ms more for each picture of a document (on the phone, 2026-12-31). `shot` tells how many bytes the picture has once it is made.
+///
+/// At the end of a document the finger would push against the edge, and the page would have to come back first. There iOS makes the same picture again, so nobody moves after one
+/// that is as long as the `last`. Without a picture the page is where it was.
+pub async fn picture_ahead<T>(
+    last: usize,
+    (start, end): (Spot, Spot),
+    shot: impl AsyncFnOnce(oneshot::Sender<usize>) -> Result<T, PhoneError>,
+    mut finger: impl AsyncFnMut(Spot, Spot) -> Result<(), PhoneError>,
+) -> Result<(T, Moved), PhoneError> {
+    let (made, is_made) = oneshot::channel();
+    let moving = async {
+        match is_made.await {
+            Ok(bytes) if !is_as_long(last, bytes) => Some(finger(start, end).await),
+            _ => None,
+        }
+    };
+    // both to their end: a finger that is dropped on its way stays on the page
+    let (picture, moved) = tokio::join!(shot(made), moving);
+    match picture {
+        Ok(picture) => Ok((picture, moved)),
+        Err(error) => {
+            // nobody has seen this screen, so it must not be left behind
+            if moved.is_some() {
+                finger(end, start).await?;
+            }
+            Err(error)
+        }
+    }
+}
+
+/// Whether a picture may show the same as the one before, by their bytes alone. Rendered as an iPhone shows them, 2 of 17 and 1 of 15 screens of two PDFs were that close to the one before
+/// them; with 2 % it were 3 and 4 (2026-12-31). What is taken for the same costs only the time that was to be won.
+fn is_as_long(last: usize, bytes: usize) -> bool {
+    last.abs_diff(bytes) * 100 < last
+}
+
 /// How a finger moves a page it reads: it slows down and rests before it lifts, because a page rolls on by about
 /// half the speed at which the finger left it. The last steps are tiny and apart, which is what stops the roll;
 /// resting alone does not. Each point with the wait after it; the whole takes about 298 ms. On a long page in Safari
@@ -482,6 +521,49 @@ mod tests {
             assert!(speeds.iter().all(|speed| *speed >= 0.0) && speeds.windows(2).all(|pair| pair[1] <= pair[0] + 1e-9), "{speeds:?}");
             assert!(*speeds.last().expect("a last step") < 0.35);
         }
+    }
+
+    /// A picture of so many bytes that is made in 200 ms, comes in `comes` and is made small in 50, with a finger of 300. Returns how long both took, what came of them and where the
+    /// finger went when.
+    async fn ahead(last: usize, bytes: Option<usize>, comes: u64, end: Result<(), PhoneError>) -> (u128, Result<Option<bool>, PhoneError>, Vec<(u128, f64)>) {
+        let (begun, ms) = (Instant::now(), |ms: u64| tokio::time::sleep(Duration::from_millis(ms)));
+        let mut went = Vec::new();
+        let shot = async |made: oneshot::Sender<usize>| {
+            ms(200).await;
+            if let Some(bytes) = bytes {
+                let _ = made.send(bytes);
+            }
+            ms(comes).await;
+            end?;
+            ms(50).await;
+            Ok(())
+        };
+        let finger = async |_: Spot, to: Spot| {
+            went.push((begun.elapsed().as_millis(), to.y));
+            ms(300).await;
+            Ok(())
+        };
+        let came = picture_ahead(last, (Spot { x: 0.5, y: 0.78 }, Spot { x: 0.5, y: 0.16 }), shot, finger).await;
+        (begun.elapsed().as_millis(), came.map(|((), moved)| moved.map(|moved| moved.is_ok())), went)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn the_finger_goes_while_the_picture_comes() {
+        // 600 one after the other
+        assert!(matches!(ahead(0, Some(900_000), 50, Ok(())).await, (500, Ok(Some(true)), went) if went == [(200, 0.16)]));
+        // over a slow line the finger is not waited for
+        assert!(matches!(ahead(700_000, Some(900_000), 600, Ok(())).await, (850, Ok(Some(true)), went) if went == [(200, 0.16)]));
+        // as long as the last one: it may be the end, and whoever has seen it decides
+        assert!(matches!(ahead(900_000, Some(900_400), 50, Ok(())).await, (300, Ok(None), went) if went.is_empty()));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_screen_that_nobody_has_seen_is_not_left_behind() {
+        let broken = || Err(PhoneError::Missing("camera"));
+        // the line breaks while the picture comes: the finger lifts first, and then it takes the page back
+        assert!(matches!(ahead(0, Some(900_000), 50, broken()).await, (800, Err(PhoneError::Missing("camera")), went) if went == [(200, 0.16), (500, 0.78)]));
+        // no picture was made at all
+        assert!(matches!(ahead(0, None, 50, broken()).await, (250, Err(PhoneError::Missing("camera")), went) if went.is_empty()));
     }
 
     #[test]

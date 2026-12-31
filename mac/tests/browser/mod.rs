@@ -17,11 +17,12 @@ use freefall::core::catalog::App;
 use freefall::core::command::Command;
 use freefall::core::conceal;
 use freefall::core::layout::Installed;
-use freefall::phone::{PhoneError, Spot};
+use freefall::phone::{Moved, PhoneError, Spot};
 use freefall::ports::Device;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout};
+use tokio::sync::oneshot;
 
 use crate::phone::{Fate, HOME, SimulatedPhone, World, catalog};
 
@@ -178,7 +179,37 @@ pub struct Eyes {
     questions: AtomicUsize,
 }
 
+/// How long it takes to picture a page and to move it on, as on the phone.
+#[derive(Clone, Copy, Default)]
+pub struct Pace {
+    pub made: Duration,
+    pub came: Duration,
+    pub shrunk: Duration,
+    pub finger: Duration,
+    /// Each question about the screen, and each order.
+    pub answer: Duration,
+    /// The finger waits for the picture, as with an app from before 2026-12-31.
+    pub is_one_by_one: bool,
+    /// It does not remember how long the last picture was.
+    pub is_forgetful: bool,
+    /// The line breaks while this picture comes, counted from 1.
+    pub breaks_at: usize,
+}
+
+/// What was done with the page.
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Deeds {
+    pub pictures: usize,
+    pub fingers: usize,
+    /// How many of them went while the picture came.
+    pub ahead: usize,
+}
+
 pub struct BrowserPhone {
+    pub pace: Pace,
+    pub deeds: Deeds,
+    /// How many bytes the last picture had.
+    pictured: usize,
     eyes: Eyes,
     /// The apps that are not Safari. The same phone as the eyes look at, which shares what it shows.
     others: SimulatedPhone,
@@ -551,7 +582,7 @@ impl BrowserPhone {
         let shared = Arc::new(Shared { page: tokio::sync::Mutex::new(page), state: Mutex::new(state) });
         let eyes = Eyes { shared, others: Arc::new(world.phone(&Fate::new(&[]))), questions: AtomicUsize::new(0) };
         eyes.ask_page(json!({ "do": "go", "url": start })).await.map_err(|error| error.to_string())?;
-        Ok(Self { eyes, others: world.phone(&Fate::new(&[])), secrets: Mutex::default(), engine })
+        Ok(Self { pace: Pace::default(), deeds: Deeds::default(), pictured: 0, eyes, others: world.phone(&Fate::new(&[])), secrets: Mutex::default(), engine })
     }
 
     /// Puts the pages of the arena into the state with which this part of a task begins. Says why, if nobody has written that down.
@@ -567,6 +598,13 @@ impl BrowserPhone {
     pub fn answers_after(&self, lag: Duration) {
         let mut state = lock(&self.eyes.shared.state);
         state.lag = state.lag.max(lag);
+    }
+
+    #[allow(dead_code, reason = "the tasks of the benchmark take as long as the browser")]
+    pub fn at_pace(mut self, pace: Pace) -> Self {
+        self.answers_after(pace.answer);
+        self.pace = pace;
+        self
     }
 
     pub fn whereabouts(&self) -> Whereabouts {
@@ -596,6 +634,42 @@ impl BrowserPhone {
 
     fn front(&self) -> String {
         lock(&self.eyes.shared.state).front.clone()
+    }
+
+    /// A PNG of the whole screen.
+    async fn screen(&self) -> Result<Vec<u8>, PhoneError> {
+        let answer = self.tell(json!({ "do": "picture" })).await?;
+        let png = base64::engine::general_purpose::STANDARD.decode(answer["png"].as_str().unwrap_or_default()).map_err(|_| PhoneError::Missing("camera"))?;
+        let page = image::load_from_memory(&png).map_err(|_| PhoneError::Missing("camera"))?.to_rgba8();
+        // two points of the picture to one of the phone, with grey where the bars are
+        let mut screen = image::RgbaImage::from_pixel(2 * WIDTH as u32, 2 * HEIGHT as u32, image::Rgba([230, 230, 232, 255]));
+        image::imageops::overlay(&mut screen, &page, 0, 2 * PAGE_TOP as i64);
+        let mut whole = std::io::Cursor::new(Vec::new());
+        screen.write_to(&mut whole, image::ImageFormat::Png).map_err(|_| PhoneError::Missing("camera"))?;
+        Ok(whole.into_inner())
+    }
+
+    /// The same small, and how many bytes it had. `made` is told of them as by the phone.
+    async fn shot(&self, number: usize, made: oneshot::Sender<usize>) -> Result<(Vec<u8>, usize), PhoneError> {
+        let begun = tokio::time::Instant::now();
+        let whole = self.screen().await?;
+        tokio::time::sleep(self.pace.made.saturating_sub(begun.elapsed())).await;
+        let bytes = whole.len();
+        let _ = made.send(bytes);
+        tokio::time::sleep(self.pace.came).await;
+        if number == self.pace.breaks_at {
+            return Err(PhoneError::Missing("camera"));
+        }
+        let begun = tokio::time::Instant::now();
+        let small = tokio::task::spawn_blocking(move || freefall::picture::small(&whole)).await.expect("made small").map_err(|_| PhoneError::Missing("camera"))?;
+        tokio::time::sleep(self.pace.shrunk.saturating_sub(begun.elapsed())).await;
+        Ok((small, bytes))
+    }
+
+    async fn finger(&self, start: Spot, end: Spot) -> Result<(), PhoneError> {
+        // the page follows the finger, and stands when it lifts
+        tokio::time::sleep(self.pace.finger).await;
+        self.tell(json!({ "do": "slide", "dy": (start.y - end.y) * HEIGHT })).await.map(drop)
     }
 }
 
@@ -678,7 +752,9 @@ impl Device for BrowserPhone {
         if self.eyes.is_elsewhere() {
             return self.others.slide(start, end).await;
         }
-        self.tell(json!({ "do": "slide", "dy": (start.y - end.y) * HEIGHT })).await.map(drop)
+        self.deeds.fingers += 1;
+        tokio::time::sleep(self.pace.answer).await;
+        self.finger(start, end).await
     }
 
     fn prepare_typing(&mut self, _text: &str) -> impl Future<Output = Result<(), PhoneError>> + use<> {
@@ -721,15 +797,31 @@ impl Device for BrowserPhone {
         if self.front() != SAFARI {
             return self.others.picture().await;
         }
-        let answer = self.tell(json!({ "do": "picture" })).await?;
-        let png = base64::engine::general_purpose::STANDARD.decode(answer["png"].as_str().unwrap_or_default()).map_err(|_| PhoneError::Missing("camera"))?;
-        let page = image::load_from_memory(&png).map_err(|_| PhoneError::Missing("camera"))?.to_rgba8();
-        // the whole screen, two points of the picture to one of the phone, with grey where the bars are
-        let mut screen = image::RgbaImage::from_pixel(2 * WIDTH as u32, 2 * HEIGHT as u32, image::Rgba([230, 230, 232, 255]));
-        image::imageops::overlay(&mut screen, &page, 0, 2 * PAGE_TOP as i64);
-        let mut whole = std::io::Cursor::new(Vec::new());
-        screen.write_to(&mut whole, image::ImageFormat::Png).map_err(|_| PhoneError::Missing("camera"))?;
-        freefall::picture::small(whole.get_ref()).map_err(|_| PhoneError::Missing("camera"))
+        self.deeds.pictures += 1;
+        tokio::time::sleep(self.pace.answer).await;
+        let (small, bytes) = self.shot(self.deeds.pictures, oneshot::channel().0).await?;
+        self.pictured = bytes;
+        Ok(small)
+    }
+
+    async fn picture_and_slide(&mut self, start: Spot, end: Spot) -> Result<(Vec<u8>, Moved), PhoneError> {
+        if self.front() != SAFARI || self.pace.is_one_by_one {
+            return Ok((self.picture().await?, None));
+        }
+        self.deeds.pictures += 1;
+        tokio::time::sleep(self.pace.answer).await;
+        let (last, went) = (if self.pace.is_forgetful { 0 } else { self.pictured }, AtomicUsize::new(0));
+        let finger = async |start, end| {
+            went.fetch_add(1, Ordering::Relaxed);
+            self.finger(start, end).await
+        };
+        let taken = freefall::watch::picture_ahead(last, (start, end), async |made| self.shot(self.deeds.pictures, made).await, finger).await;
+        let went = went.into_inner();
+        self.deeds.fingers += went;
+        self.deeds.ahead += went.min(1);
+        let ((small, bytes), moved) = taken?;
+        self.pictured = bytes;
+        Ok((small, moved))
     }
 
     async fn perform(&mut self, command: &Command) -> Result<bool, PhoneError> {

@@ -15,7 +15,7 @@ use crate::core::command::{Command, Place};
 use crate::core::conceal::Concealed;
 use crate::core::layout::Installed;
 use crate::core::screen::{HOME_SCREEN, Screen};
-use crate::phone::{Phone, PhoneError, Spot, Typing};
+use crate::phone::{Moved, Phone, PhoneError, Spot, Typing};
 use crate::watch::{Looked, Pages, Wait};
 
 /// Most of these do what the method of the same name does on `Phone`; `picture` takes the small JPEG, and `look`, `act`,
@@ -90,6 +90,11 @@ pub trait Device: Sized {
     fn press_return(&mut self) -> impl Future<Output = Result<(), PhoneError>>;
     /// A small JPEG of the screen.
     fn picture(&mut self) -> impl Future<Output = Result<Vec<u8>, PhoneError>>;
+    /// The same, and where the phone can do both at once a finger as in `slide` that begins as soon as the picture is made. It stays where it is (`None`) if the picture may show
+    /// the same as the last one, or if there is none.
+    fn picture_and_slide(&mut self, _start: Spot, _end: Spot) -> impl Future<Output = Result<(Vec<u8>, Moved), PhoneError>> {
+        async { Ok((self.picture().await?, None)) }
+    }
     fn perform(&mut self, command: &Command) -> impl Future<Output = Result<bool, PhoneError>>;
     fn home_screen(&mut self) -> impl Future<Output = Result<(plist::Value, Vec<Installed>), PhoneError>>;
     fn arrange(&mut self, layout: plist::Value) -> impl Future<Output = Result<(), PhoneError>>;
@@ -193,6 +198,13 @@ impl Device for Phone {
         let (picture, development) = self.small_picture().await?;
         tracing::info!(%development, "picture");
         Ok(picture)
+    }
+
+    async fn picture_and_slide(&mut self, start: Spot, end: Spot) -> Result<(Vec<u8>, Moved), PhoneError> {
+        self.be_there().await;
+        let ((picture, development), moved) = self.small_picture_and_slide(start, end).await?;
+        tracing::info!(%development, has_moved_on = moved.is_some(), "picture");
+        Ok((picture, moved))
     }
 
     async fn perform(&mut self, command: &Command) -> Result<bool, PhoneError> {

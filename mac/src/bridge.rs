@@ -17,7 +17,7 @@ use crate::core::command::{Command, Place};
 use crate::core::conceal::{self, Concealed};
 use crate::core::layout::Installed;
 use crate::core::screen::{Item, Screen, has_reached};
-use crate::phone::{PhoneError, Spot};
+use crate::phone::{Moved, PhoneError, Spot};
 use crate::ports::Device;
 use crate::watch::{self, Looked, Pages, Until, Wait};
 
@@ -114,7 +114,8 @@ pub enum BridgeOp {
     TypeNumbers { field: ObjectRef, text: String, ids: Vec<u64> },
     LetGo,
     PressReturn,
-    Picture,
+    /// With `then` a finger goes from there to there as soon as the picture is made. An app from before 2026-12-31 only takes the picture.
+    Picture { #[serde(default, skip_serializing_if = "Option::is_none")] then: Option<(Spot, Spot)> },
     Perform { command: Command },
     HomeScreen,
     Arrange { layout_xml: String },
@@ -137,7 +138,7 @@ impl BridgeOp {
             Self::GoTo { .. } => "going to an app",
             Self::TypeText { .. } | Self::Fill { .. } | Self::TypeHidden { .. } | Self::TypeNumbers { .. } => "typing",
             Self::Perform { .. } => "a command",
-            Self::Picture => "a picture",
+            Self::Picture { .. } => "a picture",
             Self::LookBehind => "looking behind",
             Self::AxAsk { turning: Some(_), .. } => "turning a wheel",
             _ => "something else",
@@ -161,7 +162,8 @@ pub enum BridgeReply {
     Ax { response: Response },
     /// What a wheel shows after it was turned.
     Turned { value: String },
-    Picture { image_b64: String },
+    /// `moved`: whether the finger that was to go did what it should. Without it none went.
+    Picture { image_b64: String, #[serde(default, skip_serializing_if = "Option::is_none")] moved: Option<bool> },
     HomeScreen { layout_xml: String, installed: Vec<Installed> },
     Apps { apps: Vec<crate::core::catalog::App> },
     NotTyped,
@@ -320,6 +322,14 @@ impl BridgeDevice {
         if let BridgeReply::Screen { secrets, .. } = reply {
             self.record_secrets(secrets.clone());
         }
+    }
+
+    async fn pictured(&self, then: Option<(Spot, Spot)>) -> Result<(Vec<u8>, Moved), PhoneError> {
+        decode(self.sender.call(BridgeOp::Picture { then }).await, PhoneError::Keyboard, |reply| {
+            let BridgeReply::Picture { image_b64, moved } = reply else { return None };
+            let moved = moved.map(|is_done| if is_done { Ok(()) } else { Err(ax_bridge("the finger did not move the page".into())) });
+            Some(base64::engine::general_purpose::STANDARD.decode(image_b64).map(|picture| (picture, moved)).map_err(|error| PhoneError::Keyboard(error.to_string())))
+        })?
     }
 
     pub async fn bring_back(&self) -> Result<(), PhoneError> {
@@ -491,10 +501,11 @@ impl Device for BridgeDevice {
     }
 
     async fn picture(&mut self) -> Result<Vec<u8>, PhoneError> {
-        decode(self.sender.call(BridgeOp::Picture).await, PhoneError::Keyboard, |reply| match reply {
-            BridgeReply::Picture { image_b64 } => Some(base64::engine::general_purpose::STANDARD.decode(image_b64).map_err(|error| PhoneError::Keyboard(error.to_string()))),
-            _ => None,
-        })?
+        Ok(self.pictured(None).await?.0)
+    }
+
+    async fn picture_and_slide(&mut self, start: Spot, end: Spot) -> Result<(Vec<u8>, Moved), PhoneError> {
+        self.pictured(Some((start, end))).await
     }
 
     async fn perform(&mut self, command: &Command) -> Result<bool, PhoneError> {
@@ -582,6 +593,40 @@ mod tests {
         let reply = BridgeReply::Ax { response: Response { kind: 1, notification: 0, error: 0, result } };
         let line = serde_json::to_string(&serde_json::json!({ "type": "bridge_result", "id": 7, "reply": reply })).expect("written");
         assert_eq!(serde_json::from_str::<FromApp>(&line).expect("read"), FromApp::BridgeResult { id: 7, reply: Box::new(reply) });
+    }
+
+    /// The app and the Mac are not renewed in the same moment.
+    #[tokio::test]
+    async fn an_app_from_before_takes_the_picture_and_moves_nothing() {
+        #[derive(Deserialize)]
+        #[serde(tag = "op", rename_all = "snake_case")]
+        enum Before { Picture }
+        let (sender, mut pump) = BridgeSender::new();
+        let mut device = BridgeDevice::new(sender);
+        let (start, end) = (Spot { x: 0.5, y: 0.78 }, Spot { x: 0.5, y: 0.16 });
+        let phone = tokio::spawn(async move {
+            for (is_asked_to_move, reply) in [
+                (true, r#"{"kind":"picture","image_b64":"QUJD"}"#), (true, r#"{"kind":"picture","image_b64":"QUJD","moved":true}"#),
+                (true, r#"{"kind":"picture","image_b64":"QUJD","moved":false}"#), (true, r#"{"kind":"error","text":"no picture"}"#), (false, r#"{"kind":"picture","image_b64":"QUJD"}"#),
+            ] {
+                let (id, op) = pump.next().await;
+                let line = serde_json::to_string(&op).expect("written");
+                assert!(serde_json::from_str::<Before>(&line).is_ok_and(|op| matches!(op, Before::Picture)), "{line}");
+                assert_eq!(line == r#"{"op":"picture"}"#, !is_asked_to_move, "{line}");
+                assert_eq!(serde_json::from_str::<BridgeOp>(&line).expect("read"), op);
+                pump.answer(id, serde_json::from_str(reply).expect("a reply"));
+            }
+            let _ = pump.next().await;
+            pump.hang_up();
+        });
+        assert!(matches!(device.picture_and_slide(start, end).await, Ok((picture, None)) if picture == b"ABC"));
+        assert!(matches!(device.picture_and_slide(start, end).await, Ok((_, Some(Ok(()))))));
+        assert!(matches!(device.picture_and_slide(start, end).await, Ok((_, Some(Err(_))))));
+        assert!(matches!(device.picture_and_slide(start, end).await, Err(PhoneError::Keyboard(why)) if why == "no picture"));
+        assert!(matches!(device.picture().await, Ok(picture) if picture == b"ABC"));
+        // the line breaks in the middle of a document
+        assert!(matches!(device.picture_and_slide(start, end).await, Err(PhoneError::OutOfReach)));
+        phone.await.expect("the phone");
     }
 
     #[test]

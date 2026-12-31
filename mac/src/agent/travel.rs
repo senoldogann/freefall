@@ -301,16 +301,31 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             if let Some(why) = hidden {
                 break why;
             }
-            let picture = match self.phone.picture().await {
-                Ok(picture) => picture,
+            if *self.task.stopped.borrow() {
+                return Ok(Next::Line);
+            }
+            // the finger and not a scroll of the list: the list may stay the same while the page moves, and then both would move it
+            let (start, end) = watch::long_finger(&self.now);
+            // it goes while the picture still comes, but not below the last one
+            let is_last = pictures.len() == screens;
+            let taken = if is_last { self.phone.picture().await.map(|picture| (picture, None)) } else { self.phone.picture_and_slide(start, end).await };
+            let (picture, moved) = match taken {
+                Ok(taken) => taken,
                 Err(PhoneError::OutOfReach) => return Err(PhoneError::OutOfReach.into()),
                 Err(error) => {
                     tracing::warn!(%error, "no picture");
                     break PICTURE_FAILED;
                 }
             };
+            if moved.is_some() {
+                self.goes_by().await?;
+            }
             if let Some(last) = pictures.last() {
                 if picture::is_same(last, &picture).map_err(PhoneError::from)? {
+                    if moved.is_some() {
+                        // it was pushed against its end, and whoever reads it next waits until it has come back
+                        self.moving = Some(Moving { from: self.now.clone(), since: Instant::now(), awaited: None });
+                    }
                     break "There is nothing more below the last one.";
                 }
                 self.steps.push(Step::Scrolled);
@@ -323,11 +338,13 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             if *self.task.stopped.borrow() {
                 return Ok(Next::Line);
             }
-            // the finger and not a scroll of the list: the list may stay the same while the page moves, and then both would move it
-            let is_hurried = self.read_what_came().await?;
-            self.passed = std::mem::take(&mut self.passed).scrolled(&self.now, &[], is_hurried);
-            let (start, end) = watch::long_finger(&self.now);
-            self.phone.slide(start, end).await?;
+            match moved {
+                Some(moved) => moved?,
+                None => {
+                    self.goes_by().await?;
+                    self.phone.slide(start, end).await?;
+                }
+            }
             self.stir(QUIET_SCROLL).await?;
             self.rest().await?;
         };
@@ -336,6 +353,13 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         let text = format!("{} pictures come with this, of one screen after the other from the top one down. They overlap, so what stands on two of them is there once. {end}", pictures.len());
         Ok(Next::Pictured { pictures, text })
+    }
+
+    /// Keeps what stood on a screen that a finger moves away.
+    async fn goes_by(&mut self) -> Result<(), Stop> {
+        let is_hurried = self.read_what_came().await?;
+        self.passed = std::mem::take(&mut self.passed).scrolled(&self.now, &[], is_hurried);
+        Ok(())
     }
 
     pub(super) async fn back(&mut self) -> Result<bool, Stop> {
