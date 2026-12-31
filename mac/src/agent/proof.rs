@@ -171,6 +171,11 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         self.open(&proof.app, None).await?;
         self.rest().await?;
         let Some(name) = proof.there.first() else { return self.misses(proof).await };
+        // To go back leaves what a page of the web said after the press, and a list of choices that has the name of the thing opened over the page instead of leading to it: a return in a
+        // shop was not found that way (2026-12-31). Whoever thinks is asked on the page itself
+        if guard::is_browser(&self.now.bundle_id) {
+            return Ok(proof.is_seen(&self.now, false));
+        }
         for _ in 0..=MOST_BACK {
             self.make_way()?;
             if proof.is_seen(&self.now, false) || self.opens_to(name, proof).await? {
@@ -205,7 +210,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         if is_place && !(proof.is_searched_for && self.has_search()) {
             return self.is_nowhere(&proof.gone).await;
         }
-        for _ in 0..if proof.is_searched_for { MOST_BACK } else { 0 } {
+        for _ in 0..if proof.is_searched_for && !guard::is_browser(&self.now.bundle_id) { MOST_BACK } else { 0 } {
             self.make_way()?;
             if self.has_search() {
                 return self.is_searched_in_vain(&proof.gone).await;

@@ -12,13 +12,14 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use browser::{BrowserPhone, Net};
-use freefall::agent::{Agent, Event, Outcome, Start, Task};
+use freefall::agent::{Agent, Event, Outcome, Proof, Start, Task};
 use freefall::brain::BrainError;
 use freefall::bridge::{BridgeDevice, BridgeSender};
 use freefall::consent::{Consent, Judge};
 use freefall::core::atlas::{Atlas, Told};
 use freefall::core::guard::{Limits, Mode};
 use freefall::core::inquiry::Inquiry;
+use freefall::core::job::{self, Job};
 use freefall::core::numbers::Numbers;
 use freefall::jobs::Book;
 use freefall::ports::{Device, Mind};
@@ -94,11 +95,11 @@ async fn run_in(folder: &Path, start: &str, words: &str, script: Script) -> Opti
 }
 
 async fn run_with(folder: &Path, start: &str, words: &str, script: Writes) -> Option<Went> {
-    run_far(folder, start, words, script, Duration::ZERO).await
+    run_far(folder, start, words, script, Duration::ZERO, None).await
 }
 
-/// The same with the phone this far away.
-async fn run_far(folder: &Path, start: &str, words: &str, script: Writes, lag: Duration) -> Option<Went> {
+/// The same with the phone this far away. With a `proof` nothing is done, and it is looked whether something was.
+async fn run_far(folder: &Path, start: &str, words: &str, script: Writes, lag: Duration, proof: Option<&Proof>) -> Option<Went> {
     let mut phone = open(folder, start).await?;
     phone.answers_after(lag);
     let (catalog, seal) = (phone::catalog(), Seal::new(&[7; 32]));
@@ -109,7 +110,7 @@ async fn run_far(folder: &Path, start: &str, words: &str, script: Writes, lag: D
     let task = Task {
         numbers: &mut Numbers::default(),
         request: words, words, plans: &mut plans, layouts: &mut layouts, facts: Vec::new(), before: String::new(), way: String::new(), atlas: &Atlas::default(), told: &mut Told::new(), his: Vec::new(), is_following: false, is_called: true, known: Vec::new(),
-        limits: Limits { may_change: true, apps: None }, consent: Consent { mode: Mode::Smart, judge: None::<&mut Judge<Scripted>>, owner: Some(owner) }, book: Book::new(&mut jobs, "a1", words, None), hands: None, web: None, vault: &[], stopped,
+        limits: Limits { may_change: proof.is_none(), apps: None }, consent: Consent { mode: Mode::Smart, judge: None::<&mut Judge<Scripted>>, owner: Some(owner) }, book: Book::new(&mut jobs, "a1", words, None), hands: None, web: None, vault: &[], stopped,
     };
     let yes = tokio::spawn(async move {
         let mut cards = Vec::new();
@@ -125,7 +126,12 @@ async fn run_far(folder: &Path, start: &str, words: &str, script: Writes, lag: D
         }
     };
     let begun = std::time::Instant::now();
-    let work = Agent::run(&mut phone, &mut mind, &catalog, task, Start::Blank, &tell);
+    let work = async {
+        match proof {
+            Some(proof) => Agent::prove(&mut phone, &mut mind, &catalog, task, proof, &tell).await,
+            None => Agent::run(&mut phone, &mut mind, &catalog, task, Start::Blank, &tell).await,
+        }
+    };
     let report = tokio::time::timeout(Duration::from_secs(240), work).await.expect("it ends").expect("a report");
     let takes = begun.elapsed();
     // the sender went with the task, so he has been asked everything
@@ -193,7 +199,7 @@ async fn the_quiz_is_answered_to_its_end() {
 /// Over mobile data every answer of the phone takes more than a tenth of a second.
 #[tokio::test]
 async fn a_purchase_over_several_forms_is_done_on_a_phone_that_is_far_away() {
-    let Some(went) = run_far(&pages(), "shop.html", "Buy two blue mugs and the clay teapot for Robin Sample in Kerrin, express delivery, and pay.", Box::new(PURCHASE), Duration::from_millis(120)).await else { return };
+    let Some(went) = run_far(&pages(), "shop.html", "Buy two blue mugs and the clay teapot for Robin Sample in Kerrin, express delivery, and pay.", Box::new(PURCHASE), Duration::from_millis(120), None).await else { return };
     assert!(matches!(went.outcome, Outcome::Done(_)), "{:?}\n{}", went.outcome, went.asked.join("\n---\n"));
     assert!(went.receipt.contains("Order placed: 2 x Blue mug, 1 x Clay teapot. Express delivery. To Robin Sample, Kerrin. Total 57 euros."), "{}", went.receipt);
 }
@@ -318,7 +324,7 @@ async fn a_form_in_steps_on_one_page_gets_every_answer_in_its_own_step() {
             std::fs::copy(pages().join(needed), folder.join(needed)).expect("copied");
         }
         std::fs::write(folder.join("steps.html"), page).expect("written");
-        let went = run_far(&folder, "steps.html", "Do the three steps.", Box::new(script), Duration::from_millis(lag)).await;
+        let went = run_far(&folder, "steps.html", "Do the three steps.", Box::new(script), Duration::from_millis(lag), None).await;
         std::fs::remove_dir_all(&folder).expect("removed");
         let Some(went) = went else { return };
         assert!(matches!(went.outcome, Outcome::Done(_)), "{redrawn} {takes} {lag}: {:?}\n{}", went.outcome, went.asked.join("\n---\n"));
@@ -765,6 +771,38 @@ async fn an_answer_is_never_written_into_the_address() {
     std::fs::remove_dir_all(&folder).expect("removed");
     let Some(went) = went else { return };
     assert!(went.receipt.contains("Answer: 75"), "{}\n{}", went.receipt, went.asked.join("\n---\n"));
+}
+
+/// The button at the end of a form is often called like the heading above it. While only the heading was on the screen, a press on it was said to be done, and three thoughts
+/// later the button was looked for (a return in the benchmark, 2026-12-31).
+#[tokio::test]
+async fn the_button_is_meant_and_not_the_heading_of_the_same_name() {
+    let form = r#"<title>Order</title><h1>Order 12</h1><h2>Send back</h2><p style="height: 1400px">Possible for 30 days.</p><button onclick="note('sent back'); this.after(' It is registered.')">Send back</button>"#;
+    let script: Script = |message| if message.contains("Order 12") { &[r#"tap "Send back""#, r#"expect "It is registered.""#, r#"done "Sent back.""#] } else { &[r#"done "Sent back.""#] };
+    let Some(went) = run_through(&[("order.html", form)], "Send my order back.", script).await else { return };
+    assert!(went.receipt.contains("sent back") && went.asked.len() == 1, "{}\n{}", went.receipt, went.asked.join("\n---\n"));
+}
+
+/// The name of a list of choices says what was sent back, too. Opened to look for the proof, it lay over the page, and whoever was asked then saw nothing but "0" and "1"
+/// (a return in the benchmark, 2026-12-31).
+#[tokio::test]
+async fn no_list_of_choices_is_opened_to_look_for_a_proof() {
+    const ORDER: &str = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Order</title>
+<h1>Order 12</h1><p>1 sent back</p><label>How many of the short cable <select><option>0</option><option>1</option></select></label>"#;
+    let words = "Send one short cable back.";
+    let parts = job::read(&[r#"part 1 "send one short cable back" in "Safari" proof "short cable" "Return""#.to_owned()], &|app| app == "Safari").expect("a part");
+    let proof = Proof::of(&Job::new("a", words, false, parts, "2026-12-31T10:00:00".parse().expect("a time")), 1).expect("a proof");
+    let folder = phone::nowhere();
+    std::fs::create_dir_all(&folder).expect("a folder");
+    for name in ["page.js", "receipt.html", "style.css"] {
+        std::fs::copy(pages().join(name), folder.join(name)).expect("copied");
+    }
+    std::fs::write(folder.join("order.html"), ORDER).expect("written");
+    let script: Script = |message| if message.contains("1 sent back") { &[r#"answer "1 sent back""#] } else { &[r#"fail "It is not there.""#] };
+    let went = run_far(&folder, "order.html", words, Box::new(script), Duration::ZERO, Some(&proof)).await;
+    std::fs::remove_dir_all(&folder).expect("removed");
+    let Some(went) = went else { return };
+    assert!(went.asked[0].contains(r#"text "1 sent back""#), "{}", went.asked.join("\n---\n"));
 }
 
 #[tokio::test]
