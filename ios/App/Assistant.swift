@@ -646,6 +646,7 @@ final class Assistant {
 
     fileprivate func openMicrophone() async throws -> AsyncThrowingStream<String, any Error> {
         await mouth.finishClosing()
+        if UIApplication.shared.applicationState == .background { await mouth.makeWay() }
         let words = try await ear.listen()
         mouth.getReady()
         return words

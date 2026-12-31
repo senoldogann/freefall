@@ -20,6 +20,10 @@ use crate::phone::{PhoneError, Spot};
 use crate::ports::{Device, Mind};
 
 const QUIET_PICTURE: Duration = Duration::from_millis(120);
+/// Two taps at one place in less than about a third of a second are one double tap, and Safari enlarges a page for it that was not made for phones (webkit.org/blog/5610). Then every
+/// place that is still to be touched is somewhere else. Apple does not name the time nor the distance, so both are a guess on the safe side.
+const BETWEEN_TAPS: Duration = Duration::from_millis(400);
+const ONE_PLACE: f64 = 60.0;
 /// So long after a page came it may still write what it costs.
 pub(super) const WRITES_ITS_SUM: Duration = Duration::from_millis(1500);
 /// So often a page that is still loading is waited for.
@@ -429,7 +433,11 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let risk = self.consent(risk, &label, Some(named.map_or(Pressed { name: "", object: None }, Pressed::on))).await?;
         self.remember(risk);
         self.steps.push(Step::Turned);
+        if let Some((_, at)) = self.touched.filter(|(last, _)| ((spot.x - last.x) * self.now.frame.width).hypot((spot.y - last.y) * self.now.frame.height) < ONE_PLACE) {
+            tokio::time::sleep_until(at + BETWEEN_TAPS).await;
+        }
         let touched = self.phone.touch(spot, Duration::ZERO).await;
+        self.touched = Some((spot, Instant::now()));
         self.surely(risk, touched)?;
         // pages that need a picture often show no change to those who only read
         self.stir(QUIET_PICTURE).await?;

@@ -65,8 +65,8 @@ impl Mind for CountingVoice {
     }
 }
 
-/// Where a finger went, and for how long.
-type Touches = Arc<Mutex<Vec<(Spot, Duration)>>>;
+/// Where a finger went, for how long, and when.
+type Touches = Arc<Mutex<Vec<(Spot, Duration, tokio::time::Instant)>>>;
 /// Which app was opened, and with which link.
 type Links = Arc<Mutex<Vec<(String, Option<String>)>>>;
 
@@ -113,7 +113,7 @@ impl Device for RecordingDevice {
         self.inner.open(bundle_id, link).await
     }
     async fn touch(&mut self, spot: Spot, hold: Duration) -> Result<(), PhoneError> {
-        self.touches.lock().expect("a lock").push((spot, hold));
+        self.touches.lock().expect("a lock").push((spot, hold, tokio::time::Instant::now()));
         self.inner.touch(spot, hold).await
     }
     async fn drag(&mut self, start: Spot, end: Spot, time: Duration) -> Result<(), PhoneError> { self.inner.drag(start, end, time).await }
@@ -357,6 +357,27 @@ async fn a_finger_on_an_unknown_place_below_a_total_may_pay() {
         "Unlabeled spot after scrolled-away 'Toplam 1.250 TL' was touched with zero consent! cards={cards:?}, judge_calls={}, touches={touched:?}",
         judge_calls.load(Ordering::SeqCst),
     );
+}
+
+/// The answers of a test had no names, and of each of 88 places whoever judges was asked anew, with the same words: 1.1 s for each touch (on the phone, 2026-12-31).
+#[tokio::test(start_paused = true)]
+async fn many_places_without_a_name_are_one_question() {
+    let world = World::staged(Scene::read("== com.deneme.test Test\n# bir\ntitle Test\ntext Cevaplarını gönder\n"), &[], &[], QUICK);
+    let (mut claude, _) = CountingVoice::new(&["open \"Test\"", "look"]);
+    claude.then(&["touch 300 400", "touch 300 500", "touch 300 600", "touch 320 610", "touch 300 800", "done \"Bitti.\""]);
+    claude.then(&["done \"Bitti.\""]);
+    let (judge_mind, judge_calls) = CountingVoice::new(&["harmless"]);
+    let mut judge = Judge::new(judge_mind);
+    let (ask, cards_handle) = spawn_yes_owner(Duration::ZERO);
+    let mut jobs = Passing::default();
+    let (mut device, touches, _) = RecordingDevice::new(&world);
+    run_agent(&mut device, &catalog(), "Testi çöz", Mode::Smart, &mut claude, &mut judge, Some(ask), &mut jobs).await;
+    let cards = cards_handle.await.expect("the owner");
+    let touched = touches.lock().expect("a lock").clone();
+    assert_eq!((touched.len(), judge_calls.load(Ordering::SeqCst), cards.len()), (5, 1, 0), "{:?}", claude.inner.asked);
+    // two at one place would be a double tap
+    let between: Vec<Duration> = touched.windows(2).map(|pair| pair[1].2 - pair[0].2).collect();
+    assert!(between[2] >= Duration::from_millis(400) && between[0] < Duration::from_millis(300), "{between:?}");
 }
 
 /// `set` on a non-switch adjustable control ("Kaydırarak öde") checks only `!stakes::is_grave(name)` -> ZERO consent!

@@ -93,6 +93,9 @@ final class Mouth: NSObject, AVSpeechSynthesizerDelegate {
         closing = nil
     }
 
+    /// Before the microphone opens behind another app.
+    func makeWay() async { await loudspeaker.makeWay() }
+
     func say(_ text: String) async {
         guard Self.isLoud else { return Self.announce(text) }
         await say(text, as: Voice.chosen)

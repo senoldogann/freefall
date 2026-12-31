@@ -195,6 +195,9 @@ pub struct Judge<M> {
     pub mind: M,
     /// With whether it reached him.
     early: Option<(String, Result<(), BrainError>)>,
+    /// The question of which he said last that it does no harm. He is told all that is known, so to the letter the same question gets the same answer: 88 places
+    /// without a name on one page took 1 s each (on the phone, 2026-12-31).
+    harmless: Option<String>,
     /// Whether the owner is asked in his place when he cannot answer. On the Mac somebody else is asked instead, who may be signed in otherwise.
     gives_way: bool,
 }
@@ -204,7 +207,7 @@ const NOT_TAKEN: &str = "The step you were asked about just before was not taken
 
 impl<M: Mind> Judge<M> {
     pub fn new(mind: M) -> Self {
-        Self { mind, early: None, gives_way: false }
+        Self { mind, early: None, harmless: None, gives_way: false }
     }
 
     pub fn giving_way_to_the_owner(mind: M) -> Self {
@@ -232,13 +235,18 @@ impl<M: Mind> Judge<M> {
     /// What he was asked early counts only if it was the same to the letter.
     pub async fn opinion(&mut self, question: &Question<'_>) -> Result<Opinion, BrainError> {
         let text = for_judge(question);
+        if self.harmless.as_ref() == Some(&text) {
+            return Ok(Opinion::Harmless);
+        }
         match self.early.take_if(|(early, _)| *early == text) {
             Some((_, sent)) => sent?,
             None => self.ask(&text).await?,
         }
         let opinion = read(&self.mind.next_line().await?.unwrap_or_default());        // "Ara" searches or calls, and he said harmless of it in two of four runs of our exam. Where it calls, somebody's phone rings at once, and a call that was
         // wanted he says was asked for
-        Ok(if question.risk == Risk::Call && opinion == Opinion::Harmless { Opinion::Unasked } else { opinion })
+        let opinion = if question.risk == Risk::Call && opinion == Opinion::Harmless { Opinion::Unasked } else { opinion };
+        self.harmless = (opinion == Opinion::Harmless).then_some(text);
+        Ok(opinion)
     }
 
     async fn ask(&mut self, text: &str) -> Result<(), BrainError> {
@@ -476,6 +484,37 @@ mod tests {
         async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
             Ok(Some("harmless".into()))
         }
+    }
+
+    /// Says what it is told to, one after another, and counts how often it was asked.
+    struct Answers(Vec<&'static str>, usize);
+    impl Mind for Answers {
+        async fn ask(&mut self, _message: &str, _picture: Option<&[u8]>) -> Result<(), BrainError> {
+            self.1 += 1;
+            Ok(())
+        }
+        async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
+            Ok((!self.0.is_empty()).then(|| self.0.remove(0).to_owned()))
+        }
+    }
+
+    /// 88 places of one page that have no names were the same question 88 times, 1 s each (on the phone, 2026-12-31).
+    #[tokio::test]
+    async fn the_very_same_question_is_not_put_twice_if_it_did_no_harm() {
+        let mut judge = Judge::new(Answers(vec!["harmless", "unsure", "harmless", "asked", "asked"], 0));
+        let place = Question { risk: Risk::Send, times: 0, owner: "Testi çöz", people: &[], part: "", app: "Safari", page: "Test", control: "", written: &[], trail: &[], page_says: None, is_his: false, failed: None };
+        let elsewhere = Question { page: "Başka bir sayfa", ..place.clone() };
+        let mut opinions = Vec::new();
+        for question in [&place, &place, &place, &elsewhere, &elsewhere] {
+            opinions.push(judge.opinion(question).await.expect("an answer"));
+        }
+        assert_eq!((opinions, judge.mind.1), (vec![Opinion::Harmless, Opinion::Harmless, Opinion::Harmless, Opinion::Unsure, Opinion::Harmless], 3));
+        // what he asked for is done for good, and each time is a step of its own
+        let wanted = Question { control: "Gönder", ..place };
+        for _ in 0..2 {
+            assert_eq!(judge.opinion(&wanted).await.expect("an answer"), Opinion::Asked);
+        }
+        assert_eq!(judge.mind.1, 5);
     }
 
     #[tokio::test]
