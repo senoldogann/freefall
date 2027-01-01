@@ -9,7 +9,7 @@ use super::{Agent, PATIENCE, QUIET, Refusal, Stop, Trace, doubt, refuse};
 use crate::ax::{Act, ObjectRef};
 use crate::core::atlas::Step;
 use crate::core::calendar::{self, Calendar, shown};
-use crate::core::screen::{self, Item, Screen};
+use crate::core::screen::{self, Item, Role, Screen};
 use crate::ports::{Device, Mind};
 
 /// Further away than so many months the wheels are quicker than a step for each of them.
@@ -32,13 +32,20 @@ enum Opened {
 fn opened(before: &Screen, now: &Screen, field: &Item) -> Option<Opened> {
     let came = came(before, now);
     let is_written_anew = || now.items.iter().all(|item| item.object != field.object) && screen::relocate(field, now).is_some();
+    // what closes a calendar may be there before its days are, and that looked like a menu without the day (a simulator, 2026-12-31)
+    let has_moments = || came.iter().any(|item| item.role == Role::Button && item.label.contains(|letter: char| letter.is_ascii_digit()));
     match () {
         () if Calendar::read(&came).is_some() || !calendar::wheels(&came).is_empty() => Some(Opened::Calendar),
         () if is_written_anew() => Some(Opened::Nothing),
-        // a list of the page itself, or a menu of iOS with a choice in it
-        () if came.iter().any(|item| item.is_web) || calendar::way_out(&came, now.frame).is_some() && came.len() > 1 => Some(Opened::Other),
+        // a list of the page itself, or a menu of iOS with days or times in it
+        () if came.iter().any(|item| item.is_web) || is_menu(&came, now) && has_moments() => Some(Opened::Other),
         () => None,
     }
+}
+
+/// Whether something of iOS has opened that has a choice in it.
+fn is_menu(came: &[Item], now: &Screen) -> bool {
+    calendar::way_out(came, now.frame).is_some() && came.len() > 1
 }
 
 /// What closes the calendar or the wheels that have opened since `before`. `None` if they are closed.
@@ -54,7 +61,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let mut field = field.clone();
         for _ in 0..MOST_ROUNDS {
             let has_opened = match self.press(&field).await {
-                Ok(()) => self.until(|now| opened(&before, now, &field)).await?,
+                Ok(()) => self.until(|now| opened(&before, now, &field)).await?.or_else(|| is_menu(&came(&before, &self.now), &self.now).then_some(Opened::Other)),
                 // while the calendar of the field before slides away iOS says yes to a press, too, and nothing opens
                 Err(Stop::Refused(Refusal { trace: Trace::Unknown | Trace::Gone(_), .. })) => {
                     self.unmoved = None;

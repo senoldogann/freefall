@@ -24,7 +24,7 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStdin, ChildStdout};
 
 use crate::phone::{Fate, HOME, SimulatedPhone, World, catalog};
-use calendar::{Calendar, Pressed};
+use calendar::{Calendar, Closes, Pressed};
 
 mod calendar;
 
@@ -537,7 +537,8 @@ impl Eyes {
                     lock(&self.shared.state).choices = Some(Choices::new(id, choices.clone()));
                 }
                 if let (Some(kind), Some(value)) = (answer["calendar"]["kind"].as_str(), answer["calendar"]["value"].as_str()) {
-                    let calendar = Calendar::open(id, kind, value);
+                    let closes = answer["calendar"]["late"].as_u64().map_or(Closes::ByButtons, |ms| Closes::Around { all_from: tokio::time::Instant::now() + Duration::from_millis(ms) });
+                    let calendar = Calendar::open(id, kind, value, closes);
                     let stays = !value.is_empty() || self.write(id, &calendar.value()).await?;
                     lock(&self.shared.state).calendar = stays.then_some(calendar);
                 }

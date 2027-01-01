@@ -143,19 +143,20 @@ fn line_of(note: &'static str) -> Option<&'static str> {
     Some(line.trim_end_matches(" (chosen after looking at the page)"))
 }
 
-/// For whoever wants to know what the agent makes of a page: `PAGE=http://… LINES='tap "Next"; read down 5'`.
+/// For whoever wants to know what the agent makes of a page: `PAGE=http://… LINES='tap "Next"; read down 5 | back; look'`, with a stroke between two answers.
 #[tokio::test]
 #[ignore = "wants a simulator, PAGE and LINES"]
 async fn the_agent_does_lines() {
     let (Ok(page), Ok(lines), Some(mut phone)) = (std::env::var("PAGE"), std::env::var("LINES"), open("<!doctype html><title>Nothing</title><p>Nothing.</p>").await) else { return };
     phone.show(&page).await.expect("a page");
     tokio::time::sleep(Duration::from_millis(800)).await;
-    let lines: Vec<&'static str> = lines.leak().split(';').map(str::trim).collect();
-    let mut team = Team::new(lines.leak(), &["harmless"]);
+    let answers: Vec<&'static [&'static str]> = lines.leak().split('|').map(|answer| &*answer.split(';').map(str::trim).collect::<Vec<_>>().leak()).collect();
+    let mut team = Team::new(answers[0], &["harmless"]);
+    answers[1..].iter().for_each(|lines| team.claude.then(lines));
     team.claude.then(&["done \"Done.\""]);
     let start = Instant::now();
     let report = carry_out_on(&mut phone, "Do these lines.", Vec::new(), None, &mut team).await;
-    println!("{:?} after {:?}\n{}", report.outcome, start.elapsed(), team.claude.asked.last().expect("asked"));
+    println!("{:?} after {:?}\n{}", report.outcome, start.elapsed(), team.claude.asked[1..].join("\n---\n"));
 }
 
 /// For whoever wants to know how iOS tells of something: `DO="open https://…; press Day; show; up Ay; show"`, each on what is called so.
@@ -175,8 +176,38 @@ async fn lines_are_carried_out() {
                 phone.show(name).await.expect("a page");
                 continue;
             }
+            "app" => {
+                phone.open(name, None).await.expect("an app");
+                continue;
+            }
             "wait" => {
                 tokio::time::sleep(Duration::from_millis(name.parse().expect("milliseconds"))).await;
+                continue;
+            }
+            // all that the app in front consists of, as far as iOS gives it away in one answer
+            "tree" => {
+                let app = ax::front_app(phone.eyes()).await.expect("an app");
+                let page = ax::snapshot(phone.eyes(), app, &[ax::native::LABEL, ax::native::VALUE, ax::native::TRAITS, ax::native::FRAME]).await.expect("a tree");
+                for node in ax::nodes(&page) {
+                    println!("{}{:?} {:#x} {:?} = {:?} {:?}", "  ".repeat(node.depth), node.object.map(|object| (object.pid, object.id)), node.traits, node.label, node.value, node.frame.map(|frame| [frame.x, frame.y, frame.width, frame.height].map(f64::round)));
+                }
+                continue;
+            }
+            // the same as VoiceOver goes through it
+            "order" => {
+                for element in ax::read_front(phone.eyes(), &ax::Skeleton::default()).await.expect("an order").elements {
+                    let ax::Rect { x, y, width, height } = element.frame;
+                    println!("{}{:?} kind {} traits {:#x} {:?} = {:?} called {:?} ({x:.0}, {y:.0}, {width:.0}, {height:.0})", "  ".repeat(element.depth), (element.object.pid, element.object.id), element.kind, element.traits, element.label, element.value, element.identifier);
+                }
+                continue;
+            }
+            // and what a page of the web says of itself, also of what lies outside of the screen
+            "page" => {
+                for web in ax::webs(phone.eyes(), ax::front_app(phone.eyes()).await.expect("an app")).await.expect("pages") {
+                    for stop in ax::told_by(phone.eyes(), web).await.expect("a page").into_iter().flat_map(|told| told.stops) {
+                        println!("{:?} {:?}", stop.told.map(|told| told.label), stop.frame.map(|frame| [frame.x, frame.y, frame.width, frame.height].map(f64::round)));
+                    }
+                }
                 continue;
             }
             "show" => {

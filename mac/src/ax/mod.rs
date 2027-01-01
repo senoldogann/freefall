@@ -118,6 +118,8 @@ pub mod traits {
     pub const TEXT_OPERATIONS: u64 = 1 << 37;
     /// A list of choices that is closed (kAXPopupButtonTrait).
     pub const POPUP: u64 = 1 << 40;
+    /// A text in a view of its own, with bars to move it (`textArea` in github.com/cashapp/AccessibilitySnapshot).
+    pub const TEXT_AREA: u64 = 1 << 47;
     pub const SWITCH: u64 = 1 << 53;
 }
 
@@ -296,12 +298,15 @@ pub fn stops(nodes: &[Node]) -> impl Iterator<Item = &Node> {
     const USED: u64 = traits::BUTTON | traits::LINK | traits::SWITCH | FIELD;
     let counts = |node: &Node| node.letters() > 0 || node.traits & USED != 0;
     let above = |node: &Node| std::iter::successors(node.parent, |at| nodes[*at].parent);
+    let inside = |at: usize| nodes[at + 1..].iter().take_while(move |node| node.depth > nodes[at].depth).filter(|node| counts(node));
     let shows_its_value = |at: usize| {
-        let Node { label, value, depth, .. } = &nodes[at];
-        let mut inside = nodes[at + 1..].iter().take_while(|node| node.depth > *depth).filter(|node| counts(node)).peekable();
+        let Node { label, value, .. } = &nodes[at];
+        let mut inside = inside(at).peekable();
         !label.trim().is_empty() && !value.trim().is_empty() && label != value && inside.peek().is_some() && inside.all(|node| node.label == *value || node.value == *value)
     };
-    let whole: HashSet<usize> = (0..nodes.len()).filter(|at| nodes[*at].traits & FIELD != 0 || shows_its_value(*at)).collect();
+    // on a page of the web the name of a button knows that it stands on one, and in an app it is a text
+    let is_named_inside = |at: usize| nodes[at].traits & traits::BUTTON != 0 && inside(at).all(|node| node.traits & traits::BUTTON == 0 && node.label == nodes[at].label);
+    let whole: HashSet<usize> = (0..nodes.len()).filter(|at| nodes[*at].traits & (FIELD | traits::TEXT_AREA) != 0 || shows_its_value(*at) || is_named_inside(*at)).collect();
     let is_part = |node: &Node| above(node).any(|at| whole.contains(&at));
     let holds: HashSet<usize> = nodes.iter().filter(|node| counts(node)).flat_map(above).collect();
     let kept: Vec<bool> = nodes.iter().enumerate().map(|(at, node)| counts(node) && !is_part(node) && (whole.contains(&at) || !holds.contains(&at))).collect();
@@ -359,13 +364,32 @@ pub fn is_mark(label: &str, value: &str, traits: u64) -> bool {
     traits & traits::WEB != 0 && traits & !PLAIN == 0 && value.is_empty() && (is_number || is_dot)
 }
 
+/// Without what lies to the right of a screen of this width for good, such as a menu that is pushed in from there. A row or a table that goes on there stays whole: of what was put on the page just
+/// before it something stands on the same line. Of twelve things in a row two were told, and no word of the others. What lies to the left is told as if it stood at the left edge (Safari in a
+/// simulator, iOS 27.2, 2026-12-31).
+pub fn within_reach(stops: Vec<Stop>, width: f64) -> Vec<Stop> {
+    /// So many things before it are looked at: a row may have several in each of its boxes.
+    const NEAR: usize = 12;
+    let shares_a_line = |one: Rect, other: Rect| (one.y - other.y).abs() < 2.0 || (one.center().1 - other.center().1).abs() < 2.0;
+    stops.into_iter().fold(Vec::new(), |mut reached: Vec<Stop>, stop| {
+        let near = reached.iter().rev().take(NEAR).filter_map(|other| other.frame);
+        if stop.frame.is_none_or(|frame| frame.center().0 <= width || near.into_iter().any(|other| shares_a_line(frame, other))) {
+            reached.push(stop);
+        }
+        reached
+    })
+}
+
 /// `None` if another process has a part in it, of which this answer says nothing.
 pub async fn told_by(translator: &impl Translator, web: ObjectRef) -> Result<Option<Told>, AxError> {
     let page = nodes(&snapshot(translator, web, &[native::LABEL, native::VALUE, native::TRAITS, native::FRAME]).await?);
     let processes: HashSet<i64> = page.iter().skip(1).filter_map(|node| node.object).map(|object| object.pid).collect();
-    let all = || stops(&page).filter_map(|node| Some(Stop { object: node.object?, letters: node.letters(), told: node.told(), frame: node.frame })).collect();
     let height = page.iter().filter_map(|node| node.frame).map(|frame| frame.height).fold(0.0, f64::max);
-    Ok((processes.len() < 2).then(|| Told { stops: all(), untold: untold(&page), height }))
+    Ok((processes.len() < 2).then(|| Told { stops: to_stop_at(&page), untold: untold(&page), height }))
+}
+
+fn to_stop_at(nodes: &[Node]) -> Vec<Stop> {
+    stops(nodes).filter_map(|node| Some(Stop { object: node.object?, letters: node.letters(), told: node.told(), frame: node.frame })).collect()
 }
 
 /// Of an exam of fifty questions 188 of 212 buttons had no name, and it was told as read to its end (on the phone, 2026-12-31). How long a page is it says itself: "The size of the web area
@@ -422,7 +446,7 @@ async fn looks(translator: &impl Translator, stops: &[Stop], is_asked: impl Fn(u
     futures_util::stream::iter(stops.iter().enumerate().map(look)).buffered(MOST_AT_ONCE).collect().await
 }
 
-/// These things of the app `root` in the order given, as if the screen were so long that all of them stood on it. Only what is not known yet is asked for: to have each text of a page
+/// These things of the app `root` in the order given, as if the screen were so long and so wide that all of them stood on it. Only what is not known yet is asked for: to have each text of a page
 /// told once more took 1.5 of the 2.4 s of 600 things (on the phone, 2026-12-31). If one of those that are asked all the same says something else, all of them are asked: another version
 /// of iOS may tell a whole page in another way.
 pub async fn read_these(translator: &impl Translator, root: ObjectRef, stops: Vec<Stop>) -> Result<Page, AxError> {
@@ -439,7 +463,8 @@ pub async fn read_these(translator: &impl Translator, root: ObjectRef, stops: Ve
     let looks: Vec<Element> = looks.into_iter().filter(|look| !matches!(look, Err(AxError::Refused { .. }))).collect::<Result<_, _>>()?;
     let edge = |of: fn(&Rect) -> f64, pick: fn(f64, f64) -> f64| looks.iter().map(|element| of(&element.frame)).fold(of(&top.frame), pick);
     let (above, under) = (edge(|frame| frame.y, f64::min), edge(|frame| frame.y + frame.height, f64::max));
-    let top = Element { frame: Rect { y: above, height: under - above, ..top.frame }, children: Vec::new(), ..top };
+    let (left, right) = (edge(|frame| frame.x, f64::min), edge(|frame| frame.x + frame.width, f64::max));
+    let top = Element { frame: Rect { x: left, y: above, width: right - left, height: under - above }, children: Vec::new(), ..top };
     let elements = std::iter::once(top).chain(looks.into_iter().map(|element| Element { parent: Some(0), depth: 1, children: Vec::new(), ..element })).collect();
     Ok(Page { elements, bundle_id })
 }
@@ -520,7 +545,36 @@ pub async fn read_front(translator: &impl Translator, last: &Skeleton) -> Result
 /// Reads the app `root`.
 pub async fn read_under(translator: &impl Translator, root: ObjectRef, last: &Skeleton) -> Result<Page, AxError> {
     let (elements, bundle_id) = tokio::join!(walk_again(translator, root, last), bundle_id(translator, root));
-    Ok(Page { elements: elements?, bundle_id: bundle_id? })
+    let (elements, bundle_id) = (elements?, bundle_id?);
+    // what the answer about a view does to other apps nobody has tried
+    let elements = if bundle_id == SAFARI { with_its_question(translator, elements).await? } else { elements };
+    Ok(Page { elements, bundle_id })
+}
+
+const SAFARI: &str = "com.apple.mobilesafari";
+
+/// With what a page of the web asks (`confirm` in JavaScript). It stands in a view over the whole app, of which the order of VoiceOver tells nothing, and whoever read the screen found it empty
+/// (Safari in a simulator, iOS 27.2, 2026-12-31).
+async fn with_its_question(translator: &impl Translator, mut elements: Vec<Element>) -> Result<Vec<Element>, AxError> {
+    let Some((app, screen)) = elements.first().map(|app| (app.object, app.frame)) else { return Ok(elements) };
+    let covers_all = |frame: Rect| frame.width >= screen.width && frame.height >= screen.height;
+    let says_nothing = |element: &Element| element.kind == 0 && element.children.is_empty() && [&element.label, &element.value, &element.identifier].into_iter().all(String::is_empty);
+    // a page of the web belongs to a process of its own and is none of them
+    let Some(at) = elements.iter().skip(1).position(|element| element.object.pid == app.pid && covers_all(element.frame) && says_nothing(element)).map(|at| at + 1) else { return Ok(elements) };
+    let answer = match snapshot(translator, elements[at].object, &[native::LABEL, native::VALUE, native::TRAITS, native::FRAME]).await {
+        // he has answered it meanwhile
+        Err(AxError::Refused { .. }) => return Ok(elements),
+        answer => answer?,
+    };
+    let looks = looks(translator, &to_stop_at(&nodes(&answer)), |_| false).await;
+    let inside = looks.into_iter().filter(|look| !matches!(look, Err(AxError::Refused { .. }))).collect::<Result<Vec<_>, _>>()?;
+    for element in &mut elements[at + 1..] {
+        element.parent = element.parent.map(|parent| if parent > at { parent + inside.len() } else { parent });
+    }
+    let depth = elements[at].depth + 1;
+    elements[at].children = inside.iter().map(|element| element.object).collect();
+    elements.splice(at + 1..at + 1, inside.into_iter().map(|element| Element { parent: Some(at), depth, children: Vec::new(), ..element }));
+    Ok(elements)
 }
 
 /// `root` and everything under it in reading order. An element's children are asked for the moment its answer is in,
@@ -690,6 +744,74 @@ mod tests {
         }
     }
 
+    /// How deep a thing lies in a view, its number, traits, name, value and place.
+    type Inside = (usize, u64, u64, &'static str, &'static str, [f64; 4]);
+
+    /// A page of the web that asks something (`confirm` in JavaScript), as Safari has told it in a simulator (iOS 27.2, 2026-12-31): the order ends in a view over all of it that says nothing.
+    struct Asking(&'static str);
+
+    impl Asking {
+        const SCREEN: Data = Data::Rect(0.0, 0.0, 402.0, 874.0);
+
+        const INSIDE: [Inside; 9] = [
+            (0, 2, 0x2_0000_0000, "", "", [0.0, 0.0, 402.0, 874.0]),
+            (1, 4, 0x2_0000_0000, "", "", [20.0, 371.0, 362.0, 97.0]),
+            (2, 5, 0x8022_0000_0040, "", "Remove it from the list?", [20.0, 371.0, 362.0, 54.0]),
+            (3, 6, 0x8002_0000_0040, "", "Remove it from the list?", [40.0, 387.0, 178.0, 22.0]),
+            (3, 7, 0x2_0000_1000, "Vertical scroll bar, 1 page", "0%", [349.0, 371.0, 30.0, 54.0]),
+            (2, 8, 0x2_0000_0001, "Cancel", "", [228.0, 425.0, 56.0, 33.0]),
+            (3, 9, 0x2_0000_0040, "Cancel", "", [228.0, 431.0, 56.0, 21.0]),
+            (2, 10, 0x2_0000_0001, "OK", "", [304.0, 425.0, 58.0, 33.0]),
+            (3, 11, 0x2_0000_0040, "OK", "", [304.0, 431.0, 58.0, 21.0]),
+        ];
+
+        fn reference(id: u64) -> Data {
+            Data::Object {
+                class: "AXPTranslationObject".into(),
+                fields: HashMap::from([("pid".into(), Data::Int(7)), ("objectID".into(), Data::Int(id.into())), ("isApplicationElement".into(), Data::Bool(id == 1))]),
+            }
+        }
+
+        fn tree(at: usize) -> Data {
+            let (depth, id, traits, label, value, [x, y, width, height]) = Self::INSIDE[at];
+            let children = (at + 1..Self::INSIDE.len()).take_while(|next| Self::INSIDE[*next].0 > depth).filter(|next| Self::INSIDE[*next].0 == depth + 1).map(Self::tree).collect();
+            let told = [(native::LABEL, Data::Text(label.into())), (native::VALUE, Data::Text(value.into())), (native::TRAITS, Data::Int(traits.into())), (native::FRAME, Data::Rect(x, y, width, height))];
+            let field = |name: &str, value: Data| (Data::Text(format!("UIAccessibilitySnapshotKey{name}")), value);
+            let told = Data::Map(told.into_iter().map(|(name, value)| (Data::Int(name.into()), value)).collect());
+            Data::Map(vec![field("Element", Self::reference(id)), field("Attributes", told), field("Children", Data::List(children))])
+        }
+    }
+
+    impl Translator for Asking {
+        async fn ask(&self, request: Request) -> Result<Response, AxError> {
+            let id = request.object.map(|object| object.id).unwrap_or_default();
+            let fields = match id {
+                1 => vec![(attribute::LABEL, Data::Text("Safari".into())), (attribute::FRAME, Self::SCREEN), (attribute::READING_ORDER, Data::List(vec![Self::reference(2), Self::reference(3)]))],
+                2 => vec![(attribute::TRAITS, Data::Int(0x2_0000_0000)), (attribute::FRAME, Self::SCREEN)],
+                3 => vec![(attribute::LABEL, Data::Text("Back".into())), (attribute::TRAITS, Data::Int(0x2_0000_0001))],
+                _ => {
+                    let (_, _, traits, label, value, _) = Self::INSIDE.into_iter().find(|(_, other, ..)| *other == id).expect("a thing of the question");
+                    vec![(attribute::LABEL, Data::Text(label.into())), (attribute::VALUE, Data::Text(value.into())), (attribute::TRAITS, Data::Int(traits.into()))]
+                }
+            };
+            let result = match request.attribute {
+                attribute::SNAPSHOT => Self::tree(0),
+                attribute::BUNDLE_ID => Data::Text(self.0.into()),
+                _ => Data::Map(fields.into_iter().map(|(name, value)| (Data::Int(name.into()), value)).collect()),
+            };
+            Ok(Response { kind: request.kind, notification: 0, error: 0, result })
+        }
+    }
+
+    #[tokio::test]
+    async fn what_a_page_of_the_web_asks_is_read() {
+        let read = async |app: &'static str| read_under(&Asking(app), ObjectRef { pid: 7, id: 1, is_app: true }, &Skeleton::default()).await.expect("a page").elements;
+        let told = |page: &[Element]| page.iter().map(|element| (element.object.id, element.label.clone(), element.value.clone(), element.parent)).collect::<Vec<_>>();
+        let line = |id: u64, label: &str, value: &str, parent: Option<usize>| (id, label.to_owned(), value.to_owned(), parent);
+        assert_eq!(told(&read(SAFARI).await), [line(1, "Safari", "", None), line(2, "", "", Some(0)), line(5, "", "Remove it from the list?", Some(1)), line(8, "Cancel", "", Some(1)), line(10, "OK", "", Some(1)), line(3, "Back", "", Some(0))]);
+        assert_eq!(told(&read("com.apple.mobilenotes").await).len(), 3);
+    }
+
     /// The traits as the phone gives them. No page of a test had the two that everything has there, so on the phone nothing was known and each thing was asked (2026-12-31).
     #[test]
     fn of_a_text_a_link_and_a_button_nothing_more_can_be_known() {
@@ -719,6 +841,16 @@ mod tests {
         let told: Vec<&str> = stops(&nodes).map(|node| node.label.as_str()).collect();
         assert_eq!(told, ["Fields", "Letter", "Day", "Before", "Terms", "Size"]);
         assert_eq!(stops(&nodes).filter(|node| node.label == "Letter").map(|node| (node.traits, node.value.as_str())).collect::<Vec<_>>(), [(FIELD, "Dear all")]);
+    }
+
+    #[test]
+    fn a_row_is_within_reach_and_a_menu_beside_the_screen_is_not() {
+        let stop = |id: usize, x: f64, y: f64| Stop { object: ObjectRef { pid: 7, id: id as u64, is_app: false }, letters: 5, told: None, frame: Some(Rect { x, y, width: 100.0, height: 40.0 }) };
+        let reached = |places: &[(f64, f64)]| within_reach(places.iter().enumerate().map(|(id, (x, y))| stop(id, *x, *y)).collect(), 402.0).iter().map(|stop| stop.object.id).collect::<Vec<_>>();
+        // a menu that nobody has opened, a heading, and a row of which three are in sight
+        let menu = (0..5).map(|line| (420.0, 30.0 + 44.0 * f64::from(line)));
+        let row = (0..8).map(|at| (16.0 + 110.0 * f64::from(at), 300.0));
+        assert_eq!(reached(&menu.chain([(16.0, 252.0)]).chain(row).collect::<Vec<_>>()), (5..14).collect::<Vec<_>>());
     }
 
     #[test]

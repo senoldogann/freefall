@@ -175,7 +175,10 @@ fn leads_somewhere(heading: &Element) -> bool {
 }
 
 fn role(element: &Element) -> Option<Role> {
+    // a text that can be moved but not written, such as what a page of the web asks (`confirm`); one that can be written has `textEntry` (github.com/cashapp/AccessibilitySnapshot)
+    let is_only_read = element.has(traits::TEXT) && !element.has(traits::TEXT_FIELD);
     Some(match element.kind {
+        kind::TEXT_VIEW if is_only_read => Role::Text,
         kind::FIELD | kind::TEXT_VIEW => Role::Field,
         kind::PASSWORD => Role::Password,
         kind::SEARCH => Role::Search,
@@ -296,7 +299,7 @@ fn item(element: &Element, role: Role) -> Item {
     // an empty field shows its hint as its value
     let (label, value) = match label {
         Some(label) => (label.as_str(), value),
-        None if role.takes_text() && !element.is_focused => (value, ""),
+        None if role == Role::Text || role.takes_text() && !element.is_focused => (value, ""),
         None => ("", value),
     };
     // nothing but a name, as a choice of a list on a page has it
@@ -419,6 +422,38 @@ fn said(screen: &Screen) -> impl Iterator<Item = &Item> {
 /// All that stands on a page, line by line and every text whole, for whoever reads it.
 pub fn lines(screen: &Screen) -> Vec<String> {
     said(screen).map(|item| line(item, screen, WHOLE)).collect()
+}
+
+/// So many letters of what a line of a page has beside the screen are told.
+const LONGEST_SIDE: usize = 800;
+
+/// The same of a page as if it stood on the screen as a whole, but only what is new. What lies to the right of a screen of this width is told in one line with the first thing of its row: of a table
+/// that is what the row is about.
+pub fn lines_beyond(items: &[Item], width: f64, is_new: impl Fn(&Item) -> bool) -> Vec<String> {
+    let is_beside = |item: &Item| item.frame.center().0 > width;
+    let shares_a_line = |one: &Item, other: &Item| (one.frame.y - other.frame.y).abs() < NEAR || (one.frame.center().1 - other.frame.center().1).abs() < NEAR;
+    let page = Screen::default();
+    let told: Vec<&Item> = items.iter().filter(|item| !(item.label.is_empty() && item.value.is_empty())).collect();
+    let of_a_row = |row: &[&Item]| {
+        // what is as high as the row is rather of it than what happens to stand beside it
+        let from_the_left = |item: &&&Item| ((item.frame.height - row[0].frame.height).abs() >= NEAR, item.frame.x);
+        let first = told.iter().filter(|item| !is_beside(item) && shares_a_line(item, row[0])).min_by(|one, other| from_the_left(one).partial_cmp(&from_the_left(other)).unwrap_or(std::cmp::Ordering::Equal));
+        let said: Vec<String> = row.iter().enumerate().map(|(at, item)| {
+            let whole = line(item, &page, BEGINNING);
+            // a role is said once for all that have the same
+            let is_as_before = at > 0 && row[at - 1].role == item.role;
+            whole.strip_prefix(item.role.name()).filter(|_| is_as_before).map(|rest| rest.trim_start().to_owned()).unwrap_or(whole)
+        }).collect();
+        let fits = said.iter().scan(0, |letters, text| {
+            *letters += text.len();
+            Some(*letters)
+        }).take_while(|letters| *letters <= LONGEST_SIDE).count().max(1);
+        let more = if fits == said.len() { String::new() } else { format!(", and {} more", said.len() - fits) };
+        let of = first.map_or("it".to_owned(), |first| format!("the line of \"{}\"", if first.label.is_empty() { &first.value } else { &first.label }));
+        format!("{of} goes on to the right: {}{more}", said[..fits].join(", "))
+    };
+    let is_new_beside = |item: &Item| is_beside(item) && is_new(item);
+    told.chunk_by(|one, other| is_new_beside(one) && is_new_beside(other)).filter(|row| is_new(row[0])).map(|row| if is_beside(row[0]) { of_a_row(row) } else { line(row[0], &page, WHOLE) }).collect()
 }
 
 /// The same with long texts cut, for whoever only has to know the page again.
@@ -843,6 +878,30 @@ pub(crate) mod tests {
             let found = same_tick(wanted, &before, &anew).expect("it is there");
             assert!(found.label == wanted.label && found.frame.y == wanted.frame.y + 300.0, "{found:?}");
             assert_eq!(same_tick(wanted, &before, &gone_on), None);
+        }
+    }
+
+    #[test]
+    fn what_a_row_has_beside_the_screen_is_one_line() {
+        let shop: Vec<Item> = (0..30).flat_map(|at| [(1, 100.0, format!("Lamp {at} of brass, with a shade")), (48, 160.0, format!("{at}.90 €"))].map(|(kind, y, label)| {
+            let bits = if kind == 1 { traits::LINK } else { traits::TEXT };
+            let element = Element { object: ObjectRef { pid: 1, id: at * 2 + u64::from(kind == 48), is_app: false }, frame: Rect { x: 16.0 + 150.0 * at as f64, y, width: 140.0, height: 20.0 }, ..element(kind, bits, &label, "", y) };
+            item(&element, role(&element).expect("a role"))
+        })).collect();
+        let told = |is_new: &dyn Fn(&Item) -> bool| lines_beyond(&shop, 402.0, is_new);
+        let lines = told(&|item| item.frame.x > 402.0);
+        assert!(lines.len() == 1 && lines[0].starts_with(r#"the line of "Lamp 0 of brass, with a shade" goes on to the right: link "Lamp 3 of brass, with a shade", text "3.90 €", link "Lamp 4 "#), "{lines:?}");
+        assert!(lines[0].ends_with(" more") && lines[0].len() < LONGEST_SIDE + 200, "{lines:?}");
+        assert_eq!(told(&|item| item.frame.x < 402.0).len(), 6, "what stands on the screen has a line of its own");
+    }
+
+    /// What a page of the web asks was told as a field, as if somebody could write in it (Safari in a simulator, iOS 27.2, 2026-12-31).
+    #[test]
+    fn a_text_that_can_only_be_read_is_no_field() {
+        let told = |bits: u64| page(&[(52, bits, "", "Remove it from the list?")]).items.remove(0);
+        for (bits, role) in [(0x8022_0000_0040, Role::Text), (traits::TEXT_AREA | traits::TEXT_FIELD, Role::Field)] {
+            let Item { role: known, label, value, .. } = told(bits);
+            assert_eq!((known, label.as_str(), value.as_str()), (role, "Remove it from the list?", ""));
         }
     }
 
