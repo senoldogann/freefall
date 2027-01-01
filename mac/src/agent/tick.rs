@@ -6,7 +6,7 @@ use tokio::time::Instant;
 
 use super::locate::{QUIET_IN_PLACE, stays_in_place};
 use super::{Agent, Moving, QUIET, Stop, miss, refuse};
-use crate::ax::{self, Act};
+use crate::ax::{self, Act, ObjectRef, Stop as Thing};
 use crate::core::action::{Aim, Direction};
 use crate::core::atlas::Step;
 use crate::core::guard::{self, Risk, Rule};
@@ -36,11 +36,12 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// that took half a second, 81 times in an exam of 40 questions (on the phone, 2026-12-31). `value`: what it is to say then, if the line tells that. False if the line speaks of something else,
     /// or if somebody has to be asked about it. Then that is pressed as anything else is.
     pub(super) async fn tick(&mut self, aim: &Aim, value: Option<&str>, seen: &Screen) -> Result<bool, Stop> {
-        let Some(mut item) = self.known_tick(aim, seen) else { return Ok(false) };
+        let next = self.next_called_so(aim).await?;
+        let Some(mut item) = next.clone().or_else(|| self.known_tick(aim, seen)) else { return Ok(false) };
         while let Some(left) = self.may_be_leaving(&item) {
             tokio::time::sleep(left).await;
             self.now = self.glance().await?;
-            let Some(still) = self.known_tick(aim, seen) else { return Ok(false) };
+            let Some(still) = next.clone().or_else(|| self.known_tick(aim, seen)) else { return Ok(false) };
             item = still;
         }
         let is_taken_back = item.control == Some(Control::Answer) && value == Some(EMPTY);
@@ -67,6 +68,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.leave_trail(&item);
         // as after any other press: a sum may be written anew for it, or another page come, before the next thing is pressed
         (self.moving, self.is_unseen, self.unmoved) = (Some(Moving { from: self.now.clone(), since: Instant::now(), awaited: None, is_tick: true }), true, None);
+        self.pressed.push(item.object);
         self.ticked = Some(Item { value: says, ..item });
         Ok(true)
     }
@@ -124,6 +126,25 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             },
         };
         item.filter(|item| item.can_be_ticked()).cloned()
+    }
+
+    /// Of several answers or boxes called so the one that comes next. Whoever answers a page in one go goes down it, and the one on the screen was marked instead: of an exam about a chart two
+    /// questions had the same months for answers, and both were wrong, twice (in a simulator, 2027-01-01). None if only one is called so, or if nobody knows where he is.
+    async fn next_called_so(&mut self, aim: &Aim) -> Result<Option<Item>, Stop> {
+        let (Aim::Name(name), false) = (aim, self.pressed.is_empty()) else { return Ok(None) };
+        let known: Vec<Item> = self.now.items.iter().chain(&self.out).filter(|item| item.can_be_ticked()).cloned().collect();
+        let called_so: Vec<&Item> = known.iter().filter(|item| screen::is_named(item, name)).collect();
+        if called_so.iter().all(|item| item.object == called_so[0].object) {
+            return Ok(None);
+        }
+        let root = ax::front_app(self.phone.eyes()).await?;
+        for web in ax::webs(self.phone.eyes(), root).await? {
+            let Some(told) = ax::told_by(self.phone.eyes(), web).await? else { continue };
+            if let Some(next) = next_of(&told.stops, &known, &self.pressed, &called_so) {
+                return Ok(Some(next.clone()));
+            }
+        }
+        Ok(None)
     }
 
     fn tick_out_of_sight(&self, name: &str) -> Option<Item> {
@@ -184,5 +205,21 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 None => return Ok(if was_there { Heard::Says(wanted.to_owned()) } else { Heard::WasGone }),
             }
         }
+    }
+}
+
+/// The first of these after what was `pressed` last, and none that was pressed already. Of boxes several may be ticked under one question, in any order, and of answers one is.
+fn next_of<'a>(page: &[Thing], known: &[Item], pressed: &[ObjectRef], called_so: &[&'a Item]) -> Option<&'a Item> {
+    let last = *pressed.last()?;
+    let at = page.iter().position(|stop| stop.object == last)?;
+    let is_answer = |label: &str| known.iter().any(|item| item.label == label);
+    let is_question = |stop: &Thing| stop.told.as_ref().is_some_and(|told| told.label.chars().filter(|letter| letter.is_alphanumeric()).count() > 1 && !is_answer(&told.label));
+    let first = page[..at].iter().rposition(is_question).map_or(0, |question| question + 1);
+    let end = page[at..].iter().position(is_question).map_or(page.len(), |question| at + question);
+    let within = |stops: &[Thing]| stops.iter().filter(|stop| !pressed.contains(&stop.object)).find_map(|stop| called_so.iter().copied().find(|item| item.object == stop.object));
+    match known.iter().find(|item| item.object == last).and_then(|item| item.control) {
+        Some(Control::Box) => within(&page[first..end]).or_else(|| within(&page[end..])),
+        Some(_) => within(&page[end..]),
+        None => within(&page[at..]),
     }
 }

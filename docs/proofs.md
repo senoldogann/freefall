@@ -386,9 +386,11 @@ What others cannot do: whole exams, purchases under conditions, long books, long
       and graphs, 40 points in 246 s; an application of six pages with an account number that no model has seen, 213 s, of which the hands of the simulator type 95; three plans that are changed or taken up again, 153, 77 and 54 s; and an
       order looked up in 12 s. Most of what was left were thoughts, one after each page that was read. Now the lines may go on to the next page after a read, and all of it is told together: seven tasks in the browser of the tests took
       308 instead of 388 s with 101 instead of 177 thoughts, all right with and without it, and a book of 24 chapters 39 instead of 67 s with 4 instead of 27.
-      All forty tasks that are not kept back, one run each on the real iOS the same night: 35 right, 47 minutes, 717 thoughts. Of the other five, two reports of 30 and 54 things left out one or two; two questions
-      about a chart were answered wrongly from a picture that the simulator gave too small; something was put into a basket by mistake and taken out again; and something was told as taken away that was not. Now what
+      All forty tasks that are not kept back, one run each on the real iOS the same night: 35 right, 47 minutes, 717 thoughts. Of the other five, two reports of 30 and 54 things left out one or two; two answers
+      about a chart were right and were marked under another question with the same months; something was put into a basket by mistake and taken out again; and something was told as taken away that was not. Now what
       no way was found for has to be said. Patterns of real sites, tried one by one there, showed three things nobody had seen: a question that a page asks (`confirm`, a download) left the screen empty for our
       reader; of a row or a table that goes on to the right only what is in sight was told, and no word of the rest; and a calendar whose days come a moment after what closes it was taken for a list without
-      the day, which cost a form 70 s. All three are mended and tried there again, but for the calendar, which was tried in the browser of the tests only. And to open somebody's post no longer asks whether it may be sent ("gönderi" is not "gönder").
+      the day, which cost a form 70 s. All three are mended and tried there again. On the next morning
+      the exam, the application and the shopping plan that had failed were right, three of three: 40 points, and the form in 124 instead of 219 s with each of its four days in one line. What had kept the calendar
+      back was the keyboard: what lay under it was told once it was gone, and looked like a list of the page. And to open somebody's post no longer asks whether it may be sent ("gönderi" is not "gönder").
       Open: these on the phone; an order with a payment, whose card wants his yes; mobile data.

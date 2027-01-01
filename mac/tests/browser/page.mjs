@@ -415,7 +415,11 @@ const commands = {
       await page.evaluate(() => document.activeElement?.blur());
       return (await node(id)) ? { picker: options } : {};
     }
-    if (calendar) return { calendar };
+    if (calendar) {
+      // and the keyboard leaves with the cursor
+      await page.evaluate(() => document.activeElement?.blur());
+      return (await node(id)) ? { calendar } : {};
+    }
     await remember();
     await doing(() =>
       element.evaluate((node) => {
