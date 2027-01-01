@@ -1,12 +1,13 @@
 //! What iOS opens for a day or a time on a page: a calendar or wheels, as our reader is told of them on a Turkish iPhone with iOS 27.2 (2026-12-31). The month is one thing that goes on when it is
 //! asked to. What is chosen stands in the field at once, and a field without a value gets today or now as soon as it is pressed. No calendar minds the first and the last day that a page allows
-//! (WebKit, `WKDateTimeInputControl.mm`). In a simulator the buttons below it are not told (`tests/real_ios.rs`).
+//! (WebKit, `WKDateTimeInputControl.mm`). In a simulator the buttons below it are one bar, and there is something around it (`tests/real_ios.rs`).
 
 use freefall::ax::{Element, traits};
 use jiff::civil::{Date, Time, date, time};
 use jiff::{ToSpan, Zoned};
+use tokio::time::Instant;
 
-use super::element;
+use super::{HEIGHT, WIDTH, element};
 
 const MONTHS: [&str; 12] = ["Ocak", "Şubat", "Mart", "Nisan", "Mayıs", "Haziran", "Temmuz", "Ağustos", "Eylül", "Ekim", "Kasım", "Aralık"];
 const WEEKDAYS: [&str; 7] = ["Pazartesi", "Salı", "Çarşamba", "Perşembe", "Cuma", "Cumartesi", "Pazar"];
@@ -21,6 +22,8 @@ const HOUR: u64 = 23;
 const MINUTE: u64 = 24;
 const RESET: u64 = 25;
 const DONE: u64 = 26;
+const AROUND: u64 = 27;
+const BAR: u64 = 28;
 /// The first day of the month has the number after this one.
 const DAYS: u64 = 50;
 
@@ -36,6 +39,15 @@ pub struct Calendar {
     /// The number of the field on the page.
     pub field: u64,
     asks: Asks,
+    closes: Closes,
+}
+
+/// What closes it.
+#[derive(Clone, Copy)]
+pub enum Closes {
+    ByButtons,
+    /// As in a simulator: what lies around it, over all of the screen. That and the bar below are told before anything else of it is.
+    Around { all_from: Instant },
 }
 
 /// What a press on it leads to.
@@ -49,7 +61,7 @@ pub enum Pressed {
 
 impl Calendar {
     /// For the field of this number, which asks for a "date" or a "time" and has this value.
-    pub fn open(field: u64, kind: &str, value: &str) -> Self {
+    pub fn open(field: u64, kind: &str, value: &str, closes: Closes) -> Self {
         let now = Zoned::now().datetime();
         let asks = if kind == "time" {
             Asks::Time(value.parse().unwrap_or(time(now.hour(), now.minute(), 0, 0)))
@@ -57,7 +69,7 @@ impl Calendar {
             let chosen = value.parse().unwrap_or(now.date());
             Asks::Day { chosen, shown: chosen.first_of_month(), is_on_wheels: false }
         };
-        Self { field, asks }
+        Self { field, asks, closes }
     }
 
     /// As a page keeps it.
@@ -92,13 +104,20 @@ impl Calendar {
             Asks::Time(time) => all.extend([wheel(HOUR, &format!("Saat {:02}", time.hour()), 152.0), wheel(MINUTE, &format!("{:02} dakika", time.minute()), 260.0)]),
         }
         let button = |id: u64, label: &str, x: f64| element(id, 9, traits::BUTTON, label, "", [x, 635.0, 60.0, 38.0]);
-        all.extend([button(RESET, "Sıfırla", 50.0), button(DONE, "Bitti", 300.0)]);
-        all
+        match self.closes {
+            Closes::ByButtons => all.into_iter().chain([button(RESET, "Sıfırla", 50.0), button(DONE, "Bitti", 300.0)]).collect(),
+            Closes::Around { all_from } => {
+                let around = element(AROUND, 9, traits::BUTTON, "açılır pencereyi kapat", "", [0.0, 0.0, WIDTH, HEIGHT]);
+                let inside = if Instant::now() < all_from { Vec::new() } else { all };
+                [vec![around], inside, vec![element(BAR, 9, traits::BUTTON, "Araç Çubuğu", "", [10.0, 635.0, 352.0, 38.0])]].concat()
+            }
+        }
     }
 
     pub fn press(&mut self, id: u64) -> Pressed {
         match (id, &mut self.asks) {
-            (DONE, _) => return Pressed::Closes,
+            (DONE | AROUND, _) => return Pressed::Closes,
+            (BAR, _) => {}
             (RESET, _) => return Pressed::Writes(String::new()),
             (HEAD, Asks::Day { is_on_wheels, .. }) => *is_on_wheels = !*is_on_wheels,
             (day, Asks::Day { chosen, shown, is_on_wheels: false }) if (1..=shown.days_in_month().unsigned_abs().into()).contains(&day.wrapping_sub(DAYS)) => {

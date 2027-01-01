@@ -54,7 +54,9 @@ fn a_turkish_phone_tells_the_model_what_it_always_told() {
     // 2026-12-31: what he wants researched is looked up in his own words, too
     // 2026-12-31: a whole book is read with read down 100
     // 2026-12-31: what several pages say is gathered in one answer
-    assert_eq!(sum(&told), "c981516747f0fde12ff5b683affea241b5ef36c6df049931c079991b158fec1b");
+    // 2026-12-31: that to find something in Safari leaves the site that is open
+    // 2026-12-31: what was found no way for is not told as done
+    assert_eq!(sum(&told), "ae4686c86bad5c5a851674bfb3c6c387439adb5329302f2db5397a5f2febc804");
     assert_eq!(sum(&Language::Turkish.within(|| self::told(&catalog()))), sum(&told));
 }
 

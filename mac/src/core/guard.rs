@@ -180,6 +180,9 @@ impl Risk {
     }
 
     fn is_in(self, text: &str) -> bool {
+        // the names of what was sent or posted say nothing of sending
+        let is_verb = |word: &&str| POSTS.iter().all(|post| !word.starts_with(post));
+        let text = &if self == Self::Send { format!(" {} ", text.split_whitespace().filter(is_verb).collect::<Vec<_>>().join(" ")) } else { text.to_owned() };
         let speaks_of = |phrases: &[&str], stems: &[&str]| phrases.iter().any(|phrase| text.contains(&format!(" {phrase} "))) || stems.iter().any(|stem| text.contains(&format!(" {stem}")));
         speaks_of(self.phrases(), self.stems())
             || Language::now() == Language::English && {
@@ -188,6 +191,10 @@ impl Risk {
             }
     }
 }
+
+/// "Gönderi" is a post and begins as "gönder" does: "Defne'nin gönderisi", "gönderiler", "gönderiyi", and in Mail "Gönderilmiş". Alone it may be the button that posts it, and "gönderin" and
+/// "gönderiyor" are verbs.
+const POSTS: [&str; 9] = ["gonderis", "gonderile", "gonderiyi", "gonderiye", "gonderide", "gonderinin", "gonderilmis", "gonderildi", "gonderen"];
 
 struct InEnglish {
     phrases: &'static [&'static str],
@@ -694,6 +701,19 @@ mod tests {
 
     fn sheet(labels: &[&str]) -> Screen {
         page(&labels.iter().map(|label| (9, 1, *label, "")).collect::<Vec<_>>())
+    }
+
+    /// To open the post of somebody he was asked whether it may be sent: "gönderi" is a post and begins as "gönder" does (2026-12-31).
+    #[test]
+    fn a_post_is_not_sent_by_opening_it() {
+        let risk = |label: &str| risk_of_control(label, &Screen::default());
+        for label in ["Defne Usta'nın gönderisi", "Gönderiler", "Gönderiyi aç", "Kaydedilen gönderilerin", "Gönderilmiş", "Gönderilenler", "Gönderen: Ali"] {
+            assert_eq!(risk(label), None, "{label}");
+        }
+        for label in ["Gönder", "Gönderin", "Şimdi gönder", "Gönderiyorum", "Gönderilsin", "Gönderi", "Gönderiyi gönder"] {
+            assert_eq!(risk(label), Some(Risk::Send), "{label}");
+        }
+        assert_eq!(["Gönderiyi sil", "Gönderiyi paylaş", "Gönderiyi yayınla"].map(risk), [Risk::Delete, Risk::Publish, Risk::Publish].map(Some));
     }
 
     /// On an English phone: what pays, orders, deletes, sends, renews or takes a credit is seen, and what only leads somewhere is not.

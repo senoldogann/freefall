@@ -1,3 +1,7 @@
 # The project may sit in a folder that syncs to iCloud, so build output goes to the user's cache folder.
 [build]
 target-dir = "../../../Library/Caches/freefall/target"
+
+# A request that became a job of several parts fills the 2 MB that a test has in a debug build; in the app it has 16 (`AGENT_STACK` in engine/).
+[env]
+RUST_MIN_STACK = "16777216"

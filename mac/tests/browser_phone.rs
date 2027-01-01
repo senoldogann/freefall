@@ -871,6 +871,16 @@ async fn a_day_and_a_time_are_chosen_with_a_line_each() {
     assert!(went.receipt.contains("2027-05-19 10:30 2028-01-02 1985-04-07"), "{}", went.receipt);
 }
 
+/// What closes the calendar of a simulator is told before its days are. That looked like a list without the day, and a day of birth took five thoughts (an application in a simulator, 2026-12-31).
+#[tokio::test]
+async fn a_day_is_chosen_on_a_calendar_that_is_not_all_there_at_once() {
+    let html = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>About you</title><h1>About you</h1>
+<label>Date of birth <input type="date" data-late="350" onchange="localStorage.setItem('done', JSON.stringify([this.value]))"></label>"#;
+    let script: Script = |message| if message.contains("14.6.1992") { &[r#"done "Done.""#] } else { &[r#"set "Date of birth" "1992-06-14""#, "look"] };
+    let Some(went) = run_on("about.html", html, "Born on 14 June 1992.", script).await else { return };
+    assert!(went.asked.len() == 2 && went.receipt.contains("1992-06-14"), "{}", went.asked.join("\n---\n"));
+}
+
 /// An iPhone touches a list where it stands, and below the bar of Safari that touch is for the bar: the address opened, and three thoughts went into finding back (an exam on the phone, twice on
 /// 2026-12-31). In a simulator nothing opens at all.
 #[tokio::test]
@@ -1301,6 +1311,29 @@ async fn what_is_called_by_its_name_is_found_anywhere_on_a_page() {
     assert!(numbers.first() == Some(&1) && numbers.windows(2).all(|two| two[1] > two[0]) && numbers.len() > 150, "{numbers:?}");
     // and nobody scrolled for a name, not even for the last one
     assert_eq!(went.pushes, 0);
+}
+
+/// Of twelve things in a row the first two were told, and of a table its first columns, without a word that there is more: what lies beside the screen was left out, for some pages keep a menu
+/// there that nobody has opened (Safari in a simulator, 2026-12-31).
+#[tokio::test]
+async fn a_row_and_a_table_that_go_on_to_the_side_are_read_and_pressed() {
+    let days: String = (1..=14).map(|day| format!(r#"<button style="flex:none;width:110px" onclick="note('day {day}'); chosen.textContent = 'It is day {day}.'">Day {day}</button>"#)).collect();
+    let ferries: String = [["Gull", "08:10", "09:55", "12 seats", "no dogs", "31.50"], ["Tern", "11:40", "13:25", "3 seats", "dogs welcome", "28.00"]].iter().map(|row| format!("<tr><td>{}</tr>", row.join("<td>"))).collect();
+    let page = [
+        r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Ferry</title><style>th, td { min-width: 120px; text-align: left } nav a { display: block; height: 44px }</style>"#,
+        r##"<nav style="position:fixed;right:-320px;top:0;width:300px"><a href="#a">Sign in</a><a href="#b">Offers</a><a href="#c">Harbours</a><a href="#d">Lost things</a></nav>"##,
+        r#"<h1>Ferry to Saltmere</h1><div style="display:flex;overflow-x:auto;gap:8px">"#, &days, r#"</div><p id="chosen"></p><h2>Fares</h2><div style="overflow-x:auto"><table><tr><th>Ferry<th>Leaves<th>Arrives<th>Free<th>Dogs<th>Price</tr>"#, &ferries, "</table></div><p>The harbour is closed at night.</p>",
+        r#"<script>const note = line => localStorage.setItem("done", JSON.stringify([...JSON.parse(localStorage.getItem("done") ?? "[]"), line]))</script>"#,
+    ].concat();
+    let script: Script = |message| if message.contains("goes on to the right") { &[r#"tap "Day 9""#, r#"expect "It is day 9.""#, r#"done "Day 9.""#] } else { &["read down 5"] };
+    let Some(went) = run_on("ferry.html", &page, "Take the ninth day.", script).await else { return };
+    assert!(matches!(went.outcome, Outcome::Done(_)), "{:?}\n{}", went.outcome, went.asked.join("\n---\n"));
+    let read = &went.asked[1];
+    for row in [r#"the line of "Day 1" goes on to the right: button "Day 5", "Day 6""#, r#""Day 13", "Day 14""#, r#"the line of "Ferry" goes on to the right: text "Dogs", "Price""#, r#"the line of "Gull" goes on to the right: text "no dogs", "31.50""#, r#"the line of "Tern" goes on to the right: text "dogs welcome", "28.00""#] {
+        assert!(read.contains(row), "no {row} in\n{read}");
+    }
+    assert!(["Sign in", "Offers", "Harbours", "Lost things"].iter().all(|hidden| !read.contains(hidden)), "{read}");
+    assert!(went.receipt.contains("day 9") && went.receipt.matches("day").count() == 1, "{}", went.receipt);
 }
 
 /// A converter on the web put the cursor into its field by itself, and what was written there went nowhere (on the phone, 2026-12-31).

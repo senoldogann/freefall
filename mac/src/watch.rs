@@ -326,7 +326,7 @@ async fn read_web<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction
             if has_moved {
                 read.now = with_numbers(page.screen, &read.now.numbers);
             }
-            let Some(Told { stops: grown, .. }) = way_of(phone, web, direction).await? else { break };
+            let Some(Told { stops: grown, .. }) = way_of(phone, web, &read.now, direction).await? else { break };
             // what a list has more stands before whatever ends the page still, such as a bar that stays on the screen
             let stays = grown.iter().rev().zip(stops.iter().rev()).take_while(|(new, old)| new.object == old.object).count();
             let before = &grown[..grown.len() - stays];
@@ -353,9 +353,9 @@ async fn read_web<D: Device>(phone: &mut D, owner: &str, now: &Screen, direction
         let page = ax::read_these(phone.eyes(), root, if direction == Direction::Down { these.collect() } else { these.rev().collect() }).await?;
         let whole = crate::agent::shown(phone, page, owner);
         let new: HashSet<ObjectRef> = stops[last + 1..=to].iter().map(|stop| stop.object).filter(|object| !known.contains(object)).collect();
+        let found = screen::lines_beyond(&whole.items, read.now.frame.width, |item| new.contains(&item.object));
         let more: Vec<Item> = whole.items.into_iter().filter(|item| new.contains(&item.object)).collect();
         let read_ms = ms() - found_ms;
-        let found = screen::lines(&Screen { items: more.clone(), ..Screen::default() });
         read.found = if direction == Direction::Down { [std::mem::take(&mut read.found), found].concat() } else { [found, std::mem::take(&mut read.found)].concat() };
         let has_room = to + 1 == stops.len();
         let next = if has_room || pages == 0 { read.now.clone() } else { go_to(phone, owner, &read.now, stops[to].object).await? };
@@ -384,7 +384,7 @@ type Web = (ObjectRef, Told);
 async fn page_in_sight<D: Device>(phone: &mut D, root: ObjectRef, now: &Screen, direction: Direction) -> Result<(Option<Web>, Vec<Option<usize>>), PhoneError> {
     let mut others = Vec::new();
     for web in ax::webs(phone.eyes(), root).await? {
-        match way_of(phone, web, direction).await? {
+        match way_of(phone, web, now, direction).await? {
             Some(told) if told.stops.iter().any(|stop| now.items.iter().any(|item| item.object == stop.object)) => return Ok((Some((web, told)), others)),
             told => others.push(told.map(|told| told.stops.len())),
         }
@@ -393,12 +393,15 @@ async fn page_in_sight<D: Device>(phone: &mut D, root: ObjectRef, now: &Screen, 
 }
 
 /// The things of a page in the order in which somebody comes by them who goes this way.
-async fn way_of<D: Device>(phone: &mut D, web: ObjectRef, direction: Direction) -> Result<Option<Told>, PhoneError> {
-    let mut told = ax::told_by(phone.eyes(), web).await?;
-    if direction == Direction::Up && let Some(told) = &mut told {
-        told.stops.reverse();
-    }
-    Ok(told)
+async fn way_of<D: Device>(phone: &mut D, web: ObjectRef, now: &Screen, direction: Direction) -> Result<Option<Told>, PhoneError> {
+    let told = ax::told_by(phone.eyes(), web).await?;
+    Ok(told.map(|told| {
+        let mut stops = ax::within_reach(told.stops, now.frame.width);
+        if direction == Direction::Up {
+            stops.reverse();
+        }
+        Told { stops, ..told }
+    }))
 }
 
 /// With what is known of the numbers that stood on the pages before: they are read as much as those on this one.

@@ -184,7 +184,8 @@ function readPage({ sight, told, keyboard }) {
       const edge = box.getBoundingClientRect();
       inSight = x >= edge.left && x <= edge.right && y >= edge.top && y <= edge.bottom;
     }
-    return { frame: [rect.x, rect.y, rect.width, rect.height].map((side) => side * zoom), inSight };
+    // iOS tells what lies to the left of the screen as if it stood at its left edge (Safari of iOS 27.2 in the simulator, 2026-12-31)
+    return { frame: [Math.max(0, rect.x), rect.y, rect.width, rect.height].map((side) => side * zoom), inSight };
   };
 
   const items = [];
@@ -405,7 +406,8 @@ const commands = {
       const element = node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
       return element.tagName === "SELECT" && !element.disabled ? [...element.options].map((option) => ({ label: option.label, selected: option.selected, disabled: option.disabled })) : null;
     });
-    const calendar = await element.evaluate((node) => (["date", "time"].includes(node.type) && !node.disabled && !node.readOnly ? { kind: node.type, value: node.value } : null));
+    // a page of a test that asks for it gets the calendar of a simulator, whose days are told so many milliseconds after what closes it
+    const calendar = await element.evaluate((node) => (["date", "time"].includes(node.type) && !node.disabled && !node.readOnly ? { kind: node.type, value: node.value, late: Number(node.dataset.late) || null } : null));
     // such a field is touched where it stands, and below the bar of Safari that touch is for the bar
     if ((options || calendar) && (await element.evaluate((node, sight) => node.getBoundingClientRect().bottom * visualViewport.scale > sight, SIGHT))) return { bar: true };
     if (options) {

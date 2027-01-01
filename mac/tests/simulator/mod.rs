@@ -371,7 +371,8 @@ impl Device for SimulatorPhone {
 
     async fn picture(&mut self) -> Result<Vec<u8>, PhoneError> {
         let path = std::env::temp_dir().join(format!("simulator-{}.png", std::process::id()));
-        self.hand(&["screenshot", &path.to_string_lossy()]).await?;
+        // as fine as the one of an iPhone: on one of 402 points across, two questions about a chart were answered wrongly (2026-12-31)
+        self.hand(&["screenshot", &path.to_string_lossy(), "--pixel-density", "3"]).await?;
         let picture = std::fs::read(&path).map_err(|_| PhoneError::Missing("camera"))?;
         std::fs::remove_file(&path).map_err(|_| PhoneError::Missing("camera"))?;
         freefall::picture::small(&picture).map_err(|_| PhoneError::Missing("camera"))
