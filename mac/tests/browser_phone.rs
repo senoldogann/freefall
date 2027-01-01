@@ -881,6 +881,17 @@ async fn a_day_is_chosen_on_a_calendar_that_is_not_all_there_at_once() {
     assert!(went.asked.len() == 2 && went.receipt.contains("1992-06-14"), "{}", went.asked.join("\n---\n"));
 }
 
+/// What lay under the keyboard is told once that is gone, and was taken for a list that the page had opened: the day after a name was never chosen (an application in a simulator, 2027-01-01).
+#[tokio::test]
+async fn a_day_is_chosen_right_after_something_was_typed() {
+    let html = r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>About you</title><h1>About you</h1>
+<label>Full name <input id="name"></label><p><label>Date of birth <input type="date" data-late="400" onchange="localStorage.setItem('done', JSON.stringify([document.getElementById('name').value + ' ' + this.value]))"></label></p>
+<div style="height:420px"></div><label>Telephone <input></label><button type="button">Next</button>"#;
+    let script: Script = |message| if message.contains("14.6.1992") { &[r#"done "Done.""#] } else { &[r#"type "Full name" "Robin""#, r#"set "Date of birth" "1992-06-14""#, "look"] };
+    let Some(went) = run_on("about.html", html, "Robin, born on 14 June 1992.", script).await else { return };
+    assert!(went.asked.len() == 2 && went.receipt.contains("Robin 1992-06-14"), "{}", went.asked.join("\n---\n"));
+}
+
 /// An iPhone touches a list where it stands, and below the bar of Safari that touch is for the bar: the address opened, and three thoughts went into finding back (an exam on the phone, twice on
 /// 2026-12-31). In a simulator nothing opens at all.
 #[tokio::test]
@@ -1146,6 +1157,25 @@ draw();</script>"#;
     };
     let Some(went) = run_on("survey.html", html, "It is red and heavy, but not round.", script).await else { return };
     assert!(went.receipt.ends_with("\nYes No Yes"), "{}\n{}", went.receipt, went.asked.join("\n---\n"));
+}
+
+/// Of an exam about a chart two questions had the same months for answers. Those of the second were marked under the first, and an exam that was answered rightly got 38 of 40 points, twice (in a
+/// simulator, 2027-01-01). Whoever answers a page in one go goes down it.
+#[tokio::test]
+async fn answers_that_are_called_alike_go_to_the_question_that_is_next() {
+    let question = |name: &str, kind: &str, answers: &[&str]| {
+        let answers: String = answers.iter().map(|answer| format!(r#"<p><label><input type="{kind}" name="{name}" value="{answer}"> {answer}</label></p>"#)).collect();
+        format!("<h2>Question {name}</h2><p>What does the chart say about {name}?</p>{answers}")
+    };
+    let page = [
+        r#"<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Exam</title><style>label { line-height: 70px }</style><h1>Exam</h1>"#,
+        &question("growth", "radio", &["Dec", "Oct", "Jun", "Apr"]), &question("peaks", "checkbox", &["Feb", "Apr", "May", "Jun", "Oct"]), &question("fall", "radio", &["May", "Apr", "Dec"]),
+        r#"<button onclick="localStorage.setItem('done', JSON.stringify([[...document.querySelectorAll(':checked')].map((one) => one.name + ' ' + one.value).join(', ')])); this.after(' Handed in')">Hand in</button>"#,
+    ].concat();
+    let script: Script = |message| if message.contains("Handed in") { &[r#"done "Done.""#] } else { &["read down 5", "look"] };
+    let lines: Writes = Box::new(move |message| if message.contains("<read>") { &[r#"tap "Dec""#, r#"tap "Feb""#, r#"tap "Apr""#, r#"set "Jun" 1"#, r#"tap "Oct""#, r#"tap "Apr""#, r#"tap "Hand in""#, "look"] } else { script(message) });
+    let Some(went) = run_page("exam.html", &page, "Answer the exam.", lines).await else { return };
+    assert!(went.receipt.contains("growth Dec, peaks Feb, peaks Apr, peaks Jun, peaks Oct, fall Apr"), "{}\n{}", went.receipt, went.asked.join("\n---\n"));
 }
 
 /// Some pages go on to the next question as soon as one is answered, and there the same words are an answer to something else. Nobody has chosen that one, so nothing is pressed there: neither

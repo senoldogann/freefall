@@ -288,6 +288,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// For whoever looks right afterwards what came of it, with `stir(quiet)`.
     pub(super) async fn act_seen(&mut self, object: ObjectRef, act: Act, quiet: Duration) -> Result<bool, Stop> {
         let done = self.act_and_look(object, act, quiet).await;
+        if act == Act::Press {
+            self.pressed.push(object);
+        }
         self.did(object, done).await
     }
 

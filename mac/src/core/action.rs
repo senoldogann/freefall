@@ -252,7 +252,12 @@ pub fn parse(line: &str) -> Result<Action, Unreadable> {
         }
         "need" => {
             let (kind, after) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
-            Action::Need(Need::read(kind), quoted(after).map(|(what, _)| what).unwrap_or_default())
+            match quoted(after) {
+                Some((what, _)) => Action::Need(Need::read(kind), what),
+                None if after.trim().is_empty() => Action::Need(Need::read(kind), String::new()),
+                // "need the two icons; scroll down." was a thought, and the request stopped for him (2027-01-01)
+                None => return Err(Unreadable::Talk(line.to_owned())),
+            }
         }
         "alarm" | "timer" | "remind" | "event" | "agenda" | "weather" | "near" | "alarms" | "silence" | "phone" | "here" => {
             let mut words = all_quoted(rest);
@@ -459,6 +464,7 @@ mod tests {
             assert!(parse(line).is_err(), "{line}");
         }
         // who forgot the quotes meant to do something, who explains himself did not
+        assert!(matches!(parse("need the two icons; scroll down."), Err(Unreadable::Talk(_))));
         assert!(matches!(parse("open Saat"), Err(Unreadable::Action(_))) && matches!(parse("The owner asked for Apple Music."), Err(Unreadable::Talk(_))));
     }
 }

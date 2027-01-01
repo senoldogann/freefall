@@ -80,6 +80,12 @@ impl Calendar {
         }
     }
 
+    /// Before anything of it is told, a simulator still tells of the page.
+    pub fn is_there(&self) -> bool {
+        const AHEAD: std::time::Duration = std::time::Duration::from_millis(150);
+        !matches!(self.closes, Closes::Around { all_from } if Instant::now() + AHEAD < all_from)
+    }
+
     pub fn elements(&self) -> Vec<Element> {
         let wheel = |id: u64, value: &str, x: f64| element(id, 39, traits::ADJUSTABLE | 1 << 19, "", value, [x, 294.0, 100.0, 291.0]);
         let mut all = Vec::new();

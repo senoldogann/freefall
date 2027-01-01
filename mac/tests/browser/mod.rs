@@ -411,7 +411,7 @@ impl Eyes {
             state.shown = shown;
             return Ok(());
         }
-        if let Some(calendar) = &state.calendar {
+        if let Some(calendar) = state.calendar.as_ref().filter(|calendar| calendar.is_there()) {
             // it lies over everything else
             state.shown = calendar.elements();
             state.page = Vec::new();

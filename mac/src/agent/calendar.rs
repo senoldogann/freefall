@@ -38,9 +38,16 @@ fn opened(before: &Screen, now: &Screen, field: &Item) -> Option<Opened> {
         () if Calendar::read(&came).is_some() || !calendar::wheels(&came).is_empty() => Some(Opened::Calendar),
         () if is_written_anew() => Some(Opened::Nothing),
         // a list of the page itself, or a menu of iOS with days or times in it
-        () if came.iter().any(|item| item.is_web) || is_menu(&came, now) && has_moments() => Some(Opened::Other),
+        () if came.iter().any(|item| item.is_web && !was_covered(item, before)) || is_menu(&came, now) && has_moments() => Some(Opened::Other),
         () => None,
     }
+}
+
+/// Whether this may have been there all the time under the keyboard, which leaves as soon as another field is pressed. It was taken for a list of the page, and the day after a name was never
+/// chosen (an application in a simulator, 2027-01-01).
+fn was_covered(item: &Item, before: &Screen) -> bool {
+    let lowest = before.items.iter().filter(|item| item.is_web).map(|item| item.frame.y).fold(f64::NEG_INFINITY, f64::max);
+    before.return_key.is_some() && item.frame.y > lowest
 }
 
 /// Whether something of iOS has opened that has a choice in it.
@@ -61,7 +68,10 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let mut field = field.clone();
         for _ in 0..MOST_ROUNDS {
             let has_opened = match self.press(&field).await {
-                Ok(()) => self.until(|now| opened(&before, now, &field)).await?.or_else(|| is_menu(&came(&before, &self.now), &self.now).then_some(Opened::Other)),
+                Ok(()) => self.until(|now| opened(&before, now, &field)).await?.or_else(|| {
+                    let came = came(&before, &self.now);
+                    (is_menu(&came, &self.now) || came.iter().any(|item| item.is_web)).then_some(Opened::Other)
+                }),
                 // while the calendar of the field before slides away iOS says yes to a press, too, and nothing opens
                 Err(Stop::Refused(Refusal { trace: Trace::Unknown | Trace::Gone(_), .. })) => {
                     self.unmoved = None;
