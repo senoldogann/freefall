@@ -65,7 +65,7 @@ struct SettingsView: View {
             permissions: phone.permissions,
             alarms: phone.alarms.map { $0.forLater(told: phone.hands) },
             plans: assistant.isByItself
-                ? .current((assistant.phonePlans?.plans ?? []).map { $0.forLater(known: assistant.hands.arrivals.known) })
+                ? .current((assistant.phonePlans?.plans ?? []).map { $0.plan.forLater(known: assistant.hands.arrivals.known) })
                 : assistant.planBook.listing(known: assistant.hands.arrivals.known)
         )
     }
@@ -183,8 +183,8 @@ private struct PlansPage: View {
         PlansScreen(plans: book.listing(known: known), removal: book.note, isMacThere: assistant.isMacThere, isAlone: assistant.alone.isOn, isEditing: isEditing) { one in
             doomed = book.rows.first { $0.forLater(known: known) == one }
         }
-        .toolbar { EditingItem(isEmpty: book.rows.isEmpty || !book.canRemove, isEditing: $isEditing) }
-        .modifier(Removal(title: localized("Plan silinsin mi?"), word: localized("Sil"), doomed: $doomed, name: { $0.forLater(known: assistant.hands.arrivals.known).confirmation }) { hasChanged = !assistant.cancel($0) })
+        .toolbar { EditingItem(isEmpty: book.rows.isEmpty || !book.canChange, isEditing: $isEditing) }
+        .modifier(Removal(title: localized("Plan silinsin mi?"), word: localized("Sil"), doomed: $doomed, name: { $0.forLater(known: assistant.hands.arrivals.known).confirmation }) { hasChanged = !assistant.change($0, .remove) })
         .alert(localized("Plan silinmedi"), isPresented: $hasChanged) { Button(localized("Tamam")) {} } message: { Text(localized("Bu sırada liste değişti ya da Mac'inle bağlantı koptu. Bir daha bak.")) }
     }
 }
@@ -206,7 +206,7 @@ private struct PhonePlansPage: View {
             actions: PhonePlansActions(start: start, remove: { doomed = $0 }, allow: allow)
         )
         .toolbar { EditingItem(isEmpty: plans?.plans.isEmpty != false, isEditing: $isEditing) }
-        .modifier(Removal(title: localized("Plan silinsin mi?"), word: localized("Sil"), doomed: $doomed, name: { "\($0.task), \($0.when)" }) { isKept = Int($0.id).map(assistant.removePhonePlan) != true })
+        .modifier(Removal(title: localized("Plan silinsin mi?"), word: localized("Sil"), doomed: $doomed, name: { "\($0.task), \($0.when)" }) { isKept = !remove($0) })
         .alert(localized("Plan silinmedi"), isPresented: $isKept) { Button(localized("Tamam")) {} } message: { Text(localized("Şu anda bir iş yapılıyor olabilir. Bitince yeniden dene.")) }
         // a time may come while he looks at it
         .task {
@@ -215,6 +215,11 @@ private struct PhonePlansPage: View {
                 try? await Task.sleep(for: .seconds(20))
             }
         }
+    }
+
+    private func remove(_ one: PhonePlan) -> Bool {
+        guard let plan = assistant.phonePlans?.plans.first(where: { String($0.id) == one.id })?.plan else { return false }
+        return assistant.change(plan, .remove)
     }
 
     private func start(_ one: DuePlan) {
@@ -232,7 +237,7 @@ private struct PhonePlansPage: View {
 
 extension PhonePlansState {
     init(_ kept: KeptPlans?, known: Set<String>?, atTheMac: [ForLater], canTell: Bool) {
-        let plans = (kept?.plans ?? []).map { PhonePlan(id: String($0.id), task: $0.task, when: Watched.when(Days.written($0.when), of: $0.watch, known: known)) }
+        let plans = (kept?.plans ?? []).map(\.plan).map { PhonePlan(id: String($0.id), task: $0.task, when: Watched.when(Days.written($0.when), of: $0.watch, known: known)) }
         self.init(
             due: (kept?.due ?? []).compactMap { due in plans.first { $0.id == String(due.plan) }.map { DuePlan(plan: $0, until: Self.clock(due.until)) } },
             troubles: (kept?.troubles ?? []).map { PlanTrouble(id: "\($0.plan) \($0.at)", task: $0.task, at: Self.day($0.at), kind: $0.isUncertain ? .uncertain : .missed) },
@@ -253,10 +258,6 @@ extension PhonePlansState {
     }
 }
 
-private extension KeptPlans.Row {
-    func forLater(known: Set<String>?) -> ForLater { ForLater(id: String(id), title: task, detail: Watched.when(Days.written(when), of: watch, known: known)) }
-}
-
 private extension PlanBook {
     func listing(known: Set<String>?) -> PlanListing {
         let plans = rows.map { $0.forLater(known: known) }
@@ -264,10 +265,10 @@ private extension PlanBook {
     }
 
     var note: PlanRemovalNote? {
-        switch removal {
-        case .waiting: .waiting
-        case .uncertain: .uncertain
-        case nil: nil
+        switch change {
+        case let .waiting(asked) where asked.kind == .remove: .waiting
+        case let .uncertain(asked) where asked.kind == .remove: .uncertain
+        case .waiting, .uncertain, nil: nil
         }
     }
 }

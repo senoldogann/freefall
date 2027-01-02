@@ -121,6 +121,7 @@ const REASONS: &[(&str, &str)] = &[
     ("is no day like", "badly_written"),
     ("there is no order", "badly_written"),
     ("there is no scheduled task", "no_such_plan"),
+    ("that plan has changed or gone", "no_such_plan"),
     ("this is one part already", "part"),
     ("first, with keep", "part"),
     ("there is no value next to", "has_no_value"),

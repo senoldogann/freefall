@@ -15,11 +15,70 @@ pub struct Plan {
     pub task: String,
     /// What the owner said when it was planned. Only this decides about steps that cannot be undone.
     pub words: String,
-    /// When it was planned or last begun, whichever is later. It never comes due twice for the same time.
+    /// The last change to its schedule or run. Only times after this count.
     pub since: DateTime,
     /// When the owner last arrived or left, for a plan of a place. Only the app on his phone knows that.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reached: Option<DateTime>,
+    #[serde(default)]
+    pub is_paused: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last: Option<Last>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub running: Option<Run>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Last {
+    pub at: DateTime,
+    #[serde(flatten)]
+    pub said: Said,
+}
+
+/// Kept until the result is known, even if it is a job that waits for the owner.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Run {
+    pub job: String,
+    pub at: DateTime,
+}
+
+/// The row he touched. The number can be given again, and the same plan may have run since.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlanKey {
+    pub id: u32,
+    pub task: String,
+    pub since: DateTime,
+}
+
+impl PlanKey {
+    pub fn matches(&self, plan: &Plan) -> bool {
+        self.id == plan.id && self.task == plan.task && self.since == plan.since
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PlanLine {
+    #[serde(flatten)]
+    pub key: PlanKey,
+    pub when: String,
+    #[serde(flatten)]
+    pub kind: Kind,
+    pub is_paused: bool,
+    pub is_running: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next: Option<DateTime>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last: Option<Last>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub watch: Option<Watch>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Kind {
+    Once,
+    Weekly { days: Vec<i8> },
+    Place { is_every: bool },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -140,8 +199,40 @@ impl When {
 }
 
 impl Plan {
+    pub fn key(&self) -> PlanKey {
+        PlanKey { id: self.id, task: self.task.clone(), since: self.since }
+    }
+
+    pub fn line(&self, now: DateTime) -> PlanLine {
+        let kind = match &self.when {
+            When::Once { .. } => Kind::Once,
+            When::Weekly { days, .. } => Kind::Weekly { days: days.clone() },
+            When::Place { is_every, .. } => Kind::Place { is_every: *is_every },
+        };
+        let watch = if self.is_paused { None } else { self.when.watch() };
+        PlanLine { key: self.key(), when: for_owner(&self.when), kind, is_paused: self.is_paused, is_running: self.running.is_some(), next: self.next_clock(now), last: self.last.clone(), watch }
+    }
+
+    pub fn next_clock(&self, now: DateTime) -> Option<DateTime> {
+        if self.is_paused { None } else { self.when.next(now.max(self.since)) }
+    }
+
+    /// Whether he can have it done now.
+    pub fn can_start(&self) -> bool {
+        !self.is_paused && self.running.is_none()
+    }
+
+    /// Nothing that comes before this is done. A run covers what comes right after it, but one that waits for him since yesterday, as for a sign-in, makes way for today's.
+    fn is_covered_until(&self) -> DateTime {
+        self.running.as_ref().map_or(self.since, |run| self.since.max(too_late(run.at)))
+    }
+
     /// The next time after `moment` at which it comes due. A plan of a place does when he has arrived or left, and only the once.
     fn next(&self, moment: DateTime) -> Option<DateTime> {
+        if self.is_paused {
+            return None;
+        }
+        let moment = moment.max(self.is_covered_until());
         match self.when {
             When::Place { .. } => self.reached.filter(|reached| *reached > moment),
             _ => self.when.next(moment),
@@ -149,10 +240,11 @@ impl Plan {
     }
 
     /// Whether it stays once it has begun.
-    fn goes_on(&self, now: DateTime) -> bool {
+    fn goes_on(&self) -> bool {
         match self.when {
             When::Place { is_every, .. } => is_every,
-            _ => self.when.next(now).is_some(),
+            When::Once { .. } => false,
+            When::Weekly { .. } => true,
         }
     }
 }
@@ -239,7 +331,7 @@ pub fn missed(plans: &[Plan], now: DateTime) -> Option<(Plan, DateTime)> {
 /// The plans once this one has begun. Those that will never come due again are gone.
 pub fn begun(plans: &[Plan], id: u32, now: DateTime) -> Vec<Plan> {
     let marked = plans.iter().map(|plan| if plan.id == id { Plan { since: now, ..plan.clone() } } else { plan.clone() });
-    marked.filter(|plan| plan.id != id || plan.goes_on(now)).collect()
+    marked.filter(|plan| plan.id != id || plan.goes_on()).collect()
 }
 
 /// The app may tell of one arrival again, and a Mac reckons its time from how long ago that was. So shortly after a plan was made or begun nothing counts.
@@ -247,7 +339,7 @@ const SAME_ARRIVAL: i64 = 1;
 
 /// The plans once he has arrived at this place or left it. What was planned or begun after that does not count it.
 pub fn reached(plans: &[Plan], place: &str, edge: Edge, at: DateTime) -> Vec<Plan> {
-    let is_meant = |plan: &Plan| matches!(&plan.when, When::Place { place: name, edge: way, .. } if name == place && *way == edge) && at > plan.since.saturating_add(SAME_ARRIVAL.minutes());
+    let is_meant = |plan: &Plan| !plan.is_paused && at > plan.is_covered_until() && matches!(&plan.when, When::Place { place: name, edge: way, .. } if name == place && *way == edge) && at > plan.since.saturating_add(SAME_ARRIVAL.minutes());
     plans.iter().map(|plan| if is_meant(plan) { Plan { reached: Some(at), ..plan.clone() } } else { plan.clone() }).collect()
 }
 
@@ -259,7 +351,7 @@ pub fn add(plans: &[Plan], when: When, task: &str, words: &str, now: DateTime) -
     let kind = is_of_place(&when);
     let floor = if kind { FIRST_OF_PLACES } else { 0 };
     let id = plans.iter().filter(|plan| is_of_place(&plan.when) == kind).map(|plan| plan.id).fold(floor, u32::max) + 1;
-    let plan = Plan { id, when, task: task.to_owned(), words: words.to_owned(), since: now, reached: None };
+    let plan = Plan { id, when, task: task.to_owned(), words: words.to_owned(), since: now, reached: None, is_paused: false, last: None, running: None };
     plans.iter().cloned().chain([plan]).collect()
 }
 
@@ -277,6 +369,8 @@ pub struct Owed {
     pub at: DateTime,
     /// `None` as long as nobody knows what became of it.
     pub result: Option<Said>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job: Option<String>,
 }
 
 /// What the owner is to hear of a plan.
@@ -290,29 +384,15 @@ pub struct Said {
 /// its minutes and that debt is replaced, not doubled. An older debt that is still owed, settled or not, stands:
 /// each time a plan comes due is owed its own sentence.
 pub fn owed(all: &[Owed], plan: &Plan, now: DateTime) -> Vec<Owed> {
-    let debt = Owed { plan: plan.id, task: plan.task.clone(), words: plan.words.clone(), at: now, result: None };
+    let debt = Owed { plan: plan.id, task: plan.task.clone(), words: plan.words.clone(), at: now, result: None, job: None };
     // a number is given again when the plan that had it is over
-    let same_try = |debt: &Owed| debt.plan == plan.id && debt.task == plan.task && debt.result.is_none() && debt.at.saturating_add(LATEST.minutes()) >= now;
+    let same_try = |debt: &Owed| debt.plan == plan.id && debt.task == plan.task && debt.at > plan.since && (debt.at == now || debt.result.is_none() && debt.at.saturating_add(LATEST.minutes()) >= now);
     all.iter().filter(|debt| !same_try(debt)).cloned().chain([debt]).collect()
-}
-
-/// The newest debt of this plan once what became of it is known.
-pub fn settled(all: &[Owed], plan: u32, result: Said) -> Vec<Owed> {
-    let newest = all.iter().filter(|debt| debt.plan == plan && debt.result.is_none()).map(|debt| debt.at).max();
-    all.iter().map(|debt| if debt.plan == plan && Some(debt.at) == newest { Owed { result: Some(result.clone()), ..debt.clone() } } else { debt.clone() }).collect()
 }
 
 /// The debts once this one has been told.
 pub fn told(all: &[Owed], plan: u32, at: DateTime) -> Vec<Owed> {
     all.iter().filter(|debt| !(debt.plan == plan && debt.at == at)).cloned().collect()
-}
-
-/// The debts once the newest of this plan has been told, or has become a job that tells it itself.
-pub fn told_latest(all: &[Owed], plan: u32) -> Vec<Owed> {
-    match all.iter().filter(|debt| debt.plan == plan).map(|debt| debt.at).max() {
-        Some(at) => told(all, plan, at),
-        None => all.to_vec(),
-    }
 }
 
 /// After this long a debt is dropped without a word: nobody wants to hear on Friday of Monday's weather.
@@ -328,7 +408,7 @@ pub fn kept(all: &[Owed], now: DateTime) -> Vec<Owed> {
 pub fn to_tell(all: &[Owed], plans: &[Plan], now: DateTime) -> Vec<Owed> {
     let mut debts = kept(all, now);
     // waiting to be begun only counts while `due` would still take it; after its minutes it is begun and not certain
-    debts.retain(|debt| debt.result.is_some() || !plans.iter().any(|plan| plan.id == debt.plan && plan.since < debt.at && debt.at.saturating_add(LATEST.minutes()) >= now));
+    debts.retain(|debt| debt.result.is_some() || !plans.iter().any(|plan| plan.id == debt.plan && plan.task == debt.task && plan.since < debt.at && debt.at.saturating_add(LATEST.minutes()) >= now));
     debts.sort_by_key(|debt| debt.at);
     debts
 }
@@ -375,6 +455,26 @@ mod tests {
         let plans = begun(&plans, 1, time("2026-12-25T08:01:00"));
         assert_eq!(task(&plans, "2026-12-26T08:01:00"), None);
         assert_eq!(task(&plans, "2026-12-28T08:01:00").as_deref(), Some("hava"));
+    }
+
+    /// Yesterday's may wait for him, as for a sign-in. Today's is done all the same.
+    #[test]
+    fn a_run_covers_only_what_comes_right_after_it() {
+        let since = time("2026-12-24T07:50:00");
+        let running = |when: &str| {
+            let plan = add(&[], parse(when).expect("valid"), "hava", "", since).remove(0);
+            [Plan { running: Some(Run { job: "first".into(), at: since }), ..plan }]
+        };
+        let daily = running("daily 08:00");
+        for (now, is_due) in [("2026-12-24T08:01:00", false), ("2026-12-25T08:01:00", true)] {
+            assert_eq!(due(&daily, time(now)).is_some(), is_due, "{now}");
+        }
+        assert_eq!(missed(&daily, time("2026-12-24T09:00:00")), None);
+        assert_eq!(missed(&daily, time("2026-12-25T09:00:00")).map(|(_, at)| at), Some(time("2026-12-25T08:00:00")));
+        let home = running("every arrive home");
+        for (at, is_due) in [("2026-12-24T08:10:00", false), ("2026-12-24T18:00:00", true)] {
+            assert_eq!(due(&reached(&home, "home", Edge::Arrive, time(at)), time(at)).is_some(), is_due, "{at}");
+        }
     }
 
     #[test]
@@ -470,9 +570,10 @@ mod tests {
         assert_eq!(tell.len(), 1);
         assert_eq!(tell[0].result, None);
         // known at last, and told: nothing is owed any more
-        let debts = settled(&debts, plan.id, Said { text: "Güneşli.".into(), has_worked: true });
+        let mut debts = debts;
+        debts[0].result = Some(Said { text: "Güneşli.".into(), has_worked: true });
         assert_eq!(to_tell(&debts, &plans, time("2026-12-24T08:03:00"))[0].result.as_ref().map(|said| said.text.as_str()), Some("Güneşli."));
-        assert!(told_latest(&debts, plan.id).is_empty());
+        assert!(told(&debts, plan.id, debts[0].at).is_empty());
         // two days after its time a debt is dropped without a word, settled or not
         assert!(kept(&debts, time("2026-12-26T08:02:00")).is_empty());
         assert!(to_tell(&debts, &plans, time("2026-12-26T08:02:00")).is_empty());

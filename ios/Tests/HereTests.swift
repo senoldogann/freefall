@@ -393,12 +393,12 @@ struct HereTests {
         #expect(FileManager.default.fileExists(atPath: folder.appending(path: "jobs.sealed").path))
     }
 
-    @Test("what he asks for later is planned on this phone, and one that is not due does nothing")
+    @Test("what he asks for later is planned on this phone, rests when he pauses it, and is done now when he wants it; one that is not due does nothing")
     func plans() async throws {
         let folder = URL.temporaryDirectory.appending(path: "plans-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let hands = Hands(), model = try RehearsedModel(says: ["schedule \"daily 08:00\" \"Hava durumunu söyle\"\ndone \"Planladım.\""], after: .zero)
+        let hands = Hands(), model = try RehearsedModel(says: ["schedule \"daily 08:00\" \"Hava durumunu söyle\"\ndone \"Planladım.\"", "answer \"Güneşli.\""], after: .zero)
         defer { model.end() }
         let address = await model.address(), here = Here()
         var ends: [FromMac] = []
@@ -411,15 +411,26 @@ struct HereTests {
         }
         #expect(await here.begin(Errand(text: "Her sabah sekizde hava durumunu söyle", isCalled: true, byPhrase: false), mode: .smart) == .begun)
         try await wait(for: "its end") { !here.isBusy }
-        let plan = try #require(here.plans()?.plans.first)
-        #expect(plan.task == "Hava durumunu söyle" && plan.when == "Her gün 08:00" && ends.last?.text == "Planladım.")
-        #expect(PlanAlert.all(for: [plan]).alerts.map(\.repeats) == [true])
+        let row = { try #require(here.plans()?.plans.first) }
+        let plan = try row().plan
+        #expect(plan.task == "Hava durumunu söyle" && plan.when == "Her gün 08:00" && plan.kind == .weekly && plan.next != nil && ends.last?.text == "Planladım.")
+        #expect(PlanAlert.all(for: [try row()]).alerts.map(\.repeats) == [true])
         // as if an old page stood there
-        let late = Errand(text: plan.task, plan: .init(plan: plan.id, at: "2026-01-05T08:00:00"))
+        let late = Errand(text: plan.task, plan: .due(.init(plan: plan.id, at: "2026-01-05T08:00:00"), task: plan.task))
         #expect(await here.begin(late, mode: .smart) == .begun)
         try await wait(for: "its end") { !here.isBusy }
         #expect(ends.last?.type == .failed && ends.last?.text?.contains("zamanı geçmiş") == true)
-        #expect(here.unplan(plan.id) && here.plans()?.plans == [])
+        // a paused one is not announced, and what he saw before it was paused counts no more
+        #expect(here.change(plan, .pause))
+        #expect(try row().plan.isPaused == true && PlanAlert.all(for: [try row()]).alerts.isEmpty && !here.change(plan, .goOn))
+        #expect(here.change(try row().plan, .goOn))
+        // done now, and it stays planned
+        let now = Errand(text: plan.task, plan: .now(try row().plan))
+        #expect(await here.begin(now, mode: .smart) == .begun)
+        try await wait(for: "its end") { !here.isBusy }
+        let done = try row().plan
+        #expect(ends.last?.text == "Güneşli." && done.last?.text == "Güneşli." && done.last?.hasWorked == true && done.when == plan.when && done.isPaused == false)
+        #expect(here.change(done, .remove) && here.plans()?.plans == [])
     }
 
     @Test("what he answers in his own words agrees to nothing, and whoever asked goes on with it", arguments: [false, true])
@@ -637,7 +648,7 @@ struct HereTests {
             assistant.write("yarın başlasın", with: nil, in: second)
             try await wait(for: "the second") { chats.before(in: second).last?.answer == "mavi bitti." }
             try await wait(for: "the end of the agent") { !here.isBusy && !assistant.phase.isBusy }
-            #expect(here.plans()?.plans.map(\.task) == ["sarı defteri oku"] && model.questions == 4, "\(String(describing: here.plans()?.plans)), \(model.questions)")
+            #expect(here.plans()?.plans.map(\.plan.task) == ["sarı defteri oku"] && model.questions == 4, "\(String(describing: here.plans()?.plans)), \(model.questions)")
         }
     }
 

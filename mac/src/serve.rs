@@ -177,6 +177,7 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
         rang: None,
         recounter: Recounter::new(),
     };
+    service.finish_plans(None)?;
     service.find_other_words()?;
     let mut open: Option<Route> = None;
     let mut was_missing = false;
@@ -713,6 +714,14 @@ impl Service {
                         ahead.look(|last| phone.look_ahead(last));
                     }
                 }
+                Some(Some(FromApp::RunPlan { key })) => {
+                    if let Some(app) = app.as_mut() {
+                        self.forget(guess.take());
+                        ahead.forget();
+                        opened_early = None;
+                        self.run_plan(&key, Reach::Here(&mut phone), &catalog, app).await?;
+                    }
+                }
                 Some(Some(message @ FromApp::Task { .. })) => {
                     let Some(mut asked) = Asked::of(&message) else { continue };
                     if let Some(last_word) = last_word.take() {
@@ -801,14 +810,9 @@ impl Service {
                     }
                     while let Some(plan) = schedule::due(self.plans.all(), now()).filter(|_| self.beside.is_free_for("") && !self.choices.now().works_alone && (locked.is_some() || !self.runner.is_undisturbed(&self.jobs, now()))) {
                         let Some(_at_hand) = self.beside.sits_down("") else { break };
-                        let is_begun = self.plans.begin(&plan, now(), || self.debts.owe(&plan, now()))?;
-                        self.show_plans(app.as_ref());
-                        // a request beside has taken it back while another one was carried out
-                        if !is_begun {
-                            continue;
-                        }
+                        let Some(id) = self.begin_plan(&plan, false, app.as_ref())? else { continue };
                         let begun = Instant::now();
-                        self.keep_appointment(&plan, &mut phone, &catalog, &mut app).await?;
+                        self.keep_appointment(&plan, &id, &mut phone, &catalog, &mut app).await?;
                         self.keeper.worked(begun);
                     }
                     self.catch_up(&mut guess, app.as_ref())?;

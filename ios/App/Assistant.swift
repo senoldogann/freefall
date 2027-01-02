@@ -699,10 +699,12 @@ final class Assistant {
 
     var isPaired: Bool { link.isPaired }
 
-    /// Whether the Mac was asked to.
-    func cancel(_ plan: Plan) -> Bool {
-        guard planBook.remove(plan) else { return false }
-        link.send(.unplan(plan.id))
+    /// Pauses a plan, lets it go on, takes it away or has it done now, on whoever keeps it. False: it does not stand there any more as he saw it, or nobody can do that now.
+    func change(_ plan: Plan, _ kind: PlanChange.Kind) -> Bool {
+        if isByItself { return changeHere(plan, kind) }
+        let wanted = PlanChange(plan: plan, kind: kind)
+        guard planBook.ask(wanted) else { return false }
+        link.send(.plan(wanted))
         planTimeout?.cancel()
         planTimeout = Task { [weak self] in
             guard (try? await Task.sleep(for: Self.timeToReachMac)) != nil else { return }
@@ -729,7 +731,7 @@ final class Assistant {
         for arrival in crossed { hands.arrivals.told(arrival) }
         let plans = isByItself ? here.plans() : nil
         phonePlans = plans
-        if let plans { hands.arrivals.watch(plans.plans.compactMap(\.watch)) }
+        if let plans { hands.arrivals.watch(plans.plans.compactMap(\.plan.watch)) }
         // a phone that is still locked after a start gives nothing to read, and then all of it stays as it was
         guard plans != nil || !isByItself else { return }
         let before = ringing
@@ -741,8 +743,8 @@ final class Assistant {
             let (alerts, left) = PlanAlert.all(for: rows)
             if !left.isEmpty { link.send(.note("iOS has no room to announce \(left.count) plans")) }
             do { try await bell.set(alerts) } catch { link.send(.note("iOS does not announce the plans: \(error)")) }
-            if plans?.due.isEmpty != false { await bell.clear() }
-            let arrived = rows.filter { row in row.watch.map { watch in crossed.contains { $0.place == watch.place && $0.edge == watch.edge } } ?? false }
+            await bell.clear(but: Set((plans?.due ?? []).map(\.plan)))
+            let arrived = rows.filter { row in row.plan.watch.map { watch in crossed.contains { $0.place == watch.place && $0.edge == watch.edge } } ?? false }
             for due in plans?.due ?? [] where arrived.contains(where: { $0.id == due.plan }) {
                 do { try await bell.say(plan: due.plan) } catch { link.send(.note("iOS does not announce a plan: \(error)")) }
             }
@@ -756,7 +758,7 @@ final class Assistant {
 
     /// How many plans wait for this place, those of this phone and those of the Mac.
     func plansNeeding(_ place: String) -> Int {
-        Watched.count(of: place, in: (phonePlans?.plans ?? []).compactMap(\.watch) + planBook.rows.compactMap(\.watch))
+        Watched.count(of: place, in: (phonePlans?.plans ?? []).compactMap(\.plan.watch) + planBook.rows.compactMap(\.watch))
     }
 
     /// So long the app stays awake to say that he has arrived. iOS gives about half a minute.
@@ -799,10 +801,10 @@ final class Assistant {
         return true
     }
 
-    /// False: it is still there, because something is being done or the disk refuses.
-    func removePhonePlan(_ id: Int) -> Bool {
+    private func changeHere(_ plan: Plan, _ kind: PlanChange.Kind) -> Bool {
+        if kind == .run { return start(.now(plan), plan.task) }
         defer { lookAtPlans() }
-        return here.unplan(id)
+        return here.change(plan, kind)
     }
 
     /// He has touched what iOS said about this plan.
@@ -829,15 +831,22 @@ final class Assistant {
 
     /// Does a plan whose time has come.
     func startPlan(_ time: KeptPlans.Time) {
+        guard let task = phonePlans?.plans.first(where: { $0.id == time.plan })?.plan.task else { return }
+        _ = start(.due(time, task: task), task)
+    }
+
+    /// False: something else is under way.
+    private func start(_ plan: KeptPlans.Start, _ task: String) -> Bool {
         // a job that waits for him goes on waiting
-        guard !phase.isBusy || isRestingHere, let task = phonePlans?.plans.first(where: { $0.id == time.plan })?.task else { return }
+        guard !phase.isBusy || isRestingHere else { return false }
         turnToOwner()
         talkedIn = UUID()
         ear.release()
         heard = task
         hands.people.hear([task])
         hands.beginRequest()
-        begin(Errand(text: task, plan: time), saying: task)
+        begin(Errand(text: task, plan: plan), saying: task)
+        return true
     }
 
     static let needsPhone = localized("Ekler yalnızca Mac olmadan çalışırken kullanılabilir.")
@@ -2466,7 +2475,7 @@ final class Assistant {
             if takesAttachments == nil { hears(takesAttachments: false) }
             let list = message.plans ?? []
             planBook.receive(list)
-            if planBook.removal == nil { planTimeout?.cancel() }
+            if planBook.change == nil { planTimeout?.cancel() }
             hands.arrivals.watch(list.compactMap(\.watch))
             lastSeen.record(plans: list)
         case .memory:

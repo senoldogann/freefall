@@ -187,7 +187,7 @@ fn up_to_new_texts(pattern: &str, lines: Vec<String>, task: &Finished) -> Vec<St
 fn is_sound(line: &str) -> bool {
     match action::parse(line) {
         Ok(Action::Tap(Aim::Number(_)) | Action::Hold(Aim::Number(_)) | Action::Type(Aim::Number(_), _) | Action::Set(Aim::Number(_), _)) => false,
-        Ok(Action::Touch(..) | Action::Fail(_) | Action::Schedule { .. } | Action::Unschedule(_)) | Err(_) => false,
+        Ok(Action::Touch(..) | Action::Fail(_) | Action::Schedule { .. } | Action::Unschedule(_) | Action::PausePlan { .. }) | Err(_) => false,
         // what he agrees to with his face belongs to one request
         Ok(Action::Fill(..)) => false,
         // a job is never the same twice

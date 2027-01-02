@@ -86,7 +86,7 @@ final class Here {
         let shows_chats = true
         let rehearsed_model: String?
         let thinker: OwnMind.Wire?
-        let plan: KeptPlans.Time?
+        let plan: KeptPlans.Start?
         let chat: String?
         let before: [Before]
         let answer: Errand.Given?
@@ -305,10 +305,11 @@ final class Here {
         return freefall_here_reached(String(decoding: line, as: UTF8.self))
     }
 
-    /// Takes a plan away. False: it is still there, because the disk refuses.
-    func unplan(_ plan: Int) -> Bool {
+    /// Pauses a plan, lets it go on or takes it away. False: it does not stand there any more as he saw it, or the disk refuses.
+    func change(_ plan: Plan, _ kind: PlanChange.Kind) -> Bool {
         openBook()
-        return UInt32(exactly: plan).map { freefall_here_unplan($0) } ?? false
+        guard let line = try? JSONEncoder().encode(PlanChange(plan: plan, kind: kind, localTime: WireSettings.local(.now))) else { return false }
+        return freefall_here_change_plan(String(decoding: line, as: UTF8.self))
     }
 
     /// The jobs that wait for him in the book, after iOS has ended this app meanwhile. The one he asked for first stands first.

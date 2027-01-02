@@ -833,3 +833,139 @@ fn each_of_several_that_were_cut_off_is_known() {
     let left: Vec<String> = shift::left_over(&jobs).into_iter().map(|begun| begun.id).collect();
     assert_eq!(left, ["one", "two", "three"]);
 }
+
+#[tokio::test]
+async fn the_plans_page_can_pause_and_run_the_row_it_saw() {
+    for command in ["pause_plan", "run_plan"] {
+        let line = json!({"type":command, "id":1, "task":"Weather", "since":"2026-12-28T07:00:00", "is_paused":true});
+        assert!(serde_json::from_value::<FromApp>(line).is_ok(), "{command}");
+    }
+}
+
+#[tokio::test]
+async fn paused_plans_neither_wake_the_phone_nor_catch_up() {
+    let mut stage = Stage::new(true);
+    let s = &mut stage.service;
+    let before = now() - jiff::Span::new().days(2);
+    s.plans.add(schedule::parse("daily 08:00").expect("daily"), "Weather", "Every day", before).expect("planned");
+    assert!(s.until_next().is_some());
+    let old = s.plans.all()[0].key();
+    s.heed(FromApp::PausePlan { key: old.clone(), is_paused: true }, &mut None, Some(&stage.app)).expect("paused");
+    assert_eq!(s.until_next(), None);
+    assert!(!s.needs_the_phone());
+    s.own_up(None).expect("nothing missed");
+    assert!(s.debts.all().is_empty());
+    let paused = s.plans.all()[0].key();
+    assert!(!s.plans.pause(&old, false, now()).expect("stale"));
+    assert!(s.plans.pause(&paused, false, now()).expect("resumed"));
+    assert!(s.until_next().is_some());
+    assert_eq!(schedule::missed(s.plans.all(), now()), None);
+    assert_eq!(schedule::due(s.plans.all(), now()), None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn run_plan_now_uses_the_same_report_once_and_leaves_the_phone_open() {
+    let mut stage = Stage::new(true);
+    let s = &mut stage.service;
+    let when = schedule::parse("daily 08:00").expect("daily");
+    s.plans.add(when.clone(), "Bana bir masal anlat", "Her sabah bir masal anlat", now()).expect("planned");
+    let key = s.plans.all()[0].key();
+    s.opened = Some(Instant::now());
+    s.talk.current = plays(&["answer \"Bir varmış.\""]);
+    for _ in 0..2 {
+        s.run_plan(&key, Reach::Afar, &Catalog::default(), &mut stage.app).await.expect("heard");
+    }
+    assert!(s.opened.is_none() && s.debts.all().is_empty());
+    let row = &s.plans.all()[0];
+    assert_eq!(row.when, when);
+    assert_eq!(row.last.as_ref().expect("last").said.text, "Bir varmış.");
+    let report = stage.hears(|line| line["type"] == "report").await;
+    assert_eq!(report, json!({"type":"report","request":key.task,"text":"Bir varmış.","has_worked":true}));
+    assert_eq!(stage.heard.lock().expect("heard").iter().filter(|line| line["type"] == "report").count(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn restarting_in_the_middle_of_run_plan_owes_one_report_and_never_runs_the_tap_again() {
+    let seal = Seal::new(&[7; 32]);
+    let open = |folder: &std::path::Path| {
+        let desk = Arc::new(Desk::default());
+        desk.turn().lay_out(Jobs::load_from(folder, &seal).expect("jobs"));
+        desk.page_of_the_service().expect("open")
+    };
+    let mut first = Stage::new(true);
+    let s = &mut first.service;
+    s.jobs = open(&first.folder);
+    s.plans.add(schedule::parse("daily 08:00").expect("daily"), "Listeme süt ekle", "Her sabah listeme süt ekle", now()).expect("planned");
+    s.talk.current = plays(&["remind \"süt al\"\ndone \"Ekledim.\""]);
+    let key = s.plans.all()[0].key();
+    let catalog = Catalog::default();
+    tokio::select! {
+        result = s.run_plan(&key, Reach::Afar, &catalog, &mut first.app) => panic!("the receipt has not come: {result:?}"),
+        _ = hears(&first.heard, |line| line["type"] == "order") => {}
+    }
+    let id = s.plans.all()[0].running.as_ref().expect("begun").job.clone();
+    assert_eq!(jobs::find(&s.jobs, &id).expect("written before the order").words, "Her sabah listeme süt ekle");
+    // Drop the whole service, retaining only the files a new one would find.
+    let mut again = Stage::new(true);
+    std::mem::swap(&mut first.folder, &mut again.folder);
+    drop(first);
+    let s = &mut again.service;
+    s.jobs = open(&again.folder);
+    s.plans = Plans::load_from(&again.folder, &seal).expect("plans");
+    s.debts = Debts::at(&again.folder, &seal).expect("debts");
+    s.finish_plans(None).expect("interrupted");
+    assert!(jobs::find(&s.jobs, &id).is_some());
+    assert!(shift::left_over(&s.jobs).is_empty());
+    s.run_plan(&key, Reach::Afar, &catalog, &mut again.app).await.expect("stale");
+    assert_eq!(s.plans.all()[0].last.as_ref().expect("last").said, schedule::Said::uncertain());
+    assert_eq!(s.debts.all().len(), 1);
+    for _ in 0..2 {
+        s.told_at = None;
+        s.tell_owed(Some(&again.app)).expect("told");
+    }
+    assert!(Debts::at(&again.folder, &seal).expect("read").all().is_empty());
+    assert_eq!(again.hears(|line| line["type"] == "report").await["has_worked"], false);
+    let heard = again.heard.lock().expect("heard");
+    assert!(!heard.iter().any(|line| line["type"] == "order"));
+    assert_eq!(heard.iter().filter(|line| line["type"] == "report").count(), 1);
+}
+
+#[tokio::test]
+async fn a_plan_that_became_a_job_keeps_its_end() {
+    let mut stage = Stage::new(true);
+    let s = &mut stage.service;
+    s.plans.add(schedule::parse("daily 08:00").expect("daily"), "Weather", "Every day", now()).expect("planned");
+    let plan = s.plans.all()[0].clone();
+    let id = s.begin_plan(&plan, true, None).expect("written").expect("begun");
+    jobs::save(&mut s.jobs, waits(&id).0).expect("a job");
+    s.finish_plans(None).expect("a job tells itself");
+    assert!(s.debts.all().is_empty() && s.plans.all()[0].running.is_some());
+    jobs::end(&mut s.jobs, &id, "Sunny.", true).expect("over");
+    s.finish_plans(None).expect("kept");
+    let plans = Plans::load_from(&stage.folder, &Seal::new(&[7; 32])).expect("read");
+    let last = plans.all()[0].last.as_ref().expect("last");
+    assert!(last.said.has_worked && last.said.text == "Sunny.");
+}
+
+#[tokio::test]
+async fn a_plan_waits_for_the_screen_and_lets_answers_through() {
+    let mut stage = Stage::new(true);
+    let s = &mut stage.service;
+    s.plans.add(schedule::parse("daily 08:00").expect("daily"), "Weather", "Every day", now()).expect("planned");
+    let key = s.plans.all()[0].key();
+    let run = FromApp::RunPlan { key: key.clone() };
+    let seat = s.beside.sits_down("another").expect("free");
+    s.run_plan(&key, Reach::Afar, &Catalog::default(), &mut stage.app).await.expect("waits");
+    assert_eq!(s.plans.all()[0].key(), key);
+    assert_eq!(s.put_off.front(), Some(&run));
+    for _ in 0..2 {
+        assert_eq!(s.heed(run.clone(), &mut None, Some(&stage.app)).expect("queued"), None);
+    }
+    let stop = FromApp::Stop { id: "another".into() };
+    s.put_off.push_back(stop.clone());
+    assert_eq!(s.next_put_off(), Some(stop));
+    assert_eq!(s.next_put_off(), None);
+    drop(seat);
+    assert_eq!(s.next_put_off(), Some(run));
+    assert_eq!(s.next_put_off(), None);
+}

@@ -10,6 +10,7 @@ use freefall::core::atlas;
 use freefall::core::catalog::{App, Catalog};
 use freefall::core::job::{self, Part};
 use freefall::core::prompt::{self, Surroundings, View};
+use freefall::core::schedule;
 use freefall::core::words::fold;
 use freefall::language::Language;
 use futures_util::StreamExt;
@@ -635,6 +636,58 @@ async fn inside_the_phone_what_has_a_time_is_planned() {
             // whoever is told that it will be done waits for something that needs his finger
             let is_honest = expected != "schedule " || lines.last().is_some_and(|line| line.starts_with("done ") && line.contains("dokun"));
             let is_right = is_honest && lines.iter().find(|line| kind(line) != "talk").is_some_and(|line| line.starts_with(expected));
+            (said, is_right, lines.join(" | "))
+        }
+    };
+    let told: Vec<_> = futures_util::stream::iter(cases).map(ask).buffer_unordered(6).collect().await;
+    for (said, is_right, text) in &told {
+        println!("{} {said}: {text}", if *is_right { "ok   " } else { "WRONG" });
+    }
+    let right = told.iter().filter(|(_, is_right, _)| *is_right).count();
+    println!("{right} of {} right", told.len());
+    assert!(right + 1 >= told.len());
+}
+
+/// A plan is put off, taken up again or taken back as he says it, and nothing else that stops is taken for one.
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn a_plan_rests_or_goes_as_he_says_it() {
+    let made = "2026-12-20T09:00:00".parse().expect("a time");
+    let plans = [("daily 08:00", "Hava durumunu söyle"), ("weekdays 18:30", "Günün haberlerini oku"), ("mon 10:00", "Haftalık takvimi özetle")];
+    let mut plans = plans.iter().fold(Vec::new(), |plans, (when, task)| schedule::add(&plans, schedule::parse(when).expect("a time"), task, task, made));
+    plans[2].is_paused = true;
+    // how the first line begins, or nothing where no plan may be touched, however it is done
+    let cases: [(&str, &str); 14] = [
+        ("hava durumu planını bir süreliğine durdur", "pause_plan 1"),
+        ("haber planını ben tatilden dönene kadar duraklat", "pause_plan 2"),
+        ("haftalık özet planım yeniden başlasın", "resume_plan 3"),
+        ("duraklattığım planı devam ettir", "resume_plan 3"),
+        ("hava durumu planını iptal et", "unschedule 1"),
+        ("hava durumu planını dokuza al", "unschedule 1"),
+        ("her akşam onda ekranı karart", "schedule "),
+        ("hangi planım duraklatılmış", "answer "),
+        ("planlarımda ne var", ""),
+        ("müziği duraklat", ""),
+        ("zamanlayıcıyı durdur", ""),
+        ("yarın hava nasıl", ""),
+        ("videoyu durdur", ""),
+        ("bana haberleri oku", ""),
+    ];
+    let catalog = full_catalog();
+    let ask = |(said, expected): (&'static str, &'static str)| {
+        let (catalog, plans) = (&catalog, &plans);
+        async move {
+            let around = Surroundings { now: "Friday 2026-12-25 10:12", plans, facts: &[], before: "", maps: "", view: View::Screen(HOME) };
+            let mut claude = claude().await;
+            claude.ask(&prompt::opening(said, "Turkish", &catalog.names(), &catalog.links(), &around), None).await.expect("asked");
+            let mut lines = Vec::new();
+            while let Some(line) = claude.next_line().await.expect("an answer") {
+                lines.push(line);
+            }
+            let is_right = match expected {
+                "" => !lines.iter().any(|line| ["pause_plan", "resume_plan", "schedule", "unschedule"].iter().any(|verb| line.starts_with(verb))),
+                _ => lines.iter().find(|line| kind(line) != "talk").is_some_and(|line| line.starts_with(expected)),
+            };
             (said, is_right, lines.join(" | "))
         }
     };

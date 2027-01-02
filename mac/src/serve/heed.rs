@@ -107,7 +107,9 @@ impl Service {
 
     /// What was put off comes one after the other. A request may have been begun beside since, and then that one has to hear it.
     pub(super) fn next_put_off(&mut self) -> Option<FromApp> {
-        while let Some(message) = self.put_off.pop_front() {
+        // A plan takes the service's seat. Leave room for answers to the requests holding it.
+        while let Some(index) = self.put_off.iter().position(|message| !matches!(message, FromApp::RunPlan { .. }) || self.beside.is_free_for("")) {
+            let message = self.put_off.remove(index)?;
             if let Some(mut message) = self.beside.lanes.hears(message) {
                 self.add_what_came_after(&mut message);
                 return Some(message);
@@ -190,8 +192,21 @@ impl Service {
                     self.show_memory(app);
                 }
             }
-            FromApp::Unplan { id } => {
-                self.plans.remove(id)?;
+            FromApp::Unplan { id, task, since } => {
+                self.plans.look_again()?;
+                if self.plans.all().iter().any(|plan| plan.id == id && task.as_ref().is_none_or(|task| plan.task == *task) && since.is_none_or(|since| plan.since == since)) {
+                    self.plans.remove(id)?;
+                }
+                self.show_plans(app);
+            }
+            FromApp::RunPlan { .. } if !self.beside.is_free_for("") => {
+                if !self.put_off.contains(&message) {
+                    self.put_off.push_back(message);
+                }
+            }
+            FromApp::RunPlan { .. } => return Ok(Some(message)),
+            FromApp::PausePlan { key, is_paused } => {
+                self.plans.pause(&key, is_paused, now())?;
                 self.show_plans(app);
             }
             FromApp::Reached { place, edge, ago } => {

@@ -57,7 +57,7 @@ struct PlanAlertsTests {
 
     @Test("a touched notification without a due occurrence reports only what the plan book proves")
     func touchedWithoutDue() {
-        let row = KeptPlans.Row(id: 12, task: "Deneme", when: "Her gün 08:00", slots: [])
+        let row = KeptPlans.Row(plan: Plan(id: 12, when: "Her gün 08:00", task: "Deneme"), slots: [])
         let missed = KeptPlans.Trouble(plan: 12, at: "2026-12-29T08:00:00", task: "Deneme", isUncertain: false)
         let uncertain = KeptPlans.Trouble(plan: 12, at: "2026-12-30T08:00:00", task: "Deneme", isUncertain: true)
         let other = KeptPlans.Trouble(plan: 13, at: "2026-12-29T08:00:00", task: "Deneme", isUncertain: false)

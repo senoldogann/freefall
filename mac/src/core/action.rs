@@ -96,6 +96,7 @@ pub enum Action {
     /// Does a task later or again and again.
     Schedule { when: String, task: String },
     Unschedule(u32),
+    PausePlan { id: u32, is_paused: bool },
     /// Something our app does without the screen: its name and what stood in quotes.
     Order(String, Vec<String>),
     /// A question that is looked up on the internet, without the phone.
@@ -264,6 +265,7 @@ pub fn parse(line: &str) -> Result<Action, Unreadable> {
             let (when, after) = quoted(rest).ok_or_else(unreadable)?;
             Action::Schedule { when, task: last_quoted(after).ok_or_else(unreadable)? }
         }
+        verb @ ("pause_plan" | "resume_plan") => Action::PausePlan { id: rest.parse().map_err(|_| unreadable())?, is_paused: verb == "pause_plan" },
         "unschedule" => Action::Unschedule(rest.parse().map_err(|_| unreadable())?),
         "part" => Action::Part(line.to_owned()),
         "keep" => {
@@ -438,6 +440,8 @@ mod tests {
             ("touch 500, 120", Action::Touch(500, 120)),
             ("schedule \"daily 08:00\" \"Hava nasıl?\"", Action::Schedule { when: "daily 08:00".into(), task: "Hava nasıl?".into() }),
             ("unschedule 2", Action::Unschedule(2)),
+            ("pause_plan 2", Action::PausePlan { id: 2, is_paused: true }),
+            ("resume_plan 2", Action::PausePlan { id: 2, is_paused: false }),
             ("timer 600", Action::Order("timer".into(), vec!["600".into()])),
             ("event \"Dişçi\" \"2026-12-25 15:00\"", Action::Order("event".into(), vec!["Dişçi".into(), "2026-12-25 15:00".into()])),
             ("part 1 \"hava\" in \"Hava Durumu\" gives tahmin", Action::Part("part 1 \"hava\" in \"Hava Durumu\" gives tahmin".into())),

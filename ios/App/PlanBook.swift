@@ -1,10 +1,10 @@
-/// What is planned, as the Mac told it last. Only the Mac takes a plan away, and what shows that it did is its next list.
+/// What is planned, as the Mac told it last. Only the Mac changes a plan or takes it away, and what shows that it did is its next list.
 struct PlanBook {
-    enum Removal: Equatable {
-        /// Asked for, and the Mac has not told its list since.
-        case waiting(Plan)
-        /// The Mac did not answer in time, or the line broke. It may be gone or not.
-        case uncertain(Plan)
+    enum Change: Equatable {
+        /// Asked for, and the Mac has not told a list since in which that plan is another one or gone.
+        case waiting(PlanChange)
+        /// The Mac did not answer in time, or the line broke. It may have happened or not.
+        case uncertain(PlanChange)
     }
 
     private(set) var rows: [Plan]
@@ -12,7 +12,7 @@ struct PlanBook {
     private(set) var hasSeenList: Bool
     /// Whether the list came over the line that is open now.
     private(set) var isCurrent = false
-    private(set) var removal: Removal?
+    private(set) var change: Change?
 
     init(saved: [Plan]?) {
         rows = saved ?? []
@@ -27,24 +27,24 @@ struct PlanBook {
 
     mutating func receive(_ list: [Plan]) {
         (rows, hasSeenList, isCurrent) = (list, true, true)
-        // a list with the plan still in it may have been sent before the Mac heard of the removal
-        if case let .waiting(plan) = removal, list.contains(plan) { return }
-        removal = nil
+        // a list with the plan still in it as it was may have been sent before the Mac heard of it
+        if case let .waiting(asked) = change, list.contains(asked.plan) { return }
+        change = nil
     }
 
-    var canRemove: Bool {
-        if case .waiting = removal { return false }
+    var canChange: Bool {
+        if case .waiting = change { return false }
         return isCurrent
     }
 
-    /// Whether the Mac is to be asked. Not for a plan that has changed or gone while the owner was asked whether he is sure.
-    mutating func remove(_ plan: Plan) -> Bool {
-        guard canRemove, rows.contains(plan) else { return false }
-        removal = .waiting(plan)
+    /// Whether the Mac is to be asked. Not for a plan that has changed or gone while the owner was asked whether he is sure, nor for what a Mac from before does not know.
+    mutating func ask(_ wanted: PlanChange) -> Bool {
+        guard canChange, wanted.isKnown, rows.contains(wanted.plan) else { return false }
+        change = .waiting(wanted)
         return true
     }
 
     mutating func timedOut() {
-        if case let .waiting(plan) = removal { removal = .uncertain(plan) }
+        if case let .waiting(asked) = change { change = .uncertain(asked) }
     }
 }

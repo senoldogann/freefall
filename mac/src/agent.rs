@@ -1173,7 +1173,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         {
             return Ok(Next::End(Outcome::Failed(why.into())));
         }
-        if self.task.book.is_for_another() && matches!(action, Action::Schedule { .. } | Action::Unschedule(_)) {
+        if self.task.book.is_for_another() && matches!(action, Action::Schedule { .. } | Action::Unschedule(_) | Action::PausePlan { .. }) {
             return Ok(Next::End(Outcome::Failed(say!("Planlarını yalnızca sen değiştirebilirsin.", "Only the owner can change what is planned."))));
         }
         // somebody who got no yes twice is on a wrong way, or on a page that wants something of him
@@ -1326,6 +1326,21 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 self.task.plans.add(when, &task, &self.owner, now())?;
                 self.task.book.settle(State::Pressed)?;
             }
+            Action::PausePlan { id, is_paused } => {
+                self.may_change()?;
+                let Some(plan) = self.task.plans.all().iter().find(|plan| plan.id == id) else {
+                    return refuse(format!("there is no scheduled task {id}"));
+                };
+                let key = plan.key();
+                let change = if is_paused { say!("Duraklat", "Pause") } else { say!("Sürdür", "Resume") };
+                let control = format!("{change}: {} · {}", schedule::for_owner(&plan.when), plan.task);
+                self.ask_consent(Risk::Plan, 0, &control, None, None).await?;
+                if !self.task.plans.pause(&key, is_paused, now())? {
+                    self.task.book.settle(State::Absent)?;
+                    return refuse("that plan has changed or gone");
+                }
+                self.task.book.settle(State::Pressed)?;
+            }
             Action::Unschedule(id) => {
                 self.may_change()?;
                 let Some(plan) = self.task.plans.all().iter().find(|plan| plan.id == id).map(|plan| format!("{}: {}", plan.when.describe(), plan.task)) else {
@@ -1369,7 +1384,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
 /// the internet. It is said before anything is asked, and nothing of it is done.
 fn not_here(action: &Action, has_web: bool, has_plans: bool) -> Option<Both> {
     match action {
-        Action::Schedule { .. } | Action::Unschedule(_) if !has_plans => Some(both("Mac olmadan planlarına ulaşamıyorum, planlarına dokunmadım. Mac'i açınca isteğini tekrar söyle.", "I can't reach your plans right now, so I didn't touch them. Try again in a moment.")),
+        Action::Schedule { .. } | Action::Unschedule(_) | Action::PausePlan { .. } if !has_plans => Some(both("Mac olmadan planlarına ulaşamıyorum, planlarına dokunmadım. Mac'i açınca isteğini tekrar söyle.", "I can't reach your plans right now, so I didn't touch them. Try again in a moment.")),
         Action::Deed(Deed { work: Work::Icons(_), .. }) => Some(both("Ana ekranın eski hâlini Mac olmadan saklayamıyorum, düzenlemedim. Mac'i açınca isteğini tekrar söyle.", "I can't keep how your Home Screen was, so I didn't rearrange it. I can only do that together with a Mac.")),
         Action::Web(_) | Action::Help(..) if !has_web => Some(both("İnternet arama aracım Mac olmadan yok, isteğini tamamlayamadım. Safari'de aramamı istersen söyle.", "I can't search the internet with the AI you chose, so I couldn't finish. I can search in Safari if you like.")),
         _ => None,

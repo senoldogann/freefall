@@ -454,7 +454,7 @@ fn started(folder: &Path, id: &str, port: u16) -> Vec<Value> {
     let now = freefall::clock::now();
     let mut diary = Diary::load_from(folder, &Seal::new(&SEAL)).expect("the plans");
     diary.plans.add(When::Once { at: now - jiff::Span::new().minutes(5) }, TASK, PLANNED, now - jiff::Span::new().hours(1)).expect("written");
-    let due = serde_json::to_value(diary.page(now)).expect("written")["due"][0].clone();
+    let due = serde_json::to_value(diary.page(now, &Default::default())).expect("written")["due"][0].clone();
     let mut request: Value = serde_json::from_str(&request_for(id, "", port)).expect("json");
     request["plan"] = json!({ "plan": due["plan"], "at": due["at"] });
     request["before"] = json!([{ "words": "Ayşe kim", "answer": "Kuzenin." }]);

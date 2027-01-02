@@ -59,7 +59,9 @@ fn a_turkish_phone_tells_the_model_what_it_always_told() {
     // 2027-01-02: what the services for developers can do (`hack`, #407)
     // 2027-01-02: help where several things have to be looked up each by itself, wait for their results, and what to do with untrusted notes
     // 2027-01-02: the memory keeper also writes search words for new and old facts
-    assert_eq!(sum(&told), "766a73c1faf2dfa2a06a161d46a67db4f0aa57d2b35f1635a9f43f0724f6a296");
+    // 2027-01-02: the owner can pause a plan and resume it in words
+    assert!(told.contains("pause_plan N") && told.contains("resume_plan N"));
+    assert_eq!(sum(&told), "5a3be844fdbcdf4a4fbe9df7b7feadee4ebed45165928b804d1862bcfadf15e0");
     assert_eq!(sum(&Language::Turkish.within(|| self::told(&catalog()))), sum(&told));
 }
 
@@ -74,7 +76,7 @@ fn an_english_phone_tells_it_to_answer_in_english() {
 #[test]
 fn nothing_he_reads_on_an_english_phone_is_turkish() {
     let lines = [
-        "open \"Clock\"", "find \"App Store\" \"Duolingo\"", "tap \"General\"", "type \"Name\" \"Tom\"", "set \"Alarm\" \"1\"", "enter", "web \"=\"", r#"help "Rome" "rooms""#, "scroll down", "scroll up", "read down 5", "back", "home", "wait", "touch 1 2", "look", "schedule \"daily 08:00\" \"tell me the weather\"", "schedule \"every arrive home\" \"feed the cat\"", "here \"home\"",
+        "pause_plan 1", "resume_plan 1", "open \"Clock\"", "find \"App Store\" \"Duolingo\"", "tap \"General\"", "type \"Name\" \"Tom\"", "set \"Alarm\" \"1\"", "enter", "web \"=\"", r#"help "Rome" "rooms""#, "scroll down", "scroll up", "read down 5", "back", "home", "wait", "touch 1 2", "look", "schedule \"daily 08:00\" \"tell me the weather\"", "schedule \"every arrive home\" \"feed the cat\"", "here \"home\"",
         "alarm \"2026-12-30 07:00\"", "timer \"600\"", "remind \"milk\"", "event \"dentist\" \"2026-12-30 07:00\"", "agenda \"2026-12-30\"", "alarms", "silence \"alarms\"", "phone \"battery\"", "weather", "done \"Done.\"", "need login \"Sign in\"", "switch \"Wi-Fi\" on", "switch \"Bluetooth\" off",
         "notifications \"WhatsApp\" off", "page \"Battery Health\"", "close all", "close \"Clock\"", "show home", "show controls", "show notifications", "show apps", "lock", "screenshot", "sound up", "sound down", "sound 0", "sound 40", "light up", "light down", "light 40", "media pause", "media play",
         "media next", "media previous", "dark on", "dark off", "text bigger", "text smaller", "text usual", "text biggest", "display gray on", "display gray off", "display calm on", "display solid on", "display contrast off", "copy \"text\"", "icons", "icons back", "icons \"Work\" (\"Clock\")",

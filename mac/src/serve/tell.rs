@@ -8,9 +8,8 @@ use super::farewell::Joining;
 use super::{BROKE_OFF, ServeError, Service};
 use crate::agent::{AgentError, Outcome, Report};
 use crate::bell::Place;
-use crate::companion::{self, Companion, Missing, PlanLine, ToApp};
+use crate::companion::{self, Companion, Missing, ToApp};
 use crate::core::guard::OWN;
-use crate::core::schedule::{self, Plan};
 use crate::language::{Both, both};
 use crate::phone::{Phone, PhoneError};
 use crate::store;
@@ -98,9 +97,9 @@ impl Service {
     }
 
     pub(super) fn show_plans(&self, app: Option<&Companion>) {
-        let line = |plan: &Plan| PlanLine { id: plan.id, when: schedule::for_owner(&plan.when), task: plan.task.clone(), watch: plan.when.watch() };
         if let Some(app) = app {
-            app.send(ToApp::Plans { plans: self.plans.all().iter().map(line).collect() });
+            let now = super::now();
+            app.send(ToApp::Plans { plans: self.plans.all().iter().map(|plan| plan.line(now)).collect() });
         }
     }
 

@@ -30,7 +30,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// `None`: it needs no screen.
     fn turn_for(&self, action: &Action) -> Option<Turn> {
         match action {
-            Action::Web(_) | Action::Help(..) | Action::Order(..) | Action::Schedule { .. } | Action::Unschedule(_) | Action::Part(_) | Action::Keep(..) | Action::Answer(_) | Action::Done(_) | Action::Fail(_) => None,
+            Action::Web(_) | Action::Help(..) | Action::Order(..) | Action::Schedule { .. } | Action::Unschedule(_) | Action::PausePlan { .. } | Action::Part(_) | Action::Keep(..) | Action::Answer(_) | Action::Done(_) | Action::Fail(_) => None,
             // as long as parts are written down nothing is done
             _ if !self.parts.is_empty() => None,
             Action::Deed(deed) => Some(if deed.work.takes_the_screen() { Turn::Now } else { Turn::Hands }),

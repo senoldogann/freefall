@@ -55,7 +55,7 @@ pub fn left_over(jobs: &dyn Keep) -> Vec<Begun> {
         let text = entry.map_or_else(|| BROKE_OFF.into(), |entry| say!("Mac'in yarıda durdu. Bunu yapmış olabilirim, bir daha yapmadım: {}.", "Your Mac stopped halfway. I may have done this, so I didn't do it again: {}.", entry.title()));
         Begun { id: job.id.clone(), result: ToApp::Failed { text } }
     };
-    jobs.all().iter().filter(|job| job.parts.is_empty() && job.end.is_none()).map(told).collect()
+    jobs.all().iter().filter(|job| job.parts.is_empty() && job.end.is_none() && !job.id.starts_with(super::appointment::PLAN_ID)).map(told).collect()
 }
 
 /// Whether this was his, for the memory and for the next request. What nobody called for was only if something came of it: whoever thinks
@@ -78,12 +78,12 @@ pub(super) fn is_about_the_answer(said: &str, has_heard: bool) -> bool {
 /// Whether something the owner says while the service is busy counts afterwards as well. Everything else was about something
 /// that is over by then.
 pub fn comes_next(message: &FromApp) -> bool {
-    matches!(message, FromApp::Task { .. } | FromApp::Stop { .. } | FromApp::Unplan { .. } | FromApp::Settings { .. } | FromApp::Answered { .. })
+    matches!(message, FromApp::Task { .. } | FromApp::Stop { .. } | FromApp::Unplan { .. } | FromApp::PausePlan { .. } | FromApp::RunPlan { .. } | FromApp::Settings { .. } | FromApp::Answered { .. })
 }
 
 /// Whether what is being done makes way for it. What the phone has done by itself, or a plan taken off the list, is only noted afterwards.
 pub fn ends_the_work(message: &FromApp) -> bool {
-    comes_next(message) && !matches!(message, FromApp::Unplan { .. } | FromApp::Answered { .. })
+    comes_next(message) && !matches!(message, FromApp::Unplan { .. } | FromApp::PausePlan { .. } | FromApp::RunPlan { .. } | FromApp::Answered { .. })
 }
 
 /// The same while somebody only looks whether the owner is done: then his yes or no is about the call that is open.
@@ -172,7 +172,7 @@ impl Service {
             self.runner.give_way(&mut self.jobs, now())?;
         }
         let made = |report: &Report| jobs::made_of(&self.jobs, wish.id, wish.words, !wish.is_watched, &report.outcome, now()).map(|job| Job { is_in_talk, chat: chat.clone(), ..job });
-        let Some(job) = outcome.as_ref().ok().and_then(made) else {
+        let Some(mut job) = outcome.as_ref().ok().and_then(made) else {
             self.runner.step_aside(now());
             // if it was stopped or whoever thinks was not there, nobody knows whether something that he has not called for was for us
             let is_judged = wish.is_called || outcome.as_ref().is_ok_and(|report| !matches!(report.outcome, Outcome::Stopped));
@@ -187,6 +187,10 @@ impl Service {
             self.hear(&wish, &result, &way, approved);
             return Ok(Some(result));
         };
+        // A plan waiting for his answer resumes the task. Its original words stay in the book for consent.
+        if !wish.is_watched && matches!(&outcome, Ok(Report { outcome: Outcome::Needs(_), .. })) {
+            job.parts.iter_mut().for_each(|part| part.goal = wish.request.to_owned());
+        }
         // it became a job, so it was a request
         self.hear(&Wish { is_called: true, ..wish }, &ToApp::Done { text: String::new() }, &way, approved);
         info!(parts = job.parts.len(), "a job");
@@ -262,8 +266,10 @@ impl Service {
     /// Does the next part of a job.
     pub(super) async fn go_on(&mut self, reach: Reach<'_>, catalog: &Catalog, app: Option<&mut Companion>) -> Result<(), ServeError> {
         let mut runner = std::mem::take(&mut self.runner);
-        let result = runner.go_on(&mut Shift { service: self, reach, catalog, app }).await;
-        self.runner = runner;
+        let mut shift = Shift { service: self, reach, catalog, app };
+        let result = runner.go_on(&mut shift).await;
+        shift.service.runner = runner;
+        shift.service.finish_plans(shift.app.as_deref())?;
         self.settle_lesson()?;
         self.opened = self.opened.map(|_| Instant::now());
         Ok(result?)
