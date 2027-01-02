@@ -100,6 +100,9 @@ fn is_worth_a_guess(words: &str, is_called: bool) -> bool {
 
 /// The talk so far, and a fresh one that is already warm for the next.
 pub(super) struct Conversation {
+    /// Who does what he asks for, in here and beside it, and thinks about that as much as he has chosen. Nobody else is begun with this one.
+    pub(super) mind: Thinker,
+    /// The same with little thought, for everything else.
     pub(super) thinker: Thinker,
     pub(super) current: Brain,
     pub(super) spare: Brain,
@@ -120,15 +123,15 @@ pub(super) struct Conversation {
 
 /// Whoever is warm for the next talk goes to a request beside this one, which would wait for a second or two otherwise, and somebody else gets warm in his place. `language`: in which he was told to
 /// answer.
-pub(super) fn take_warm(spare: &mut Brain, thinker: &Thinker, language: Language) -> Brain {
-    let fresh = Brain::start(thinker, prompt::system());
+pub(super) fn take_warm(spare: &mut Brain, mind: &Thinker, language: Language) -> Brain {
+    let fresh = Brain::start(mind, prompt::system());
     if language == Language::now() && spare.is_there() { std::mem::replace(spare, fresh) } else { fresh }
 }
 
 impl Conversation {
-    pub(super) fn new(thinker: &Thinker) -> Self {
-        let (current, spare) = (Brain::start(thinker, prompt::system()), Brain::start(thinker, prompt::system()));
-        Self { thinker: thinker.clone(), current, spare, searcher: Searcher::new(thinker), last_used: None, lately: Lately::default(), chat: None, by_phrase: false, is_called: true, told: Told::new(), language: Language::now() }
+    pub(super) fn new(mind: &Thinker) -> Self {
+        let (current, spare) = (Brain::start(mind, prompt::system()), Brain::start(mind, prompt::system()));
+        Self { mind: mind.clone(), thinker: mind.quick(), current, spare, searcher: Searcher::new(mind), last_used: None, lately: Lately::default(), chat: None, by_phrase: false, is_called: true, told: Told::new(), language: Language::now() }
     }
 
     fn select_chat(&mut self, chat: Option<String>, before: Vec<Before>) {
@@ -169,17 +172,17 @@ impl Conversation {
     /// With nobody who was there until now: the owner may have signed in with another account since they were started, or speak another language.
     pub(super) fn renew(&mut self) {
         self.language = Language::now();
-        self.spare = Brain::start(&self.thinker, prompt::system());
+        self.spare = Brain::start(&self.mind, prompt::system());
         self.searcher = Searcher::new(&self.thinker);
         self.start_over();
     }
 
     pub(super) fn start_over(&mut self) {
         if !self.spare.is_there() {
-            self.spare = Brain::start(&self.thinker, prompt::system());
+            self.spare = Brain::start(&self.mind, prompt::system());
         }
         let allowance = self.current.allowance();
-        self.current = std::mem::replace(&mut self.spare, Brain::start(&self.thinker, prompt::system()));
+        self.current = std::mem::replace(&mut self.spare, Brain::start(&self.mind, prompt::system()));
         self.current.keep_allowance(allowance);
         self.last_used = None;
         self.told.clear();
@@ -254,20 +257,20 @@ impl Service {
         }
     }
 
-    /// Does what the owner wants on the page "Beyin". If somebody else thinks from now on, everything begins anew.
+    /// Does what the owner wants on the page "Beyin". If somebody else thinks from now on, everything begins anew. Requests beside have taken whoever thinks for them out of here, and keep him to
+    /// their end.
     pub(super) fn choose(&mut self, wish: brains::Wish, guess: &mut Option<Guess>, app: Option<&Companion>) -> Result<(), ServeError> {
         if self.brains.obey(wish)? {
-            let thinker = self.brains.thinker();
             guess.take();
             // whoever thinks from now on is told what was talked about
             let chat = self.talk.chat.take();
             let lately = std::mem::take(&mut self.talk.lately);
-            self.talk = Conversation::new(&thinker);
+            self.talk = Conversation::new(&self.brains.thinker());
             self.talk.chat = chat;
             self.talk.lately = lately;
             self.talk.lately.told(false);
-            self.judge = judge(&thinker);
-            self.keeper.thinker = thinker;
+            self.judge = judge(&self.talk.thinker);
+            self.keeper.thinker = self.talk.thinker.clone();
             self.show_notices(app);
         }
         self.show_brains(app);

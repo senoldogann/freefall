@@ -284,11 +284,12 @@ pub fn spent(span: Span) -> Both {
 }
 
 /// How much a model thinks before it answers. Less is faster.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Effort {
     None,
     Minimal,
+    #[default]
     Low,
     Medium,
     High,
@@ -356,13 +357,16 @@ pub fn is_for_talking(provider: Provider, model: &str) -> bool {
 pub struct Choice {
     pub provider: Provider,
     pub model: String,
-    /// Whether the model can be told to think only a little.
+    /// Whether the model can be told how much to think.
     pub takes_effort: bool,
+    /// How much it is to think about what he asks for. Files from before 2027-01-02 do not say it, and a service from before passes over it.
+    #[serde(default)]
+    pub effort: Effort,
 }
 
 impl Default for Choice {
     fn default() -> Self {
-        Self { provider: Provider::ClaudePlan, model: SONNET.into(), takes_effort: true }
+        Self { provider: Provider::ClaudePlan, model: SONNET.into(), takes_effort: true, effort: Effort::Low }
     }
 }
 

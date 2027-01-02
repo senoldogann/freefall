@@ -87,6 +87,8 @@ pub(super) struct Giving<'a> {
     pub(super) habits: &'a Habits,
     pub(super) choices: &'a Choices,
     pub(super) catalog: &'a Catalog,
+    /// As in `Conversation`.
+    pub(super) mind: &'a Thinker,
     pub(super) thinker: &'a Thinker,
     /// Whoever is warm for the next talk.
     pub(super) spare: &'a mut Brain,
@@ -97,7 +99,7 @@ pub(super) struct Giving<'a> {
 
 impl Giving<'_> {
     pub(super) fn to(self, asked: &Asked) -> (Stock, Thinking<Late>) {
-        let Self { keeper, habits, choices, catalog, thinker, spare, language, searcher } = self;
+        let Self { keeper, habits, choices, catalog, mind, thinker, spare, language, searcher } = self;
         let about = keeper.about(&asked.text, now().date());
         let stock = Stock {
             mode: choices.now().mode(now()),
@@ -111,15 +113,15 @@ impl Giving<'_> {
         // for what is known already nobody is asked
         let before = asked.before.last().map(|before| (before.words.as_str(), before.answer.as_str()));
         let is_known = asked.is_called && here::known_with(&stock.habits, &asked.text, stock.mode, catalog, before).is_some();
-        let brain = (!is_known).then(|| take_warm(spare, thinker, language));
-        let mut first = Some(Late { brain, begun: Some(Instant::now()), ..Late::new(thinker, prompt::system()) });
+        let brain = (!is_known).then(|| take_warm(spare, mind, language));
+        let mut first = Some(Late { brain, begun: Some(Instant::now()), ..Late::new(mind, prompt::system()) });
         let thinking = Thinking {
             judge: thinker.is_claude().then(|| Judge::giving_way_to_the_owner(Late::new(&thinker.with_claude(consent::JUDGE_MODEL), consent::JUDGE))),
             listener: Some(Late::new(thinker, &prompt::told(handover::LISTENER))),
             web: searcher.cloned().map(answering),
             mind: {
-                let thinker = thinker.clone();
-                Box::new(move || Some(first.take().unwrap_or_else(|| Late::new(&thinker, prompt::system()))))
+                let mind = mind.clone();
+                Box::new(move || Some(first.take().unwrap_or_else(|| Late::new(&mind, prompt::system()))))
             },
         };
         (stock, thinking)
@@ -139,7 +141,7 @@ impl Service {
             Course::Beside => {
                 // he has it in his hand
                 self.opened = None;
-                let giving = Giving { keeper: &self.keeper, habits: &self.habits, choices: &self.choices, catalog, thinker: &self.talk.thinker, spare: &mut self.talk.spare, language: self.talk.language, searcher: self.talk.searcher.as_ref() };
+                let giving = Giving { keeper: &self.keeper, habits: &self.habits, choices: &self.choices, catalog, mind: &self.talk.mind, thinker: &self.talk.thinker, spare: &mut self.talk.spare, language: self.talk.language, searcher: self.talk.searcher.as_ref() };
                 let (stock, thinking) = giving.to(asked);
                 self.beside.begin(asked.clone(), stock, thinking);
             }
@@ -300,5 +302,29 @@ fn kind(last: &ToApp) -> &'static str {
         ToApp::Answer { .. } => "answer",
         ToApp::Rests => "rests",
         _ => "failed",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::brain::Endpoint;
+    use crate::core::provider::Effort;
+    use crate::seal::Seal;
+
+    #[tokio::test]
+    async fn whoever_does_a_request_beside_thinks_as_much_as_he_has_chosen_and_whoever_listens_does_not() {
+        let (folder, seal) = (std::env::temp_dir().join(format!("freefall-test-{:016x}", rand::random::<u64>())), Seal::new(&[7; 32]));
+        let [mind, thinker] = [Effort::High, Effort::Low].map(|effort| Thinker::Other(Endpoint { base: "http://127.0.0.1:9".into(), key: None, model: "some".into(), effort: Some(effort) }));
+        let (keeper, habits, choices) = (Keeper::at(&folder, &seal, thinker.clone()).expect("empty"), Habits::load_from(&folder, &seal).expect("none"), Choices::load_from(&folder).expect("none"));
+        let mut spare = Brain::Nobody { why: String::new() };
+        let giving = Giving { keeper: &keeper, habits: &habits, choices: &choices, catalog: &Catalog::default(), mind: &mind, thinker: &thinker, spare: &mut spare, language: Language::now(), searcher: None };
+        let asked = Asked { id: "1".into(), text: "İki notuma da bak".into(), is_called: true, by_phrase: false, chat: None, before: Vec::new(), said: tokio::time::Instant::now() };
+        let (_, mut thinking) = giving.to(&asked);
+        // for the request, and for each part if it becomes a job
+        for _ in 0..3 {
+            assert_eq!((thinking.mind)().expect("somebody").thinker, mind);
+        }
+        assert_eq!(thinking.listener.expect("somebody").thinker, thinker);
     }
 }

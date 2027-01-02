@@ -55,6 +55,7 @@ private struct ChatListBody: View {
             }
             .modifier(ChatListSwipes())
         }
+        .overlay(alignment: .bottom) { if let chosen = state.chosen { ChosenChatsBar(count: chosen.count, endsWork: state.underWay.contains { chosen.contains($0.id) }) { actions.choose(.delete) }.transition(.opacity) } }
         .background { ChatGround().ignoresSafeArea().accessibilityHidden(true) }
         .animation(look.motion.flow, value: animationKey)
     }
@@ -64,7 +65,8 @@ private struct ChatListBody: View {
             isSearching: state.isSearching,
             openGroups: state.groups.map { "\($0.id.uuidString):\($0.isOpen)" },
             groupsOfRows: state.rows.map { "\($0.id.uuidString):\($0.group?.uuidString ?? "")" },
-            isOlderOpen: state.isOlderOpen
+            isOlderOpen: state.isOlderOpen,
+            isChoosing: state.isChoosing
         )
     }
 
@@ -73,11 +75,18 @@ private struct ChatListBody: View {
         let openGroups: [String]
         let groupsOfRows: [String]
         let isOlderOpen: Bool
+        let isChoosing: Bool
     }
 
     @ViewBuilder
     private var header: some View {
-        if state.isSearching {
+        if let chosen = state.chosen {
+            choosingBar(chosen.count)
+                .padding(.horizontal, Self.margin)
+                .padding(.vertical, 6)
+                .frame(minHeight: 56)
+                .transition(.opacity)
+        } else if state.isSearching {
             searchBar
                 .padding(.horizontal, Self.margin)
                 .padding(.vertical, 8)
@@ -90,6 +99,21 @@ private struct ChatListBody: View {
                     .foregroundStyle(.ink)
                     .fixedSize()
                 Spacer(minLength: 0)
+                if !state.rows.isEmpty {
+                    Button { actions.choose(.begin(nil)) } label: {
+                        Text(localized("Seç"))
+                            .chat(.rowLine)
+                            .fontWeight(.medium)
+                            .foregroundStyle(.ink)
+                            .fixedSize()
+                            .padding(.horizontal, 16)
+                            .frame(minHeight: 44)
+                            .contentShape(.capsule)
+                            .surface(.control, in: .capsule)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint(localized("Birden çok sohbeti birlikte silmek için"))
+                }
                 Button {
                     actions.search("")
                     isSearchFocused.wrappedValue = true
@@ -111,6 +135,35 @@ private struct ChatListBody: View {
             .frame(minHeight: 56)
             .transition(.opacity)
         }
+    }
+
+    /// What he has marked so far, and the two ways on beside "Sil" at the foot: all of them, or none after all.
+    private func choosingBar(_ count: Int) -> some View {
+        HStack(spacing: 12) {
+            Button { actions.choose(.end) } label: { headerWord(localized("Vazgeç"), at: .leading) }.buttonStyle(.plain)
+            Spacer(minLength: 0)
+            Text(count == 0 ? localized("Sohbet seç") : localized("\(count) sohbet"))
+                .chat(.groupName)
+                .foregroundStyle(.ink)
+                .lineLimit(1)
+                .contentTransition(.numericText())
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            Button { actions.choose(state.hasChosenAll ? .none : .all) } label: { headerWord(state.hasChosenAll ? localized("Hiçbiri") : localized("Tümü"), at: .trailing) }
+                .buttonStyle(.plain)
+                .accessibilityLabel(state.hasChosenAll ? localized("Seçimi kaldır") : localized("Tümünü seç"))
+        }
+    }
+
+    /// Both take the same room, so that what stands between them is in the middle of the page.
+    private func headerWord(_ word: String, at edge: Alignment) -> some View {
+        Text(word)
+            .chat(.rowLine)
+            .fontWeight(.medium)
+            .foregroundStyle(.signalText)
+            .fixedSize()
+            .frame(minWidth: 64, minHeight: 44, alignment: edge)
+            .contentShape(.rect)
     }
 
     private var searchBar: some View {
@@ -198,6 +251,7 @@ private struct ChatListBody: View {
                         badgeGroup: state.group(of: row),
                         groups: state.groups,
                         now: state.now,
+                        isChosen: state.chosen.map { $0.contains(row.id) },
                         actions: actions
                     )
                 }
@@ -236,6 +290,7 @@ private struct ChatListBody: View {
                         badgeGroup: state.group(of: row),
                         groups: state.groups,
                         now: state.now,
+                        isChosen: state.chosen.map { $0.contains(row.id) },
                         actions: actions
                     )
                 }
@@ -265,6 +320,7 @@ private struct ChatListBody: View {
                             badgeGroup: nil,
                             groups: state.groups,
                             now: state.now,
+                            isChosen: state.chosen.map { $0.contains(row.id) },
                             actions: actions
                         )
                         .id("grouped:\(group.id.uuidString):\(row.id.uuidString)")
@@ -285,6 +341,7 @@ private struct ChatListBody: View {
                         badgeGroup: nil,
                         groups: state.groups,
                         now: state.now,
+                        isChosen: state.chosen.map { $0.contains(row.id) },
                         actions: actions
                     )
                 }
@@ -305,6 +362,7 @@ private struct ChatListBody: View {
                             badgeGroup: nil,
                             groups: state.groups,
                             now: state.now,
+                            isChosen: state.chosen.map { $0.contains(row.id) },
                             actions: actions
                         )
                     }

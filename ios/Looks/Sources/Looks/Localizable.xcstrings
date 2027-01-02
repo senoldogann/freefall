@@ -613,6 +613,90 @@
         }
       }
     },
+    "%lld sohbet" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld chat"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld chats"
+                }
+              }
+            }
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld sohbet"
+          }
+        }
+      }
+    },
+    "%lld sohbet silinsin mi?" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Delete %lld chat?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Delete %lld chats?"
+                }
+              }
+            }
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld sohbet silinsin mi?"
+          }
+        }
+      }
+    },
+    "%lld sohbeti sil" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Delete %lld chat"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Delete %lld chats"
+                }
+              }
+            }
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld sohbeti sil"
+          }
+        }
+      }
+    },
     "%lld uygulama açtı" : {
       "localizations" : {
         "en" : {
@@ -2585,6 +2669,22 @@
         }
       }
     },
+    "Birden çok sohbeti birlikte silmek için" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To delete several chats together"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Birden çok sohbeti birlikte silmek için"
+          }
+        }
+      }
+    },
     "Birkaç saniye bekle, sonra kapat." : {
       "localizations" : {
         "en" : {
@@ -3685,6 +3785,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Düşünme"
+          }
+        }
+      }
+    },
+    "Düşünme düzeyi" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Thinking level"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Düşünme düzeyi"
           }
         }
       }
@@ -5765,6 +5881,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hiç saklamadıklarım"
+          }
+        }
+      }
+    },
+    "Hiçbiri" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "None"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hiçbiri"
           }
         }
       }
@@ -8837,6 +8969,22 @@
         }
       }
     },
+    "Seçimi kaldır" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Clear the choice"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seçimi kaldır"
+          }
+        }
+      }
+    },
     "Seçtiğin ses bu telefonda yok: %@. Başka birini seç." : {
       "localizations" : {
         "en" : {
@@ -9025,6 +9173,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sohbet ara"
+          }
+        }
+      }
+    },
+    "Sohbet seç" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose chats"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sohbet seç"
           }
         }
       }
@@ -9409,6 +9573,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Süre dolunca Akıllı'ya dönerim."
+          }
+        }
+      }
+    },
+    "Süren işler de durur. Yazılanlar ve resimler telefondan silinir." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What is under way in them stops, too. The words and the pictures are deleted from the phone."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Süren işler de durur. Yazılanlar ve resimler telefondan silinir."
           }
         }
       }
@@ -10321,6 +10501,22 @@
         }
       }
     },
+    "Tümünü seç" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose all"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tümünü seç"
+          }
+        }
+      }
+    },
     "Unut" : {
       "localizations" : {
         "en" : {
@@ -11005,6 +11201,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Yazılanlar"
+          }
+        }
+      }
+    },
+    "Yazılanlar ve resimler telefondan silinir." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The words and the pictures are deleted from the phone."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yazılanlar ve resimler telefondan silinir."
           }
         }
       }

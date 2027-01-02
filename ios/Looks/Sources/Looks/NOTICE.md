@@ -86,7 +86,7 @@ SOFTWARE.
 
 ## Provider marks
 
-The provider marks in `Marks.xcassets` (`mark.claude`, `mark.gemini`, `mark.openrouter`, `mark.ollama`) come from Simple Icons, https://github.com/simple-icons/simple-icons, commit a56f8babc90e9b2b3c86197e2f3e65a9cd08f49f, CC0 1.0 Universal.
+The provider marks in `Marks.xcassets`: `mark.openai`, `mark.xai` and `mark.gemini` come from Lobe Icons, https://github.com/lobehub/lobe-icons, commit 77e2df0717a678eefb134845ef7806689ba2bd68, MIT (in the words that stand above), copyright (c) 2023 LobeHub. They and the others stand for the provider whose models are listed beside them, and belong to those companies. `mark.claude`, `mark.openrouter` and `mark.ollama` come from Simple Icons, https://github.com/simple-icons/simple-icons, commit a56f8babc90e9b2b3c86197e2f3e65a9cd08f49f, CC0 1.0 Universal.
 
 ## Chat list and model picker proportions
 

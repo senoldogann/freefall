@@ -28,7 +28,11 @@ struct BrainChooser: View {
                 }
         }
         .presentationDetents([.fraction(0.75), .large])
-        .task { if isHere { await assistant.mind.lookAround() } }
+        // what there is to choose each of them tells anew, also once the Mac has come and said whom there is
+        .task(id: [assistant.isMacThere, assistant.brains.rows.isEmpty]) {
+            if isHere { return await assistant.mind.lookAround() }
+            for row in assistant.brains.rows where access(row) == .ready { assistant.brains.list(row.provider) }
+        }
     }
 
     private func state(at now: Date) -> BrainSheetState {
@@ -37,7 +41,8 @@ struct BrainChooser: View {
             providers: isHere ? ownProviders : macProviders, selected: selected, favorites: favourites.keys,
             // nobody has favourites at first, and then he sees who is in use
             rail: rail ?? (favourites.keys.isEmpty ? selected.map { .provider($0.providerID) } : nil) ?? .favorites,
-            search: search, effort: isHere ? assistant.mind.choice.effort : nil, trust: trust.mode, fullTrustEnd: trust.mode == .full ? trust.end : nil, alone: alone
+            search: search, effort: isHere ? assistant.mind.choice.effort : assistant.brains.used?.effort.flatMap(ThinkingEffort.init), hasAutomaticEffort: isHere,
+            hold: isHere || assistant.isMacThere ? nil : localized("Mac'ine bağlı değilim. Bağlanınca seçebilirsin."), trust: trust.mode, fullTrustEnd: trust.mode == .full ? trust.end : nil, alone: alone
         )
     }
 
@@ -49,7 +54,7 @@ struct BrainChooser: View {
     private var ownProviders: [BrainProvider] {
         OwnMind.houses.map { provider in
             let models = assistant.mind.offered[provider] ?? []
-            return BrainProvider(id: provider.rawValue, name: provider.name, access: assistant.mind.keyed.contains(provider) ? .ready : .needsKey, models: models.map { model in
+            return BrainProvider(id: provider.rawValue, name: provider.title, access: assistant.mind.keyed.contains(provider) ? .ready : .needsKey, models: models.map { model in
                 BrainChoice(id: model, providerID: provider.rawValue, name: Brains.name(of: model), note: nil, isRecommended: model == OwnMind.usual, efforts: assistant.mind.efforts(of: model, by: provider))
             })
         }
@@ -57,12 +62,16 @@ struct BrainChooser: View {
 
     private var macProviders: [BrainProvider] {
         assistant.brains.rows.map { row in
-            BrainProvider(id: row.provider.rawValue, name: row.provider.name, access: row.provider.needsKey && !row.hasKey ? .needsKey : .ready, models: row.models.map { model in
+            BrainProvider(id: row.provider.rawValue, name: row.provider.title, tag: row.provider == .claudeKey ? "API" : nil, access: access(row), models: row.models.map { model in
                 let trial = row.trial.flatMap { $0.choice.model == model ? $0 : nil }
-                return BrainChoice(id: model, providerID: row.provider.rawValue, name: Brains.name(of: model), note: trial.map { localized("\($0.of) işten \($0.right) doğru") }, isRecommended: model == OwnMind.usual, efforts: [])
-            })
+                return BrainChoice(
+                    id: model, providerID: row.provider.rawValue, name: Brains.name(of: model), note: trial.map { localized("\($0.of) işten \($0.right) doğru") }, isRecommended: model == OwnMind.usual, efforts: row.levels(of: model)
+                )
+            }, note: row.trouble ?? (row.isBusy ? localized("Modeller geliyor.") : nil))
         }
     }
+
+    private func access(_ row: Brains.Row) -> BrainProvider.Access { row.provider.needsKey && !row.hasKey ? .needsKey : .ready }
 
     private var alone: BrainAlone {
         switch assistant.shownAlone {
@@ -77,7 +86,7 @@ struct BrainChooser: View {
             selectRail: { rail = $0 },
             selectModel: choose,
             toggleFavorite: { favourites = favourites.toggling($0) },
-            setEffort: { assistant.mind.choose(effort: $0) },
+            setEffort: { effort in if isHere { assistant.mind.choose(effort: effort) } else if let effort { assistant.brains.think(effort) } },
             // full trust takes his face, and how long it lasts is chosen with it
             setTrust: { mode in if mode == .full { path = [.trust] } else { assistant.trust = assistant.trust.with(mode, until: nil) } },
             endFullTrust: { assistant.trust = assistant.trust.with(.smart, until: nil) },
@@ -93,10 +102,7 @@ struct BrainChooser: View {
 
     private func choose(_ key: BrainModelKey) {
         guard let provider = Provider(rawValue: key.providerID) else { return }
-        if isHere { return assistant.mind.choose(key.modelID, of: provider) }
-        // whoever was not examined yet does nothing on the Mac, and that is done on his page
-        let isKnown = provider == .claudePlan || assistant.brains.row(of: provider)?.trial?.choice.model == key.modelID
-        if isKnown { assistant.brains.use(key.modelID, of: provider) } else { path = [.provider(provider)] }
+        if isHere { assistant.mind.choose(key.modelID, of: provider) } else { assistant.brains.use(key.modelID, of: provider) }
     }
 }
 

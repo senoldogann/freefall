@@ -4,24 +4,31 @@
 use std::sync::Mutex;
 
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream, WriteHalf};
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, DuplexStream, WriteHalf};
+use tokio::net::TcpListener;
 use tokio::sync::watch;
 
 use super::beside::Over;
 use super::lending::is_for_the_service;
 use super::*;
 use crate::afar::AsksLock;
+use crate::agent::{Outcome, Report};
 use crate::brain::{Endpoint, Thinker};
+use crate::brains::News;
 use crate::bridge::{BridgeDevice, BridgeReply, BridgeSender};
 use crate::companion::Before;
 use crate::consent::Inquiry;
 use crate::core::catalog::App;
 use crate::core::job::{self, Gate, Job, Need};
 use crate::core::order::Order;
+use crate::core::prompt;
+use crate::core::provider::{Effort, Offered, Provider};
 use crate::here::Carried;
-use crate::jobs;
+use crate::memory::{KEEPER, Turn};
 use crate::seal::Seal;
 use crate::store::{Keep, Passing};
+use crate::teacher::TEACHER;
+use crate::{handover, jobs, recount};
 
 /// The service with the app on the line.
 struct Stage {
@@ -685,6 +692,122 @@ async fn whoever_needs_the_phone_ends_once_it_is_out_of_reach() {
     stage.service.let_in(&stage.app);
     assert_eq!(stage.is_at_the_first(&[]).await, told());
     stage.hears(|line| line["task"] == "second" && line["type"] == "failed").await;
+}
+
+/// A test that waits for something that does not come must not wait for ever.
+async fn soon<T>(comes: impl Future<Output = T>) -> T {
+    tokio::time::timeout(Duration::from_secs(5), comes).await.expect("it comes soon")
+}
+
+/// Somebody who thinks for everybody and says this to each, and whoever asked him: how his instructions begin, and how much he was to think.
+async fn thinks_for_all(says: &'static str) -> (String, Arc<Mutex<Vec<(String, Value)>>>) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("a port");
+    let base = format!("http://{}/v1", listener.local_addr().expect("an address"));
+    let asked: Arc<Mutex<Vec<(String, Value)>>> = Arc::default();
+    let hears = asked.clone();
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let mut stream = BufReader::new(stream);
+            let (mut line, mut length) = (String::new(), 0);
+            while stream.read_line(&mut line).await.is_ok_and(|count| count > 2) {
+                length = line.to_lowercase().strip_prefix("content-length:").map_or(length, |count| count.trim().parse().expect("a number"));
+                line.clear();
+            }
+            let mut body = vec![0; length];
+            // whoever asks may hang up at any moment
+            if stream.read_exact(&mut body).await.is_err() {
+                continue;
+            }
+            let body: Value = serde_json::from_slice(&body).expect("a question");
+            hears.lock().expect("the list").push((body["messages"][0]["content"].as_str().expect("instructions").chars().take(60).collect(), body["reasoning_effort"].clone()));
+            let said = json!({ "choices": [{ "delta": { "content": says } }] });
+            let answer = format!("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\ndata: {said}\n\ndata: [DONE]\n\n");
+            let _ = stream.write_all(answer.as_bytes()).await;
+        }
+    });
+    (base, asked)
+}
+
+impl Stage {
+    /// He chooses this model of Ollama in the app, which has named it.
+    fn chooses(&mut self, model: &str) {
+        self.service.brains.take(News::Models(Provider::Ollama, vec![Offered { id: model.into(), efforts: vec![Effort::Low, Effort::High] }])).expect("taken");
+        self.wants(json!({ "do": "use", "provider": "ollama", "model": model }));
+    }
+
+    fn wants(&mut self, wish: Value) {
+        let wish = serde_json::from_value(json!({ "type": "brain", "wish": wish })).expect("a wish of the app");
+        assert!(self.service.heed(wish, &mut None, Some(&self.app)).expect("nothing breaks").is_none());
+    }
+}
+
+/// He may have a request thought about for a minute, but not every step of it, nor what is done beside it.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_whoever_does_a_request_thinks_as_much_as_he_has_chosen() {
+    let mut stage = Stage::new(true);
+    stage.chooses("small");
+    stage.wants(json!({ "do": "effort", "effort": "high" }));
+    assert_eq!(stage.hears(|line| line["used"]["effort"] == "high").await["used"]["model"], "small");
+    // the same ones, where a test can hear what they are asked
+    let (base, asked) = thinks_for_all("answer \"Sekiz.\"\n").await;
+    let Service { talk, keeper, .. } = &mut stage.service;
+    for thinker in [&mut talk.mind, &mut talk.thinker, &mut keeper.thinker] {
+        let Thinker::Other(endpoint) = thinker else { panic!("he has chosen another one") };
+        endpoint.base.clone_from(&base);
+    }
+    talk.renew();
+    let begins = |text: &str| text.chars().take(60).collect::<String>();
+    let told = |instructions: &str| asked.lock().expect("the list").iter().filter(|(other, _)| *other == begins(instructions)).map(|(_, effort)| effort.as_str().unwrap_or_default().to_owned()).collect::<Vec<_>>();
+    let is_asked = async |instructions: &str, times: usize| while told(instructions).len() < times {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
+    // the one at hand, what he is asked before he has finished speaking, and one beside it that gets whoever is warm
+    let wish = Wish { id: "zero", is_watched: true, request: "Kaç kıta var", words: "Kaç kıta var", is_called: true, page: None, share: None };
+    assert_eq!(stage.service.fulfil(wish, None, Reach::Afar, &Catalog::default(), Some(&mut stage.app)).await.expect("nothing breaks"), Some(ToApp::Answer { text: "Sekiz.".into() }));
+    stage.service.guess_ahead("Kaç okyanus var".into(), None, None, &Catalog::default()).await.expect("he is asked");
+    soon(is_asked(prompt::system(), 2)).await;
+    assert_eq!(stage.is_at_the_first(&[second("Kaç gezegen var")]).await, self::told());
+    // it may have come to its end before the first one
+    let over = match stage.service.beside.ended.pop_front() {
+        Some(over) => over,
+        None => soon(stage.service.beside.overs.recv()).await.expect("it is over"),
+    };
+    stage.service.sees_out(over, Some(&stage.app)).expect("nothing breaks");
+    // the moments of a request, the memory, a habit, and what he means by what he says to a card
+    stage.service.heed(FromApp::Recount { id: "zero".into(), request: recount::Told { said: "Kaç kıta var".into(), told: "Yedi.".into(), steps: Vec::new() } }, &mut None, Some(&stage.app)).expect("nothing breaks");
+    stage.hears(|line| line["type"] == "recounted").await;
+    stage.service.keeper.hear(Turn { said: "Bundan sonra müziği Spotify'dan aç".into(), ..Turn::default() }, now().date());
+    soon(stage.service.keeper.found()).await.expect("somebody has looked it through");
+    let way = ["find \"App Store\" \"Duolingo\"", "tap \"Duolingo\"", "done \"Açık.\""].map(str::to_owned).to_vec();
+    let report = Report { outcome: Outcome::Done("Açık.".into()), way, page: String::new(), thoughts: 1, is_out_of_date: false, gap: None, steps: Vec::new(), apps: None, sources: Vec::new() };
+    stage.service.draw_lesson("App Store'da Duolingo sayfasını aç", None, &report, true, None).expect("nothing breaks");
+    let gate = Gate::by_hand(Need::Login, "ornek.fi'ye giriş yap", "Safari", "com.apple.mobilesafari", &Screen::default(), now());
+    let about = gate.card.id();
+    jobs::save(&mut stage.service.jobs, Job::of_one("login", "Siparişime bak", false, gate, &[], now())).expect("kept");
+    stage.service.listen(FromApp::Consent { about, is_given: false, words: Some("bir dakika".into()), id: Some("login".into()) }, &mut None, Some(&stage.app)).await.expect("nothing breaks");
+    soon(is_asked(TEACHER, 1)).await;
+    assert_eq!(told(prompt::system()), ["high"; 3]);
+    for (who, instructions) in [("recount", recount::instructions()), ("memory", KEEPER.into()), ("teacher", TEACHER.into()), ("listener", handover::LISTENER.into())] {
+        let told = told(&instructions);
+        assert!(!told.is_empty() && told.iter().all(|effort| effort == "low"), "{who}: {told:?}");
+    }
+}
+
+/// He chooses somebody else while it is under way.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_beside_keeps_whoever_thinks_for_it() {
+    let mut stage = Stage::new(true);
+    stage.service.talk.spare = plays(&["answer \"Sekiz.\""]);
+    let _at_hand = stage.service.beside.sits_down("first").expect("the screen is free");
+    let mut asked = Asked::of(&serde_json::from_value(second("Kaç gezegen var")).expect("a request")).expect("a request");
+    assert!(stage.service.takes_itself(&mut asked, &Catalog::default()).is_none());
+    stage.chooses("small");
+    assert!(matches!(&stage.service.talk.mind, Thinker::Other(endpoint) if endpoint.model == "small"));
+    let Beside { wants, lanes, overs, .. } = &mut stage.service.beside;
+    while let Some(wanted) = soon(async { tokio::select! { wanted = wants.recv() => wanted, _ = overs.recv() => None } }).await {
+        lanes.answers(&wanted, beside::known(&wanted.op, &[]));
+    }
+    assert_eq!(stage.hears(|line| line["task"] == "second" && (line["type"] == "answer" || line["type"] == "failed")).await["text"], "Sekiz.");
 }
 
 impl Service {

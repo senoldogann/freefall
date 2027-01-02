@@ -304,6 +304,7 @@ impl Service {
                     self.own_up(app.as_ref())?;
                     if is_quiet && last_heard.elapsed() > BEFORE_OWED && !self.has_work(true) {
                         self.tell_owed(app.as_ref())?;
+                        self.look_around();
                     }
                     if is_quiet {
                         self.join_beside(app.as_ref())?;

@@ -45,14 +45,20 @@ public struct BrainProvider: Identifiable, Equatable, Sendable {
 
     public let id: String
     public let name: String
+    /// Tells two with the same mark apart in the rail, such as "API".
+    public let tag: String?
     public let access: Access
     public let models: [BrainChoice]
+    /// Why there is nothing to choose, or that it is on its way.
+    public let note: String?
 
-    public init(id: String, name: String, access: Access, models: [BrainChoice]) {
+    public init(id: String, name: String, tag: String? = nil, access: Access, models: [BrainChoice], note: String? = nil) {
         self.id = id
         self.name = name
+        self.tag = tag
         self.access = access
         self.models = models
+        self.note = note
     }
 }
 
@@ -83,6 +89,10 @@ public struct BrainSheetState: Equatable, Sendable {
     public var search: String
     /// How much to think. Nil means automatic.
     public var effort: ThinkingEffort?
+    /// Whether that can be left to whoever asks. A Mac always says how much.
+    public var hasAutomaticEffort: Bool
+    /// Why nothing can be chosen now. Nil if everything can.
+    public var hold: String?
     public var trust: TrustMode
     /// When full trust ends, in words. Nil unless `trust == .full`.
     public var fullTrustEnd: String?
@@ -95,6 +105,8 @@ public struct BrainSheetState: Equatable, Sendable {
         rail: BrainRail,
         search: String,
         effort: ThinkingEffort?,
+        hasAutomaticEffort: Bool = true,
+        hold: String? = nil,
         trust: TrustMode,
         fullTrustEnd: String?,
         alone: BrainAlone
@@ -105,6 +117,8 @@ public struct BrainSheetState: Equatable, Sendable {
         self.rail = rail
         self.search = search
         self.effort = effort
+        self.hasAutomaticEffort = hasAutomaticEffort
+        self.hold = hold
         self.trust = trust
         self.fullTrustEnd = fullTrustEnd
         self.alone = alone
@@ -137,6 +151,9 @@ public struct BrainSheetState: Equatable, Sendable {
         guard let effort, availableEfforts.contains(effort) else { return nil }
         return effort
     }
+
+    /// The levels from which he chooses, and automatic where there is that.
+    public var effortChoices: [ThinkingEffort?] { (hasAutomaticEffort ? [nil] : []) + availableEfforts }
 
     /// The provider currently selected in the rail, or nil on favorites.
     public var activeProvider: BrainProvider? {

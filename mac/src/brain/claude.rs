@@ -9,14 +9,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, Lines};
 use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
 use tokio::sync::watch;
 
 use super::{BrainError, SILENCE, take_line, take_rest};
 use crate::core::account::{Allowance, SignIn};
-use crate::core::provider::{self, Secret};
+use crate::core::provider::{self, Effort, Offered, Secret};
 
 const LONGEST_COMPLAINT: usize = 2000;
 /// Claude Code tries ten times before it says that something is wrong, waiting twice as long each time and saying nothing. Whoever
@@ -41,6 +41,9 @@ struct Event {
     rate_limit_info: Option<Allowance>,
     #[serde(default)]
     message: Message,
+    /// What Claude Code answers itself, without asking a model (`models`).
+    #[serde(default)]
+    response: Value,
 }
 
 /// Of what is said between the model and its tools only what a tool brought is read.
@@ -90,6 +93,8 @@ pub struct ClaudeCode {
     found: VecDeque<String>,
     /// How many of its tools are under way.
     searching: usize,
+    /// What it has answered itself.
+    told: Option<Value>,
     /// Whether the owner chose to pay by use.
     is_paid: bool,
     is_answering: bool,
@@ -100,31 +105,16 @@ pub struct ClaudeCode {
 
 impl ClaudeCode {
     /// Starts the process with what it is to be told once.
-    pub fn start(model: &str, key: Option<&Secret>, instructions: &str, more: &[&str]) -> Result<Self, BrainError> {
-        Self::start_with("", model, key, instructions, more)
+    pub fn start(model: &str, key: Option<&Secret>, effort: Option<Effort>, instructions: &str, more: &[&str]) -> Result<Self, BrainError> {
+        Self::start_with("", model, key, effort, instructions, more)
     }
 
     /// The same with tools of Claude Code, by their names.
-    pub fn start_with(tools: &str, model: &str, key: Option<&Secret>, instructions: &str, more: &[&str]) -> Result<Self, BrainError> {
+    pub fn start_with(tools: &str, model: &str, key: Option<&Secret>, effort: Option<Effort>, instructions: &str, more: &[&str]) -> Result<Self, BrainError> {
         let folder = PathBuf::from(std::env::var("HOME").unwrap_or_default()).join("Library/Caches/freefall/brain");
         std::fs::create_dir_all(&folder).map_err(BrainError::Start)?;
-        let mut command = claude();
-        command
-            .args(["-p", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages"])
-            .args(["--model", model, "--effort", "low", "--system-prompt", instructions])
-            // The owner's settings stay loaded, and with them their hooks.
-            .args(["--tools", tools, "--allowedTools", tools, "--strict-mcp-config", "--no-session-persistence"])
-            .args(more)
-            .current_dir(folder)
-            .env("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1")
-            .env("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1")
-            .env("ENABLE_CLAUDEAI_MCP_SERVERS", "false")
-            .env("CLAUDE_CODE_MAX_RETRIES", MOST_TRIES)
-            // Whoever searches reads the pages, too. Without this Haiku does, which writes more than it is asked to.
-            .env("CLAUDE_CODE_WEB_SEARCH_MODEL", "inherit")
-            // Without this, "@/some/path" on a screen would pull that file off this Mac.
-            .env("CLAUDE_CODE_DISABLE_ATTACHMENTS", "1")
-            .envs(key.map(|key| ("ANTHROPIC_API_KEY", key.reveal())));
+        let mut command = talk(tools, model, key, effort, instructions, more);
+        command.current_dir(folder);
         Self::run(command, key.is_some())
     }
 
@@ -144,12 +134,27 @@ impl ClaudeCode {
         let output = BufReader::with_capacity(1 << 16, output).lines();
         let complaints = Arc::new(Mutex::new(String::new()));
         tokio::spawn(listen(errors, complaints.clone()));
-        Ok(Self { process, input, output, complaints, pending: String::new(), written: watch::Sender::new(String::new()), result: String::new(), found: VecDeque::new(), searching: 0, is_paid, is_answering: false, is_interrupted: false, allowance: Allowance::default() })
+        Ok(Self { process, input, output, complaints, pending: String::new(), written: watch::Sender::new(String::new()), result: String::new(), found: VecDeque::new(), searching: 0, told: None, is_paid, is_answering: false, is_interrupted: false, allowance: Allowance::default() })
     }
 
     /// Claude Code ends by itself now and then, for example when the owner signs in with another account.
     pub fn is_running(&mut self) -> bool {
         matches!(self.process.try_wait(), Ok(None))
+    }
+
+    /// The models that it offers, and how much each can be told to think. It tells them with much else when a program greets it, which is what Anthropic's own SDK does for
+    /// `supportedModels` (code.claude.com/docs/en/agent-sdk/typescript, read 2027-01-02). No model is asked, so it costs nothing.
+    async fn models(&mut self) -> Result<Vec<Offered>, BrainError> {
+        self.write(&json!({ "type": "control_request", "request_id": "models", "request": { "subtype": "initialize" } })).await?;
+        let told = loop {
+            match self.told.take() {
+                Some(told) => break told,
+                None => self.take_in().await?,
+            }
+        };
+        let models = offered(&told["response"]["models"]);
+        // whatever it says instead stays out of the log
+        if models.is_empty() { Err(BrainError::Refused("it names no models".into())) } else { Ok(models) }
     }
 
     /// The whole answer, for whoever has no use for half of it.
@@ -230,7 +235,9 @@ impl ClaudeCode {
             return Err(BrainError::Stopped(self.complaints.lock().unwrap_or_else(PoisonError::into_inner).clone()));
         };
         let Ok(event) = serde_json::from_str::<Event>(&raw) else { return Ok(()) };
-        if let Some(key) = event.key.filter(|key| !self.is_paid && key != "none") {
+        // it says so when a model is asked, and among what it answers itself
+        let key = event.key.or_else(|| event.response["response"]["account"]["apiKeySource"].as_str().map(str::to_owned));
+        if let Some(key) = key.filter(|key| !self.is_paid && key != "none") {
             return Err(BrainError::Costs(key));
         }
         if let Some(allowance) = event.rate_limit_info {
@@ -259,6 +266,7 @@ impl ClaudeCode {
                 self.is_answering = false;
                 self.result = event.result;
             }
+            "control_response" => self.told = Some(event.response),
             "assistant" => self.searching += event.message.content.iter().filter(|part| part.kind == "tool_use").count(),
             "user" => for part in event.message.content.into_iter().filter(|part| part.kind == "tool_result") {
                 self.searching = self.searching.saturating_sub(1);
@@ -270,6 +278,47 @@ impl ClaudeCode {
         }
         Ok(())
     }
+}
+
+/// In the order of Claude Code, each once: the one that it takes by itself stands there twice, and one that the account does not choose by its short name has only the long one.
+fn offered(models: &Value) -> Vec<Offered> {
+    let mut offered: Vec<Offered> = Vec::new();
+    for model in models.as_array().into_iter().flatten().filter(|model| model["value"] != "default") {
+        let Some(id) = model["resolvedModel"].as_str().or(model["value"].as_str()) else { continue };
+        if offered.iter().all(|other| other.id != id) {
+            // a level that is new there is none here yet
+            let efforts = model["supportedEffortLevels"].as_array().into_iter().flatten().filter_map(|level| serde_json::from_value(level.clone()).ok()).collect();
+            offered.push(Offered { id: id.to_owned(), efforts });
+        }
+    }
+    offered
+}
+
+/// Which Claudes the plan of this Mac or this key has, and how much each can be told to think.
+pub async fn claudes(key: Option<&Secret>) -> Result<Vec<Offered>, BrainError> {
+    ClaudeCode::start(provider::SONNET, key, None, "", &[])?.models().await
+}
+
+/// How a talk is begun.
+fn talk(tools: &str, model: &str, key: Option<&Secret>, effort: Option<Effort>, instructions: &str, more: &[&str]) -> Command {
+    let mut command = claude();
+    command
+        .args(["-p", "--verbose", "--input-format", "stream-json", "--output-format", "stream-json", "--include-partial-messages"])
+        .args(["--model", model, "--system-prompt", instructions])
+        .args(effort.iter().flat_map(|effort| ["--effort", effort.name()]))
+        // The owner's settings stay loaded, and with them their hooks.
+        .args(["--tools", tools, "--allowedTools", tools, "--strict-mcp-config", "--no-session-persistence"])
+        .args(more)
+        .env("CLAUDE_CODE_DISABLE_CLAUDE_MDS", "1")
+        .env("CLAUDE_CODE_DISABLE_AUTO_MEMORY", "1")
+        .env("ENABLE_CLAUDEAI_MCP_SERVERS", "false")
+        .env("CLAUDE_CODE_MAX_RETRIES", MOST_TRIES)
+        // Whoever searches reads the pages, too. Without this Haiku does, which writes more than it is asked to.
+        .env("CLAUDE_CODE_WEB_SEARCH_MODEL", "inherit")
+        // Without this, "@/some/path" on a screen would pull that file off this Mac.
+        .env("CLAUDE_CODE_DISABLE_ATTACHMENTS", "1")
+        .envs(key.map(|key| ("ANTHROPIC_API_KEY", key.reveal())));
+    command
 }
 
 /// An API key in the shell would silently move the bill away from the subscription, so little of the shell gets through.
@@ -306,6 +355,64 @@ const NOT_HIS_WORD: &str = "(The rest of your last answer was not needed, so the
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn it_is_told_how_much_to_think_if_the_model_takes_that() {
+        let told = |effort| {
+            let command = talk("", "some", None, effort, "rules", &[]);
+            let args: Vec<String> = command.as_std().get_args().map(|arg| arg.to_string_lossy().into_owned()).collect();
+            args.iter().position(|arg| arg == "--effort").map(|at| args[at + 1].clone())
+        };
+        assert_eq!([Some(Effort::Low), Some(Effort::Xhigh), None].map(told), [Some("low".into()), Some("xhigh".into()), None]);
+    }
+
+    /// Asks for the models, and it says this. `is_paid`: with a key of the owner's.
+    async fn says(answer: &str, is_paid: bool) -> Result<Vec<Offered>, BrainError> {
+        let mut command = Command::new("sh");
+        // the hooks of the owner come first
+        command.args(["-c", r#"read -r question; case "$question" in *initialize*) printf '%s\n' '{"type":"system","subtype":"hook_started"}' "$1";; esac"#, "sh", answer]);
+        ClaudeCode::run(command, is_paid).expect("started").models().await
+    }
+
+    /// As Claude Code 2.1.358 answers, with much less in it.
+    fn introduces(account: &str, models: &str) -> String {
+        format!(r#"{{"type":"control_response","response":{{"subtype":"success","request_id":"models","response":{{"account":{account},"commands":[],"models":{models}}}}}}}"#)
+    }
+
+    const MODELS: &str = r#"[
+        {"value":"default","resolvedModel":"claude-opus-5-6","displayName":"Default","supportedEffortLevels":["low","medium","high","xhigh","max"]},
+        {"value":"opus","resolvedModel":"claude-opus-5-6","displayName":"Opus 5.6","supportedEffortLevels":["low","medium","high","xhigh","max"]},
+        {"value":"claude-haiku-4-5-20251001","resolvedModel":"claude-haiku-4-5-20251001","displayName":"Haiku 4.5"},
+        {"value":"claude-opus-4-6","displayName":"Opus 4.6","supportedEffortLevels":["low","medium","high","of tomorrow","max"]},
+        {"value":"claude-opus-5-6","resolvedModel":"claude-opus-5-6","displayName":"Opus 5.6"}
+    ]"#;
+
+    #[tokio::test]
+    async fn it_says_by_itself_which_models_there_are() {
+        use Effort::{High, Low, Max, Medium, Xhigh};
+        let models = says(&introduces(r#"{"email":"somebody@example.org"}"#, &MODELS.replace('\n', " ")), false).await.expect("a list");
+        let expected = [("claude-opus-5-6", vec![Low, Medium, High, Xhigh, Max]), ("claude-haiku-4-5-20251001", vec![]), ("claude-opus-4-6", vec![Low, Medium, High, Max])];
+        assert_eq!(models, expected.map(|(id, efforts)| Offered { id: id.into(), efforts }));
+    }
+
+    #[tokio::test]
+    async fn a_list_in_another_form_is_none_and_its_words_stay_out_of_the_log() {
+        for models in ["[]", "{}", "\"opus\"", "null", r#"[7,{"value":5},{"name":"opus"}]"#] {
+            assert!(says(&introduces("{}", models), false).await.is_err(), "{models}");
+        }
+        let refused = says(r#"{"type":"control_response","response":{"subtype":"error","error":"Example Inc. does not allow this"}}"#, false).await.expect_err("no list");
+        assert!(!refused.to_string().contains("Example"), "{refused}");
+        // it ended without a word about them
+        assert!(matches!(says(r#"{"type":"system","subtype":"status"}"#, false).await, Err(BrainError::Stopped(_))));
+    }
+
+    /// The plan is not to become something that costs, also where nothing is asked yet.
+    #[tokio::test]
+    async fn a_list_for_which_he_would_pay_is_taken_only_with_his_key() {
+        let billed = introduces(r#"{"apiKeySource":"ANTHROPIC_API_KEY"}"#, &MODELS.replace('\n', " "));
+        assert!(matches!(says(&billed, false).await, Err(BrainError::Costs(key)) if key == "ANTHROPIC_API_KEY"));
+        assert_eq!(says(&billed, true).await.map(|models| models.len()).ok(), Some(3));
+    }
 
     #[tokio::test]
     async fn the_reason_comes_with_its_number() {

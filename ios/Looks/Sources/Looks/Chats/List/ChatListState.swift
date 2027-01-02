@@ -44,20 +44,27 @@ public struct ChatListState: Equatable, Sendable {
     public var search: String?
     /// Whether the "Daha eski" fold at the foot is unfolded.
     public var isOlderOpen: Bool
+    /// The chats he has marked to do something with all of them. Nil while he marks none.
+    public var chosen: Set<ChatRow.ID>?
     /// The moment day headings and elapsed times are measured against.
     public var now: Date
 
-    public init(rows: [ChatRow], groups: [ChatGroup], notices: [Notice], needsPermission: Bool, search: String?, isOlderOpen: Bool, now: Date) {
+    public init(rows: [ChatRow], groups: [ChatGroup], notices: [Notice], needsPermission: Bool, search: String?, isOlderOpen: Bool, chosen: Set<ChatRow.ID>? = nil, now: Date) {
         self.rows = rows
         self.groups = groups
         self.notices = notices
         self.needsPermission = needsPermission
         self.search = search
         self.isOlderOpen = isOlderOpen
+        self.chosen = chosen
         self.now = now
     }
 
     public var isSearching: Bool { search != nil }
+    public var isChoosing: Bool { chosen != nil }
+    /// What "all" means: whatever the search has found, or every chat, also those in a closed group and behind the fold.
+    public var choosable: Set<ChatRow.ID> { Set((hasQuery ? searchResults() : rows).map(\.id)) }
+    public var hasChosenAll: Bool { chosen?.isSuperset(of: choosable) == true }
     public var hasQuery: Bool { !Finding.words(of: search ?? "").isEmpty }
     public var isEmpty: Bool { rows.isEmpty && groups.isEmpty }
 
@@ -188,11 +195,23 @@ public struct ChatListState: Equatable, Sendable {
     }
 }
 
+/// How he marks several chats.
+public enum ChoosingChats: Equatable, Sendable {
+    /// With this one marked already.
+    case begin(ChatRow.ID?)
+    case toggle(ChatRow.ID)
+    case all, none
+    case end
+    /// He has said yes to that.
+    case delete
+}
+
 /// What the owner can do on the list of chats.
 @MainActor
 public struct ChatListActions {
     public let open: (ChatRow) -> Void
     public let delete: (ChatRow) -> Void
+    public let choose: (ChoosingChats) -> Void
     public let renameChat: (ChatRow) -> Void
     /// Nil moves the chat out of its group.
     public let moveChat: (ChatRow, ChatGroup.ID?) -> Void
@@ -214,6 +233,7 @@ public struct ChatListActions {
     public init(
         open: @escaping (ChatRow) -> Void,
         delete: @escaping (ChatRow) -> Void,
+        choose: @escaping (ChoosingChats) -> Void,
         renameChat: @escaping (ChatRow) -> Void,
         moveChat: @escaping (ChatRow, ChatGroup.ID?) -> Void,
         toggleGroup: @escaping (ChatGroup.ID) -> Void,
@@ -230,6 +250,7 @@ public struct ChatListActions {
     ) {
         self.open = open
         self.delete = delete
+        self.choose = choose
         self.renameChat = renameChat
         self.moveChat = moveChat
         self.toggleGroup = toggleGroup
@@ -247,7 +268,7 @@ public struct ChatListActions {
 
     /// For a picture, which nobody can press.
     public static let none = ChatListActions(
-        open: { _ in }, delete: { _ in }, renameChat: { _ in }, moveChat: { _, _ in },
+        open: { _ in }, delete: { _ in }, choose: { _ in }, renameChat: { _ in }, moveChat: { _, _ in },
         toggleGroup: { _ in }, renameGroup: { _ in }, editGroup: { _ in }, ungroup: { _ in },
         newGroup: { _ in }, toggleOlder: {}, search: { _ in }, ask: { _ in }, endFullTrust: {}, putAway: { _ in }, allow: {}
     )

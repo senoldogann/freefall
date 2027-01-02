@@ -82,6 +82,7 @@ private struct BrainSheetBody: View {
                     ) {
                         ProviderMark(id: provider.id, name: provider.name, size: 24)
                             .foregroundStyle(.ink)
+                            .overlay(alignment: .bottomTrailing) { if let tag = provider.tag { railTag(tag) } }
                             .opacity(isSelected ? 1 : (isNeedsKey ? 0.32 : 0.72))
                     }
                 }
@@ -92,6 +93,22 @@ private struct BrainSheetBody: View {
         }
         .scrollIndicators(.hidden)
         .frame(width: Self.railWidth)
+    }
+
+    /// Stands over the corner of a mark that another one in the rail has as well.
+    private func railTag(_ tag: String) -> some View {
+        Text(verbatim: tag)
+            .font(.system(size: 8, weight: .bold))
+            .lineHeight(nil)
+            .dynamicTypeSize(.large)
+            .foregroundStyle(.ink)
+            .padding(.horizontal, 3)
+            .padding(.vertical, 1)
+            .background(.page, in: .capsule)
+            .overlay { Capsule().strokeBorder(.line, lineWidth: 0.75) }
+            .fixedSize()
+            .offset(x: 9, y: 5)
+            .accessibilityHidden(true)
     }
 
     private func railButton<Icon: View>(
@@ -126,6 +143,13 @@ private struct BrainSheetBody: View {
                     LazyVStack(alignment: .leading, spacing: 2) {
                         if !state.isSearching {
                             sectionHeader
+                        }
+                        if let hold = state.hold {
+                            Text(hold)
+                                .chat(.rowLine)
+                                .foregroundStyle(.warning)
+                                .padding(.horizontal, 14)
+                                .padding(.bottom, 8)
                         }
                         modelRows
                         if !state.isSearching, isTall {
@@ -207,7 +231,7 @@ private struct BrainSheetBody: View {
     private var emptyMessage: String {
         if state.isSearching { return localized("Böyle bir model yok.") }
         if state.rail == .favorites { return localized("Henüz favori model yok.") }
-        return localized("Kullanılabilir model yok.")
+        return state.activeProvider?.note ?? localized("Kullanılabilir model yok.")
     }
 
     private func needsKeyCard(_ provider: BrainProvider) -> some View {
@@ -303,6 +327,7 @@ private struct BrainSheetBody: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
+            .disabled(state.hold != nil)
             .accessibilityAddTraits(isSelected ? .isSelected : [])
 
             Button { actions.toggleFavorite(choice.key) } label: {
@@ -358,7 +383,7 @@ private struct BrainSheetBody: View {
 
             VStack(spacing: 0) {
                 if !state.availableEfforts.isEmpty {
-                    effortRow
+                    effortRow.disabled(state.hold != nil)
                     optionDivider
                 }
                 trustRow
@@ -374,9 +399,8 @@ private struct BrainSheetBody: View {
 
     private var effortRow: some View {
         let current = OwnKeyState.name(of: state.effectiveEffort)
-        let choices: [ThinkingEffort?] = [nil] + state.availableEfforts
-        return optionMenuRow(title: localized("Düşünme"), value: current, detail: nil) {
-            ForEach(choices, id: \.self) { level in
+        return optionMenuRow(title: localized("Düşünme düzeyi"), value: current, detail: nil) {
+            ForEach(state.effortChoices, id: \.self) { level in
                 Button { actions.setEffort(level) } label: {
                     if level == state.effectiveEffort {
                         Label { Text(OwnKeyState.name(of: level)) } icon: { Sign(.check) }

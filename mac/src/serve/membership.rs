@@ -54,12 +54,22 @@ impl Service {
     pub(super) fn meet(&mut self, sign_in: SignIn) -> bool {
         let is_another = self.sign_in.as_ref().is_some_and(|last| sign_in.is_another(last));
         self.sign_in = Some(sign_in);
+        if is_another {
+            self.brains.meets_another_account();
+        }
         if is_another && self.brains.provider() == Provider::ClaudePlan {
             info!("the Mac is signed in with another account");
             self.talk = Conversation::new(&self.brains.thinker());
             self.judge = judge(&self.talk.thinker);
         }
         is_another
+    }
+
+    /// Nothing that he waits for is to wait for this.
+    pub(super) fn look_around(&mut self) {
+        if self.beside.is_empty() && !self.has_work(true) {
+            self.brains.look_around();
+        }
     }
 
     /// Whoever has used up his plan may sign in with another account at any moment, and nobody tells.

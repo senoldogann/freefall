@@ -75,12 +75,17 @@ behind other apps goes on with the last chat for five minutes, then it begins a 
 
 ## Who thinks
 
-Claude Sonnet, through Claude Code and your own plan (`mac/src/brain/claude.rs`). On the page "Brain" you can choose another one: Claude, OpenAI, Gemini, OpenRouter or
+Claude Sonnet, through Claude Code and your own plan (`mac/src/brain/claude.rs`). You can choose another one: any other Claude of your plan, Claude, OpenAI, Gemini, OpenRouter or
 xAI with a key of your own, or a model through Ollama on your Mac. (Models of Ollama whose name ends in "cloud" run on its servers; the page says so.) All but Claude are
 asked through one interface, OpenAI's chat completions (`mac/src/brain/chat.rs`).
 
-- Any other model than the usual one is examined before it may do anything on the Mac: seven requests on invented screens, with the instructions the agent works with
-  (`mac/src/core/trial.rs`). Sonnet does seven of seven, its first line in about one second; a model with 0.6 billion parameters does none or one.
+- Every model that stands in the list of its provider can be chosen at once. Which Claudes there are, and how much each can be told to think, Claude Code says by itself; until it has, three that are
+  known stand there.
+- How much it thinks is yours to choose where a model takes that. Only whoever does a request thinks so much about it. Whoever judges a step, hears what you answer, searches, remembers or teaches
+  stays at a little, or every step would wait for them.
+- A model can be examined on the Mac before you trust it: seven requests on invented screens, with the instructions the agent works with (`mac/src/core/trial.rs`). Sonnet does seven of seven, its
+  first line in about one second; a model with 0.6 billion parameters does none or one. How the Claudes do is in
+  [`research_notes/2027-01-02-every-claude.md`](../research_notes/2027-01-02-every-claude.md).
 - Nobody else is ever asked in place of the one you chose. If that one gives no answer, you are told why.
 - Only Claude has shown in our cases that it can judge risky steps. With any other model you are asked yourself, unless you gave full trust.
 - A key goes from the phone through the tunnel into the Mac's Keychain, or stays in the phone's own, and is shown nowhere but its last four characters.

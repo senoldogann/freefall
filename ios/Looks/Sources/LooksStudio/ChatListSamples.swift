@@ -120,6 +120,12 @@ public enum ChatListSamples {
         return state
     }
 
+    public static var choosing: ChatListState {
+        var state = full
+        state.chosen = Set(state.rows.filter { [2, 4, 7].contains(state.rows.firstIndex(of: $0)) }.map(\.id))
+        return state
+    }
+
     public static var empty: ChatListState {
         ChatListState(rows: [], groups: [], notices: [.noMac], needsPermission: false, search: nil, isOlderOpen: false, now: now)
     }
@@ -128,60 +134,41 @@ public enum ChatListSamples {
         GroupDraft(name: said("Hafta Sonu Gezisi", "Weekend Trip"), glyph: .place, tint: .blue)
     }
 
+    /// Under the names by which the app knows them (`Provider` in ios/App/Brains.swift): with others the pictures had marks that his phone did not show.
     private static var sampleProviders: [BrainProvider] {
-        [
-            BrainProvider(
-                id: "claude",
-                name: "Claude",
-                access: .ready,
-                models: [
-                    BrainChoice(id: "claude-opus-5-6", providerID: "claude", name: "Claude Opus 5.6", note: nil, isRecommended: false, efforts: [.low, .medium, .high, .max]),
-                    BrainChoice(id: "claude-sonnet-5-6", providerID: "claude", name: "Claude Sonnet 5.6", note: nil, isRecommended: true, efforts: [.low, .medium, .high]),
-                ]
-            ),
-            BrainProvider(
-                id: "openai",
-                name: "OpenAI",
-                access: .ready,
-                models: [
-                    BrainChoice(id: "gpt-6.3", providerID: "openai", name: "GPT-6.3", note: nil, isRecommended: false, efforts: [.low, .medium, .high, .xhigh]),
-                ]
-            ),
-            BrainProvider(
-                id: "gemini",
-                name: "Gemini",
-                access: .ready,
-                models: [
-                    BrainChoice(id: "gemini-4-neon", providerID: "gemini", name: "Gemini 4 Neon", note: nil, isRecommended: false, efforts: [.low, .medium, .high]),
-                ]
-            ),
-            BrainProvider(
-                id: "ollama",
-                name: "Ollama",
-                access: .ready,
-                models: [
-                    BrainChoice(id: "qwen4", providerID: "ollama", name: "Qwen 4", note: said("Mac'inde ücretsiz", "Free on your Mac"), isRecommended: false, efforts: []),
-                ]
-            ),
+        let all: [ThinkingEffort] = [.low, .medium, .high, .xhigh, .max]
+        func claudes(_ provider: String) -> [BrainChoice] {
+            [("claude-opus-5-6", "Opus 5.6", all), ("claude-fable-5-2", "Fable 5.2", all), ("claude-sonnet-5-6", "Sonnet 5.6", all), ("claude-haiku-5-5", "Haiku 5.5", all), ("claude-opus-5-5", "Opus 5.5", all), ("claude-sonnet-5-5", "Sonnet 5.5", all), ("claude-haiku-4-5-20251001", "Haiku 4.5", [])]
+                .map { BrainChoice(id: $0.0, providerID: provider, name: $0.1, note: nil, isRecommended: $0.0 == "claude-sonnet-5-6", efforts: $0.2) }
+        }
+        return [
+            BrainProvider(id: "claude_plan", name: said("Claude aboneliğin", "Your Claude plan"), access: .ready, models: claudes("claude_plan")),
+            BrainProvider(id: "claude_key", name: "Claude API", tag: "API", access: .ready, models: claudes("claude_key")),
+            BrainProvider(id: "openai", name: "OpenAI", access: .ready, models: [
+                BrainChoice(id: "gpt-6.3", providerID: "openai", name: "GPT-6.3", note: nil, isRecommended: false, efforts: [.low, .medium, .high]),
+            ]),
+            BrainProvider(id: "gemini", name: "Gemini", access: .ready, models: [
+                BrainChoice(id: "gemini-4-neon", providerID: "gemini", name: "Gemini 4 Neon", note: nil, isRecommended: false, efforts: [.low, .medium, .high]),
+            ]),
             BrainProvider(id: "openrouter", name: "OpenRouter", access: .needsKey, models: []),
             BrainProvider(id: "xai", name: "xAI", access: .needsKey, models: []),
+            BrainProvider(id: "ollama", name: "Ollama", access: .ready, models: [], note: said("Ollama Mac'inde çalışmıyor. Aç ve yeniden dene.", "Ollama isn't running on your Mac. Open it and try again.")),
         ]
     }
 
     private static var sampleFavorites: Set<BrainModelKey> {
         [
             BrainModelKey(providerID: "openai", modelID: "gpt-6.3"),
-            BrainModelKey(providerID: "claude", modelID: "claude-opus-5-6"),
-            BrainModelKey(providerID: "claude", modelID: "claude-sonnet-5-6"),
+            BrainModelKey(providerID: "claude_plan", modelID: "claude-opus-5-6"),
+            BrainModelKey(providerID: "claude_plan", modelID: "claude-sonnet-5-6"),
             BrainModelKey(providerID: "gemini", modelID: "gemini-4-neon"),
-            BrainModelKey(providerID: "ollama", modelID: "qwen4"),
         ]
     }
 
     public static var modelsFavorites: BrainSheetState {
         BrainSheetState(
             providers: sampleProviders,
-            selected: BrainModelKey(providerID: "claude", modelID: "claude-opus-5-6"),
+            selected: BrainModelKey(providerID: "claude_plan", modelID: "claude-opus-5-6"),
             favorites: sampleFavorites,
             rail: .favorites,
             search: "",
@@ -195,11 +182,12 @@ public enum ChatListSamples {
     public static var modelsProvider: BrainSheetState {
         BrainSheetState(
             providers: sampleProviders,
-            selected: BrainModelKey(providerID: "claude", modelID: "claude-sonnet-5-6"),
+            selected: BrainModelKey(providerID: "claude_plan", modelID: "claude-sonnet-5-6"),
             favorites: sampleFavorites,
-            rail: .provider("claude"),
+            rail: .provider("claude_plan"),
             search: "",
-            effort: .medium,
+            effort: .low,
+            hasAutomaticEffort: false,
             trust: .smart,
             fullTrustEnd: nil,
             alone: .switchable(.off)
@@ -209,11 +197,13 @@ public enum ChatListSamples {
     public static var modelsWithoutMac: BrainSheetState {
         BrainSheetState(
             providers: sampleProviders,
-            selected: BrainModelKey(providerID: "ollama", modelID: "qwen4"),
+            selected: BrainModelKey(providerID: "claude_plan", modelID: "claude-sonnet-5-6"),
             favorites: sampleFavorites,
             rail: .provider("ollama"),
             search: "",
-            effort: nil,
+            effort: .low,
+            hasAutomaticEffort: false,
+            hold: said("Mac'ine bağlı değilim. Bağlanınca seçebilirsin.", "I'm not connected to your Mac. You can choose once I am."),
             trust: .ask,
             fullTrustEnd: nil,
             alone: .locked(said("Önce kendi anahtarını ekle ve telefonla eşleş.", "Add your own key and pair with this phone first."))

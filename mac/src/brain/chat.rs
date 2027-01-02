@@ -51,6 +51,21 @@ pub struct Endpoint {
     pub effort: Option<Effort>,
 }
 
+impl Endpoint {
+    /// How much it is told to think after all: nothing any more once it has refused to hear this.
+    pub fn told(&self) -> Option<Effort> {
+        self.effort.filter(|effort| !self.refuses(*effort))
+    }
+
+    fn refuses(&self, effort: Effort) -> bool {
+        refused().contains(&(self.base.clone(), self.model.clone(), effort))
+    }
+
+    fn has_refused(&self, effort: Effort) {
+        refused().insert((self.base.clone(), self.model.clone(), effort));
+    }
+}
+
 /// Without a purse there is nothing to hold.
 #[cfg(not(feature = "direct"))]
 enum Held {}
@@ -272,7 +287,7 @@ impl Chat {
     /// The talk as it stands, to be answered.
     fn request(&self) -> Value {
         let mut body = json!({ "model": self.endpoint.model, "messages": self.messages, "stream": true });
-        if let Some(effort) = self.endpoint.effort.filter(|_| !dislikers().contains(&(self.endpoint.base.clone(), self.endpoint.model.clone()))) {
+        if let Some(effort) = self.endpoint.told() {
             body[EFFORT] = json!(effort.name());
         }
         if let Some(form) = &self.form {
@@ -471,9 +486,10 @@ fn session() -> &'static str {
     &NAME
 }
 
-/// Which models do not take that they are to think only a little, by where they are asked and their name, for as long as this program runs.
-pub(super) fn dislikers() -> MutexGuard<'static, HashSet<(String, String)>> {
-    static KNOWN: LazyLock<Mutex<HashSet<(String, String)>>> = LazyLock::new(Mutex::default);
+/// Which models do not take that they are to think so much or so little, by where they are asked and their name, for as long as this program runs. Each level by itself:
+/// some take "high" and refuse "low", and whoever does the request is told another one than whoever listens beside it.
+fn refused() -> MutexGuard<'static, HashSet<(String, String, Effort)>> {
+    static KNOWN: LazyLock<Mutex<HashSet<(String, String, Effort)>>> = LazyLock::new(Mutex::default);
     KNOWN.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -489,10 +505,6 @@ struct Tries {
 impl Tries {
     fn new(held: Option<Held>) -> Self {
         Self { question: held.as_ref().map_or(0, |held| held.counts), held }
-    }
-
-    fn are_paid(&self) -> bool {
-        self.held.is_some()
     }
 
     /// Whoever was reached and said nothing may have read all of it, and is paid for that.
@@ -523,10 +535,6 @@ impl Tries {
 impl Tries {
     fn new(_: Option<Held>) -> Self {
         Self {}
-    }
-
-    fn are_paid(&self) -> bool {
-        false
     }
 
     fn lost(&mut self, _: bool) {}
@@ -560,12 +568,12 @@ async fn send(client: Client, endpoint: Endpoint, mut body: Value, held: Option<
             Ok(response) if response.status().is_success() => return Ok((response, held.begun())),
             Ok(response) => {
                 let error = refusal(response).await;
-                // a model that cannot think does not like to be told to think less. On the Mac the examination finds that out
-                if held.are_paid()
-                    && matches!(&error, BrainError::Status { status: 400 | 422, body, .. } if body.contains("reasoning"))
+                // a model that cannot think does not like to be told how much, and nobody has to have examined it before
+                if matches!(&error, BrainError::Status { status: 400 | 422, body, .. } if body.contains("reasoning"))
+                    && let Some(effort) = endpoint.effort
                     && body.as_object_mut().is_some_and(|body| body.remove(EFFORT).is_some())
                 {
-                    dislikers().insert((endpoint.base.clone(), endpoint.model.clone()));
+                    endpoint.has_refused(effort);
                     continue;
                 }
                 // "No endpoints found that support image input" comes with a 404, as if there were no such model
@@ -937,6 +945,26 @@ mod tests {
         came.notified().await;
         drop(chat);
         tokio::time::timeout(Duration::from_secs(5), hung_up.notified()).await.expect("nobody is left on the line");
+    }
+
+    /// On the Mac nobody has to have examined it before. It refuses one level and not all of them.
+    #[tokio::test]
+    async fn a_model_that_refuses_to_think_so_much_is_asked_once_more_without() {
+        let words = r#"{"error":{"message":"Unsupported value: 'reasoning_effort' does not support 'high' with this model.","type":"invalid_request_error"}}"#;
+        let refused = format!("HTTP/1.1 400 Bad Request\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{words}", words.len());
+        let (base, asked) = server(vec![refused, streamed(&["look"]), streamed(&["done"]), streamed(&["later"])]).await;
+        let endpoint = |effort| Endpoint { base: base.clone(), key: None, model: "never-examined".into(), effort: Some(effort) };
+        let mut mind = Chat::new(endpoint(Effort::High), "rules", None).expect("a chat");
+        for answer in ["look", "done"] {
+            mind.ask("go on", None);
+            assert_eq!(lines(&mut mind).await, [answer]);
+        }
+        let mut listener = Chat::new(endpoint(Effort::Low), "rules", None).expect("a chat");
+        listener.ask("tamam", None);
+        assert_eq!(lines(&mut listener).await, ["later"]);
+        let asked = asked.await.expect("asked");
+        let told: Vec<Value> = asked.iter().map(|request| serde_json::from_str::<Value>(body_of(request)).expect("a question")[EFFORT].clone()).collect();
+        assert_eq!(told, [json!("high"), Value::Null, Value::Null, json!("low")]);
     }
 
     /// OpenRouter answers so for DeepSeek and others that only read, as if there were no such model.

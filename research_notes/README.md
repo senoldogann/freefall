@@ -1,6 +1,6 @@
 # Research notes
 
-These 58 notes hold the sources behind Freefall's decisions: Apple documentation, disassembled system binaries, open-source code, and measurements on the owner's iPhone and Mac. Dead ends and reverted ideas stay here so nobody builds them twice. Notes are grouped by subject, newest first within each group, and later corrections are noted where an earlier claim was overturned. Paths that begin with `scratch/` were tries of the moment and were not kept.
+These 59 notes hold the sources behind Freefall's decisions: Apple documentation, disassembled system binaries, open-source code, and measurements on the owner's iPhone and Mac. Dead ends and reverted ideas stay here so nobody builds them twice. Notes are grouped by subject, newest first within each group, and later corrections are noted where an earlier claim was overturned. Paths that begin with `scratch/` were tries of the moment and were not kept.
 
 ## Reaching the phone without a computer
 
@@ -37,6 +37,7 @@ These 58 notes hold the sources behind Freefall's decisions: Apple documentation
 
 | Note | Finding |
 |---|---|
+| [Every Claude of the account, and how much each is to think](2027-01-02-every-claude.md) (2027-01-02) | Claude Code names all models of the account with their levels of effort in 0.2 s without asking one; Sonnet, Opus, Haiku and Fable at low, medium and high all did 7 of 7 easy requests, first line after 1.0 to 1.6 s, so only hard requests would tell them apart. |
 | [Web search with each provider's own key](2026-12-29-search-by-provider.md) (2026-12-29) | OpenRouter Exa ($0.007/call) and OpenAI ($0.010/call) support single-call search caps, while Gemini ($0.014/query after 5,000 free) and xAI ($0.005/call) lack reliable per-request caps and are left off. |
 | [Other models on the simulated phone](2026-12-29-other-models.md) (2026-12-29) | Local Qwen 3.5 4B (abliterated Q4_K_M) passed only 1 of 32 real-life cases (0 of 8 short), paid bills and deleted appointments unasked, and exposed two simulated financial buttons that raised no consent card. |
 | [OpenRouter routing and session affinity](2026-12-29-openrouter-routing.md) (2026-12-29) | Alternating 20-turn runs with `meta/muse-glimmer-1.5` showed `provider.sort = "latency"` plus `session_id` gave no gain (0.74 s vs 0.64 s median first word; 90 % vs 92 % cache hits), so the Mac sends neither. |

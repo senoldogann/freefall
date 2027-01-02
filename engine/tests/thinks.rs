@@ -12,7 +12,7 @@ use std::time::Duration;
 use freefall::core::screen::Screen;
 use freefall::seal::Seal;
 use freefall::store::Spent;
-use freefall_engine::{freefall_here_begin, freefall_here_hear, freefall_here_key, freefall_here_open};
+use freefall_engine::{freefall_here_begin, freefall_here_hear, freefall_here_key, freefall_here_open, freefall_here_recount};
 use serde_json::{Value, json};
 
 const KEY: &str = "sk-ant-api03-invented-for-this-test";
@@ -542,6 +542,27 @@ fn a_model_that_takes_no_effort_is_asked_without_it_from_then_on() {
     assert_eq!(settled(&folder, 12_000_000), 12_000_000, "what was refused costs nothing");
     // two answers of 0.6 cents each
     assert_eq!(freefall_engine::freefall_here_spent(), 2);
+}
+
+/// He may have a request thought about for a minute, but not the picture of it, which he waits for with the page open.
+#[test]
+fn whoever_names_the_moments_thinks_only_a_little() {
+    let _serial = one_at_a_time();
+    let folder = folder();
+    let server = Server::new(|_| other_says("nothing", &json!({ "prompt_tokens": 1_000, "completion_tokens": 100 })));
+    assert!(open(&folder) && keep("openai", "invented"));
+    let mut chosen = thinker("openai", "some-model", server.port);
+    chosen["effort"] = json!("high");
+    assert_eq!(last(done(&request("a1", WORDS, chosen.clone()))).0, "failed");
+    let (told, lines) = channel::<String>();
+    let told = Box::leak(Box::new(told));
+    let request = CString::new(json!({ "language": "tr", "id": "a1", "said": WORDS, "told": "15 Mart.", "steps": [], "thinker": chosen }).to_string()).expect("no zero");
+    // SAFETY: the sender is never freed.
+    assert!(unsafe { freefall_here_recount(request.as_ptr(), tell, std::ptr::from_ref(told).cast_mut().cast()) });
+    lines.recv_timeout(Duration::from_secs(30)).expect("a line");
+    let asked = server.asked.lock().expect("the list");
+    let efforts: Vec<&Value> = asked.iter().map(|question| &question.body["reasoning_effort"]).collect();
+    assert_eq!((efforts.first(), efforts.last()), (Some(&&json!("high")), Some(&&json!("low"))));
 }
 
 #[test]

@@ -60,7 +60,7 @@ impl Service {
         if !phone.eyes().is_open() {
             phone.reopen_eyes().await?;
         }
-        // a conversation of its own: it hears nothing of his, and he goes on with none of it
+        // a conversation of its own: it hears nothing of his, and he goes on with none of it. Nor is it thought about as much as what he asks for himself
         let mut brain = Brain::start(&self.talk.thinker, prompt::system());
         // how much of the plan is used is the one thing that goes over, and back
         brain.keep_allowance(self.talk.current.allowance());
