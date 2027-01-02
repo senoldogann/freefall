@@ -96,8 +96,9 @@ struct Picked: Sendable {
 
     private static func written(_ text: String, in url: URL, isWhole: Bool) throws -> Picked {
         guard text.contains(where: { !$0.isWhitespace }) else { throw Failure.unreadable }
-        // counted as the engine counts them; some documents write "ş" as two
-        let letters = text.precomposedStringWithCanonicalMapping.unicodeScalars
+        // NFC preserves grapheme boundaries (UAX #29). Each Character still has at least
+        // one scalar, so one extra Character suffices to tell whether the file was cut.
+        let letters = String(text.prefix(longest + 1)).precomposedStringWithCanonicalMapping.unicodeScalars
         let isCut = !isWhole || letters.count > longest
         return Picked(
             preview: .file(url.lastPathComponent), content: Attachment(pictures: [], text: String(String.UnicodeScalarView(letters.prefix(longest)))),

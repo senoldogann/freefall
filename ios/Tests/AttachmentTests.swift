@@ -68,6 +68,53 @@ struct AttachmentTests {
         await #expect(throws: Picked.Failure.self) { try await Picked.read(file("bos.txt", Data(" \n".utf8))) }
     }
 
+    @Test("text and its notice match normalizing the whole file, even when the last scalar splits a character")
+    func written() async throws {
+        let url = try file("sample.txt", Data())
+        defer { try? FileManager.default.removeItem(at: url) }
+        for blank in ["", String(repeating: " ", count: 6_002)] {
+            try Data(blank.utf8).write(to: url)
+            await #expect(throws: Picked.Failure.self) { try await Picked.read(url) }
+        }
+
+        func check(_ text: String) async throws {
+            try Data(text.utf8).write(to: url)
+            let picked = try await Picked.read(url)
+            let scalars = text.precomposedStringWithCanonicalMapping.unicodeScalars
+            let expected = String(scalars.prefix(6_000))
+            let notice = scalars.count > 6_000 ? localized("Bu dosya uzun, yalnızca başını okuyabiliyorum.") : nil
+            // String equality would also accept the decomposed spelling.
+            #expect(picked.content.text.utf8.elementsEqual(expected.utf8))
+            #expect(picked.note == notice)
+        }
+
+        let endings = [
+            "x", "ş", "s\u{327}", "İ", "I\u{307}", "i\u{307}", "\r\n",
+            "👩🏽‍💻", "🇹🇷", "\u{1100}\u{1161}\u{11A8}", "a\u{315}\u{300}", "\u{958}"
+        ]
+        for ending in endings {
+            let width = ending.precomposedStringWithCanonicalMapping.unicodeScalars.count
+            for count in 5_999...6_001 {
+                try await check(String(repeating: "a", count: count - width) + ending)
+            }
+        }
+        try await check(String(repeating: " ", count: 6_002) + "x")
+        try await check(String(repeating: "ş", count: 670_000))
+    }
+
+    @Test("a 1.36 MB decomposed file gives the same first 6,000 scalars and a notice")
+    func longDecomposedText() async throws {
+        let line = "İğde çiçeği ve şeker.\n"
+        let text = String(repeating: line.decomposedStringWithCanonicalMapping, count: 40_000)
+        let url = try file("long.txt", Data(text.utf8))
+        defer { try? FileManager.default.removeItem(at: url) }
+        let picked = try await Picked.read(url)
+        // Each line ends in a newline, so its NFC spelling is independent of the next line.
+        let expected = String(String(repeating: line, count: 300).unicodeScalars.prefix(6_000))
+        #expect(picked.content.text.utf8.elementsEqual(expected.utf8))
+        #expect(picked.note == localized("Bu dosya uzun, yalnızca başını okuyabiliyorum."))
+    }
+
     @Test("of a video some pictures go along, and nothing else if nobody speaks in it")
     func video() async throws {
         let url = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).mov")
