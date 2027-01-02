@@ -98,12 +98,18 @@ bool freefall_here_correct(const char *correction, const char *language, freefal
 /// the time is none.
 /// One that is due is started with `freefall_here_begin`, with "plan":{"plan":1,"at":"..."} as it stands in `due`. Then `words` do not count. It is begun on the disk before anything is
 /// done, so it is never done twice; if it is not due any more, the last line says so.
+/// For a run now, give freefall_here_begin "plan":{"id":1,"task":"...","since":"..."} from the row, with a new request id. For a notification include task alongside plan and at.
+/// Rows also have kind (once, weekly with days, place with is_every), is_paused, is_running, since, optional next and optional last {at,text,has_worked}. Copy since verbatim.
 bool freefall_here_plans(const char *local_time, const char *language, freefall_here_tell tell, void *context);
 
 /// He has arrived at a place for which something is planned, or left it: {"place":"home","edge":"arrive","at":"2026-12-29T17:30:00"}, `edge` "arrive" or "leave", `at` what the clock showed then. From
 /// then on such a plan is in `due` of `freefall_here_plans` like one of a time. Such plans have no `slots` there but {"watch":{"place":"home","edge":"arrive"}}. False: the book is not open or the disk
 /// refuses: say it again later. Saying it twice does nothing twice.
 bool freefall_here_reached(const char *arrival);
+
+/// {"type":"pause_plan","id":1,"task":"...","since":"...","is_paused":true,"local_time":"..."} or type "unplan" without is_paused.
+/// False if stale or unavailable. Reload the page and replace alerts and watches, also when the list is empty.
+bool freefall_here_change_plan(const char *line);
 
 /// Takes a plan away. False: the disk refuses, and it is still there.
 bool freefall_here_unplan(uint32_t plan);

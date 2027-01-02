@@ -94,9 +94,9 @@ final class PlanBell: NSObject, UNUserNotificationCenterDelegate {
         try await center.add(UNNotificationRequest(identifier: "\(PlanAlert.prefix)\(plan)-arrived", content: Self.content, trigger: nil))
     }
 
-    /// He has seen them, or started what they were about.
-    func clear() async {
-        let said = await center.deliveredNotifications().map(\.request.identifier).filter { $0.hasPrefix(PlanAlert.prefix) }
+    /// He has started, paused or taken away what the others were about, or it is too late for it.
+    func clear(but due: Set<Int>) async {
+        let said = await center.deliveredNotifications().map(\.request.identifier).filter { id in PlanAlert.plan(in: id).map { !due.contains($0) } ?? false }
         center.removeDeliveredNotifications(withIdentifiers: said)
     }
 

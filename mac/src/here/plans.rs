@@ -6,17 +6,25 @@ use std::path::Path;
 use jiff::civil::{Date, DateTime, Time};
 use serde::{Deserialize, Serialize};
 
-use crate::core::schedule::{self, Edge, Plan, Said, Watch, When};
+use super::desk::Papers;
+use crate::core::schedule::{self, Edge, Plan, PlanKey, PlanLine, Said, When};
 use crate::language::{Both, both};
 use crate::seal::Seal;
 use crate::store::{Debts, Plans, StoreError};
-
 
 /// A time of a plan as it stands before him. A number alone is given again when the plan that had it is over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Occurrence {
     pub plan: u32,
     pub at: DateTime,
+}
+
+/// A notification from before, or the row he wants done now.
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+pub enum Selection {
+    Due { plan: u32, at: DateTime, task: Option<String> },
+    Now(PlanKey),
 }
 
 /// What a plan asks for once he has started it.
@@ -48,13 +56,9 @@ pub struct Page {
 
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Row {
-    pub id: u32,
-    pub task: String,
-    pub when: String,
+    #[serde(flatten)]
+    pub line: PlanLine,
     pub slots: Vec<Slot>,
-    /// Only of a plan of a place, which iOS is not told of as of a time: the app watches it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub watch: Option<Watch>,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -91,22 +95,22 @@ impl Diary {
     /// Writes down what nobody started in its time, once, and forgets what is too old to tell.
     pub fn own_up(&mut self, now: DateTime) -> Result<(), StoreError> {
         while let Some((plan, at)) = schedule::missed(self.plans.all(), now) {
-            self.plans.begin(&plan, now, || {
-                self.debts.owe(&plan, at)?;
-                self.debts.settle(plan.id, Said { text: MISSED.into(), has_worked: false })
-            })?;
+            let missed = crate::store::Start::Missed(Said { text: MISSED.into(), has_worked: false });
+            self.plans.begin(&plan, now, at, missed, &mut self.debts)?;
         }
         self.debts.keep(now)
     }
 
-    pub fn page(&self, now: DateTime) -> Page {
-        let row = |plan: &Plan| Row { id: plan.id, task: plan.task.clone(), when: schedule::for_owner(&plan.when), slots: slots(&plan.when), watch: plan.when.watch() };
+    pub fn page(&self, now: DateTime, papers: &Papers) -> Page {
+        let row = |plan: &Plan| Row { line: plan.line(now), slots: if plan.is_paused { Vec::new() } else { slots(&plan.when) } };
         let due = |plan: &Plan| schedule::due_since(plan, now).map(|at| Due { occurrence: Occurrence { plan: plan.id, at }, until: schedule::too_late(at) });
+        // Refreshing the page in the middle of an order must not announce an interruption.
+        let at_work = |debt: &schedule::Owed| debt.job.as_ref().is_some_and(|job| papers.is_at(job) || papers.stands(job));
         let trouble = |debt: &schedule::Owed| Trouble { occurrence: Occurrence { plan: debt.plan, at: debt.at }, task: debt.task.clone(), is_uncertain: debt.result.is_none() };
         Page {
             plans: self.plans.all().iter().map(row).collect(),
             due: self.plans.all().iter().filter_map(due).collect(),
-            troubles: schedule::to_tell(self.debts.all(), self.plans.all(), now).iter().map(trouble).collect(),
+            troubles: schedule::to_tell(self.debts.all(), self.plans.all(), now).iter().filter(|debt| !at_work(debt)).map(trouble).collect(),
         }
     }
 
@@ -115,26 +119,48 @@ impl Diary {
         self.plans.reach(place, edge, at)
     }
 
-    /// The plan that is due then. `None` if it is not due any more, or if that is another plan by now.
-    fn due(&self, occurrence: Occurrence, now: DateTime) -> Option<&Plan> {
-        self.plans.all().iter().find(|plan| plan.id == occurrence.plan && schedule::due_since(plan, now) == Some(occurrence.at))
+    fn selected(&self, selection: &Selection, now: DateTime) -> Option<&Plan> {
+        self.plans.all().iter().find(|row| match selection {
+            Selection::Due { plan, at, task } => row.id == *plan && task.as_ref().is_none_or(|task| *task == row.task) && schedule::due_since(row, now) == Some(*at),
+            Selection::Now(key) => key.matches(row) && row.can_start(),
+        })
     }
 
     /// What it would ask for, to see first whether anybody can do that. Nothing is begun by it.
-    pub fn look_up(&self, occurrence: Occurrence, now: DateTime) -> Option<Started> {
-        self.due(occurrence, now).map(|plan| Started { task: plan.task.clone(), words: plan.words.clone() })
+    pub fn look_up(&self, selection: &Selection, now: DateTime) -> Option<Started> {
+        self.selected(selection, now).map(|plan| Started { task: plan.task.clone(), words: plan.words.clone() })
     }
 
-    /// Begins it. After an error, or with `None` as in `look_up`, nothing may be done.
-    pub fn start(&mut self, occurrence: Occurrence, now: DateTime) -> Result<Option<Started>, StoreError> {
-        let Some(plan) = self.due(occurrence, now).cloned() else { return Ok(None) };
-        let is_begun = self.plans.begin(&plan, now, || self.debts.owe(&plan, now))?;
+    pub fn start_run(&mut self, selection: &Selection, job: &str, now: DateTime) -> Result<Option<Started>, StoreError> {
+        let Some(plan) = self.selected(selection, now).cloned() else { return Ok(None) };
+        let at = schedule::due_since(&plan, now).unwrap_or(now);
+        let is_begun = self.plans.begin(&plan, now, at, crate::store::Start::Run(job), &mut self.debts)?;
         Ok(is_begun.then_some(Started { task: plan.task, words: plan.words }))
     }
 
-    /// He has seen how it ended.
-    pub fn ended(&mut self, plan: u32) -> Result<(), StoreError> {
-        self.debts.told_latest(plan)
+    /// He has seen how it ended, or the job has its own card and tells him itself.
+    pub fn ended(&mut self, job: &str, result: Option<Said>, now: DateTime) -> Result<(), StoreError> {
+        if let Some(said) = result {
+            self.plans.finish(job, said, now)?;
+        }
+        self.debts.tell_job(job)
+    }
+
+    /// A job can finish in another request. Leave the ones still at work alone, including any without a job yet.
+    pub fn recover(&mut self, papers: &Papers, now: DateTime) -> Result<(), StoreError> {
+        let runs: Vec<_> = self.plans.all().iter().filter_map(|plan| plan.running.clone()).collect();
+        for run in runs {
+            if papers.is_at(&run.job) || papers.stands(&run.job) {
+                continue;
+            }
+            let end = papers.resting().find(|job| job.id == run.job).and_then(|job| job.end.as_ref());
+            if let Some(end) = end {
+                self.ended(&run.job, Some(Said { text: end.text.clone(), has_worked: end.has_worked }), now)?;
+            } else {
+                self.plans.finish(&run.job, Said::uncertain(), now)?;
+            }
+        }
+        Ok(())
     }
 
     /// Returns whether there was such a plan.
@@ -164,6 +190,12 @@ mod tests {
     use super::*;
     use crate::store::tests::Folder;
 
+    impl Diary {
+        fn start(&mut self, occurrence: Occurrence, now: DateTime) -> Result<Option<Started>, StoreError> {
+            self.start_run(&Selection::Due { plan: occurrence.plan, at: occurrence.at, task: None }, "test", now)
+        }
+    }
+
     const WORDS: &str = "her sabah sekizde hava durumunu söyle";
 
     fn seal() -> Seal {
@@ -186,7 +218,7 @@ mod tests {
     }
 
     fn due(diary: &Diary, now: &str) -> Vec<Occurrence> {
-        diary.page(at(now)).due.iter().map(|due| due.occurrence).collect()
+        diary.page(at(now), &Default::default()).due.iter().map(|due| due.occurrence).collect()
     }
 
     const TUESDAY: &str = "2026-12-29 08:00";
@@ -202,7 +234,7 @@ mod tests {
         for (now, is_due) in [("2026-12-29 07:59:59", false), (TUESDAY, true), ("2026-12-29 08:29:59", true), ("2026-12-29 08:30", false)] {
             assert_eq!(due(&diary, now), if is_due { vec![tuesday()] } else { vec![] }, "{now}");
         }
-        assert_eq!(diary.page(at(TUESDAY)).due[0].until, at("2026-12-29 08:30"));
+        assert_eq!(diary.page(at(TUESDAY), &Default::default()).due[0].until, at("2026-12-29 08:30"));
     }
 
     #[test]
@@ -215,15 +247,16 @@ mod tests {
         // a second touch, and one after the app was ended in the middle
         assert_eq!(one.start(tuesday(), at("2026-12-29 08:05:01")).expect("read"), None);
         let mut again = diary(&folder);
+        again.recover(&Default::default(), at("2026-12-29 08:06")).expect("restarted");
         assert_eq!(again.start(tuesday(), at("2026-12-29 08:06")).expect("read"), None);
         assert_eq!(due(&again, "2026-12-29 08:06"), []);
         // the next day it is due as ever
         assert_eq!(due(&again, "2026-12-30 08:01").len(), 1);
         // nobody knows what came of it, and he reads that for two days
-        let troubles = again.page(at("2026-12-29 08:06")).troubles;
+        let troubles = again.page(at("2026-12-29 08:06"), &Default::default()).troubles;
         assert_eq!(troubles.iter().map(|trouble| trouble.is_uncertain).collect::<Vec<_>>(), [true]);
         again.own_up(at("2026-12-31 09:00")).expect("written");
-        assert!(!again.page(at("2026-12-31 09:00")).troubles.iter().any(|trouble| trouble.is_uncertain));
+        assert!(!again.page(at("2026-12-31 09:00"), &Default::default()).troubles.iter().any(|trouble| trouble.is_uncertain));
     }
 
     #[test]
@@ -231,8 +264,10 @@ mod tests {
         let folder = Folder::new();
         let mut diary = planned(&folder, "daily 08:00");
         diary.start(tuesday(), at("2026-12-29 08:05")).expect("written").expect("due");
-        diary.ended(1).expect("written");
-        assert_eq!(diary.page(at("2026-12-29 08:06")).troubles, []);
+        let said = Said { text: "Sunny.".into(), has_worked: true };
+        diary.ended("test", Some(said.clone()), at("2026-12-29 08:06")).expect("written");
+        assert_eq!(diary.plans.all()[0].last, Some(schedule::Last { at: at(TUESDAY), said }));
+        assert_eq!(diary.page(at("2026-12-29 08:06"), &Default::default()).troubles, []);
         assert_eq!(due(&diary, "2026-12-30 08:01").len(), 1);
     }
 
@@ -243,7 +278,7 @@ mod tests {
         // the app is opened two days later: only the last time is worth a word
         for _ in 0..2 {
             diary.own_up(at("2026-12-30 21:00")).expect("written");
-            let page = diary.page(at("2026-12-30 21:00"));
+            let page = diary.page(at("2026-12-30 21:00"), &Default::default());
             assert_eq!(page.troubles, [Trouble { occurrence: Occurrence { plan: 1, at: at("2026-12-30 08:00") }, task: "Hava durumunu söyle".into(), is_uncertain: false }]);
             assert_eq!(page.plans.len(), 1);
         }
@@ -255,11 +290,11 @@ mod tests {
         let folder = Folder::new();
         let mut diary = planned(&folder, TUESDAY);
         assert!(diary.start(tuesday(), at("2026-12-29 08:29")).expect("written").is_some());
-        assert_eq!(diary.page(at("2026-12-29 08:29")).plans, []);
+        assert_eq!(diary.page(at("2026-12-29 08:29"), &Default::default()).plans, []);
         let folder = Folder::new();
         let mut diary = planned(&folder, TUESDAY);
         diary.own_up(at("2026-12-29 08:30")).expect("written");
-        let page = diary.page(at("2026-12-29 08:30"));
+        let page = diary.page(at("2026-12-29 08:30"), &Default::default());
         assert_eq!((page.plans.len(), page.troubles.len()), (0, 1));
     }
 
@@ -267,14 +302,14 @@ mod tests {
     fn a_plan_of_a_place_can_be_started_once_he_has_arrived() {
         let folder = Folder::new();
         let mut diary = planned(&folder, "arrive home");
-        let page = diary.page(at("2026-12-29 08:00"));
+        let page = diary.page(at("2026-12-29 08:00"), &Default::default());
         assert_eq!((page.plans[0].slots.len(), page.due.len()), (0, 0));
-        assert_eq!(page.plans[0].watch.as_ref().map(|watch| (watch.place.as_str(), watch.edge)), Some(("home", Edge::Arrive)));
+        assert_eq!(page.plans[0].line.watch.as_ref().map(|watch| (watch.place.as_str(), watch.edge)), Some(("home", Edge::Arrive)));
         diary.reached("home", Edge::Arrive, at("2026-12-29 08:00")).expect("written");
         let there = Occurrence { plan: 1001, at: at("2026-12-29 08:00") };
         assert_eq!(due(&diary, "2026-12-29 08:10"), [there]);
         assert!(diary.start(there, at("2026-12-29 08:10")).expect("written").is_some());
-        assert_eq!(diary.page(at("2026-12-29 08:10")).plans, []);
+        assert_eq!(diary.page(at("2026-12-29 08:10"), &Default::default()).plans, []);
     }
 
     #[test]
@@ -306,6 +341,117 @@ mod tests {
     }
 
     #[test]
+    fn now_consumes_only_overlapping_times_and_rechecks_the_row() {
+        let folder = Folder::new();
+        let mut book = planned(&folder, "daily 08:00");
+        let before = at("2026-12-29 07:59");
+        let selection = Selection::Now(book.plans.all()[0].key());
+        let started = book.start_run(&selection, "first", before).expect("written").expect("begun");
+        assert_eq!(started.words, WORDS);
+        assert!(due(&book, TUESDAY).is_empty());
+        assert_eq!(book.start_run(&selection, "second", at(TUESDAY)).expect("read"), None);
+        let said = Said { text: "Sunny.".into(), has_worked: true };
+        book.ended("first", Some(said.clone()), at("2026-12-29 08:02")).expect("finished");
+        let mut again = diary(&folder);
+        assert_eq!(again.plans.all()[0].last, Some(schedule::Last { at: before, said }));
+        assert_eq!(again.start_run(&selection, "again", at("2026-12-29 08:03")).expect("read"), None);
+        assert!(due(&again, "2026-12-29 08:03").is_empty());
+        assert_eq!(due(&again, "2026-12-30 08:00").len(), 1);
+        assert!(again.remove(1).expect("removed"));
+        again.plans.add(schedule::parse(TUESDAY).expect("once"), "Another", "Another once", before).expect("planned");
+        let key = again.plans.all()[0].key();
+        let stale = PlanKey { task: "Weather".into(), ..key.clone() };
+        assert!(!again.plans.pause(&stale, true, before).expect("read"));
+        assert_eq!(again.start_run(&Selection::Now(stale), "stale", before).expect("read"), None);
+        assert!(again.start_run(&Selection::Now(key), "once", before).expect("written").is_some());
+        assert!(again.plans.all().is_empty());
+    }
+
+    #[test]
+    fn starting_now_when_already_due_keeps_the_due_time() {
+        let folder = Folder::new();
+        let mut book = planned(&folder, "daily 08:00");
+        let selection = Selection::Now(book.plans.all()[0].key());
+        let now = at("2026-12-29 08:05");
+        book.start_run(&selection, "first", now).expect("written").expect("begun");
+        book.ended("first", Some(Said { text: "Sunny.".into(), has_worked: true }), now).expect("finished");
+        assert_eq!(diary(&folder).plans.all()[0].last.as_ref().expect("last").at, at(TUESDAY));
+    }
+
+    #[test]
+    fn a_job_finished_on_another_page_leaves_its_sentence_with_the_plan() {
+        use crate::core::job::{Gate, Job, Need};
+        use crate::here::desk::Desk;
+        use crate::store::Passing;
+        use std::sync::Arc;
+
+        let folder = Folder::new();
+        let desk = Arc::new(Desk::default());
+        desk.turn().lay_out(Passing::default());
+        let mut book = planned(&folder, "daily 08:00");
+        let now = at(TUESDAY);
+        let mut page = desk.page("first").expect("open");
+        book.start_run(&Selection::Now(book.plans.all()[0].key()), "first", now).expect("written").expect("begun");
+        let gate = Gate::by_hand(Need::Login, "Sign in", "Weather", "weather", &Default::default(), now);
+        crate::jobs::save(&mut page, Job::of_one("first", WORDS, true, gate, &[], now)).expect("saved");
+        book.ended("first", None, now).expect("rests");
+        drop(page);
+        let mut book = diary(&folder);
+        book.recover(&desk.turn(), now).expect("waiting");
+        assert!(book.plans.all()[0].running.is_some());
+        let mut other = desk.page("first").expect("resumed");
+        crate::jobs::end(&mut other, "first", "Sunny.", true).expect("done");
+        drop(other);
+        book.recover(&desk.turn(), now).expect("over");
+        let last = diary(&folder).plans.all()[0].last.clone().expect("last");
+        assert_eq!(last.said, Said { text: "Sunny.".into(), has_worked: true });
+    }
+
+    #[test]
+    fn what_waits_for_him_since_yesterday_makes_way_for_today() {
+        let folder = Folder::new();
+        let mut book = planned(&folder, "daily 08:00");
+        let due = |day: &str| Selection::Due { plan: 1, at: at(&format!("{day} 08:00")), task: None };
+        let said = |text: &str| Some(Said { text: text.into(), has_worked: true });
+        book.start_run(&due("2026-12-29"), "first", at("2026-12-29 08:01")).expect("written").expect("begun");
+        book.ended("first", None, at("2026-12-29 08:02")).expect("it waits for a sign-in");
+        book.start_run(&due("2026-12-30"), "second", at("2026-12-30 08:01")).expect("written").expect("begun");
+        // what comes of the old one is not told as today's
+        book.ended("first", said("Old."), at("2026-12-30 08:02")).expect("stopped");
+        assert_eq!(book.plans.all()[0].last, None);
+        book.ended("second", said("New."), at("2026-12-30 08:03")).expect("finished");
+        let last = book.plans.all()[0].last.clone().expect("last");
+        assert_eq!((last.at, last.said.text.as_str()), (at("2026-12-30 08:00"), "New."));
+    }
+
+    #[test]
+    fn paused_plans_have_no_alerts_arrivals_or_misses() {
+        for when in ["daily 08:00", "every arrive home", TUESDAY] {
+            let folder = Folder::new();
+            let mut book = planned(&folder, when);
+            let key = book.plans.all()[0].key();
+            let before = at("2026-12-29 07:00");
+            let later = at("2026-12-29 09:00");
+            assert!(book.plans.pause(&key, true, before).expect("paused"));
+            book.reached("home", Edge::Arrive, at(TUESDAY)).expect("not watched");
+            let mut book = diary(&folder);
+            book.own_up(later).expect("nothing missed");
+            let page = book.page(later, &Default::default());
+            let row = &page.plans[0];
+            assert!(row.line.is_paused && row.slots.is_empty() && row.line.watch.is_none() && row.line.next.is_none());
+            assert!(page.due.is_empty() && page.troubles.is_empty() && row.line.last.is_none());
+            assert!(book.plans.pause(&row.line.key, false, later).expect("resumed"));
+            let resumed = book.page(later, &Default::default());
+            assert!(resumed.due.is_empty() && resumed.troubles.is_empty());
+            assert_eq!(resumed.plans.is_empty(), when == TUESDAY);
+            if when.contains("home") {
+                assert_eq!(resumed.plans[0].line.kind, schedule::Kind::Place { is_every: true });
+                assert!(resumed.plans[0].line.watch.is_some());
+            }
+        }
+    }
+
+    #[test]
     fn ios_is_told_each_time_as_it_takes_it() {
         let of = |when: &str| slots(&schedule::parse(when).expect("a plan"));
         assert_eq!(of("daily 08:00"), [Slot::Daily { hour: 8, minute: 0 }]);
@@ -323,5 +469,40 @@ mod tests {
             assert_eq!(path.extension().and_then(|end| end.to_str()), Some("sealed"));
             assert!(!String::from_utf8_lossy(&std::fs::read(&path).expect("read")).contains("hava"), "{}", path.display());
         }
+    }
+}
+
+#[cfg(test)]
+mod page_tests {
+    use super::*;
+    use crate::store::tests::Folder;
+    use serde_json::json;
+
+    #[test]
+    fn old_plans_read_as_active_and_keep_the_old_fields() {
+        let old = json!({"id":1,"task":"Weather","words":"Daily weather","since":"2026-12-28T07:00:00","when":{"kind":"weekly","days":[1],"at":"08:00:00"}});
+        let plan: Plan = serde_json::from_value(old.clone()).expect("from before");
+        let new = serde_json::to_value(plan).expect("written");
+        for (key, value) in old.as_object().expect("a plan") {
+            assert_eq!(new[key], *value);
+        }
+        assert_eq!(new["is_paused"], false);
+    }
+
+    #[test]
+    fn both_the_next_time_and_the_missed_one_stand_on_the_page() {
+        let folder = Folder::new();
+        let mut diary = Diary::load_from(&folder.0, &Seal::new(&[7; 32])).expect("opened");
+        let now = "2026-12-29 09:00".parse().expect("time");
+        diary.plans.add(schedule::parse("weekdays 08:00").expect("weekly"), "Weather", "Daily weather", "2026-12-28 12:00".parse().expect("time")).expect("planned");
+        diary.own_up(now).expect("missed");
+        let page = serde_json::to_value(diary.page(now, &Default::default())).expect("a page");
+        let row = &page["plans"][0];
+        assert_eq!(row["kind"], "weekly");
+        assert_eq!(row["days"], json!([1,2,3,4,5]));
+        assert_eq!(row["next"], "2026-12-30T08:00:00");
+        assert_eq!(row["last"]["at"], "2026-12-29T08:00:00");
+        assert_eq!(row["last"]["has_worked"], false);
+        assert_eq!(row["last"]["text"], MISSED.now());
     }
 }

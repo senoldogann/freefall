@@ -69,7 +69,7 @@ struct ArrivalsTests {
         let plans = try JSONDecoder().decode([Plan].self, from: Data(line.utf8))
         #expect(plans.compactMap(\.watch) == [Watched(place: "home", edge: .arrive)])
         let row = #"{"id":1001,"task":"Deneme","when":"Eve varınca","slots":[],"watch":{"place":"home","edge":"arrive"}}"#
-        #expect(try JSONDecoder().decode(KeptPlans.Row.self, from: Data(row.utf8)).watch?.edge == .arrive)
+        #expect(try JSONDecoder().decode(KeptPlans.Row.self, from: Data(row.utf8)).plan.watch?.edge == .arrive)
     }
 
     @Test("the Mac hears which place, which way and how long ago, and no more")

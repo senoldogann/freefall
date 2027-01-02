@@ -36,7 +36,7 @@ use freefall::core::usage::Diary;
 use freefall::core::vault;
 use freefall::here::desk::Desk;
 use freefall::here::speaking::{self, Seen};
-use freefall::here::plans::{Occurrence, Started};
+use freefall::here::plans::{Selection, Started};
 use freefall::here::turns::Turns;
 use freefall::here::{self, Line, Minds, Planning, Remembering, Shelf, Wish};
 use freefall::jobs::Lasting;
@@ -80,7 +80,7 @@ struct Request {
     seen: Option<BridgeReply>,
     seen_ms: Option<u64>,
     /// The plan that he has started. What it asks for and what he said then are in the diary, and `words` do not count.
-    plan: Option<Occurrence>,
+    plan: Option<Selection>,
     /// What he said shortly before and what he heard, the last at the end.
     #[serde(default)]
     before: Vec<Before>,
@@ -791,7 +791,7 @@ fn begin(request: Request, listener: Listener) -> bool {
     }
     let now = freefall::clock::now();
     // before anything is begun: a plan that nobody can do now goes on waiting
-    let planned = match request.plan {
+    let planned = match &request.plan {
         None => None,
         Some(occurrence) => match planned::look_up(occurrence, now) {
             Some(planned) => Some(planned),
@@ -819,7 +819,7 @@ fn begin(request: Request, listener: Listener) -> bool {
     let Remembered { habits, facts, ways, atlas } = place.as_ref().filter(|_| page.is_some()).map(|(folder, seal)| remembered(folder, seal)).unwrap_or_default();
     let Some(thinking) = mind(&request, task, &catalog, &habits) else { return false };
     // from here on it is begun, and whatever happens it is not done a second time
-    let Some(mut held) = planned::Held::take(request.plan.filter(|_| page.is_some()), now).filter(|held| request.plan.is_none() || held.started.is_some()) else {
+    let Some(mut held) = planned::Held::take(request.plan.as_ref().filter(|_| page.is_some()), &request.id, now).filter(|held| request.plan.is_none() || held.started.is_some()) else {
         drop((page, incoming));
         return not_due(listener);
     };
@@ -850,7 +850,7 @@ fn begin(request: Request, listener: Listener) -> bool {
                     }
                 };
                 let (outgoing, mut lines) = mpsc::unbounded_channel();
-                let started = held.started.as_ref().map(|(_, started)| started);
+                let started = held.started.as_ref();
                 let words = started.map_or(words.as_str(), |started| &started.words);
                 let planning = Planning { plans: held.plans.as_mut(), task: started.map(|started| started.task.as_str()) };
                 let wish = Wish { id: &request.id, chat: request.chat.as_deref(), words, is_called: request.is_called, by_phrase: request.by_phrase, seen: seen(request.seen, request.seen_ms), before: request.before.into_iter().map(|before| (before.words, before.answer)).collect(), is_following, answer: request.answer.map(|given| (given.about, given.is_given, given.words)), attachment: attachment.as_deref(), waited: Duration::from_millis(request.waited_ms) };
@@ -903,8 +903,8 @@ fn begin(request: Request, listener: Listener) -> bool {
             }))
         }));
         let carried = carried.ok().flatten();
-        if carried.is_some() {
-            held.ended();
+        if let Some(carried) = &carried {
+            held.ended(&request.id, &carried.last);
         }
         // its jobs are at rest before the app may begin the next request with the last line
         drop(page);
@@ -1142,6 +1142,15 @@ pub unsafe extern "C" fn freefall_here_reached(arrival: *const c_char) -> bool {
     // SAFETY: see above.
     let arrival = unsafe { CStr::from_ptr(arrival) };
     catch_unwind(|| serde_json::from_slice(arrival.to_bytes()).is_ok_and(|arrival| planned::reached(&arrival))).unwrap_or(false)
+}
+
+/// # Safety
+/// `line` ends with a zero.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn freefall_here_change_plan(line: *const c_char) -> bool {
+    // SAFETY: see above.
+    let line = unsafe { CStr::from_ptr(line) };
+    catch_unwind(|| serde_json::from_slice(line.to_bytes()).is_ok_and(planned::change)).unwrap_or(false)
 }
 
 #[unsafe(no_mangle)]
@@ -1684,6 +1693,55 @@ mod tests {
         let _ = std::fs::remove_dir_all(&folder);
     }
 
+    #[test]
+    fn a_plan_paused_resumed_and_run_now_through_the_app() {
+        let _serial = one_at_a_time();
+        let (folder, now) = (temp_folder(), freefall::clock::now());
+        assert!(open_book(&folder, &[7u8; 32]));
+        let mut diary = freefall::here::plans::Diary::load_from(&folder, &Seal::new(&[7u8; 32])).expect("opened");
+        diary.plans.add(freefall::core::schedule::parse("daily 08:00").expect("daily"), ALARM, PLANNED, now).expect("written");
+        let page = || plans(now)["plans"][0].clone();
+        let pause = |mut row: Value, paused| {
+            row["type"] = "pause_plan".into();
+            row["is_paused"] = Value::Bool(paused);
+            row["local_time"] = serde_json::json!(now);
+            let line = CString::new(row.to_string()).expect("json");
+            // SAFETY: the string lives through the call.
+            unsafe { freefall_here_change_plan(line.as_ptr()) }
+        };
+        let old = page();
+        assert!(pause(old.clone(), true));
+        assert_eq!(page()["slots"], serde_json::json!([]));
+        assert!(!pause(old, false));
+        assert!(pause(page(), false));
+        let base = model_that_keeps(ALARM_LINE, Default::default());
+        let mut request: Value = serde_json::from_str(&task("now", "", Some(&base))).expect("json");
+        request["plan"] = page();
+        let mut orders = 0;
+        let mut during = Value::Null;
+        let (last, _) = run(request.to_string(), |line| {
+            if line["type"] == "order" {
+                during = plans(now);
+            }
+            answer_phone(line, &mut orders);
+        });
+        assert_eq!(during["plans"][0]["is_running"], true);
+        assert_eq!(during["troubles"], serde_json::json!([]));
+        assert_eq!((last["type"].as_str(), orders), (Some("done"), 1), "{last}");
+        assert_eq!(page()["last"]["text"], last["text"]);
+        request["id"] = "twice".into();
+        let (again, _) = run(request.to_string(), |line| answer_phone(line, &mut orders));
+        assert_eq!((again["type"].as_str(), orders), (Some("failed"), 1));
+        let mut row = page();
+        row["type"] = "unplan".into();
+        row["local_time"] = serde_json::json!(now);
+        let line = CString::new(row.to_string()).expect("json");
+        // SAFETY: the string lives through the call.
+        assert!(unsafe { freefall_here_change_plan(line.as_ptr()) });
+        assert!(page().is_null());
+        let _ = std::fs::remove_dir_all(&folder);
+    }
+
     /// The whole way in English: what he asks for goes to whoever thinks, who hears of the language, and everything that comes back is in it.
     #[test]
     fn an_english_phone_is_asked_and_answered_in_english() {
@@ -1800,7 +1858,7 @@ mod tests {
         assert!(arrives(later));
         // the page takes only what the clock shows now, so this looks into the book
         let diary = freefall::here::plans::Diary::load_from(&folder, &Seal::new(&[7u8; 32])).expect("opened");
-        assert_eq!(diary.page(later).due.iter().map(|due| due.occurrence.plan).collect::<Vec<_>>(), [1001]);
+        assert_eq!(diary.page(later, &Default::default()).due.iter().map(|due| due.occurrence.plan).collect::<Vec<_>>(), [1001]);
         let _ = std::fs::remove_dir_all(&folder);
     }
 

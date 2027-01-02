@@ -26,7 +26,7 @@ pub fn doing(action: &Action) -> Doing {
         Action::Tap(_) | Action::Hold(_) | Action::Set(..) | Action::Enter | Action::Touch(..) => Doing::Pressing,
         Action::Type(..) | Action::Fill(..) => Doing::Writing,
         Action::Wait | Action::Need(..) => Doing::Waiting,
-        Action::Part(_) | Action::Schedule { .. } | Action::Unschedule(_) => Doing::Planning,
+        Action::Part(_) | Action::Schedule { .. } | Action::Unschedule(_) | Action::PausePlan { .. } => Doing::Planning,
         Action::Order(..) | Action::Deed(_) => Doing::Phone,
         Action::Scroll(_) | Action::Top | Action::ReadOn(..) | Action::PictureOn(_) | Action::Keep(..) | Action::KeepValue(..) | Action::Expect(_) | Action::Look | Action::Picture | Action::AnswerValue(_) | Action::Answer(_) | Action::Done(_) | Action::Fail(_) => {
             Doing::Reading
@@ -63,7 +63,7 @@ pub fn narrate(action: &Action, seen: &Screen) -> String {
         Action::Keep(..) | Action::KeepValue(..) => say!("Not alınıyor", "Taking a note"),
         Action::Need(..) => say!("Seni bekliyor", "Waiting for you"),
         Action::Expect(_) | Action::Look | Action::Picture | Action::AnswerValue(_) => say!("Kontrol ediliyor", "Checking"),
-        Action::Schedule { .. } | Action::Unschedule(_) => say!("Plan yapılıyor", "Planning"),
+        Action::Schedule { .. } | Action::Unschedule(_) | Action::PausePlan { .. } => say!("Plan yapılıyor", "Planning"),
         Action::Deed(deed) => deed.doing.clone(),
         Action::Order(name, _) => match name.as_str() {
             "alarm" => say!("Alarm kuruluyor", "Setting the alarm"),

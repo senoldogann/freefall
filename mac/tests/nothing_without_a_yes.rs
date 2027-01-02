@@ -944,6 +944,23 @@ async fn a_plan_is_not_deleted_behind_his_back() {
     assert!(plans.all().is_empty() && cards.len() == 1 && cards[0].content.contains("Sabah özeti"), "{cards:?}");
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_plan_is_paused_and_resumed_with_his_leave() {
+    let mut plans = no_plans();
+    plans.add(schedule::parse("daily 08:00").expect("a time"), "Sabah özeti", "Her gün özet oku", jiff::civil::DateTime::default()).expect("kept");
+    for paused in [true, false] {
+        let lines: Lines = if paused { &["pause_plan 1", "done \"Tamam.\""] } else { &["resume_plan 1", "done \"Tamam.\""] };
+        let (mut claude, _) = CountingVoice::new(lines);
+        let mut judge = Judge::new(CountingVoice::new(&["unsure"]).0);
+        let (ask, cards) = spawn_yes_owner(Duration::ZERO);
+        let mut phone = World::new().phone(&Fate::new(&[]));
+        run_heard(&mut phone, &catalog(), "Planlarıma bak", String::new(), Mode::Smart, true, &mut claude, &mut judge, Some(ask), None, &mut plans, &mut Passing::default()).await;
+        let cards = cards.await.expect("the owner");
+        assert_eq!(plans.all()[0].is_paused, paused);
+        assert!(cards.len() == 1 && cards[0].content.contains("Sabah özeti"), "{cards:?}");
+    }
+}
+
 /// iOS took it, and the answer broke on the way.
 #[tokio::test(start_paused = true)]
 async fn an_app_whose_removal_nobody_confirmed_is_not_removed_again() {

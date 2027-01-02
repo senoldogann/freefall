@@ -109,6 +109,11 @@ impl Papers {
         self.jobs = None;
     }
 
+    /// A request can already be at this plan before anything is written in the book of jobs.
+    pub fn is_at(&self, id: &str) -> bool {
+        self.readers.iter().any(|reader| reader.is_at(id))
+    }
+
     /// The jobs that no request is at.
     pub fn resting(&self) -> impl Iterator<Item = &Job> {
         self.jobs.iter().flat_map(|jobs| jobs.all()).filter(|job| !self.readers.iter().any(|reader| reader.is_at(&job.id)))

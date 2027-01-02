@@ -324,12 +324,8 @@ impl Service {
                             self.watch(reach.again(), &catalog, Some(line)).await?;
                         }
                         while let Some(plan) = schedule::due(self.plans.all(), now()).filter(|_| !self.choices.now().works_alone && !self.runner.is_undisturbed(&self.jobs, now())) {
-                            let is_begun = self.plans.begin(&plan, now(), || self.debts.owe(&plan, now()))?;
-                            self.show_plans(Some(line));
-                            if !is_begun {
-                                continue;
-                            }
-                            self.keep_appointment_from_afar(&plan, reach.again(), &catalog, line).await?;
+                            let Some(id) = self.begin_plan(&plan, false, Some(line))? else { continue };
+                            self.keep_appointment_from_afar(&plan, &id, reach.again(), &catalog, line).await?;
                             last_heard = Instant::now();
                         }
                     }
@@ -426,6 +422,15 @@ impl Service {
                     }
                     if let Some(app) = app.as_ref().filter(|_| is_known) {
                         app.send(ToApp::Known { text });
+                    }
+                }
+                Some(FromApp::RunPlan { key }) => {
+                    if let Some(line) = app.as_mut() {
+                        self.forget(guess.take());
+                        within_phone.seen = None;
+                        let Within { device, pump, .. } = &mut within_phone;
+                        let reach = if is_ready { Reach::Bridge(device, pump) } else { Reach::Afar };
+                        self.run_plan(&key, reach, &self.catalog.clone(), line).await?;
                     }
                 }
                 Some(message @ FromApp::Task { .. }) => {

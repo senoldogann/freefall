@@ -9,14 +9,43 @@ struct KeptPlans: Decodable, Equatable, Sendable {
         let at: String
     }
 
-    struct Row: Decodable, Equatable, Sendable {
-        let id: Int
-        let task: String
-        /// "Her gün 08:00"
-        let when: String
+    /// A plan, and when iOS has to say something about it: never while it is paused, nor for a place.
+    struct Row: Decodable, Equatable, Identifiable, Sendable {
+        let plan: Plan
         let slots: [Slot]
-        /// Only of a plan of a place, which has no slots.
-        var watch: Watched? = nil
+
+        var id: Int { plan.id }
+
+        init(plan: Plan, slots: [Slot]) { (self.plan, self.slots) = (plan, slots) }
+
+        private enum CodingKeys: CodingKey { case slots }
+
+        init(from decoder: any Decoder) throws {
+            plan = try Plan(from: decoder)
+            slots = try decoder.container(keyedBy: CodingKeys.self).decode([Slot].self, forKey: .slots)
+        }
+    }
+
+    /// How he starts one: for its time, or now from the page.
+    enum Start: Encodable, Equatable, Sendable {
+        case due(Time, task: String)
+        case now(Plan)
+
+        private enum Key: CodingKey { case plan, at, id, task, since }
+
+        func encode(to encoder: any Encoder) throws {
+            var fields = encoder.container(keyedBy: Key.self)
+            switch self {
+            case let .due(time, task):
+                try fields.encode(time.plan, forKey: .plan)
+                try fields.encode(time.at, forKey: .at)
+                try fields.encode(task, forKey: .task)
+            case let .now(plan):
+                try fields.encode(plan.id, forKey: .id)
+                try fields.encode(plan.task, forKey: .task)
+                try fields.encodeIfPresent(plan.since, forKey: .since)
+            }
+        }
     }
 
     /// When iOS has to say something.

@@ -29,7 +29,8 @@ use crate::core::job;
 use crate::core::narrate::Doing;
 use crate::core::order::{Order, Receipt};
 use crate::core::page::{Correction, Forgotten, Page};
-use crate::core::schedule::{Edge, Watch};
+pub use crate::core::schedule::PlanLine;
+use crate::core::schedule::{Edge, PlanKey, Said};
 use crate::core::settings::Settings;
 use crate::phone::Phone;
 use crate::recount;
@@ -180,7 +181,9 @@ pub enum FromApp {
     /// The owner does not want the task or job with this number any more.
     Stop { id: String },
     /// Forgets a plan.
-    Unplan { id: u32 },
+    Unplan { id: u32, task: Option<String>, since: Option<jiff::civil::DateTime> },
+    PausePlan { #[serde(flatten)] key: PlanKey, is_paused: bool },
+    RunPlan { #[serde(flatten)] key: PlanKey },
     /// The owner has arrived at a place for which something is planned, or left it, `ago` seconds before this was sent. Said again on every new line for a while.
     Reached { place: String, edge: Edge, ago: u32 },
     /// The owner forgets, changes or locks something on the page "Hafıza".
@@ -302,14 +305,18 @@ pub enum ToApp {
     Rehearse { link: String },
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct PlanLine {
-    pub id: u32,
-    pub when: String,
-    pub task: String,
-    /// Only of a plan of a place. An app from before passes over it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub watch: Option<Watch>,
+impl Said {
+    pub fn uncertain() -> Self {
+        Self { text: say!("Planladığın şeyi başlattım ama ne olduğunu bilmiyorum.", "I started what you had planned, but I don't know what came of it."), has_worked: false }
+    }
+
+    pub fn of(result: &ToApp) -> Self {
+        match result {
+            ToApp::Done { text } | ToApp::Answer { text } => Self { text: text.clone(), has_worked: true },
+            ToApp::Failed { text } if !text.is_empty() => Self { text: text.clone(), has_worked: false },
+            _ => Self::uncertain(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

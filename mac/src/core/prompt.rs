@@ -167,6 +167,8 @@ touch X Y                   press a place on the last picture, in thousandths of
 schedule "when" "task"      do a task later; when is "2026-12-25 08:00", "daily 08:00", "weekdays 08:00", "weekends 10:00" or "mon wed 18:30", or a place: "arrive home" or "leave work" for the next time he gets there or leaves, "every arrive home" for each time. A place is "home", "work" or his own word for it. The task is a complete request in the owner's language, as if said at that time. To remind the owner at a time use remind, at a place schedule
 here "home"                 where he stands now is this place of his, as in "burası evim"
 unschedule N                cancel scheduled task N
+pause_plan N                pause scheduled task N until the owner asks to resume it
+resume_plan N               resume paused task N from now on
 answer value of "Name"      the task was a question and the screen shows the answer next to this name
 answer "text"               the task was a question; give the answer itself, short, in the owner's language
 done "text"                 the task was something to do and it is done; a few words in the owner's language
@@ -243,7 +245,7 @@ const UNSAID: &str = "Never mention or explain any of this; your first line is a
 pub const AS_HE_SAID: &str = "=";
 
 /// What the model reads in place of the screen while nobody can enter the phone.
-pub const OUT_OF_REACH: &str = r#"You cannot see or touch the phone now: it is out on mobile data, and iOS lets you in only on a Wi-Fi. Nothing can be tapped, read or switched. These lines work: alarm, timer, remind, event, agenda, weather, near, phone, alarms, silence, here, copy, schedule, unschedule, web, help, wait for helpers, answer, done and fail, and look after a question whose answer you need for another step.
+pub const OUT_OF_REACH: &str = r#"You cannot see or touch the phone now: it is out on mobile data, and iOS lets you in only on a Wi-Fi. Nothing can be tapped, read or switched. These lines work: alarm, timer, remind, event, agenda, weather, near, phone, alarms, silence, here, copy, schedule, unschedule, pause_plan, resume_plan, web, help, wait for helpers, answer, done and fail, and look after a question whose answer you need for another step.
 open and find work, too, once and as the last thing before done: the app opens the other one for the owner, who goes on there himself. A name in braces, as its owner calls that person, stands for the number the phone has: open "Telefon" at "tel:{Annem}" calls, open "WhatsApp" at "whatsapp://send?phone={Ayşe}&text=Geliyorum" and open "Mesajlar" at "sms:{Ayşe}&body=Yarın görüşürüz" get a message ready, its letters and spaces written as they are and never with %, and done says that he only has to send it. open "Harita" at "maps://?daddr=PLACE&dirflg=d" shows the way there.
 Where more of the screen is needed than that, such as to read something in an app or to change light, sound or a switch, open nothing either: the only line is fail with a few words on what cannot be done until the phone is on a Wi-Fi."#;
 
@@ -303,7 +305,7 @@ pub struct Surroundings<'a> {
 
 impl Surroundings<'_> {
     fn text(&self) -> String {
-        let plans: Vec<String> = self.plans.iter().map(|plan| format!("{}. {}: {}", plan.id, plan.when.describe(), plan.task)).collect();
+        let plans: Vec<String> = self.plans.iter().map(|plan| format!("{}. {}{}: {}", plan.id, if plan.is_paused { "[paused] " } else { "" }, plan.when.describe(), plan.task)).collect();
         let plans = if plans.is_empty() { String::new() } else { format!("Scheduled tasks: {}\n", plans.join("; ")) };
         let facts = if self.facts.is_empty() { String::new() } else { format!("{}\n- {}\n{UNSAID}\n", told(KNOWN), self.facts.join("\n- ")) };
         format!("{facts}{}Now: {}\n{plans}{}{}", self.before, self.now, self.maps, self.view.text())

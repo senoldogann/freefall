@@ -28,7 +28,7 @@ use crate::core::fact::Memory;
 use crate::core::habit::{self, Habit};
 use crate::core::provider::{Provider, Secret};
 use crate::core::job::Job;
-use crate::core::schedule::{self, Edge, Owed, Plan, Said, When};
+use crate::core::schedule::{self, Edge, Owed, Plan, PlanKey, Said, When};
 use crate::core::settings::Settings;
 use crate::core::usage::Diary;
 use crate::here::desk::{Desk, Trace};
@@ -252,6 +252,11 @@ pub struct Plans {
 
 const PLACE_PLANS: &str = "place_plans";
 
+pub enum Start<'a> {
+    Run(&'a str),
+    Missed(Said),
+}
+
 impl Plans {
     /// Where nobody keeps any. Whoever writes one down all the same gets an error.
     pub fn none() -> Self {
@@ -332,26 +337,79 @@ impl Plans {
         self.change(|plans| schedule::reached(plans, place, edge, at))
     }
 
-    /// Call before a plan is carried out: what is not on the disk would be done again after a crash. `owes` writes its debt down, which comes before that (`Debts::owe`) and only if it is begun. False: it does
-    /// not stand there as it was any more, because he has taken it back or planned something else meanwhile, and nothing of it may be done.
-    pub fn begin(&mut self, plan: &Plan, now: DateTime, owes: impl FnOnce() -> Result<(), StoreError>) -> Result<bool, StoreError> {
+    /// Recheck the whole row under the desk lock. The debt goes first, and nothing may be done until both writes have succeeded.
+    pub fn begin(&mut self, plan: &Plan, now: DateTime, at: DateTime, start: Start<'_>, debts: &mut Debts) -> Result<bool, StoreError> {
         let desk = self.desk.clone();
         let _turn = desk.as_ref().map(|desk| desk.turn());
         if desk.is_some() {
             self.read_again()?;
         }
-        if !self.all.contains(plan) {
+        if plan.is_paused || !self.all.contains(plan) {
             return Ok(false);
         }
-        owes()?;
-        self.replace(schedule::begun(&self.all, plan.id, now)).map(|()| true)
+        let mut plans = schedule::begun(&self.all, plan.id, now);
+        let mut owed = schedule::owed(debts.all(), plan, at);
+        let debt = owed.last_mut().expect("just added");
+        let stays = plans.iter_mut().find(|row| row.id == plan.id);
+        match start {
+            Start::Missed(said) => {
+                debt.result = Some(said.clone());
+                if let Some(row) = stays {
+                    row.last = Some(schedule::Last { at, said });
+                }
+            }
+            Start::Run(job) => {
+                debt.job = Some(job.to_owned());
+                if let Some(row) = stays {
+                    row.running = Some(schedule::Run { job: job.to_owned(), at });
+                }
+            }
+        }
+        debts.0.replace(owed)?;
+        self.replace(plans).map(|()| true)
+    }
+
+    /// The job number belongs to this run alone, even when the plan number has since been given to another one.
+    pub fn finish(&mut self, job: &str, said: Said, now: DateTime) -> Result<(), StoreError> {
+        self.change(|plans| {
+            let mut plans = plans.to_vec();
+            for plan in &mut plans {
+                if let Some(run) = plan.running.take_if(|run| run.job == job) {
+                    plan.last = Some(schedule::Last { at: run.at, said: said.clone() });
+                    // A time that came while it was under way counts as done, too.
+                    plan.since = plan.since.max(now);
+                }
+            }
+            plans
+        })
+    }
+
+    /// A pause cancels a pending arrival. On resuming, only future times count.
+    pub fn pause(&mut self, key: &PlanKey, is_paused: bool, now: DateTime) -> Result<bool, StoreError> {
+        let mut found = false;
+        self.change(|plans| {
+            let mut plans = plans.to_vec();
+            if let Some(plan) = plans.iter_mut().find(|plan| key.matches(plan)) {
+                found = true;
+                if plan.is_paused != is_paused {
+                    plan.is_paused = is_paused;
+                    plan.since = now;
+                    plan.reached = None;
+                    if !is_paused && matches!(plan.when, When::Once { at } if at <= now) {
+                        plans.retain(|plan| plan.id != key.id);
+                    }
+                }
+            }
+            plans
+        })?;
+        Ok(found)
     }
 
     /// The plan that has this number here. Returns whether it was still there.
     pub fn remove(&mut self, id: u32) -> Result<bool, StoreError> {
         let Some(meant) = self.all.iter().find(|plan| plan.id == id).cloned() else { return Ok(false) };
         // a number is given again when the plan that had it is over, and the other one nobody wants away
-        let is_it = |plan: &Plan| (plan.id, &plan.when, &plan.task, &plan.words) == (meant.id, &meant.when, &meant.task, &meant.words);
+        let is_it = |plan: &Plan| plan == &meant;
         let mut was_there = false;
         self.change(|plans| {
             was_there = plans.iter().any(is_it);
@@ -377,22 +435,28 @@ impl Debts {
         &self.0.content
     }
 
-    /// Call inside of `Plans::begin`, which writes the plan after it: a debt that is not on the disk would be lost with the plan, and one written after
-    /// it could be lost alone. This way round, a plan that comes due again replaces its debt.
-    pub fn owe(&mut self, plan: &Plan, now: DateTime) -> Result<(), StoreError> {
-        self.0.replace(schedule::owed(self.all(), plan, now))
+    pub fn for_job(&self, id: &str) -> Option<&Owed> {
+        self.all().iter().find(|debt| debt.job.as_deref() == Some(id))
     }
 
-    pub fn settle(&mut self, plan: u32, result: Said) -> Result<(), StoreError> {
-        self.0.replace(schedule::settled(self.all(), plan, result))
+    pub fn tell_job(&mut self, id: &str) -> Result<(), StoreError> {
+        if self.for_job(id).is_none() {
+            return Ok(());
+        }
+        self.0.replace(self.all().iter().filter(|debt| debt.job.as_deref() != Some(id)).cloned().collect())
+    }
+
+    pub fn settle_job(&mut self, id: &str, said: Said) -> Result<(), StoreError> {
+        let mut owed = self.all().to_vec();
+        if let Some(debt) = owed.iter_mut().find(|debt| debt.job.as_deref() == Some(id)) {
+            debt.result = Some(said);
+            self.0.replace(owed)?;
+        }
+        Ok(())
     }
 
     pub fn told(&mut self, plan: u32, at: DateTime) -> Result<(), StoreError> {
         self.0.replace(schedule::told(self.all(), plan, at))
-    }
-
-    pub fn told_latest(&mut self, plan: u32) -> Result<(), StoreError> {
-        self.0.replace(schedule::told_latest(self.all(), plan))
     }
 
     /// Drops what is too old to tell.
@@ -1325,12 +1389,12 @@ pub(crate) mod tests {
         let due = service.all()[0].clone();
         let mut beside = load();
         assert!(beside.remove(due.id).expect("written"));
-        assert!(!service.begin(&due, now, || debts.owe(&due, now)).expect("read"));
+        assert!(!service.begin(&due, now, now, Start::Run("first"), &mut debts).expect("read"));
         add(&mut beside, "köpek");
-        assert!(!service.begin(&due, now, || debts.owe(&due, now)).expect("read") && debts.all().is_empty());
+        assert!(!service.begin(&due, now, now, Start::Run("first"), &mut debts).expect("read") && debts.all().is_empty());
         let next = service.all()[0].clone();
         assert_eq!((next.id, next.task.as_str()), (due.id, "köpek"));
-        assert!(service.begin(&next, now, || debts.owe(&next, now)).expect("written") && debts.all().len() == 1);
+        assert!(service.begin(&next, now, now, Start::Run("next"), &mut debts).expect("written") && debts.all().len() == 1);
         assert_eq!(load().all()[0].since, now);
     }
 
@@ -1356,18 +1420,21 @@ pub(crate) mod tests {
     #[test]
     fn a_debt_is_there_after_a_restart_until_it_is_told() {
         let folder = Folder::new();
-        let plan = Plan { id: 3, when: schedule::parse("daily 08:00").expect("valid"), task: "hava".into(), words: String::new(), since: DateTime::default(), reached: None };
+        let mut plans = Plans::load_from(&folder.0, &seal()).expect("empty");
+        let at = DateTime::default();
+        plans.add(When::Once { at }, "hava", "", at).expect("planned");
+        let plan = plans.all()[0].clone();
         let mut debts = Debts::at(&folder.0, &seal()).expect("empty");
-        debts.owe(&plan, DateTime::default()).expect("written");
-        assert_eq!(folder.files(), ["owed.sealed"]);
+        assert!(plans.begin(&plan, at, at, Start::Run("trial"), &mut debts).expect("written"));
+        assert!(folder.files().contains(&"owed.sealed".to_owned()));
         assert!(!String::from_utf8_lossy(&file(&folder, "owed.sealed")).contains("hava"));
         let mut debts = Debts::at(&folder.0, &seal()).expect("opened again");
         assert_eq!(debts.all().len(), 1);
         assert_eq!(debts.all()[0].result, None);
-        debts.settle(plan.id, Said { text: "Güneşli.".into(), has_worked: true }).expect("written");
+        debts.settle_job("trial", Said { text: "Güneşli.".into(), has_worked: true }).expect("written");
         let mut debts = Debts::at(&folder.0, &seal()).expect("opened again");
         assert_eq!(debts.all()[0].result.as_ref().map(|said| said.text.as_str()), Some("Güneşli."));
-        debts.told_latest(plan.id).expect("written");
+        debts.tell_job("trial").expect("written");
         assert!(Debts::at(&folder.0, &seal()).expect("opened again").all().is_empty());
     }
 

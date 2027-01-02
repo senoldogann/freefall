@@ -90,7 +90,7 @@ impl Service {
     /// How long it is until something planned is due.
     pub(super) fn until_next(&self) -> Option<Duration> {
         let moment = now();
-        let next = self.plans.all().iter().filter_map(|plan| plan.when.next(moment)).min()?;
+        let next = self.plans.all().iter().filter_map(|plan| plan.next_clock(moment)).min()?;
         Some(next.duration_since(moment).unsigned_abs())
     }
 

@@ -41,7 +41,7 @@ enum ToMac: Encodable {
     case stop(String)
     /// The jobs of the Mac that this app has before it. One that has ended while nobody was on the line gets its end then.
     case keeps([String])
-    case unplan(Int)
+    case plan(PlanChange)
     /// He has arrived at a place or left it, so many seconds ago.
     case reached(Watched, ago: UInt32)
     /// What the owner does about something that is remembered.
@@ -137,9 +137,7 @@ enum ToMac: Encodable {
         case let .keeps(jobs):
             try fields.encode("keeps", forKey: .type)
             try fields.encode(jobs, forKey: .jobs)
-        case let .unplan(id):
-            try fields.encode("unplan", forKey: .type)
-            try fields.encode(id, forKey: .id)
+        case let .plan(change): try change.encode(to: encoder)
         case let .reached(crossed, ago):
             try fields.encode("reached", forKey: .type)
             try fields.encode(crossed.place, forKey: .place)
@@ -207,7 +205,7 @@ struct Errand: Equatable {
     /// Whether he called with a phrase. iOS hears it in other talk, too, so whoever thinks looks first whether this was meant for us.
     let byPhrase: Bool
     /// The plan of this phone that he has started.
-    let plan: KeptPlans.Time?
+    let plan: KeptPlans.Start?
     let answer: Given?
     var attachment: Attachment?
     private let said = ContinuousClock.now
@@ -221,7 +219,7 @@ struct Errand: Equatable {
     }
 
     /// A plan that he starts. `text` is what he reads of it meanwhile.
-    init(text: String, plan: KeptPlans.Time) {
+    init(text: String, plan: KeptPlans.Start) {
         (id, self.text, isCalled, byPhrase, self.plan, answer) = (UUID(), text, true, false, plan, nil)
     }
 
@@ -232,13 +230,82 @@ struct Errand: Equatable {
     }
 }
 
-/// Work for later, as the Mac keeps it.
+/// Work for later, as the Mac or the agent in this app keeps it. A Mac from before tells only the first three and `watch`.
 struct Plan: Codable, Identifiable, Equatable, Sendable {
+    enum Kind: String, Codable, Sendable { case once, weekly, place }
+
+    /// How the last time went.
+    struct Last: Codable, Equatable, Sendable {
+        /// When it came due: "2026-12-29T08:00:00".
+        let at: String
+        /// What he has heard of it, or is to hear.
+        let text: String
+        let hasWorked: Bool
+
+        private enum CodingKeys: String, CodingKey {
+            case at, text
+            case hasWorked = "has_worked"
+        }
+    }
+
     let id: Int
     let when: String
     let task: String
     /// Only of a plan of a place.
     var watch: Watched? = nil
+    /// Goes back letter for letter with whatever he does to this plan: its number is given again, and it may have changed since.
+    var since: String? = nil
+    var kind: Kind? = nil
+    /// Of a weekly one, 1 is Monday.
+    var days: [Int]? = nil
+    /// Of a place, whether it is for every time.
+    var isEvery: Bool? = nil
+    var isPaused: Bool? = nil
+    var isRunning: Bool? = nil
+    /// "2026-12-30T08:00:00". None for a place, and none while it is paused.
+    var next: String? = nil
+    var last: Last? = nil
+
+    private enum CodingKeys: String, CodingKey {
+        case id, when, task, watch, since, kind, days, next, last
+        case isEvery = "is_every"
+        case isPaused = "is_paused"
+        case isRunning = "is_running"
+    }
+}
+
+/// What he does to a plan. Whoever keeps it does nothing if it does not stand there any more as he saw it.
+struct PlanChange: Encodable, Equatable, Sendable {
+    enum Kind: Equatable, Sendable { case remove, pause, goOn, run }
+
+    let plan: Plan
+    let kind: Kind
+    /// What the clock shows, for the agent in this app.
+    var localTime: String? = nil
+
+    /// A Mac from before only takes plans away.
+    var isKnown: Bool { kind == .remove || plan.since != nil }
+
+    private enum Key: String, CodingKey {
+        case type, id, task, since
+        case isPaused = "is_paused"
+        case localTime = "local_time"
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var fields = encoder.container(keyedBy: Key.self)
+        try fields.encode(plan.id, forKey: .id)
+        try fields.encode(plan.task, forKey: .task)
+        try fields.encodeIfPresent(plan.since, forKey: .since)
+        try fields.encodeIfPresent(localTime, forKey: .localTime)
+        switch kind {
+        case .remove: try fields.encode("unplan", forKey: .type)
+        case .run: try fields.encode("run_plan", forKey: .type)
+        case .pause, .goOn:
+            try fields.encode("pause_plan", forKey: .type)
+            try fields.encode(kind == .pause, forKey: .isPaused)
+        }
+    }
 }
 
 struct FromMac: Decodable {
