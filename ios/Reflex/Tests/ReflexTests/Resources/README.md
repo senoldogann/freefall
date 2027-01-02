@@ -6,6 +6,7 @@ Data for measuring plain Turkish and English orders in `ios/Reflex`. Sentences a
 - `dev.tsv` — 772 sentences used to read the baseline and fix classes.
 - `held.golden.tsv` — 278 sentences held back, with the answer the parser gave for each. Run once after the rules are fixed.
 - `dev.en.tsv` — English sentences, written from the meaning of each `Order` before the parser. The same columns. Gallons, pints, cups and plain tons differ between Britain and America and are `-`.
+- `spoken.golden.json` — not orders but what is read out: about 2,000 made-up texts with what `Turkish` made of them. `SpokenGoldenTests.swift` says how it is written anew.
 - `README.md` — this file. How the corpus and rules were made, label corrections, counts, timing and tests are in `research_notes/2026-12-27-reflex-corpus.md`.
 
 ## Columns
