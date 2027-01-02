@@ -21,7 +21,7 @@ use freefall::agent::Outcome;
 use freefall::along::{self, FromMac, Gathered, Gathering, Piece, Took, Went};
 use freefall::brain::{Brain, BrainError, Endpoint, Thinker};
 use freefall::bridge::BridgeReply;
-use freefall::companion::{Before, FromApp, ToApp};
+use freefall::companion::{Attachment, Before, FromApp, ToApp};
 use freefall::core::action::{self, Action};
 use freefall::core::atlas::{self, Atlas};
 use freefall::core::catalog::{App, Catalog};
@@ -30,7 +30,6 @@ use freefall::core::forget::{self, Command};
 use freefall::core::guard::Mode;
 use freefall::core::habit::Habit;
 use freefall::core::lesson;
-use freefall::core::narrate::Doing;
 use freefall::core::page::{self, Correction, Forgotten, Thing};
 use freefall::core::prompt;
 use freefall::core::usage::Diary;
@@ -97,24 +96,6 @@ struct Request {
     /// He said it longer ago than now, because it stood in the line of the app.
     #[serde(default)]
     waited_ms: u64,
-}
-
-/// What he has added in the typing field. It goes to whoever thinks and nowhere else: not to the disk and not into the log.
-#[derive(serde::Deserialize)]
-struct Attachment {
-    /// JPEGs in base64.
-    pictures: Vec<String>,
-    /// Of a file, or what is said in a video.
-    text: String,
-}
-
-/// What a video brings along.
-const MOST_PICTURES: usize = 8;
-
-impl Attachment {
-    fn is_sound(&self) -> bool {
-        self.pictures.len() <= MOST_PICTURES && !self.pictures.iter().any(String::is_empty) && !(self.pictures.is_empty() && self.text.trim().is_empty())
-    }
 }
 
 /// Which card he answered, and how.
@@ -685,7 +666,7 @@ async fn read(attachment: Attachment, words: &mut String, id: &str, reader: Opti
         return Ok(text);
     }
     let Some(reader) = reader else { return here::looked_at(Err(BrainError::Silent), text) };
-    listener.tell(&ToApp::Working { text: say!("Eki inceliyorum", "Looking at what you added"), doing: Doing::Reading });
+    listener.tell(&here::looks());
     let question = prompt::inspection(words);
     let answer = reader.inspect(&question, pictures);
     tokio::pin!(answer);
@@ -698,6 +679,7 @@ async fn read(attachment: Attachment, words: &mut String, id: &str, reader: Opti
                 Some(FromApp::Say { id: target, text }) if target == id => {
                     words.push('\n');
                     words.push_str(&text);
+                    listener.tell(&ToApp::Heard { count: 1 });
                 }
                 _ => {}
             },

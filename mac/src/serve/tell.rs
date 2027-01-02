@@ -84,7 +84,7 @@ impl Service {
         let at_once = app.keeps_jobs.then_some(if self.is_afar { 1 } else { beside::MOST });
         self.beside.is_heard_by(app.sayer_as_long_as_it_lasts(), app.orders(), at_once);
         if let Some(count) = at_once {
-            app.send(ToApp::AtOnce { count });
+            app.send(ToApp::AtOnce { count, takes_attachments: true });
         }
     }
 

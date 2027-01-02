@@ -12,6 +12,8 @@ mod purse;
 
 use std::time::Duration;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use tokio::sync::watch;
 use tracing::warn;
 
@@ -257,17 +259,21 @@ impl Brain {
         }
     }
 
-    /// A single answer. This talk is dropped even if the answer never arrives.
-    #[cfg(feature = "direct")]
+    /// A single answer about JPEGs in base64. This talk is dropped even if the answer never arrives.
     pub async fn inspect(mut self, message: &str, pictures: Vec<String>) -> Result<String, BrainError> {
         match &mut self {
+            Self::Claude(claude) => {
+                // what is no picture shows nothing
+                let Ok(jpegs) = pictures.iter().map(|picture| BASE64.decode(picture)).collect::<Result<Vec<_>, _>>() else { return Ok(String::new()) };
+                claude.ask_with_pictures(message, &jpegs.iter().map(Vec::as_slice).collect::<Vec<_>>()).await?;
+            }
+            #[cfg(feature = "direct")]
             Self::Direct(claude) => {
                 let blocks = pictures.into_iter().map(direct::photo).collect();
                 claude.ask_with(message, blocks)?;
             }
             Self::Other(chat) => chat.inspect(message, pictures)?,
             Self::Nobody { why } => return Err(BrainError::Start(std::io::Error::other(why.clone()))),
-            Self::Claude(_) => return Err(BrainError::Unseen),
         }
         self.whole().await
     }

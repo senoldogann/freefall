@@ -266,3 +266,25 @@ fn what_cannot_be_read_is_told_and_nothing_is_done() {
         assert!(!begin(&request("a3", "Bunu takvime ekle", model.port, nothing), channel().0));
     }
 }
+
+/// The app keeps what nobody has told it as heard, and would ask for it once more at the end.
+#[test]
+fn what_he_says_while_it_is_looked_at_is_heard_and_goes_along() {
+    let _serial = one_at_a_time();
+    let folder = Folder::new();
+    open(&folder.0);
+    let model = Model::new(|messages| {
+        if !is_for(READER_MARK, messages) {
+            return "answer \"84,50 lira.\"".into();
+        }
+        std::thread::sleep(Duration::from_millis(500));
+        "Bir fiş".into()
+    });
+    let seen = run(&request("a1", "Bunda ne kadar yazıyor", model.port, json!({ "pictures": ["/9gB"], "text": "" })), |line| {
+        if line["text"] == "Eki inceliyorum" {
+            hear("a1", &json!({ "type": "say", "id": "a1", "text": "Bahşişi de say" }));
+        }
+    });
+    assert_eq!(seen.iter().filter(|line| line["type"] == "heard").map(|line| &line["count"]).collect::<Vec<_>>(), [&json!(1)], "{seen:?}");
+    assert!(told(&model.asked()[1]).contains("Bahşişi de say"));
+}

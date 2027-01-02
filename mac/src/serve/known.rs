@@ -141,7 +141,7 @@ impl Service {
 impl Service {
     /// How something like this was done another day, for a request of his that somebody has to think about.
     pub(super) fn way_for(&self, wish: &Wish<'_>, catalog: &Catalog) -> Option<Habit> {
-        self.way_like(wish.words, catalog).filter(|_| wish.is_watched && wish.is_called && wish.share.is_none())
+        self.way_like(wish.words, catalog).filter(|_| wish.is_watched && wish.is_called && wish.attachment.is_none() && wish.share.is_none())
     }
 
     /// Whoever says "hayır, o değil" is not to get once more what is about to be forgotten.

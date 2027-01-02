@@ -497,7 +497,7 @@ mod tests {
     async fn a_request_that_still_waits_is_told_as_not_done_and_never_done_later() {
         let mut mac = mac(LettingGo::Done);
         mac.things = 1;
-        mac.waiting = vec![FromApp::Listening, FromApp::Task { chat: None, before: Vec::new(), id: "b2".into(), text: "alarm kur".into(), is_called: true, by_phrase: false, waited_ms: 0 }];
+        mac.waiting = vec![FromApp::Listening, FromApp::Task { chat: None, before: Vec::new(), id: "b2".into(), text: "alarm kur".into(), is_called: true, by_phrase: false, waited_ms: 0, attachment: None }];
         assert_eq!(leave(&mut mac, &mut 0, Vec::new(), takes_all).await, (Farewell::Said, ["piece 0", "failed", WHOLE].map(str::to_owned).to_vec()));
         assert!(mac.waiting.is_empty());
     }

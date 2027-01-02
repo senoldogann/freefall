@@ -148,6 +148,8 @@ final class Assistant {
     private var atOnce: Int { isInThisApp ? Here.most : takenByMac ?? 1 }
     /// As many as the Mac on the line has said: one, if it reaches the phone only through this app. One that says nothing ends what it is at for something new.
     @ObservationIgnored private var takenByMac: Int?
+    /// Whether the Mac on the line reads what he adds to a request. Nil until it has said what it can do, which comes before anything that it shows. One from before shows its plans without a word of it.
+    @ObservationIgnored private var takesAttachments: Bool?
     /// Whoever has said that tells of each job under the number of its request, as the agent in this app does, and not only of one.
     private var isToldApart: Bool { takenByMac != nil && !isInThisApp }
     /// It did so on the last line. What has become a job there is asked for by its number on the next one (`keeps`), and never begun anew: he may have declined it meanwhile.
@@ -839,6 +841,7 @@ final class Assistant {
     }
 
     static let needsPhone = localized("Ekler yalnızca Mac olmadan çalışırken kullanılabilir.")
+    static let tooLarge = localized("Eklediklerin Mac'ine göndermek için fazla büyük. Daha azını ekleyip yeniden dene.")
 
     func ask(_ request: String) { ask(request, with: nil, in: chatBeforeHim ?? UUID()) }
 
@@ -1712,7 +1715,6 @@ final class Assistant {
         mouth.holdBreath()
         show(.working, status)
         if isInThisApp { waiting = doHere(errand) }
-        else if errand.attachment != nil { finish(.failed, Self.needsPhone) }
         else if link.isConnected { hand(errand) }
         else { waitForMac() }
         // one that nobody had yet may have made room for this
@@ -1832,13 +1834,13 @@ final class Assistant {
         }
         while hasRoom, !line.isEmpty {
             let next = line.removeFirst()
-            if !isHere, next.errand.attachment != nil {
-                ended(next.number, Self.needsPhone, hasWorked: false)
+            if !isHere, let why = give(next.errand) {
+                ended(next.number, why, hasWorked: false)
                 continue
             }
             behind.append(RequestBehind(errand: next.errand, status: next.errand.text, doing: nil, steps: 0, inquiry: nil, job: next.job, wasSent: !isHere, wasTaken: false, wasSpoken: next.wasSpoken))
             hands.people.goesOn(as: next.id, after: next.errand.text)
-            if isHere { _ = doHere(next.errand) } else { link.send(.task(next.errand)) }
+            if isHere { _ = doHere(next.errand) }
         }
     }
 
@@ -2064,7 +2066,6 @@ final class Assistant {
     /// Why a request was not begun here. A Mac may have it if there is one.
     private func sayWhyNot(_ beginning: Here.Beginning, _ errand: Errand) {
         switch beginning {
-        case .notAlone where errand.attachment != nil: finish(.failed, Self.needsPhone)
         case .notAlone where alone.isOn: finish(.failed, Alone.Lack.macStillThere.text)
         // a Mac was paired in this moment. Nothing was done yet, so it may have it
         case .notAlone: if link.isConnected { hand(errand) } else { waitForMac() }
@@ -2086,9 +2087,17 @@ final class Assistant {
         [request, job?.id == request ? goesOn : nil, behind.first { $0.number == request }?.id].compactMap(\.self).first(where: here.isAt)
     }
 
-    private func hand(_ errand: Errand) {
-        wasSent = true
+    /// Sends it to the Mac. What he hears instead if that cannot be, and then nothing was sent.
+    private func give(_ errand: Errand) -> String? {
+        if errand.attachment != nil {
+            guard takesAttachments == true else { return Self.needsPhone }
+            guard ToMac.task(errand).fitsIntoLine else { return Self.tooLarge }
+        }
         link.send(.task(errand))
+        return nil
+    }
+
+    private func hand(_ errand: Errand) {
         watching?.cancel()
         watching = Task {
             while true {
@@ -2097,6 +2106,22 @@ final class Assistant {
                 link.seeWhetherItIsThere()
             }
         }
+        // the Mac has only just come, and says in a moment whether it takes that (`hears`)
+        if errand.attachment != nil, takesAttachments == nil { return }
+        if let why = give(errand) { return finish(.failed, why) }
+        wasSent = true
+    }
+
+    /// The Mac on this line has said what it can do, or has not said it. What has something added has waited for that, also what it had before the line broke: the Mac knows whether it has done it.
+    private func hears(takesAttachments: Bool) {
+        self.takesAttachments = takesAttachments
+        guard !isInThisApp else { return }
+        for run in behind where run.wasSent && run.job == nil && run.errand.attachment != nil {
+            guard let why = give(run.errand) else { continue }
+            drop { $0.id == run.id }
+            ended(run.number, why, hasWorked: false)
+        }
+        if let errand, errand.attachment != nil, !isJob(errand.id.uuidString), !here.isAt(errand.id.uuidString) { hand(errand) }
     }
 
     /// The request for which he has heard that it goes on once the Mac is back.
@@ -2277,7 +2302,7 @@ final class Assistant {
         }
         isMacThere = isThere
         // it says so anew on each line
-        takenByMac = nil
+        (takenByMac, takesAttachments) = (nil, nil)
         if !isThere {
             trails.lostLine(at: .now)
             leaveBehind()
@@ -2303,12 +2328,12 @@ final class Assistant {
             for done in unheard { link.send(.answered(done)) }
             unheard = []
             // the Mac knows whether it has done it
-            for run in behind where run.wasSent && run.job == nil { link.send(.task(run.errand)) }
+            for run in behind where run.wasSent && run.job == nil && run.errand.attachment == nil { link.send(.task(run.errand)) }
             // nothing goes on while he speaks
             resumeListening(link.send)
         }
         // no request waits for one that is not wanted
-        if alone.isOn || errand?.attachment != nil { return }
+        if alone.isOn { return }
         job?.need = nil
         if !isInThisApp { for at in resting.indices { resting[at].need = nil } }
         // what the phone does or asks by itself has no need of the Mac, even while a job of the Mac is under way
@@ -2435,8 +2460,10 @@ final class Assistant {
         case .atOnce:
             (takenByMac, hasToldApart) = (max(1, message.count ?? 1), true)
             if !isInThisApp { link.send(.keeps((resting + behind.compactMap(\.job) + [job].compactMap(\.self)).map(\.id))) }
+            hears(takesAttachments: message.takesAttachments == true)
             beginWaiting()
         case .plans:
+            if takesAttachments == nil { hears(takesAttachments: false) }
             let list = message.plans ?? []
             planBook.receive(list)
             if planBook.removal == nil { planTimeout?.cancel() }

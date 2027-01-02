@@ -31,12 +31,12 @@ use crate::teacher::TEACHER;
 use crate::{handover, jobs, recount};
 
 /// The service with the app on the line.
-struct Stage {
-    service: Service,
-    app: Companion,
-    phone: WriteHalf<DuplexStream>,
+pub(super) struct Stage {
+    pub(super) service: Service,
+    pub(super) app: Companion,
+    pub(super) phone: WriteHalf<DuplexStream>,
     /// Every line that the app has heard.
-    heard: Arc<Mutex<Vec<Value>>>,
+    pub(super) heard: Arc<Mutex<Vec<Value>>>,
     folder: std::path::PathBuf,
 }
 
@@ -46,14 +46,14 @@ fn plays(answers: &[&str]) -> Brain {
 }
 
 /// The line of a script that says this.
-fn says(lines: &str) -> String {
+pub(super) fn says(lines: &str) -> String {
     let (text, over) = (json!({ "type": "stream_event", "event": { "delta": { "type": "text_delta", "text": format!("{lines}\n") } } }), json!({ "type": "result", "result": lines }));
     format!("printf '%s\\n' '{text}' '{over}'")
 }
 
 impl Stage {
     /// The first app with chats does not keep jobs, and is the one from before here.
-    fn new(keeps_jobs: bool) -> Self {
+    pub(super) fn new(keeps_jobs: bool) -> Self {
         let folder = std::env::temp_dir().join(format!("freefall-test-{:016x}", rand::random::<u64>()));
         let (seal, desk) = (Seal::new(&[7; 32]), Arc::new(Desk::default()));
         desk.turn().lay_out(Passing::default());
@@ -87,8 +87,13 @@ impl Stage {
     /// Does the first request itself, and the app says this meanwhile. What comes of the request is returned.
     async fn is_at_the_first(&mut self, says: &[Value]) -> Option<ToApp> {
         self.service.talk.current = plays(&["answer \"Bir varmış.\""]);
+        self.does_the_first(says).await
+    }
+
+    /// The same with whoever thinks already there.
+    pub(super) async fn does_the_first(&mut self, says: &[Value]) -> Option<ToApp> {
         let _at_hand = self.service.beside.sits_down("first").expect("the screen is free");
-        let wish = Wish { id: "first", is_watched: true, request: "Bana bir masal anlat", words: "Bana bir masal anlat", is_called: true, page: None, share: None };
+        let wish = Wish { id: "first", is_watched: true, request: "Bana bir masal anlat", words: "Bana bir masal anlat", is_called: true, page: None, attachment: None, share: None };
         let Self { service, app, phone, .. } = self;
         let catalog = Catalog::new(vec![App { bundle_id: "com.apple.mobilenotes".into(), name: "Notes".into(), schemes: Vec::new() }]);
         let (result, ()) = tokio::join!(service.fulfil(wish, None, Reach::Afar, &catalog, Some(app)), async {
@@ -101,7 +106,7 @@ impl Stage {
     }
 
     /// The app says this, and it has come in before anybody looks at the first of it.
-    async fn has_said(&mut self, lines: &[Value]) {
+    pub(super) async fn has_said(&mut self, lines: &[Value]) {
         for line in lines {
             self.phone.write_all(format!("{line}\n").as_bytes()).await.expect("the line is there");
         }
@@ -130,7 +135,7 @@ impl Drop for Stage {
     }
 }
 
-async fn hears(heard: &Mutex<Vec<Value>>, is_it: impl Fn(&Value) -> bool) -> Value {
+pub(super) async fn hears(heard: &Mutex<Vec<Value>>, is_it: impl Fn(&Value) -> bool) -> Value {
     for _ in 0..200 {
         if let Some(line) = heard.lock().expect("the list").iter().find(|line| is_it(line)) {
             return line.clone();
@@ -140,7 +145,7 @@ async fn hears(heard: &Mutex<Vec<Value>>, is_it: impl Fn(&Value) -> bool) -> Val
     panic!("the app hears nothing like it: {:#?}", heard.lock().expect("the list"));
 }
 
-fn told() -> Option<ToApp> {
+pub(super) fn told() -> Option<ToApp> {
     Some(ToApp::Answer { text: "Bir varmış.".into() })
 }
 
@@ -268,7 +273,7 @@ async fn a_job_that_was_left_goes_on_with_his_answer() {
     stage.service.jobs.look_again();
     assert_eq!(stage.service.goes_on_with(true), None, "somebody is at it");
     drop(lane);
-    let asked = Asked { id: "lane".into(), text: "lane".into(), is_called: true, by_phrase: false, chat: None, before: Vec::new(), said: tokio::time::Instant::now() };
+    let asked = Asked { id: "lane".into(), text: "lane".into(), is_called: true, by_phrase: false, chat: None, before: Vec::new(), said: tokio::time::Instant::now(), attachment: None };
     let left = vec![FromApp::Consent { about, is_given: true, words: None, id: Some("lane".into()) }];
     stage.service.sees_out(Over { asked, carried: Carried { last: ToApp::Rests, finished: None }, left, forgotten: 0, took: Duration::ZERO }, Some(&stage.app)).expect("nothing breaks");
     assert_eq!(stage.service.goes_on_with(true).as_deref(), Some("lane"), "he is called for it");
@@ -427,7 +432,7 @@ async fn a_yes_takes_up_only_what_broke_off_in_its_own_talk() {
     for (chat, before, words, taken_up) in [("b", told(), "Evet", None), ("c", Vec::new(), "Evet", None), ("c", Vec::new(), "Listeme süt ekle", Some("list")), ("a", told(), "Evet", Some("left"))] {
         stage.service.select_chat(Some(chat.into()), before, &mut None);
         stage.service.talk.current = plays(&["answer \"Peki.\""]);
-        let (begun, wish) = (now(), Wish { id: "says", is_watched: true, request: words, words, is_called: true, page: None, share: None });
+        let (begun, wish) = (now(), Wish { id: "says", is_watched: true, request: words, words, is_called: true, page: None, attachment: None, share: None });
         let answer = stage.service.fulfil(wish, None, Reach::Afar, &Catalog::default(), Some(&mut stage.app)).await.expect("nothing breaks");
         let expected = if taken_up.is_some() { ToApp::Done { text: crate::afar::GOES_ON_LATER.into() } } else { ToApp::Answer { text: "Peki.".into() } };
         assert_eq!(answer, Some(expected), "{words} in {chat}");
@@ -517,7 +522,7 @@ async fn the_same_words_in_two_chats_are_about_two_things() {
         let _at_hand = stage.service.beside.sits_down("first").expect("the screen is free");
         let Stage { service, app, phone, heard, .. } = &mut stage;
         let catalog = Catalog::new(vec![App { bundle_id: "com.apple.reminders".into(), name: "Anımsatıcılar".into(), schemes: Vec::new() }]);
-        let wish = || Wish { id: "first", is_watched: true, request: YES, words: YES, is_called: true, page: None, share: None };
+        let wish = || Wish { id: "first", is_watched: true, request: YES, words: YES, is_called: true, page: None, attachment: None, share: None };
         if has_parts {
             // a job needs the screen. What he looks at was read while he spoke, so there is a plan before anything is asked of the phone
             let (page, (sender, mut pump)) = (Screen::default(), BridgeSender::new());
@@ -549,7 +554,7 @@ async fn a_question_about_the_memory_is_answered_in_its_own_chat() {
     const WORDS: &str = "Her şeyi unut";
     let mut stage = Stage::new(true);
     let _at_hand = stage.service.beside.sits_down("first").expect("the screen is free");
-    let wish = Wish { id: "first", is_watched: true, request: WORDS, words: WORDS, is_called: true, page: None, share: None };
+    let wish = Wish { id: "first", is_watched: true, request: WORDS, words: WORDS, is_called: true, page: None, attachment: None, share: None };
     let Stage { service, app, phone, heard, .. } = &mut stage;
     let catalog = Catalog::default();
     let (result, ()) = tokio::join!(service.fulfil(wish, None, Reach::Afar, &catalog, Some(app)), async {
@@ -651,13 +656,13 @@ async fn what_only_the_service_can_do_waits_for_it() {
     jobs::save(&mut stage.service.jobs, waits("one").0).expect("kept");
     let at_hand = stage.service.beside.sits_down("first").expect("the screen is free");
     for words in ["Hakkımda ne biliyorsun", "Devam et"] {
-        let mut asked = Asked { id: words.into(), text: words.into(), is_called: true, by_phrase: false, chat: None, before: Vec::new(), said: tokio::time::Instant::now() };
+        let mut asked = Asked { id: words.into(), text: words.into(), is_called: true, by_phrase: false, chat: None, before: Vec::new(), said: tokio::time::Instant::now(), attachment: None };
         assert!(stage.service.takes_itself(&mut asked, &Catalog::default()).is_none() && stage.service.beside.comes_up().is_none(), "{words}");
     }
     // he reads that they wait, and they come up one after the other as soon as the screen is free
     stage.hears(|line| line["task"] == "Devam et" && line["doing"] == "waiting").await;
     // but where he has just heard a tale, the tale goes on, and not what stands still
-    let tale = Asked { id: "tale".into(), text: "Devam et".into(), is_called: true, by_phrase: false, chat: None, before: vec![Before { words: "Bana bir masal anlat".into(), answer: "Bir varmış.".into() }], said: tokio::time::Instant::now() };
+    let tale = Asked { id: "tale".into(), text: "Devam et".into(), is_called: true, by_phrase: false, chat: None, before: vec![Before { words: "Bana bir masal anlat".into(), answer: "Bir varmış.".into() }], said: tokio::time::Instant::now(), attachment: None };
     assert!(!is_for_the_service(&tale, &stage.service.keeper, &stage.service.beside));
     drop(at_hand);
     assert_eq!([stage.service.beside.comes_up(), stage.service.beside.comes_up()].map(|asked| asked.map(|asked| asked.id)), [Some("Hakkımda ne biliyorsun".into()), Some("Devam et".into())]);
@@ -762,7 +767,7 @@ async fn only_whoever_does_a_request_thinks_as_much_as_he_has_chosen() {
         tokio::time::sleep(Duration::from_millis(10)).await;
     };
     // the one at hand, what he is asked before he has finished speaking, and one beside it that gets whoever is warm
-    let wish = Wish { id: "zero", is_watched: true, request: "Kaç kıta var", words: "Kaç kıta var", is_called: true, page: None, share: None };
+    let wish = Wish { id: "zero", is_watched: true, request: "Kaç kıta var", words: "Kaç kıta var", is_called: true, page: None, attachment: None, share: None };
     assert_eq!(stage.service.fulfil(wish, None, Reach::Afar, &Catalog::default(), Some(&mut stage.app)).await.expect("nothing breaks"), Some(ToApp::Answer { text: "Sekiz.".into() }));
     stage.service.guess_ahead("Kaç okyanus var".into(), None, None, &Catalog::default()).await.expect("he is asked");
     soon(is_asked(prompt::system(), 2)).await;

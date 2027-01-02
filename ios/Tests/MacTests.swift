@@ -28,7 +28,8 @@ struct MacTests {
 
         func answers(_ request: String?, _ text: String) throws { try says(#"{"type":"answer","task":"\#(try #require(request))","text":"\#(text)"}"#) }
 
-        var tasks: [String] { heard.compactMap { if case let .task(errand) = $0 { errand.text } else { nil } } }
+        var errands: [Errand] { heard.compactMap { if case let .task(errand) = $0 { errand } else { nil } } }
+        var tasks: [String] { errands.map(\.text) }
         /// What it is told of the jobs that the app has before it, each time it asks for that.
         var kept: [[String]] { heard.compactMap { if case let .keeps(jobs) = $0 { jobs } else { nil } } }
         func isStopped(_ request: String) -> Bool { heard.contains { if case .stop(request) = $0 { true } else { false } } }
@@ -290,6 +291,80 @@ struct MacTests {
             assistant.stop(in: places[0])
             try mac.says(line)
             #expect(mac.isStopped(one) && chats.request(in: places[0]) == nil && chats.standing[places[0]] == nil && chats.request(in: places[1]) != nil)
+        }
+    }
+
+    /// A picture of nothing.
+    private let added = Attachment(pictures: [Data([255, 216, 1])], text: "Deneme")
+    private let takes = #"{"type":"at_once","count":3,"takes_attachments":true}"#
+
+    @Test("what he adds goes to a Mac as soon as that has said that it takes it, and he reads that it is looked at")
+    func attachments() async throws {
+        let chats = assistant.chats, places = names.map { _ in UUID() }
+        try await with { mac in
+            assistant.ask(names[0], with: added, in: places[0])
+            #expect(mac.tasks.isEmpty && assistant.phase == .working, "it has not said yet what it can do")
+            try mac.says(takes)
+            // and beside it at once
+            assistant.ask(names[1], with: added, in: places[1])
+            #expect(mac.tasks == Array(names.prefix(2)))
+            let sent = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(ToMac.task(mac.errands[0]))) as? [String: Any])
+            let attachment = try #require(sent["attachment"] as? [String: Any])
+            #expect(attachment["pictures"] as? [String] == ["/9gB"] && attachment["text"] as? String == "Deneme")
+            let one = try #require(chats.request(in: places[0])), two = try #require(chats.request(in: places[1]))
+            for request in [one, two] { try mac.says(#"{"type":"working","task":"\#(request)","text":"Eki inceliyorum","doing":"reading"}"#) }
+            #expect(assistant.status == "Eki inceliyorum" && chats.row(of: places[0])?.line == "Eki inceliyorum")
+            // what he says meanwhile goes into it
+            assistant.write("Bahşişi de say", with: nil, in: places[0])
+            #expect(mac.heard.contains { if case .say(one, "Bahşişi de say") = $0 { true } else { false } })
+            try mac.says(#"{"type":"heard","task":"\#(one)","count":1}"#)
+            try mac.answers(one, "84,50 lira.")
+            try mac.answers(two, "Fiş.")
+            #expect(chats.before(in: places[0]).map(\.answer) == ["84,50 lira."] && chats.before(in: places[1]).map(\.answer) == ["Fiş."])
+        }
+    }
+
+    @Test("a Mac from before is sent nothing that he has added, and he hears why", arguments: [#"{"type":"plans","plans":[]}"#, #"{"type":"at_once","count":3}"#])
+    func attachmentsBefore(word: String) async throws {
+        let chats = assistant.chats, places = names.map { _ in UUID() }
+        try await with { mac in
+            assistant.ask(names[0], with: added, in: places[0])
+            try mac.says(word)
+            assistant.ask(names[1], with: added, in: places[1])
+            assistant.ask(names[2], with: nil, in: places[2])
+            #expect(mac.tasks == [names[2]] && places.prefix(2).allSatisfy { chats.before(in: $0).map(\.answer) == [Assistant.needsPhone] })
+        }
+    }
+
+    @Test("after a break it is asked for once more with what he has added, but not before the Mac has said that it takes it")
+    func attachmentsAfterABreak() async throws {
+        let chats = assistant.chats, places = names.map { _ in UUID() }
+        try await with { mac in
+            try mac.says(takes)
+            for (words, chat) in zip(names, places).prefix(2) { assistant.ask(words, with: added, in: chat) }
+            mac.goes()
+            mac.comes()
+            #expect(mac.tasks.count == 2)
+            try mac.says(takes)
+            #expect(mac.tasks.count == 4 && Set(mac.tasks.suffix(2)) == Set(names.prefix(2)) && mac.errands.allSatisfy { $0.attachment == added })
+            #expect(Set(mac.errands.map(\.id)).count == 2, "under the same numbers, by which the Mac knows them")
+            // the one from before was put back there meanwhile
+            mac.goes()
+            mac.comes()
+            try mac.says(#"{"type":"at_once","count":3}"#)
+            #expect(mac.tasks.count == 4 && places.prefix(2).allSatisfy { chats.before(in: $0).map(\.answer) == [Assistant.needsPhone] } && chats.standing.isEmpty)
+        }
+    }
+
+    @Test("what is too much for a line is told, and the line goes on")
+    func tooLarge() async throws {
+        let chats = assistant.chats, places = names.map { _ in UUID() }
+        try await with { mac in
+            try mac.says(takes)
+            // a line may have 8 MB, and a third more letters stand for the bytes of a picture
+            assistant.ask(names[0], with: Attachment(pictures: [Data(count: 6_500_000)], text: ""), in: places[0])
+            assistant.ask(names[1], with: Attachment(pictures: [Data(count: 5_500_000)], text: ""), in: places[1])
+            #expect(mac.tasks == [names[1]] && chats.before(in: places[0]).map(\.answer) == [Assistant.tooLarge])
         }
     }
 

@@ -117,6 +117,8 @@ pub(super) struct Conversation {
     pub(super) is_called: bool,
     /// The apps whose maps the current one has heard.
     pub(super) told: Told,
+    /// The current one has heard something that he had added to a request, so no way is learned from this talk.
+    pub(super) has_attachment: bool,
     /// In which everybody in here was told to answer.
     pub(super) language: Language,
 }
@@ -131,7 +133,7 @@ pub(super) fn take_warm(spare: &mut Brain, mind: &Thinker, language: Language) -
 impl Conversation {
     pub(super) fn new(mind: &Thinker) -> Self {
         let (current, spare) = (Brain::start(mind, prompt::system()), Brain::start(mind, prompt::system()));
-        Self { mind: mind.clone(), thinker: mind.quick(), current, spare, searcher: Searcher::new(mind), last_used: None, lately: Lately::default(), chat: None, by_phrase: false, is_called: true, told: Told::new(), language: Language::now() }
+        Self { mind: mind.clone(), thinker: mind.quick(), current, spare, searcher: Searcher::new(mind), last_used: None, lately: Lately::default(), chat: None, by_phrase: false, is_called: true, told: Told::new(), has_attachment: false, language: Language::now() }
     }
 
     fn select_chat(&mut self, chat: Option<String>, before: Vec<Before>) {

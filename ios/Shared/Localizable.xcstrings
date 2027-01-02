@@ -1825,6 +1825,22 @@
         }
       }
     },
+    "Eklediklerin Mac'ine göndermek için fazla büyük. Daha azını ekleyip yeniden dene." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What you added is too large to send to your Mac. Add less and try again."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eklediklerin Mac'ine göndermek için fazla büyük. Daha azını ekleyip yeniden dene."
+          }
+        }
+      }
+    },
     "Ekler yalnızca Mac olmadan çalışırken kullanılabilir." : {
       "localizations" : {
         "en" : {

@@ -8,6 +8,9 @@
 //! What the app says to a request beside is sorted out where it comes in (`Lanes::hears`), so it is heard at once, whatever the service is at. What such a request tells goes to the app the same way
 //! (`Lanes::tells`).
 //!
+//! Pictures that he has added to a request are looked at while it stands in the line (`Beside::has_it_read`), whichever way it goes after that. Whoever does it has only the words of whoever has looked,
+//! as inside the app.
+//!
 //! Nobody can wait here for somebody who waits for him. A request beside waits for three things. For the screen, and then it has nothing in its hands (`here::turns`). For the service to have
 //! something done on the phone, for 20 s at most (`BridgeSender::call`), and the service then waits for nobody but the phone. And for the owner, the internet or whoever thinks, each of which comes to
 //! an end by itself. The service waits for none of them: it takes the screen only if it is free, and hears what they want or have left when it gets to it. The lock in here is held for a few lines,
@@ -23,13 +26,15 @@ use base64::Engine as _;
 use futures_util::FutureExt;
 use futures_util::future::LocalBoxFuture;
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
+use tokio::task::AbortHandle;
 use tokio::time::Instant;
 use tracing::{info, warn};
 
 use crate::afar::AsksLock;
 use crate::alone;
+use crate::brain::{Brain, Thinker};
 use crate::bridge::{BridgeOp, BridgeReply};
-use crate::companion::{Before, FromApp, Sorts, ToApp};
+use crate::companion::{Attachment, Before, FromApp, Sorts, ToApp};
 use crate::consent::Judge;
 use crate::core::atlas::Atlas;
 use crate::core::catalog::{App, Catalog};
@@ -39,6 +44,7 @@ use crate::core::habit::Habit;
 use crate::core::inquiry::Inquiry;
 use crate::core::narrate::Doing;
 use crate::core::order::{self, Receipt};
+use crate::core::prompt;
 use crate::core::screen::HOME_SCREEN;
 use crate::core::words::fold;
 use crate::here::desk::Desk;
@@ -74,20 +80,22 @@ pub struct Asked {
     pub before: Vec<Before>,
     /// When he said it. It may have stood in a line since, that of the app or the one here.
     pub said: Instant,
+    /// What he has added to it. Nobody begins before its pictures were looked at (`Beside::has_it_read`).
+    pub attachment: Option<Attachment>,
 }
 
 impl Asked {
     /// `None` if the app has said something else.
     pub fn of(message: &FromApp) -> Option<Self> {
-        let FromApp::Task { chat, before, id, text, is_called, by_phrase, waited_ms } = message.clone() else { return None };
+        let FromApp::Task { chat, before, id, text, is_called, by_phrase, waited_ms, attachment } = message.clone() else { return None };
         let now = Instant::now();
-        Some(Self { id, text, is_called, by_phrase, chat, before, said: now.checked_sub(Duration::from_millis(waited_ms)).unwrap_or(now) })
+        Some(Self { id, text, is_called, by_phrase, chat, before, said: now.checked_sub(Duration::from_millis(waited_ms)).unwrap_or(now), attachment })
     }
 }
 
 impl From<Asked> for FromApp {
-    fn from(Asked { id, text, is_called, by_phrase, chat, before, said }: Asked) -> Self {
-        Self::Task { chat, before, id, text, is_called, by_phrase, waited_ms: u64::try_from(said.elapsed().as_millis()).unwrap_or(u64::MAX) }
+    fn from(Asked { id, text, is_called, by_phrase, chat, before, said, attachment }: Asked) -> Self {
+        Self::Task { chat, before, id, text, is_called, by_phrase, waited_ms: u64::try_from(said.elapsed().as_millis()).unwrap_or(u64::MAX), attachment }
     }
 }
 
@@ -342,7 +350,41 @@ struct InLine {
     is_for_the_service: bool,
     /// He reads that it waits.
     is_told: bool,
+    /// Somebody looks at what he has added to it. Until that is over it cannot begin.
+    reading: Option<Reading>,
 }
+
+/// Nobody looks any more once this is gone.
+struct Reading(AbortHandle);
+
+impl Reading {
+    /// Asks whoever thinks, beside whatever else goes on.
+    fn begin(asked: &Asked, added: Attachment, thinker: Thinker, tell: UnboundedSender<Read>) -> Self {
+        let (id, question, begun) = (asked.id.clone(), prompt::inspection(&asked.text), Instant::now());
+        let looks = async move {
+            if !added.is_sound() {
+                return here::looked_at(Ok(String::new()), String::new());
+            }
+            here::looked_at(Brain::start(&thinker, prompt::INSPECT).inspect(&question, added.pictures).await, added.text)
+        };
+        let reading = tokio::spawn(Language::now().during(async move {
+            // one that breaks off in the middle ends like any other, or the request would stand in the line for ever
+            let read = AssertUnwindSafe(looks).catch_unwind().await.unwrap_or_else(|_| Err(here::BROKE_OFF.into()));
+            info!(ms = begun.elapsed().as_millis(), is_read = read.is_ok(), "what he has added was looked at");
+            let _ = tell.send((id, read));
+        }));
+        Self(reading.abort_handle())
+    }
+}
+
+impl Drop for Reading {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
+/// What the pictures of the request with this number show, together with the rest of what he has added. `Err`: nothing, and this is what he hears.
+pub type Read = (String, Result<String, String>);
 
 /// All requests beside, for the service.
 pub struct Beside {
@@ -364,6 +406,8 @@ pub struct Beside {
     /// Came to their end while the service was at something itself, and nobody has looked at that yet.
     pub ended: VecDeque<Over>,
     line: VecDeque<InLine>,
+    read: UnboundedSender<Read>,
+    pub reads: UnboundedReceiver<Read>,
     /// When the phone was locked last and could not be opened for one of them.
     pub stayed_shut: Option<Instant>,
     /// The jobs of the service itself that the app has before it, each with its request. Each comes to an end there, also one that ended while the line was gone.
@@ -374,10 +418,10 @@ impl Beside {
     /// With the book that lies on this desk.
     pub fn new(desk: &Arc<Desk>, place: (PathBuf, Seal), ground: Ground) -> Self {
         let start = Instant::now();
-        let ((wanted, wants), (over, overs)) = (mpsc::unbounded_channel(), mpsc::unbounded_channel());
+        let ((wanted, wants), (over, overs), (read, reads)) = (mpsc::unbounded_channel(), mpsc::unbounded_channel(), mpsc::unbounded_channel());
         Self {
             lanes: Arc::default(), turns: Turns::new(Box::new(move || start.elapsed())), desk: desk.clone(), place, ground, at_once: None,
-            wanted, wants, postponed: VecDeque::new(), over, overs, ended: VecDeque::new(), line: VecDeque::new(), stayed_shut: None, shown: BTreeSet::new(),
+            wanted, wants, postponed: VecDeque::new(), over, overs, ended: VecDeque::new(), line: VecDeque::new(), read, reads, stayed_shut: None, shown: BTreeSet::new(),
         }
     }
 
@@ -452,7 +496,43 @@ impl Beside {
     pub fn lines_up(&mut self, asked: Asked, is_for_the_service: bool) {
         // an app whose line broke asks for it once more. What he has added to it since stands only here
         let asked = self.drops(&asked.id).unwrap_or(asked);
-        self.line.push_back(InLine { asked, is_for_the_service, is_told: false });
+        self.line.push_back(InLine { asked, is_for_the_service, is_told: false, reading: None });
+    }
+
+    /// Has somebody look at the pictures that he has added to it, once. It stands in the line meanwhile, where he can add to it and stop it, and begins like any other after that. False: there is nothing
+    /// to look at, or not any more.
+    pub fn has_it_read(&mut self, asked: &Asked, thinker: &Thinker) -> bool {
+        match self.line.iter().find(|waits| waits.asked.id == asked.id) {
+            Some(waits) if waits.reading.is_none() => return false,
+            // an app whose line broke asks for it once more
+            Some(_) => {}
+            None => {
+                // what is not sound comes to its end there as well
+                let Some(added) = asked.attachment.clone().filter(|added| !(added.pictures.is_empty() && added.is_sound())) else { return false };
+                let reading = Reading::begin(asked, added, thinker.clone(), self.read.clone());
+                self.line.push_back(InLine { asked: asked.clone(), is_for_the_service: false, is_told: false, reading: Some(reading) });
+            }
+        }
+        self.lanes.hall().say(&asked.id, here::looks());
+        true
+    }
+
+    /// Nobody needs the pictures from now on. What could not be read comes to its end here.
+    pub fn has_read(&mut self, (id, read): Read) {
+        // he may have stopped it in that moment
+        let Some(at) = self.line.iter().position(|waits| waits.asked.id == id && waits.reading.is_some()) else { return };
+        match read {
+            Ok(text) => {
+                let waits = &mut self.line[at];
+                (waits.reading, waits.asked.attachment) = (None, Some(Attachment { pictures: Vec::new(), text }));
+            }
+            Err(text) => {
+                self.line.remove(at);
+                let last = ToApp::Failed { text };
+                self.keeps(&id, last.clone());
+                self.lanes.hall().say(&id, last);
+            }
+        }
     }
 
     /// He has something more to say about one that waits here, and it is begun with that. False: none with this number does.
@@ -480,10 +560,10 @@ impl Beside {
     }
 
     fn leaves_the_line(&mut self, at_hand: usize, can_begin: impl Fn(&InLine) -> bool) -> Option<Asked> {
-        if let Some(at) = self.line.iter().position(can_begin).filter(|_| self.has_room(at_hand)) {
+        if let Some(at) = self.line.iter().position(|waits| waits.reading.is_none() && can_begin(waits)).filter(|_| self.has_room(at_hand)) {
             return self.line.remove(at).map(|waits| waits.asked);
         }
-        for waits in self.line.iter_mut().filter(|waits| !waits.is_told) {
+        for waits in self.line.iter_mut().filter(|waits| waits.reading.is_none() && !waits.is_told) {
             info!(is_for_the_service = waits.is_for_the_service, "a request has to wait");
             self.lanes.hall().say(&waits.asked.id, ToApp::Working { text: IN_LINE.into(), doing: Doing::Waiting });
             waits.is_told = true;
@@ -629,7 +709,7 @@ impl<M: Mind> Running<M> {
         let mut carried = {
             let (outgoing, mut lines) = mpsc::unbounded_channel();
             let before = asked.before.iter().map(|before| (before.words.clone(), before.answer.clone())).collect();
-            let wish = Wish { id, words: &asked.text, is_called: asked.is_called, by_phrase: asked.by_phrase, seen: None, before, chat: asked.chat.as_deref(), is_following: false, answer: None, attachment: None, waited: asked.said.elapsed() };
+            let wish = Wish { id, words: &asked.text, is_called: asked.is_called, by_phrase: asked.by_phrase, seen: None, before, chat: asked.chat.as_deref(), is_following: false, answer: None, attachment: asked.attachment.as_ref().map(|added| added.text.as_str()), waited: asked.said.elapsed() };
             let minds = Minds { mind: &mut *thinking.mind, judge: thinking.judge.as_mut(), listener: thinking.listener.as_mut(), web: thinking.web.take(), vault: &[], heard: None };
             let mut page = desk.page(id);
             let work = async {
@@ -762,7 +842,7 @@ mod tests {
         let mut beside = Beside::new(&desk, (folder, Seal::new(&[7; 32])), |_| false);
         let (tell, mut told) = mpsc::unbounded_channel();
         beside.is_heard_by(move |id, message| tell.send((id.to_owned(), message)).is_ok(), Vec::new(), Some(MOST));
-        let asked = Asked { id: "1".into(), text: "Maçı araştır".into(), is_called: true, by_phrase: false, chat: None, before: Vec::new(), said: Instant::now() };
+        let asked = Asked { id: "1".into(), text: "Maçı araştır".into(), is_called: true, by_phrase: false, chat: None, before: Vec::new(), said: Instant::now(), attachment: None };
         let stock = Stock { mode: Mode::Ask, catalog: Catalog::default(), habits: Vec::new(), facts: Vec::new(), ways: Vec::new(), atlas: Atlas::default(), forgotten: 0 };
         beside.begin(asked, stock, Thinking::<crate::brain::Brain> { mind: Box::new(|| None), judge: None, listener: None, web: None });
         assert_eq!(told.try_recv().ok(), Some(("1".to_owned(), ToApp::Failed { text: here::BROKE_OFF.into() })));
