@@ -246,8 +246,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         Ok(None)
     }
 
-    /// The search of an app, or what leads to it. It stands in a bar or above a list, so nobody has to go through all that is further down.
-    /// An app that was left on somebody's card has a button there that is called the same and calls him.
+    /// The search of an app, or what leads to it. It stands in a bar, above a list, or since iOS 26 at the lower edge, so a long
+    /// list is gone through downwards when it is not in sight. An app that was left on somebody's card has a button there that is
+    /// called the same and calls him.
     pub(super) async fn way_to_search(&mut self) -> Result<Item, Stop> {
         let searches = |item: &Item, screen: &Screen| guard::risk_of_item(item, screen) != Some(Risk::Call);
         if let Some(item) = self.appears(SEARCH, GLIMPSE).await?.filter(|item| searches(item, &self.now)) {
@@ -259,6 +260,10 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         self.scroll_to_top().await?;
         if let Some(item) = self.appears(SEARCH, GLIMPSE).await?.filter(|item| searches(item, &self.now)) {
+            return Ok(item);
+        }
+        // a search at the lower edge is not on the first screen of a long list
+        if let Some(item) = self.search_further_down(SEARCH).await?.found.filter(|item| searches(item, &self.now)) {
             return Ok(item);
         }
         self.steps.push(Step::Missed(SEARCH.into()));
