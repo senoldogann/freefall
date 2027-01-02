@@ -167,7 +167,7 @@ fn part(at: DateTime) -> (&'static str, &'static str) {
 const MOST_ROUTINES: usize = 5;
 
 fn counted(text: String, slot: String, evidence: String) -> New {
-    New { text, slot: Some(slot), name: None, quote: evidence, source: Source::Counted, until: None, is_on_purpose: false }
+    New { text, slot: Some(slot), name: None, quote: evidence, source: Source::Counted, until: None, is_on_purpose: false, asked: Vec::new() }
 }
 
 /// What regular use shows: the app he takes of several of a kind, and those he opens at one time of the day. `name` tells

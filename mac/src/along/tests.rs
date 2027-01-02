@@ -24,7 +24,7 @@ fn habit(pattern: &str, line: &str, last: i8) -> Habit {
 }
 
 fn told(memory: &Memory, text: &str, slot: Option<&str>, day: i8) -> Memory {
-    let new = New { text: text.into(), slot: slot.map(str::to_owned), name: None, quote: text.into(), source: Source::Said, until: None, is_on_purpose: true };
+    let new = New { text: text.into(), slot: slot.map(str::to_owned), name: None, quote: text.into(), source: Source::Said, until: None, is_on_purpose: true, asked: Vec::new() };
     fact::learned(memory, &new, date(2026, 12, day))
 }
 
@@ -236,7 +236,7 @@ fn a_store_from_an_older_version_and_a_kind_from_a_newer_one() {
 /// `Keeper::recount` leaves the habits alone when what was only counted comes or goes, and so does this.
 #[test]
 fn a_habit_that_both_sides_have_outlives_a_guess() {
-    let guess = |text: &str| Memory { facts: vec![Fact { id: 1, text: text.into(), slot: Some("music app".into()), name: None, quote: "son 7 günde 5 gün".into(), source: Source::Counted, since: date(2026, 12, 10), until: None, ended: None, is_locked: false }], gone: Vec::new(), last_id: 1 };
+    let guess = |text: &str| Memory { facts: vec![Fact { id: 1, text: text.into(), slot: Some("music app".into()), name: None, quote: "son 7 günde 5 gün".into(), source: Source::Counted, since: date(2026, 12, 10), until: None, ended: None, is_locked: false, asked: Vec::new() }], gone: Vec::new(), last_id: 1 };
     let habits = vec![habit("müzik aç", "open \"Spotify\"", 20)];
     for (first, then) in [(guess("Müzik için çoğunlukla Spotify açıyorsun."), Memory::default()), (Memory::default(), guess("Müzik için çoğunlukla Deezer açıyorsun."))] {
         let phone = Folder::new();
@@ -324,7 +324,7 @@ fn what_the_phone_has_bettered_stays_when_something_else_is_forgotten() {
 #[test]
 fn whoever_is_forgotten_on_the_mac_goes_from_what_the_phone_made_of_him() {
     let phone = Folder::new();
-    let person = New { text: "Annem dediğin kişi Lale Örnek.".into(), slot: None, name: Some(crate::core::fact::Name { said: "annem".into(), means: "Lale Örnek".into() }), quote: "annem Lale Örnek".into(), source: Source::Said, until: None, is_on_purpose: true };
+    let person = New { text: "Annem dediğin kişi Lale Örnek.".into(), slot: None, name: Some(crate::core::fact::Name { said: "annem".into(), means: "Lale Örnek".into() }), quote: "annem Lale Örnek".into(), source: Source::Said, until: None, is_on_purpose: true, asked: Vec::new() };
     let facts = fact::learned(&Memory::default(), &person, date(2026, 12, 10));
     take(&phone, &package("a", &Known { facts: facts.clone(), ..Known::default() }));
     let known = Known { habits: vec![habit("anneme * yaz", "tap \"Lale Örnek\"", 15)], ways: vec![habit("anneme dosya yolla", "tap \"Lale Örnek\"", 15)], ..there(&phone) };
@@ -591,7 +591,7 @@ fn how_long_the_most_takes() {
         let others = (0..6).map(|way| Habit { pattern: format!("{} {number} {way} tane *'yi aç", words[(number + way) % 8]), of: Some(origin.pattern.clone()), ..origin.clone() }).collect::<Vec<_>>();
         [vec![origin], others].concat()
     }).collect();
-    let facts = (0..500).fold(Memory::default(), |memory, number| Memory { last_id: number + 1, facts: [memory.facts, vec![Fact { id: number + 1, text: format!("{} için Uygulama{number} kullanıyorsun.", words[number as usize % 8]), slot: Some(format!("slot {number}")), name: None, quote: "dedim".into(), source: Source::Said, since: TODAY, until: None, ended: None, is_locked: false }]].concat(), ..memory });
+    let facts = (0..500).fold(Memory::default(), |memory, number| Memory { last_id: number + 1, facts: [memory.facts, vec![Fact { id: number + 1, text: format!("{} için Uygulama{number} kullanıyorsun.", words[number as usize % 8]), slot: Some(format!("slot {number}")), name: None, quote: "dedim".into(), source: Source::Said, since: TODAY, until: None, ended: None, is_locked: false, asked: Vec::new() }]].concat(), ..memory });
     let known = Known { habits, facts, ..Known::default() };
     let phone = Folder::new();
     let load = Load::new(&package("a", &known)).expect("packed");

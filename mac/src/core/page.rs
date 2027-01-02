@@ -244,7 +244,7 @@ mod tests {
 
     fn new(text: &str, slot: &str, name: Option<(&str, &str)>, source: Source) -> New {
         let name = name.map(|(said, means)| Name { said: said.into(), means: means.into() });
-        New { text: text.into(), slot: Some(slot.into()), name, quote: "bundan sonra böyle".into(), source, until: None, is_on_purpose: true }
+        New { text: text.into(), slot: Some(slot.into()), name, quote: "bundan sonra böyle".into(), source, until: None, is_on_purpose: true, asked: Vec::new() }
     }
 
     fn memory(news: &[New], day: Date) -> Memory {

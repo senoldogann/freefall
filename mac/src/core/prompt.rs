@@ -133,6 +133,7 @@ when "open the * page in the App Store""#,
     // whoever keeps the memory (`memory`)
     (r#"one short sentence in Turkish that is understood without the conversation and speaks to him as "sen", such as "Müzik için Spotify kullanıyorsun.""#, r#"one short sentence in English that is understood without the conversation and speaks to him as "you", such as "You use Spotify for music.""#),
     ("said is the word without endings as he uses it", "said is the word as he uses it, without \"my\""),
+    (r#"in Turkish that the owner might say in a request where this matters, without repeating words of text, such as "latte, espresso, cappuccino, Starbucks, sipariş, kafe""#, r#"in English that the owner might say in a request where this matters, without repeating words of text, such as "latte, espresso, cappuccino, Starbucks, order, cafe""#),
     (r#"such as "annem" or "patronum""#, r#"such as "mom" or "my boss""#),
     (r#"Of "müşteri" or "komşu" there are many"#, r#"Of "customer" or "neighbor" there are many"#),
     // whoever searches the internet (`web`)

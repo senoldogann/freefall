@@ -219,7 +219,7 @@ owner's phone, not in a simulator and not in the head.
       a test with 40 facts, with contradictions and outdated ones. 2026-12-25, without the phone: the real Claude remembered
       the right things from 69 of 69 invented conversations, 17 of them with something private or planted in them, and used
       them in 14 to 15 of 15 requests (tests/memory.rs). What he tells wins over older habits, and a habit made because of one
-      person is hers alone (tests/teacher.rs). Open: on the phone.
+      person is hers alone (tests/teacher.rs). 2027-01-02, the same way: found also by 35 to 37 of 40 requests that say it in other words, 8 before. Open: on the phone.
 - [~] M2 Learns how the phone is used, on the owner's devices only. Proof: a week's summary the owner recognises. Open: whether
       iOS 27.2 tells every change of the app in front (SubstantialTransition), then a week of use.
 - [~] M3 The owner sees, corrects and deletes everything that is remembered. Needs M1. Proof: deleted means gone from disk.

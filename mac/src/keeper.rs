@@ -67,6 +67,8 @@ pub struct Keeper {
     told_before: HashSet<u32>,
     /// What was learned last, in case he says "bunu unut".
     fresh: Vec<u32>,
+    /// Old facts already asked for search words in this run, so one without any does not block the rest.
+    asked_tried: HashSet<u32>,
     found: (mpsc::UnboundedSender<Found>, mpsc::UnboundedReceiver<Found>),
     own: Own,
     in_front: Vec<String>,
@@ -97,6 +99,7 @@ impl Keeper {
             told: HashSet::new(),
             told_before: HashSet::new(),
             fresh: Vec::new(),
+            asked_tried: HashSet::new(),
             found: mpsc::unbounded_channel(),
             own: Own::default(),
             in_front: Vec::new(),
@@ -183,7 +186,20 @@ impl Keeper {
         self.looked_through = self.talk.len();
         let (thinker, talk, tell) = (self.thinker.clone(), self.talk.clone(), self.found.0.clone());
         let said: Vec<&str> = talk.iter().map(|turn| turn.said.as_str()).collect();
-        let known: Vec<Fact> = fact::fitting(&self.facts.now().facts, &said.join(" "), today).into_iter().cloned().collect();
+        let mut known: Vec<Fact> = fact::fitting(&self.facts.now().facts, &said.join(" "), today).into_iter().cloned().collect();
+        let mut bare = known.iter().filter(|fact| fact::needs_asked(fact, today)).count();
+        for fact in &self.facts.now().facts {
+            if bare >= memory::MOST_BACKFILL {
+                break;
+            }
+            if fact::needs_asked(fact, today) && !self.asked_tried.contains(&fact.id) && !known.iter().any(|seen| seen.id == fact.id) {
+                known.push(fact.clone());
+                bare += 1;
+            }
+        }
+        for fact in known.iter().filter(|fact| fact::needs_asked(fact, today)).take(memory::MOST_BACKFILL) {
+            self.asked_tried.insert(fact.id);
+        }
         tokio::spawn(async move {
             match memory::learn(&thinker, &talk, &known.iter().collect::<Vec<_>>(), today).await {
                 Ok(lesson) => drop(tell.send(Found::Lesson(lesson))),
@@ -207,11 +223,12 @@ impl Keeper {
             Found::Nothing => {
                 // he was told that it is remembered, so it is tried once more when the conversation is over
                 self.looked_through = 0;
+                self.asked_tried.clear();
                 return Ok(None);
             }
             Found::Meaning(id, new) => return self.change(fact::understood(self.facts.now(), *id, new, today), habits, today).map(|()| None),
         };
-        info!(new = lesson.new.len(), over = lesson.over.len(), unwanted = lesson.unwanted.len(), refused = ?lesson.refused, "conversation looked through");
+        info!(new = lesson.new.len(), over = lesson.over.len(), unwanted = lesson.unwanted.len(), asked = lesson.asked.len(), refused = ?lesson.refused, "conversation looked through");
         let taken = lesson_taken(self.facts.now(), &self.fresh, lesson, today);
         if !lesson.unwanted.is_empty() {
             self.copies.owe_joining()?;
@@ -378,6 +395,7 @@ impl Keeper {
             return Ok(None);
         }
         self.copies.owe_joining()?;
+        self.asked_tried.remove(&id);
         self.change(fact::changed(self.facts.now(), id, text, today), habits, today)?;
         // the conversation at hand may still say the old thing
         self.drop_talk();
@@ -430,6 +448,7 @@ impl Keeper {
         self.maps.forget(Atlas::default())?;
         self.ways.keep(Vec::new())?;
         habits.keep(Vec::new())?;
+        self.asked_tried.clear();
         self.drop_talk();
         Ok(Forgotten { words: Vec::new(), is_everything: true })
     }
@@ -564,6 +583,7 @@ mod tests {
             source: Source::Said,
             until: None,
             is_on_purpose: true,
+            asked: Vec::new(),
         };
         Found::Lesson(Lesson { new: news.iter().map(new).collect(), ..Lesson::default() })
     }
@@ -858,5 +878,31 @@ mod tests {
         home.habits.learn("müzik aç", vec!["open \"Spotify\"".into()], NOW).expect("written");
         assert_eq!(home.keeper.tick(&mut home.habits, NOW.saturating_add(jiff::Span::new().days(20))).ok(), Some(true));
         assert!(home.keeper.facts.now().facts.is_empty() && home.habits.all().len() == 1);
+    }
+
+    #[test]
+    fn asked_words_find_a_fact_stay_private_and_go_when_it_is_forgotten() {
+        let mut home = home();
+        let coffee = New {
+            text: "Kahveyi sütlü içiyorsun.".into(),
+            slot: Some("coffee".into()),
+            name: None,
+            quote: "kahveyi sütlü içiyorum".into(),
+            source: Source::Said,
+            until: None,
+            is_on_purpose: true,
+            asked: vec!["latte".into(), "espresso".into(), "kafe".into()],
+        };
+        home.keeper.learn(&Found::Lesson(Lesson { new: vec![coffee], ..Lesson::default() }), &mut home.habits, NOW.date()).expect("written");
+        // found by an asked word, yet the asked words are never told, never shown on the page, and never counted as his words
+        assert_eq!(home.keeper.tell("bir latte söyle", false, NOW.date()), ["Kahveyi sütlü içiyorsun."]);
+        let page = serde_json::to_string(&home.keeper.page(&home.habits, NOW.date())).expect("written");
+        assert!(!page.contains("latte") && !page.contains("espresso"), "{page}");
+        assert!(!home.keeper.his().iter().any(|text| text.contains("latte")));
+        // forgetting removes its asked words from disk as well
+        assert!(on_disk(&home).contains("latte"));
+        let forgotten = home.keeper.correct(&Correction::Forget { id: "fact:1".into() }, &mut home.habits, NOW.date()).expect("written").unwrap_or_default();
+        assert!(!on_disk(&home).contains("latte") && !on_disk(&home).contains("espresso"));
+        assert!(!forgotten.words.iter().any(|word| word == "latte"));
     }
 }

@@ -71,7 +71,7 @@ fn answer(line: &str) -> Option<Value> {
 /// The lines as they come from the Mac.
 fn lines(habits: usize) -> Vec<String> {
     let habits: Vec<Habit> = (0..habits).map(|number| Habit::new(&format!("{number}. listeyi göster"), vec!["find \"Notlar\" \"liste\" ".repeat(20)], jiff::civil::datetime(2026, 12, 20, 9, 0, 0, 0))).collect();
-    let new = New { text: format!("Komşun dediğin kişi {SECRET}."), slot: None, name: None, quote: SECRET.into(), source: Source::Said, until: None, is_on_purpose: true };
+    let new = New { text: format!("Komşun dediğin kişi {SECRET}."), slot: None, name: None, quote: SECRET.into(), source: Source::Said, until: None, is_on_purpose: true, asked: Vec::new() };
     let facts = fact::learned(&Memory::default(), &new, jiff::civil::date(2026, 12, 20));
     let load = Load::new(&Package::new("a".into(), jiff::civil::date(2026, 12, 29), &habits, &facts, &habits[..1], &Atlas::default()).expect("written")).expect("packed");
     load.pieces().iter().map(|piece| serde_json::to_string(&ToApp::Along(piece.clone())).expect("written")).collect()

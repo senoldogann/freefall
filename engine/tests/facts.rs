@@ -265,6 +265,7 @@ fn seed_fact(folder: &Path, text: &str, slot: Option<&str>, source: Source) {
         source,
         until: None,
         is_on_purpose: true,
+        asked: Vec::new(),
     };
     let memory = fact::learned(&Memory::default(), &new, today());
     let seal = Seal::new(&SEAL);
@@ -451,5 +452,33 @@ fn forgetting_clears_what_was_fresh() {
     assert_eq!(only_last(&this)["type"], "done", "{this:?}");
     assert!(load_memory(&folder).facts.iter().any(|fact| fact.text == FACT), "the forgotten fresh id is not taken again: {:?}", load_memory(&folder));
     assert_eq!(server.count(), 2, "a memory command needs no model: {:?}", server.asked());
+    let _ = std::fs::remove_dir_all(&folder);
+}
+
+#[test]
+fn a_fact_is_found_by_its_asked_words_and_forgetting_takes_them_along() {
+    let _serial = one_at_a_time();
+    let folder = folder();
+    let with_asked = r#"{"new":[{"quote":"kahveyi sütsüz içiyorum","text":"Kahveyi sütsüz içiyorsun.","slot":"coffee","name":null,"until":null,"asked":["latte","espresso"]}],"over":[],"words":[]}"#;
+    let server = Server::new(vec![answer_play(), Play::Says(says(with_asked)), answer_play(), answer_play()]);
+    assert!(open(&folder) && keep_key());
+    let first = run(&request("tell", TELLING, server.port), server.port);
+    assert_eq!(only_last(&first)["type"], "answer");
+    wait_until(Instant::now() + Duration::from_secs(10), "the fact with asked words is learned", || {
+        load_memory(&folder).facts.iter().any(|fact| fact.text == FACT && fact.asked == ["latte", "espresso"])
+    });
+    assert!(open(&folder), "reopened after restart");
+    let found = run(&request("latte", "Bir latte söyle", server.port), server.port);
+    assert_eq!(only_last(&found)["type"], "answer");
+    let asked = server.asked();
+    assert!(asked[2].contains(FACT), "found by asked word: {}", asked[2]);
+    assert!(!asked[2].contains("espresso"), "asked words are not told to the agent: {}", asked[2]);
+    let memory_line = correct(&json!({ "do": "forget", "id": "fact:1" })).expect("forgotten");
+    assert!(!memory_line.to_string().contains("espresso"), "asked words are not shown on the page: {memory_line}");
+    assert!(load_memory(&folder).facts.is_empty());
+    let after = run(&request("latte2", "Bir latte söyle", server.port), server.port);
+    assert_eq!(only_last(&after)["type"], "answer");
+    let asked = server.asked();
+    assert!(!asked[3].contains(FACT), "forgotten fact is no longer found: {}", asked[3]);
     let _ = std::fs::remove_dir_all(&folder);
 }

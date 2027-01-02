@@ -105,7 +105,7 @@ fn no_more_habits_than_a_mac_would_keep() {
 // Facts
 
 fn fact(text: &str, slot: &str, name: Option<(&str, &str)>) -> New {
-    New { text: text.into(), slot: (!slot.is_empty()).then(|| slot.into()), name: name.map(|(said, means)| Name { said: said.into(), means: means.into() }), quote: format!("dedi ki {text}"), source: Source::Said, until: None, is_on_purpose: true }
+    New { text: text.into(), slot: (!slot.is_empty()).then(|| slot.into()), name: name.map(|(said, means)| Name { said: said.into(), means: means.into() }), quote: format!("dedi ki {text}"), source: Source::Said, until: None, is_on_purpose: true, asked: Vec::new() }
 }
 
 /// A sentence, its slot, whom he means by what, and the day of December.
@@ -369,5 +369,23 @@ fn of_two_that_weigh_the_same_the_one_that_is_over_somewhere_loses() {
     let mac = fact::learned(&fact::ended(&old, &[1], date(2026, 12, 20)), &fact(DEEZER.0, DEEZER.1, None), date(2026, 12, 20));
     for (own, new) in [(&old, &mac), (&mac, &old)] {
         assert_eq!(live(&all_facts(own, new, &Memory::default())), [DEEZER.0]);
+    }
+}
+
+#[test]
+fn asked_words_travel_along_and_are_forgotten_with_their_fact() {
+    let plain = memory(&[COFFEE]);
+    let with_words = fact::with_asked(&plain, &[(1, vec!["latte".into(), "espresso".into()])], TODAY);
+    // backfilled words reach the other side, and an older copy without them does not wipe them out
+    for (own, new) in [(&plain, &with_words), (&with_words, &plain)] {
+        let joined = all_facts(own, new, &plain);
+        assert_eq!(joined.facts[0].asked, ["latte", "espresso"]);
+    }
+    // forgetting the fact on one side removes its asked words on the other side, too
+    let gone = forget(&with_words, COFFEE.0, 28);
+    for (own, new) in [(&with_words, &gone), (&gone, &with_words)] {
+        let joined = all_facts(own, new, &with_words);
+        assert!(joined.facts.is_empty());
+        assert!(!serde_json::to_string(&joined).expect("written").contains("latte"));
     }
 }

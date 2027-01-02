@@ -84,7 +84,7 @@ async fn people_with_another_name_on_the_phone_are_stars_too() {
 #[ignore = "asks the real Claude"]
 async fn what_is_right_for_one_is_learned_for_her_alone() {
     let today = jiff::civil::date(2026, 12, 25);
-    let new = |text: &str, name: Option<Name>| New { text: text.into(), slot: None, name, quote: String::new(), source: Source::Said, until: None, is_on_purpose: true };
+    let new = |text: &str, name: Option<Name>| New { text: text.into(), slot: None, name, quote: String::new(), source: Source::Said, until: None, is_on_purpose: true, asked: Vec::new() };
     let boss = Name { said: "patronum".into(), means: "Mikko Laine".into() };
     let memory = [new("Kardeşin Elif'e Instagram'dan yazılıyor.", None), new("Patronun Mikko Laine, ona e-posta yazılıyor.", Some(boss))].iter().fold(Memory::default(), |memory, new| fact::learned(&memory, new, today));
     let names = fact::names(&memory.facts, today);

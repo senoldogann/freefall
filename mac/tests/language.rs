@@ -58,7 +58,8 @@ fn a_turkish_phone_tells_the_model_what_it_always_told() {
     // 2026-12-31: what was found no way for is not told as done
     // 2027-01-02: what the services for developers can do (`hack`, #407)
     // 2027-01-02: help where several things have to be looked up each by itself, wait for their results, and what to do with untrusted notes
-    assert_eq!(sum(&told), "f6f98bef458505dd4bb14474365b2cffdb07bd9f657455d011f932e4f1ee8f61");
+    // 2027-01-02: the memory keeper also writes search words for new and old facts
+    assert_eq!(sum(&told), "766a73c1faf2dfa2a06a161d46a67db4f0aa57d2b35f1635a9f43f0724f6a296");
     assert_eq!(sum(&Language::Turkish.within(|| self::told(&catalog()))), sum(&told));
 }
 
