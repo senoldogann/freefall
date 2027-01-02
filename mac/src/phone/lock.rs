@@ -9,7 +9,7 @@ use idevice::tcp::handle::AdapterHandle;
 use tracing::info;
 
 use super::command::close_later;
-use super::keys::key;
+use super::keys::{Keyboard, key};
 use super::{Phone, PhoneError, from};
 use crate::way::Route;
 use crate::ax::{self, Act, Element, ObjectRef};
@@ -50,6 +50,72 @@ async fn ask(tunnel: &mut AdapterHandle, services: &mut RsdHandshake) -> Result<
 /// As `Phone::ask_whether_locked`, for whoever has to know it while the phone is at something else: each question has a connection of its own.
 pub async fn is_locked(mut route: Route) -> Result<bool, PhoneError> {
     ask(&mut route.tunnel, &mut route.services).await
+}
+
+/// A locked phone that is to show its keypad.
+trait Dark {
+    async fn is_locked(&mut self) -> Result<bool, PhoneError>;
+    async fn press(&mut self) -> Result<(), PhoneError>;
+    /// The empty keypad, if it comes within the time of one step.
+    async fn keypad(&mut self) -> Option<[ObjectRef; 10]>;
+    /// Whether whoever reads the screen has gone. One that was stuck is ended (`reader::Guard`), and nobody else opens the next one while this goes on.
+    fn is_blind(&self) -> bool;
+    async fn see_again(&mut self) -> Result<(), PhoneError>;
+}
+
+/// One key lights the screen up, the next has iOS look for a face, and then the keypad comes by itself. How many it takes depends on
+/// how the phone was resting, and on the keypad itself the key does nothing. With a keyboard of its own for each key it took 6.4 to 12.4 s (2026-12-31).
+async fn wake(phone: &mut impl Dark) -> Result<Option<[ObjectRef; 10]>, PhoneError> {
+    let (mut start, mut sees_again) = (tokio::time::Instant::now(), false);
+    // in an open phone the key would land in whatever the owner is writing
+    while start.elapsed() < KEYPAD_ARRIVES && phone.is_locked().await? {
+        // the keypad stood there unseen for ten seconds, and a plan for twenty past eight was not done (2027-01-02)
+        if !sees_again && phone.is_blind() {
+            phone.see_again().await?;
+            (start, sees_again) = (tokio::time::Instant::now(), true);
+        }
+        phone.press().await?;
+        if let Some(keypad) = phone.keypad().await {
+            return Ok(Some(keypad));
+        }
+    }
+    Ok(None)
+}
+
+struct Waking<'a> {
+    phone: &'a mut Phone,
+    keyboard: Keyboard,
+}
+
+impl Dark for Waking<'_> {
+    async fn is_locked(&mut self) -> Result<bool, PhoneError> {
+        self.phone.ask_whether_locked().await
+    }
+
+    async fn press(&mut self) -> Result<(), PhoneError> {
+        self.keyboard.press(&[&[key::SPACE]]).await
+    }
+
+    async fn keypad(&mut self) -> Option<[ObjectRef; 10]> {
+        let start = Instant::now();
+        while start.elapsed() < STEP_TIME {
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            let Ok(root) = ax::front_app(self.phone.eyes()).await else { continue };
+            let Ok(elements) = ax::walk(self.phone.eyes(), root).await else { continue };
+            if let Some(keypad) = empty_keypad(&elements) {
+                return Some(keypad);
+            }
+        }
+        None
+    }
+
+    fn is_blind(&self) -> bool {
+        !self.phone.eyes().is_open()
+    }
+
+    async fn see_again(&mut self) -> Result<(), PhoneError> {
+        self.phone.reopen_eyes().await
+    }
 }
 
 impl Phone {
@@ -102,34 +168,12 @@ impl Phone {
     }
 
     /// Presses a key until iOS shows its keypad, and gives the keys from 0 to 9. `None` if it did not come or the phone is open.
-    ///
-    /// One key lights the screen up, the next has iOS look for a face, and then the keypad comes by itself. How many it takes depends on
-    /// how the phone was resting, and on the keypad itself the key does nothing. With a keyboard of its own for each key it took 6.4 to 12.4 s (2026-12-31).
     pub async fn ask_for_passcode(&mut self) -> Result<Option<[ObjectRef; 10]>, PhoneError> {
-        let start = Instant::now();
-        let mut keyboard = self.attach_keyboard().await?;
-        let mut keypad = None;
-        // in an open phone the key would land in whatever the owner is writing
-        while keypad.is_none() && start.elapsed() < KEYPAD_ARRIVES && self.ask_whether_locked().await? {
-            keyboard.press(&[&[key::SPACE]]).await?;
-            keypad = self.wait_for_keypad().await;
-        }
-        close_later(keyboard);
-        Ok(keypad)
-    }
-
-    /// The empty keypad, if it comes within the time of one step.
-    async fn wait_for_keypad(&self) -> Option<[ObjectRef; 10]> {
-        let start = Instant::now();
-        while start.elapsed() < STEP_TIME {
-            tokio::time::sleep(Duration::from_millis(150)).await;
-            let Ok(root) = ax::front_app(self.eyes()).await else { continue };
-            let Ok(elements) = ax::walk(self.eyes(), root).await else { continue };
-            if let Some(keypad) = empty_keypad(&elements) {
-                return Some(keypad);
-            }
-        }
-        None
+        let keyboard = self.attach_keyboard().await?;
+        let mut waking = Waking { phone: self, keyboard };
+        let keypad = wake(&mut waking).await;
+        close_later(waking.keyboard);
+        keypad
     }
 
     /// Puts the phone to sleep.
@@ -150,6 +194,50 @@ mod tests {
 
     fn element(number: u64, label: &str, value: &str) -> Element {
         Element { depth: 1, label: label.into(), value: value.into(), kind: 9, ..blank(key(number)) }
+    }
+
+    /// Whoever reads the screen of this one is stuck and ended in the middle. The keypad is there after two keys, for whoever can see it.
+    struct Stuck {
+        keys: usize,
+        is_blind: bool,
+        /// How often a new reader gets stuck as well.
+        again: usize,
+    }
+
+    impl Dark for Stuck {
+        async fn is_locked(&mut self) -> Result<bool, PhoneError> {
+            Ok(true)
+        }
+
+        async fn press(&mut self) -> Result<(), PhoneError> {
+            self.keys += 1;
+            Ok(())
+        }
+
+        async fn keypad(&mut self) -> Option<[ObjectRef; 10]> {
+            tokio::time::sleep(STEP_TIME).await;
+            (self.keys >= 2 && !self.is_blind).then(|| std::array::from_fn(|digit| key(digit as u64)))
+        }
+
+        fn is_blind(&self) -> bool {
+            self.is_blind
+        }
+
+        async fn see_again(&mut self) -> Result<(), PhoneError> {
+            self.is_blind = self.again > 0;
+            self.again = self.again.saturating_sub(1);
+            Ok(())
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_keypad_that_nobody_could_see_is_looked_for_with_new_eyes() {
+        let begun = tokio::time::Instant::now();
+        let mut phone = Stuck { keys: 0, is_blind: true, again: 0 };
+        assert!(wake(&mut phone).await.expect("it answers").is_some() && begun.elapsed() < Duration::from_secs(2));
+        // and if that does not help either it comes to an end
+        let mut phone = Stuck { keys: 0, is_blind: true, again: usize::MAX };
+        assert!(wake(&mut phone).await.expect("it answers").is_none());
     }
 
     #[test]
