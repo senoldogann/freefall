@@ -89,6 +89,8 @@ public struct Answer: Hashable, Sendable {
         return (essence, nil, Unfolded(headline: withoutColon(first.plain), blocks: Array(blocks.dropFirst())))
     }
 
+    private static let yesOrNo = Pattern(/\s[Mm][ıiuü](?:y[ıiuü]m|s[ıiuü]n|y[ıiuü]z)?\s*$/)
+
     /// Of several questions the first sentence often answers only one. A question that wants a yes or a no is answered by whichever sentence
     /// uses its words.
     private static func besides(_ essence: String, in text: String, _ question: String) -> String? {
@@ -96,7 +98,7 @@ public struct Answer: Hashable, Sendable {
         guard clauses.count > 1 else { return nil }
         let sentences = Prose.pieces(of: text).dropFirst().compactMap { piece in if case let .sentence(text, _) = piece, text.count <= largest { text } else { nil } }
         return clauses.lazy.compactMap { clause -> String? in
-            guard clause.contains(/\s[Mm][ıiuü](?:y[ıiuü]m|s[ıiuü]n|y[ıiuü]z)?\s*$/) else { return nil }
+            guard yesOrNo.contains(clause) else { return nil }
             let asked = stems(of: String(clause))
             guard stems(of: essence).intersection(asked).count < 2 else { return nil }
             return sentences.first { stems(of: $0).intersection(asked).count > 1 }
@@ -168,12 +170,15 @@ public struct Answer: Hashable, Sendable {
 
     // MARK: nothing gets lost
 
+    private static let bullet = Pattern(/^[-•*–]\s+/)
+    private static let looseDash = Pattern(/(?:^|\s)[-–+](?=\s)/)
+
     /// Every word in it, in the order of the alphabet, because its place may be another one. Signs between words are no words, but a dash that
     /// belongs to a number is one.
     static func words(of text: String) -> [String] {
         text.split(whereSeparator: \.isNewline).flatMap { line in
-            let line = line.replacing(/^[-•*–]\s+/, with: "").replacing("…", with: " ")
-            let dashes = line.ranges(of: /(?:^|\s)[-–+](?=\s)/).filter { !Prose.isSeparator(between: "." + line[..<$0.lowerBound], and: line[$0.upperBound...]) }
+            let line = bullet.removed(from: line).replacing("…", with: " ")
+            let dashes = looseDash.ranges(in: line).filter { !Prose.isSeparator(between: "." + line[..<$0.lowerBound], and: line[$0.upperBound...]) }
             return dashes.map { _ in "-" } + line.split(whereSeparator: \.isWhitespace)
                 .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: ".,;:()•*\"“”«»")) }
                 .filter { !$0.isEmpty && !["-", "–", "—", "+", "/"].contains($0) }

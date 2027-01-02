@@ -58,7 +58,8 @@ enum AnswerRows {
         let parts = Prose.parts(of: text, at: [","])
         // "09.30'da diş hekimi, Merkez Kliniği, 13.00'te öğle yemeği": a new row wherever a time stands first
         // "uçak 2.100 TL, 1 saat, otobüs 450 TL, 8 saat": and otherwise wherever something has a measure of its own
-        let starts = parts.indices.filter { isTimed(parts[0]) ? isTimed(parts[$0]) : isMeasured(parts[$0]) }
+        let isAgenda = parts.first.map(isTimed) == true
+        let starts = parts.indices.filter { isAgenda ? isTimed(parts[$0]) : isMeasured(parts[$0]) }
         if starts.first == 0, starts.count > 1 {
             let ends = starts.dropFirst() + [parts.count]
             return all(zip(starts, ends).map { row(of: Array(parts[$0..<$1])) })
@@ -71,6 +72,10 @@ enum AnswerRows {
 
     // MARK: what is said after the times of a day
 
+    private static let degrees = Pattern(/\d\s?(?:°|derece)/)
+    private static let traffic = Pattern(/[Tt]rafik/)
+    private static let alarmSet = Pattern(/(?:(.+ için) )?([Aa]larm\p{L}*) (.+?)(['’]y?[ea])? (kurulu|ayarlı|kuruldu)/)
+
     /// "Akşam yağmurlu, en yüksek 4°, en düşük -1°", "Eve dönerken trafik yoğun olabilir, 25 dakika sürer" and "Alarmın 07.00'ye kurulu" are
     /// points of the day like the ones above them, and get a line of the same table.
     private static func point(of sentence: String) -> Answer.Row? {
@@ -80,14 +85,14 @@ enum AnswerRows {
         if let weather = weather(in: parts) { return weather }
         // whatever has a measure is laid out by it
         guard !isTimed(text), rows(of: sentence) == nil else { return nil }
-        if parts.count == 1, text.contains(/\d\s?(?:°|derece)/) { return Answer.Row(sign: .weather, lead: nil, title: text, detail: nil, trail: nil) }
+        if parts.count == 1, degrees.contains(text) { return Answer.Row(sign: .weather, lead: nil, title: text, detail: nil, trail: nil) }
         guard parts.count == 2, parts[0].count <= longestTitle, !parts[0].contains(": ") else { return nil }
-        return Answer.Row(sign: text.contains(/[Tt]rafik/) ? .way : nil, lead: nil, title: parts[0], detail: parts[1], trail: nil)
+        return Answer.Row(sign: traffic.contains(text) ? .way : nil, lead: nil, title: parts[0], detail: parts[1], trail: nil)
     }
 
     /// "Yarın sabah için alarmın 07.00'ye kurulu"
     private static func alarm(in text: String) -> Answer.Row? {
-        guard let match = text.wholeMatch(of: /(?:(.+ için) )?([Aa]larm\p{L}*) (.+?)(['’]y?[ea])? (kurulu|ayarlı|kuruldu)/), let time = Measure.whole(String(match.3)), time.kind == .time else { return nil }
+        guard let match = alarmSet.wholeMatch(text), let time = Measure.whole(String(match.3)), time.kind == .time else { return nil }
         let lead = Measure(kind: .time, before: time.before, number: time.number, after: time.after + (match.4 ?? ""))
         return Answer.Row(sign: nil, lead: lead, title: "\(match.2) \(match.5)", detail: match.1.map(String.init), trail: nil)
     }
@@ -139,6 +144,8 @@ enum AnswerRows {
     /// "Pazartesi:" of "Pazartesi: 3°", and "Can;" of "Üçüncüsü Can; 1 km"
     private static func withoutSign(_ title: String) -> String { title.count > 1 && ",;:".contains(title.suffix(1)) ? String(title.dropLast()) : title }
 
+    private static let amountOfSomething = Pattern(/(\d+(?:[.,\/]\d+)?|½|[Yy]arım) (\p{Ll}[^,]*)/)
+
     /// One thing of a list is always a row.
     private static func item(_ text: String, number: Measure?) -> Answer.Row {
         let text = Prose.withoutPoint(text)
@@ -149,7 +156,7 @@ enum AnswerRows {
         guard let number else {
             if let row = row(of: parts) { return row }
             // "1 soğan" is an amount here, in a sentence it could be anything
-            if let match = text.wholeMatch(of: /(\d+(?:[.,\/]\d+)?|½|[Yy]arım) (\p{Ll}[^,]*)/) {
+            if let match = amountOfSomething.wholeMatch(text) {
                 return Answer.Row(sign: nil, lead: Measure(kind: .amount, before: "", number: String(match.1), after: ""), title: String(match.2), detail: nil, trail: nil)
             }
             return parts.count == 2 && parts[0].count <= 40 ? Answer.Row(sign: nil, lead: nil, title: withoutSign(parts[0]), detail: parts[1], trail: nil) : plain
