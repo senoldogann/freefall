@@ -450,7 +450,9 @@ async fn about_standing<M: Mind>(jobs: &mut dyn Keep, wish: &Wish<'_>, listener:
         return Ok(About::SomethingElse);
     }
     if job::goes_on(wish.words) || is_same || !job.is_old(now) {
-        let meant = if let Some((about, is_yes)) = job.answered_by(wish.words) {
+        // in a chat only its key answers a card, also where the request was nothing but a yes itself. That he is done with what he had to do there he may say
+        let by_word = if wish.chat.is_none() || job::goes_on(wish.words) { job.answered_by(wish.words) } else { None };
+        let meant = if let Some((about, is_yes)) = by_word {
             Meant::Answer(about, is_yes)
         } else if job::goes_on(wish.words) {
             Meant::GoOn

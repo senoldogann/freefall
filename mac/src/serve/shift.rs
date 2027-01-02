@@ -20,7 +20,7 @@ use crate::bridge::Pump;
 use crate::companion::{Companion, FromApp, JobLine, ToApp};
 use crate::core::catalog::Catalog;
 use crate::core::inquiry::Inquiry;
-use crate::core::job::{self, End, Gate, Job, State};
+use crate::core::job::{self, End, Gate, Job, Need, State};
 use crate::core::narrate::Doing;
 use crate::core::order::Order;
 use crate::core::screen::Screen;
@@ -199,11 +199,14 @@ impl Service {
 
     /// What nobody called for may be about something in the room.
     fn take_up(&mut self, wish: &Wish<'_>, is_afar: bool) -> Result<Option<String>, StoreError> {
-        let is_something_else = |job: &Job| job.broke.is_some() && job.was_asked(wish.words) && job.is_of_another_talk(self.talk.chat.as_deref());
-        if !wish.is_called || is_about_the_answer(wish.words, self.talk.just_now().is_some()) || (wish.recent(&self.talk).is_some() && self.jobs.all().iter().any(is_something_else)) {
+        if !wish.is_called || is_about_the_answer(wish.words, self.talk.just_now().is_some()) {
             return Ok(None);
         }
-        let Some(words) = self.runner.take_up(&mut self.jobs, wish.words, now())? else { return Ok(None) };
+        // what he says in the middle of a talk is about that, and "evet" says nowhere by itself what it is about
+        let leans_on_a_talk = wish.recent(&self.talk).is_some() || Need::Answer.answer(wish.words).is_some();
+        let chat = self.talk.chat.as_deref();
+        let is_meant = |job: &Job| !(leans_on_a_talk && job.is_of_another_talk(chat));
+        let Some(words) = self.runner.take_up(&mut self.jobs, wish.words, is_meant, now())? else { return Ok(None) };
         info!("what broke off is taken up again");
         let words: String = words.chars().take(MOST_LETTERS).collect();
         Ok(Some(if is_afar { afar::GOES_ON_LATER.into() } else { say!("Kaldığım yerden devam ediyorum: {words}", "Going on where I left off: {words}") }))

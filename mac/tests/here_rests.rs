@@ -1073,18 +1073,22 @@ async fn chat_a_yes_in_another_chat_does_not_answer_a_resting_card() {
     assert!(jobs::find(&book, "a1").and_then(|job| job.gate(1)).is_some());
 }
 
-/// What waits there began with nothing but a yes in another talk, and he says yes to something else here. That would send what he was asked about there.
+/// What waits there began with nothing but a yes in a talk, and he says yes once more: to something else, in a chat in which nothing was said yet, or in its own. Any of them would send what he was
+/// asked about there, and only its key may.
 #[tokio::test(start_paused = true)]
-async fn chat_a_yes_in_one_talk_is_no_yes_to_a_card_of_another_one() {
+async fn chat_no_yes_in_words_answers_a_card() {
     let now = freefall::clock::now();
     let card = Asked { question: "Göndereyim mi?".into(), place: "WhatsApp".into(), content: "Deneme".into(), yes: "Gönder".into(), vault: None };
-    let mut book = Passing::default();
-    jobs::save(&mut book, Job { is_in_talk: true, ..Job::of_one("a1", "Evet", false, job::Gate::answer(card, now), &[], now) }).expect("a resting job");
-    let other = Wish { chat: Some("new"), before: vec![("Yarın için hava".into(), "Yağmurlu. Şemsiyeyi anımsatayım mı?".into())], ..wish("b2", "Evet") };
-    let scripts = Scripts::new(&["answer \"Peki.\""], &[], &[]);
-    let (last, _) = run(&World::new(), &other, Mode::Ask, &scripts, &mut book, PhoneApp::default()).await;
-    assert_eq!(last_line(&last), ("answer", "Peki."));
-    assert!(jobs::find(&book, "a1").and_then(|job| job.gate(1)).is_some());
+    let told = || vec![("Yarın için hava".to_owned(), "Yağmurlu. Şemsiyeyi anımsatayım mı?".to_owned())];
+    for (chat, before, is_something_else) in [("new", told(), true), ("new", Vec::new(), false), ("old", told(), false)] {
+        let mut book = Passing::default();
+        jobs::save(&mut book, Job { is_in_talk: true, chat: Some("old".into()), ..Job::of_one("a1", "Evet", false, job::Gate::answer(card.clone(), now), &[], now) }).expect("a resting job");
+        let other = Wish { chat: Some(chat), before, ..wish("b2", "Evet") };
+        let scripts = Scripts::new(&["answer \"Peki.\""], &[], &[]);
+        let (last, _) = run(&World::new(), &other, Mode::Ask, &scripts, &mut book, PhoneApp::default()).await;
+        assert_eq!(last_line(&last) == ("answer", "Peki."), is_something_else, "{last}");
+        assert!(jobs::find(&book, "a1").and_then(|job| job.gate(1)).is_some(), "in {chat}: {last}");
+    }
 }
 
 /// "Devam et" is about what was left, unless the chat in which he says it has an answer that may go on. Everything else there is a request of its own.

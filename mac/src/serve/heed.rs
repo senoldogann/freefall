@@ -122,17 +122,16 @@ impl Service {
         if self.is_begun(id) {
             return;
         }
-        let before = self.put_off.len();
+        let beside = &mut self.beside;
         self.put_off.retain(|other| {
             let FromApp::Say { id: about, text: more } = other else { return true };
-            if about == id {
+            // an app whose line broke asks once more for one that waits here already, and that is begun with what stands in the line
+            if about == id && !beside.adds(id, more) {
                 text.push_str(&format!("\n{more}"));
+                beside.has_heard(id, 1);
             }
             about != id
         });
-        if self.put_off.len() < before {
-            self.beside.has_heard(id, before - self.put_off.len());
-        }
     }
 
     /// Does what the app tells, or hands it back if that is about the screen or a request.

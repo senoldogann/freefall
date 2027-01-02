@@ -877,12 +877,12 @@ async fn what_broke_off_is_not_taken_up_beside_its_double_or_an_open_question() 
     assert_eq!((runner.hear(&mut team.disk, words, now).expect("the disk works"), is_left(&team.disk)), (None, true));
     // he has asked for the same since, and that is on its way
     jobs::save(&mut team.disk, Job { id: "new".into(), words: words.into(), ..job(scenario, "new", now) }).expect("the disk works");
-    assert_eq!((runner.take_up(&mut team.disk, words, now).expect("the disk works"), is_left(&team.disk)), (None, true));
+    assert_eq!((runner.take_up(&mut team.disk, words, |_| true, now).expect("the disk works"), is_left(&team.disk)), (None, true));
     assert_eq!((runner.hear(&mut team.disk, words, now).expect("the disk works"), is_left(&team.disk)), (Some("Bunu zaten yapıyorum."), true));
     // nor with other words, also when the old one was written down last
     jobs::remove(&mut team.disk, "old").expect("the disk works");
     jobs::save(&mut team.disk, broken.clone()).expect("the disk works");
-    runner.take_up(&mut team.disk, "Devam et", now).expect("the disk works");
+    runner.take_up(&mut team.disk, "Devam et", |_| true, now).expect("the disk works");
     assert!(is_left(&team.disk), "the old one stays where it is");
     jobs::remove(&mut team.disk, "new").expect("the disk works");
     // he is called to sign in somewhere, and that call stays open
@@ -891,7 +891,7 @@ async fn what_broke_off_is_not_taken_up_beside_its_double_or_an_open_question() 
     let gate = Gate::by_hand(Need::Login, "ornek.fi'ye giriş yap", "mobilesafari", "com.apple.mobilesafari", &page, now);
     jobs::save(&mut team.disk, job(scenario, "a1", now).begun(1).parked(1, gate)).expect("the disk works");
     runner.go_on(&mut team).await.expect("the disk works");
-    assert_eq!(runner.take_up(&mut team.disk, words, now).expect("the disk works"), None);
+    assert_eq!(runner.take_up(&mut team.disk, words, |_| true, now).expect("the disk works"), None);
     assert!(runner.hear(&mut team.disk, words, now).expect("the disk works").is_some_and(|text| text.starts_with("Önce")));
     assert!(is_left(&team.disk) && runner.open_call(&team.disk).is_some_and(|(job, _)| job.id == "a1"));
 }
@@ -912,18 +912,18 @@ fn what_broke_off_goes_on_by_itself_for_a_while_and_after_that_when_he_says_so()
     runner.give_way(&mut jobs, at("22:21:00")).expect("memory works");
     assert!(jobs.all()[0].is_quiet() && !runner.has_work(&jobs, "", true, at("22:21:00")));
     for other in ["Şarkıya devam et", "bitti", "saat kaç"] {
-        assert_eq!(runner.take_up(&mut jobs, other, at("22:34:00")).expect("memory works"), None, "{other}");
+        assert_eq!(runner.take_up(&mut jobs, other, |_| true, at("22:34:00")).expect("memory works"), None, "{other}");
     }
     for said in ["Devam et", "kaldığın yerden devam et", "belediyenin sitesinde kaydımı aç"] {
         runner.give_way(&mut jobs, at("22:33:00")).expect("memory works");
-        assert_eq!(runner.take_up(&mut jobs, said, at("22:34:00")).expect("memory works").as_deref(), Some(words), "{said}");
+        assert_eq!(runner.take_up(&mut jobs, said, |_| true, at("22:34:00")).expect("memory works").as_deref(), Some(words), "{said}");
         assert!(!jobs.all()[0].is_old(at("23:30:00")) && runner.has_work(&jobs, "", true, at("22:34:01")), "{said}");
     }
     // the next day it is gone
     runner.give_way(&mut jobs, at("22:35:00").saturating_add(1.days())).expect("memory works");
     assert!(jobs.all().is_empty());
     // without anything unfinished he means something else
-    assert_eq!(runner.take_up(&mut jobs, "Devam et", at("22:35:00")).expect("memory works"), None);
+    assert_eq!(runner.take_up(&mut jobs, "Devam et", |_| true, at("22:35:00")).expect("memory works"), None);
 }
 
 #[tokio::test(start_paused = true)]

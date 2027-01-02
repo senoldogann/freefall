@@ -829,7 +829,16 @@ impl Runner {
                 // another part or job may have him at a page
                 self.make_way(crew.jobs())?;
                 let job = find(crew.jobs(), &job.id).cloned().unwrap_or(job);
-                do_part(crew, job, number).await
+                let id = job.id.clone();
+                let end = do_part(crew, job, number).await;
+                // he is asked for another one and called for this one only after that, but what it waits for stands in its chat at once
+                if self.waiting.is_some()
+                    && let Some(job) = find(crew.jobs(), &id).cloned()
+                    && let Some((_, gate)) = job.cards().next()
+                {
+                    crew.show(&job, Some(&job::on_his_word(&gate.card)));
+                }
+                end
             }
             Next::Owner(number) => self.call_owner(crew, job, number).await,
             Next::Later => Ok(()),
@@ -961,15 +970,15 @@ impl Runner {
     }
 
     /// Whether he says that what stands still is to go on, however long ago that was, or says a request that broke off once more: then its words.
-    /// Not while he was called for something, because it is about that.
-    pub fn take_up(&mut self, jobs: &mut dyn Keep, said: &str, now: DateTime) -> Result<Option<String>, StoreError> {
+    /// Not while he was called for something, because it is about that. `is_meant`: whether the same words are about this job where he says them now.
+    pub fn take_up(&mut self, jobs: &mut dyn Keep, said: &str, is_meant: impl Fn(&Job) -> bool, now: DateTime) -> Result<Option<String>, StoreError> {
         // whether he still wants it at all he may answer with the request itself
         if self.waiting.as_ref().is_some_and(|call| call.part.is_some()) {
             return Ok(None);
         }
         // done a second time it would be there twice, whether he says its words or "devam et"
         let has_double = |job: &&Job| job.broke.is_some() && same(jobs, &job.words).any(|other| other.broke.is_none());
-        let is_same = |job: &&Job| job.broke.is_some() && job.was_asked(said);
+        let is_same = |job: &&Job| job.broke.is_some() && job.was_asked(said) && is_meant(job);
         let job = jobs.all().iter().rfind(|job| !job.parts.is_empty() && !job.is_planned && (job::goes_on(said) || is_same(job)) && !has_double(job)).map(|job| job.renewed(now));
         let Some(job) = job else { return Ok(None) };
         self.waiting = None;
@@ -1274,6 +1283,8 @@ pub(crate) mod several_tests {
         looks: usize,
         now: DateTime,
         is_stopped: bool,
+        /// The next part comes to this.
+        comes_to: Option<Gate>,
     }
 
     /// A job that has sent something, and nobody could see it there. Comes back with what its question is known by.
@@ -1294,6 +1305,9 @@ pub(crate) mod several_tests {
         fn app(&self) -> String { String::new() }
         fn is_heard(&self) -> bool { true }
         async fn act(&mut self, job: &Job, _: usize) -> Result<Outcome, Broken> {
+            if let Some(gate) = self.comes_to.take() {
+                return Ok(Outcome::Needs(gate));
+            }
             self.seen.push(format!("{} is done", job.id));
             Ok(Outcome::Done("Oldu.".into()))
         }
@@ -1419,6 +1433,31 @@ pub(crate) mod several_tests {
             runner.go_on(&mut crew).await.expect("kept");
         }
         assert_eq!((crew.looks, &crew.seen[..]), (1, &["waits asks".to_owned(), "sends asks".into(), "waits asks".into()][..]));
+    }
+
+    /// He is asked for one of them, and another one comes to a page on which only he can go on. Its chat says so at once: without that it would seem to go on there for ever.
+    #[tokio::test]
+    async fn what_another_job_comes_to_while_he_is_asked_he_sees_as_well() {
+        let now = DateTime::default();
+        let card = Inquiry { question: "Göndereyim mi?".into(), place: "Ali".into(), content: "Geliyorum".into(), yes: "Gönder".into(), vault: None };
+        let page = Gate::by_hand(Need::Login, "Giriş yap", "Safari", "com.apple.mobilesafari", &Screen::default(), now);
+        let (mut crew, mut runner) = (Quick { comes_to: Some(page), ..Quick::default() }, Runner::default());
+        save(&mut crew.disk, in_parts("work", &["part 1 \"notu oku\" in \"Notlar\""], now)).expect("kept");
+        save(&mut crew.disk, Job::of_one("waits", "waits", false, Gate::answer(card.clone(), now), &[], now)).expect("kept");
+        runner.turns_to("waits");
+        for _ in 0..20 {
+            runner.go_on(&mut crew).await.expect("kept");
+        }
+        assert_eq!(crew.seen, ["waits asks", "work asks"], "each of them once");
+        assert!(runner.belongs_to_open(&crew.disk, &card.id()), "the first one is still open");
+        // he is done there, and says so on that card
+        let about = find(&crew.disk, "work").and_then(|job| job.cards().next().map(|(_, gate)| gate.card.id())).expect("a card");
+        assert!(answer(&mut crew.disk, "work", &about, true, now).expect("kept"));
+        runner.turns_to("work");
+        for _ in 0..20 {
+            runner.go_on(&mut crew).await.expect("kept");
+        }
+        assert_eq!(crew.seen[2..], ["work is done", "work is over", "waits asks"]);
     }
 
     /// The message may have arrived and the page only been slow. A yes before the second look would send it twice.

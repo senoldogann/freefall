@@ -21,7 +21,7 @@ use crate::core::order::Order;
 use crate::here::Carried;
 use crate::jobs;
 use crate::seal::Seal;
-use crate::store::Passing;
+use crate::store::{Keep, Passing};
 
 /// The service with the app on the line.
 struct Stage {
@@ -376,6 +376,12 @@ async fn what_he_adds_to_a_request_that_waits_belongs_to_its_words() {
     stage.service.put_off.extend([adds(&second("Kaç gezegen var")), adds(&more)]);
     assert!(matches!(stage.service.next_put_off(), Some(FromApp::Task { text, .. }) if text == BOTH));
     assert!(stage.service.put_off.is_empty());
+    // the same while it waits here already, because its line broke
+    assert_eq!(stage.is_at_the_first(&[second("Kaç gezegen var")]).await, told());
+    stage.service.put_off.extend([adds(&second("Kaç gezegen var")), adds(&more)]);
+    let again = stage.service.next_put_off().as_ref().and_then(Asked::of).expect("the request");
+    stage.service.beside.lines_up(again, false);
+    assert_eq!(stage.service.beside.comes_up().map(|asked| asked.text), Some(BOTH.to_owned()));
 }
 
 /// It waits for the phone, and he has more to say before that is there.
@@ -401,17 +407,24 @@ async fn what_he_adds_before_the_phone_is_there_belongs_to_its_words() {
     }
 }
 
-/// The phone went away in the middle of it, and it goes on once he asks for it again. In another chat he says yes to something else, and that would send what he was asked about here.
+/// The phone went away in the middle of it, and it goes on once he asks for it again. In another chat he says yes to something else, or nobody knows to what, and that would send what he was asked
+/// about here. A whole sentence says by itself what it is about.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_yes_takes_up_only_what_broke_off_in_its_own_talk() {
     let mut stage = Stage::new(true);
-    let left = jobs::broken_off(&stage.service.jobs, "left", "Evet", "", &jobs::Trail::default(), now().saturating_sub(jiff::Span::new().minutes(20)));
-    jobs::save(&mut stage.service.jobs, Job { is_in_talk: true, chat: Some("a".into()), ..left }).expect("kept");
-    for (chat, answer) in [("b", ToApp::Answer { text: "Peki.".into() }), ("a", ToApp::Done { text: crate::afar::GOES_ON_LATER.into() })] {
-        stage.service.select_chat(Some(chat.into()), vec![Before { words: "Yarın hava nasıl".into(), answer: "Yağmurlu. Şemsiyeyi anımsatayım mı?".into() }], &mut None);
+    for (id, words, chat) in [("left", "Evet", "a"), ("another", "Evet", "d"), ("list", "Listeme süt ekle", "d")] {
+        let left = jobs::broken_off(&stage.service.jobs, id, words, "", &jobs::Trail::default(), now().saturating_sub(jiff::Span::new().minutes(20)));
+        jobs::save(&mut stage.service.jobs, Job { is_in_talk: true, chat: Some(chat.into()), ..left }).expect("kept");
+    }
+    let told = || vec![Before { words: "Yarın hava nasıl".into(), answer: "Yağmurlu. Şemsiyeyi anımsatayım mı?".into() }];
+    for (chat, before, words, taken_up) in [("b", told(), "Evet", None), ("c", Vec::new(), "Evet", None), ("c", Vec::new(), "Listeme süt ekle", Some("list")), ("a", told(), "Evet", Some("left"))] {
+        stage.service.select_chat(Some(chat.into()), before, &mut None);
         stage.service.talk.current = plays(&["answer \"Peki.\""]);
-        let wish = Wish { id: chat, is_watched: true, request: "Evet", words: "Evet", is_called: true, page: None, share: None };
-        assert_eq!(stage.service.fulfil(wish, None, Reach::Afar, &Catalog::default(), Some(&mut stage.app)).await.expect("nothing breaks"), Some(answer), "in {chat}");
+        let (begun, wish) = (now(), Wish { id: "says", is_watched: true, request: words, words, is_called: true, page: None, share: None });
+        let answer = stage.service.fulfil(wish, None, Reach::Afar, &Catalog::default(), Some(&mut stage.app)).await.expect("nothing breaks");
+        let expected = if taken_up.is_some() { ToApp::Done { text: crate::afar::GOES_ON_LATER.into() } } else { ToApp::Answer { text: "Peki.".into() } };
+        assert_eq!(answer, Some(expected), "{words} in {chat}");
+        assert_eq!(stage.service.jobs.all().iter().find(|job| job.since >= begun).map(|job| job.id.as_str()), taken_up, "{words} in {chat}");
     }
 }
 
