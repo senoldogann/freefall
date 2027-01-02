@@ -263,7 +263,7 @@ async fn replay(action: Action, cut: Cut, next_id: &str, again_yes: bool) -> Exa
         let mut book = Jobs::load_from(&folder, &seal).expect("a new book");
         let mut mind = Voice::new(action.lines());
         let trip = Trip::new(cut);
-        let request = Wish { id: "a1", words: action.words(), is_called: true, by_phrase: false, seen: None, before: Vec::new(), is_following: false, answer: None, attachment: None };
+        let request = Wish { id: "a1", words: action.words(), is_called: true, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None };
         run(&world, actions.clone(), &request, &mut mind, &mut book, Lasting::Kept, trip, true).await
     };
     let done_at_first = match action {
@@ -275,7 +275,7 @@ async fn replay(action: Action, cut: Cut, next_id: &str, again_yes: bool) -> Exa
     // The book is read again from the folder, with the same made-up key.
     let mut book = Jobs::load_from(&folder, &seal).expect("the lasting book opens again");
     let mut mind = Voice::new(action.lines());
-    let request = Wish { id: next_id, words: action.words(), is_called: true, by_phrase: false, seen: None, before: Vec::new(), is_following: false, answer: None, attachment: None };
+    let request = Wish { id: next_id, words: action.words(), is_called: true, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None };
     let last = run(&world, actions.clone(), &request, &mut mind, &mut book, Lasting::Kept, Trip::new(Cut::Never), again_yes).await.expect("the last line");
     let (end_kind, end_text, inquiries) = last;
 
@@ -486,7 +486,7 @@ async fn the_owner_repeats_only_after_the_book_was_written_and_nothing_was_press
 async fn without_a_book(world: &World, actions: Arc<Actions>, action: Action) -> (usize, String, String) {
     let mut book = Passing::default();
     let mut mind = Voice::new(action.lines());
-    let wish = Wish { id: "a1", words: action.words(), is_called: true, by_phrase: false, seen: None, before: Vec::new(), is_following: false, answer: None, attachment: None };
+    let wish = Wish { id: "a1", words: action.words(), is_called: true, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None };
     let (kind, text, _) = run(world, actions.clone(), &wish, &mut mind, &mut book, Lasting::Lost, Trip::new(Cut::Never), true).await.expect("one honest line");
     let total = match action {
         Action::Sending => world.count(SENT),
@@ -548,7 +548,7 @@ async fn a_folder_that_cannot_be_written_stops_both_actions_with_one_honest_sent
         let world = World::new();
         let actions = Arc::new(Actions::default());
         let mut mind = Voice::new(action.lines());
-        let wish = Wish { id: "a1", words: action.words(), is_called: true, by_phrase: false, seen: None, before: Vec::new(), is_following: false, answer: None, attachment: None };
+        let wish = Wish { id: "a1", words: action.words(), is_called: true, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None };
         let (kind, text, _) = run(&world, actions.clone(), &wish, &mut mind, &mut book, Lasting::Kept, Trip::new(Cut::Never), true).await.expect("one honest line");
         let total = match action {
             Action::Sending => world.count(SENT),
@@ -595,7 +595,7 @@ async fn what_he_looked_at_before_the_question_is_not_what_he_looks_at_after_it(
     let mut mind = Voice::new(SENDING_LINES);
     let screen = freefall::core::screen::Screen { app: "Eski Sayfa".into(), bundle_id: "com.example.old".into(), ..Default::default() };
     let seen = freefall::here::speaking::Seen { reply: BridgeReply::Screen { screen, secrets: Vec::new(), is_still: true }, age: Duration::from_millis(300) };
-    let wish = Wish { id: "b2", words: SENDING, is_called: true, by_phrase: false, seen: Some(seen), before: Vec::new(), is_following: false, answer: None, attachment: None };
+    let wish = Wish { id: "b2", words: SENDING, is_called: true, by_phrase: false, seen: Some(seen), before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None };
     let (kind, text, inquiries) = run(&world, Arc::new(Actions::default()), &wish, &mut mind, &mut book, Lasting::Kept, Trip::new(Cut::Never), true).await.expect("a last line");
     assert!(inquiries.iter().any(|inquiry| inquiry.yes == "Yine de yap"), "{inquiries:?}");
     assert!(kind == "done" && !mind.asked[0].contains("Eski Sayfa"), "{kind} {text}: {}", mind.asked[0]);
@@ -609,7 +609,7 @@ async fn an_unfinished_request_older_than_an_hour_is_not_asked_about() {
     let mut book = Passing::default();
     book.replace(vec![old]).expect("written");
     let mut mind = Voice::new(SENDING_LINES);
-    let wish = Wish { id: "b2", words: SENDING, is_called: true, by_phrase: false, seen: None, before: Vec::new(), is_following: false, answer: None, attachment: None };
+    let wish = Wish { id: "b2", words: SENDING, is_called: true, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None };
     let (kind, text, inquiries) = run(&world, actions.clone(), &wish, &mut mind, &mut book, Lasting::Kept, Trip::new(Cut::Never), false).await.expect("a last line");
     assert!(inquiries.iter().all(|inquiry| inquiry.yes != "Yine de yap"), "an old request must not be asked about: {inquiries:?}");
     assert_eq!((kind.as_str(), world.count(SENT)), ("done", 1), "it is done like any other request: {text:?}");
@@ -624,7 +624,7 @@ async fn an_unfinished_request_with_nothing_irreversible_is_not_asked_about() {
         let mut book = Passing::default();
         book.replace(vec![old]).expect("written");
         let mut mind = Voice::new(SENDING_LINES);
-        let wish = Wish { id: "b2", words: SENDING, is_called: true, by_phrase: false, seen: None, before: Vec::new(), is_following: false, answer: None, attachment: None };
+        let wish = Wish { id: "b2", words: SENDING, is_called: true, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None };
         let (kind, text, inquiries) = run(&world, actions.clone(), &wish, &mut mind, &mut book, Lasting::Kept, Trip::new(Cut::Never), false).await.expect("a last line");
         assert!(inquiries.iter().all(|inquiry| inquiry.yes != "Yine de yap"), "nothing irreversible stands: {ledger:?}, {inquiries:?}");
         assert_eq!((kind.as_str(), world.count(SENT)), ("done", 1), "{ledger:?}: it is done like any other request: {text:?}");
@@ -640,7 +640,7 @@ async fn the_lost_book_behaves_as_before() {
         let mut book = Passing::default();
         book.replace(vec![old]).expect("written");
         let mut mind = Voice::new(action.lines());
-        let wish = Wish { id: "b2", words: action.words(), is_called: true, by_phrase: false, seen: None, before: Vec::new(), is_following: false, answer: None, attachment: None };
+        let wish = Wish { id: "b2", words: action.words(), is_called: true, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None };
         let (kind, text, inquiries) = run(&world, actions.clone(), &wish, &mut mind, &mut book, Lasting::Lost, Trip::new(Cut::Never), true).await.expect("a last line");
         assert!(inquiries.iter().all(|inquiry| inquiry.yes != "Yine de yap"), "{action:?}: the lost book asks nothing: {inquiries:?}");
         let total = match action {
@@ -661,12 +661,56 @@ async fn a_question_that_was_not_answered_with_yes_is_asked_again() {
         let actions = Arc::new(Actions::default());
         let mut book = Passing::default();
         book.replace(vec![left_open(action.words(), vec![irreversible(action)], jiff::Zoned::now().datetime())]).expect("written");
-        let wish = Wish { id: "b2", words: action.words(), is_called: true, by_phrase: false, seen: None, before: Vec::new(), is_following: false, answer: None, attachment: None };
+        let wish = Wish { id: "b2", words: action.words(), is_called: true, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None };
         for round in 0..2 {
             let mut mind = Voice::new(action.lines());
             let (kind, text, inquiries) = run(&world, actions.clone(), &wish, &mut mind, &mut book, Lasting::Kept, Trip::new(Cut::Never), false).await.expect("a last line");
             assert_eq!(inquiries.iter().filter(|inquiry| inquiry.yes == "Yine de yap").count(), 1, "{action:?}, round {round}: he is asked, {kind} {text}");
         }
         assert_eq!(world.count(SENT) + actions.alarms(), 0, "{action:?}: he never said yes");
+    }
+}
+
+#[test]
+fn chat_words_on_a_resting_card_survive_a_restart_without_granting_a_yes() {
+    use freefall::core::job::Gate;
+    use freefall::jobs;
+
+    let folder = temp_folder();
+    let seal = Seal::new(&[7; 32]);
+    let now = freefall::clock::now();
+    let card = Inquiry { question: "Göndereyim mi?".into(), place: "Mesajlar".into(), content: "Deneme".into(), yes: "Gönder".into(), vault: None };
+    let mut book = Jobs::load_from(&folder, &seal).expect("a new book");
+    jobs::save(&mut book, Job::of_one("a1", SENDING, false, Gate::answer(card.clone(), now), &[], now)).expect("parked");
+    jobs::answer_in_words(&mut book, "a1", &card.id(), "taslak olarak bırak", None, now).expect("answered");
+    let check = |book: &Jobs| {
+        let job = jobs::find(book, "a1").expect("still there");
+        assert!(job.gate(1).is_none() && job.part(1).is_some_and(|part| part.answer.is_none() && part.takes_his_key));
+        assert!(job.words.contains("taslak olarak bırak"));
+        assert!(job.brief(1).contains("Göndereyim mi?") && job.brief(1).contains("taslak olarak bırak"));
+    };
+    check(&book);
+    drop(book);
+    check(&Jobs::load_from(&folder, &seal).expect("a fresh start"));
+    std::fs::remove_dir_all(folder).expect("clean up");
+}
+
+/// Whether he still wants what was left he may answer in words, too. They go along, and only a plain no ends it.
+#[test]
+fn chat_words_on_the_card_that_asks_whether_to_go_on() {
+    use freefall::jobs;
+
+    let now = freefall::clock::now();
+    let left = Job::broken("a1", SENDING, "Mesajlar", "", Default::default(), Vec::new(), now);
+    let about = left.renewal().id();
+    for (said, goes_on) in [("evet ama göndermeden önce göster", true), ("vazgeçtim", false)] {
+        let mut book = Passing::default();
+        jobs::save(&mut book, left.clone()).expect("left");
+        assert!(jobs::answer_in_words(&mut book, "a1", &about, said, None, now).expect("answered"));
+        let after = jobs::find(&book, "a1").map(|job| (job.words.ends_with(said), job.was_asked(SENDING), job.part(1).is_some_and(|part| part.answer.is_none())));
+        assert_eq!(after, goes_on.then_some((true, true, true)), "{said}");
+        // and between two parts he may say more, as long as it goes on
+        assert_eq!(jobs::hear_more(&mut book, "a1", "kısa tut").expect("heard"), goes_on, "{said}");
+        assert!(jobs::find(&book, "a1").is_none_or(|job| job.words.ends_with("\nkısa tut") && job.was_asked(SENDING)));
     }
 }

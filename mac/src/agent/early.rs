@@ -16,7 +16,7 @@ use crate::core::stakes;
 use crate::ports::{Device, Mind};
 
 /// All that a question about the next press is made of, as it was before the text was typed: from then on the agent is busy.
-pub(super) struct Ahead<'a> {
+pub(super) struct Ahead {
     /// The page the model saw, for the numbers it writes.
     seen: Screen,
     now: Screen,
@@ -26,7 +26,7 @@ pub(super) struct Ahead<'a> {
     record: Record,
     /// The kinds of steps that this part of a job has taken before.
     taken: Vec<String>,
-    owner: &'a str,
+    owner: String,
     people: Vec<(String, String)>,
     part: String,
     written: Vec<String>,
@@ -37,7 +37,7 @@ pub(super) struct Ahead<'a> {
 
 impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     /// `None` if a press would be refused without a question.
-    pub(super) fn ahead(&self, seen: &Screen, text: &str) -> Option<Ahead<'a>> {
+    pub(super) fn ahead(&self, seen: &Screen, text: &str) -> Option<Ahead> {
         self.task.book.doubt().is_none().then(|| Ahead {
             seen: seen.clone(),
             now: self.now.clone(),
@@ -45,7 +45,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             passed: self.passed.clone(),
             record: self.record.clone().after(None),
             taken: self.task.book.taken().map(str::to_owned).collect(),
-            owner: self.task.words,
+            owner: self.owner.clone(),
             people: self.people.clone(),
             part: self.task.book.goal(),
             written: self.written.iter().cloned().chain([text.to_owned()]).collect(),
@@ -57,7 +57,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
 
     /// Types, or whatever `typing` does, and has the judge think about the line behind it as soon as that is there. Who is asked for consent is lent
     /// out for so long, and what stays here lets nothing pass.
-    pub(super) async fn meanwhile<T>(&mut self, ahead: Option<Ahead<'a>>, lines: &mut Lines<'_, M>, typing: impl AsyncFnOnce(&mut Self) -> T) -> T {
+    pub(super) async fn meanwhile<T>(&mut self, ahead: Option<Ahead>, lines: &mut Lines<'_, M>, typing: impl AsyncFnOnce(&mut Self) -> T) -> T {
         let Some(ahead) = ahead else { return typing(self).await };
         let mut consent = std::mem::replace(&mut self.task.consent, Consent { mode: Mode::Ask, judge: None, owner: None });
         let done = ahead.ask_during(typing(self), lines, &mut consent).await;
@@ -66,7 +66,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     }
 }
 
-impl Ahead<'_> {
+impl Ahead {
     async fn ask_during<T, M: Mind>(&self, typing: impl Future<Output = T>, lines: &mut Lines<'_, M>, consent: &mut Consent<'_, M>) -> T {
         tokio::pin!(typing);
         let line = tokio::select! {
@@ -108,7 +108,7 @@ impl Ahead<'_> {
         let Verdict::Ask(risk, times) = guard::judge(risk, &self.record) else { return };
         let before = self.taken.iter().filter(|kind| *kind == risk.name()).count();
         let question = Question {
-            risk, times: times.max(before).saturating_sub(usize::from(self.failed.is_some())), owner: self.owner, people: &self.people, part: &self.part,
+            risk, times: times.max(before).saturating_sub(usize::from(self.failed.is_some())), owner: &self.owner, people: &self.people, part: &self.part,
             app: &self.passed.site(&self.now).unwrap_or_else(|| self.now.app.clone()), page: &self.passed.heading(&self.now, from, object),
             control: name, written: &self.written, trail: &self.trail, page_says: None, is_his: false, failed: self.failed.as_deref(),
         };

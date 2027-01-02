@@ -31,7 +31,7 @@ use tokio::time::Instant;
 
 fn apps() -> Catalog {
     let app = |bundle_id: &str, name: &str| App { bundle_id: bundle_id.into(), name: name.into(), schemes: Vec::new() };
-    Catalog::new(vec![app("com.spotify.client", "Spotify"), app("net.whatsapp.WhatsApp", "WhatsApp"), app("com.apple.mobiletimer", "Saat"), app("com.apple.mobilenotes", "Notlar")])
+    Catalog::new(vec![app("com.apple.mobilesafari", "Safari"), app("com.spotify.client", "Spotify"), app("net.whatsapp.WhatsApp", "WhatsApp"), app("com.apple.mobiletimer", "Saat"), app("com.apple.mobilenotes", "Notlar")])
 }
 
 /// Nobody who thinks.
@@ -43,6 +43,8 @@ fn nobody() -> Brain {
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Owner {
     Yes,
+    Words(bool),
+    Add,
     No,
     Nothing,
     YesAfter(Duration),
@@ -62,6 +64,8 @@ enum Trouble {
     Stop(usize),
     /// He says it as soon as the opening of an answer is there.
     StopWhenTold,
+    AddWhenTold,
+    AddWhileTyping,
     /// From then on nothing is done, and every answer is ax_closed.
     Closed(usize),
     /// This one is done, and its answer is ax_closed as all after it.
@@ -101,7 +105,11 @@ async fn attend(world: &World, mut from: mpsc::UnboundedReceiver<ToApp>, to: mps
                 if trouble == Trouble::Stop(at) {
                     sent(&to, &json!({ "type": "stop", "id": "a1" }));
                 }
+                if trouble == Trouble::AddWhileTyping && matches!(op, BridgeOp::TypeText { .. }) {
+                    sent(&to, &json!({"type":"say", "id":"a1", "text":"gönderme"}));
+                }
                 let reply = match (op, trouble) {
+                    (BridgeOp::Picture, _) => BridgeReply::Picture { image_b64: "/9j/2Q==".into() },
                     (_, Trouble::HangUp(from)) if at >= from && at != usize::MAX => return seen,
                     (_, Trouble::Closed(from)) if at >= from => BridgeReply::AxClosed,
                     (BridgeOp::IsLocked, _) => BridgeReply::Bool { value: trouble == Trouble::Locked },
@@ -118,6 +126,15 @@ async fn attend(world: &World, mut from: mpsc::UnboundedReceiver<ToApp>, to: mps
                 let inquiry: Inquiry = serde_json::from_value(line).expect("a question");
                 let answer = |is_given: bool| json!({ "type": "consent", "about": inquiry.id(), "is_given": is_given });
                 match owner {
+                    Owner::Words(given) => {
+                        let mut line = answer(given);
+                        line["words"] = json!("öde");
+                        sent(&to, &line);
+                    }
+                    Owner::Add => {
+                        sent(&to, &json!({"type":"say", "id":"a1", "text":"bekle"}));
+                        sent(&to, &answer(true));
+                    }
                     Owner::Yes => sent(&to, &answer(true)),
                     Owner::No => sent(&to, &answer(false)),
                     Owner::Nothing => {}
@@ -137,6 +154,7 @@ async fn attend(world: &World, mut from: mpsc::UnboundedReceiver<ToApp>, to: mps
                 }
                 seen.asked.push(inquiry);
             }
+            Some("opening") if trouble == Trouble::AddWhenTold => sent(&to, &json!({"type":"say", "id":"a1", "text":"kısalt"})),
             Some("opening") if trouble == Trouble::StopWhenTold => sent(&to, &json!({ "type": "stop", "id": "a1" })),
             Some("order") => sent(&to, &json!({ "type": "did", "id": line["id"], "is_done": true, "text": "Kuruldu." })),
             _ => {}
@@ -173,7 +191,7 @@ struct Request<'a> {
 
 /// He called for it in the usual mode, and his yes is needed for nothing.
 fn said(words: &str) -> Request<'_> {
-    Request { wish: Wish { id: "a1", words, is_called: true, by_phrase: false, seen: None, before: Vec::new(), is_following: false, answer: None, attachment: None }, mode: Mode::Smart, lasting: Lasting::Kept, owner: Owner::Nothing, trouble: Trouble::Nothing }
+    Request { wish: Wish { id: "a1", words, is_called: true, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None }, mode: Mode::Smart, lasting: Lasting::Kept, owner: Owner::Nothing, trouble: Trouble::Nothing }
 }
 
 async fn done<M: Mind>(world: &World, request: &Request<'_>, mind: &mut M, book: &mut dyn Keep) -> End {
@@ -198,7 +216,12 @@ async fn done_with<M: Mind>(world: &World, request: &Request<'_>, mind: &mut M, 
     let is_last = |line: &Value| ["done", "answer", "failed", "rests"].contains(&line["type"].as_str().unwrap_or_default());
     assert!(is_last(&last) && !seen.lines.iter().any(is_last), "exactly one last line: {last}, {:?}", seen.lines);
     let mut ops = seen.lines.iter().filter(|line| line["type"] == "bridge");
-    assert!(matches!(request.trouble, Trouble::HangUp(_)) || request.owner == Owner::HangUp || ops.next_back().is_none_or(|line| line["op"]["op"] == "let_go"), "our keyboard would stay");
+    // A job that rests may have asked about the lock after letting go of the keyboard.
+    if last["type"] == "rests" {
+        assert!(ops.any(|line| line["op"]["op"] == "let_go"));
+    } else {
+        assert!(matches!(request.trouble, Trouble::HangUp(_)) || request.owner == Owner::HangUp || ops.next_back().is_none_or(|line| line["op"]["op"] == "let_go"), "our keyboard would stay");
+    }
     End { kind: last["type"].as_str().unwrap_or_default().into(), text: last["text"].as_str().unwrap_or_default().into(), seen }
 }
 
@@ -397,8 +420,14 @@ impl Mind for Writing {
     async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
         let Some(line) = self.voice.next_line().await? else { return Ok(None) };
         let half = line.char_indices().nth(line.chars().count() / 2).map_or(line.len(), |(at, _)| at);
+        let end = Instant::now() + Duration::from_secs(3);
         self.written.send_replace(line[..half].to_owned());
-        tokio::time::sleep(Duration::from_secs(3)).await;
+        if line == SUMMARY {
+            // A second piece in the same frame does not make another update or put off the end.
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            self.written.send_replace(line[..line.floor_char_boundary(half + 8)].to_owned());
+        }
+        tokio::time::sleep_until(end).await;
         self.written.send_replace(String::new());
         Ok(Some(line))
     }
@@ -436,6 +465,7 @@ fn searching(opening: Option<&'static str>, end: Result<&'static str, &'static s
         while let Some(question) = questions.recv().await {
             tokio::time::sleep(Duration::from_secs(4)).await;
             if let Some(text) = opening {
+                question.writing.send_replace(text.to_owned());
                 let _ = question.opening.send(text.to_owned());
             }
             tokio::time::sleep(Duration::from_secs(7)).await;
@@ -458,6 +488,8 @@ async fn the_opening_of_what_is_looked_up_is_said_once_and_before_its_end() {
     let (end, took, _) = ask(Writing::new(Voice::new(alone)), Trouble::Nothing, searching(Some(first), Ok(FOUND))).await;
     assert!(end.kind == "answer" && end.text == FOUND && took >= Duration::from_secs(11), "{took:?}, {end:?}");
     assert_eq!(openings(&end), [first]);
+    let written: Vec<_> = end.seen.lines.iter().filter(|line| line["type"] == "writing").map(|line| line["text"].as_str()).collect();
+    assert_eq!(written, [Some(first), Some(FOUND)]);
     // a short one has none
     let (end, ..) = ask(Writing::new(Voice::new(alone)), Trouble::Nothing, searching(None, Ok(first))).await;
     assert!(end.is("answer", first) && openings(&end).is_empty(), "{end:?}");
@@ -476,7 +508,7 @@ async fn nothing_is_said_early_of_what_is_only_looked_up_on_the_way() {
     for (lines, end) in [(&["web \"=\"", "answer \"Cumartesi.\""] as &[&str], "Cumartesi."), (&["web \"maç\"", "web \"bilet\""], "Biletler satışta Maç")] {
         let web = Some(searching(Some("Maç cumartesi 20.00'de."), Ok(FOUND)));
         let end_of = done_with(&world, &said("Sonraki maçı araştır"), &mut Writing::new(Voice::new(lines)), &mut Passing::default(), web).await;
-        assert!(end_of.is("answer", end) && openings(&end_of).is_empty(), "{end_of:?}");
+        assert!(end_of.is("answer", end) && openings(&end_of).is_empty() && end_of.seen.lines.iter().all(|line| line["type"] != "writing" || line["text"] != "Maç cumartesi 20.00'de."), "{end_of:?}");
     }
 }
 
@@ -601,7 +633,7 @@ async fn whoever_thinks_hears_how_it_was_called_for() {
     for (is_called, by_phrase, addition) in [(true, true, prompt::BY_PHRASE), (false, false, prompt::NOT_CALLED), (true, false, "Now: ")] {
         let world = World::new();
         let mut mind = Voice::new(&["fail \"\""]);
-        let wish = Wish { id: "a1", words: "Oraya bir bak", is_called, by_phrase, seen: None, before: Vec::new(), is_following: false, answer: None, attachment: None };
+        let wish = Wish { id: "a1", words: "Oraya bir bak", is_called, by_phrase, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None };
         let end = done(&world, &Request { wish, ..said("") }, &mut mind, &mut Passing::default()).await;
         assert_eq!((end.kind.as_str(), end.text.as_str()), ("failed", ""));
         assert!(mind.asked[0].contains(addition));
@@ -611,7 +643,7 @@ async fn whoever_thinks_hears_how_it_was_called_for() {
     // nobody called for it, so it is thought about, and he is asked for what would be free otherwise
     let world = World::new();
     let mut mind = Voice::new(&["switch \"El Feneri\" on"]);
-    let wish = Wish { id: "a1", words: "Feneri aç", is_called: false, by_phrase: false, seen: None, before: Vec::new(), is_following: false, answer: None, attachment: None };
+    let wish = Wish { id: "a1", words: "Feneri aç", is_called: false, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None };
     let end = done(&world, &Request { wish, mode: Mode::Full, owner: Owner::Yes, ..said("") }, &mut mind, &mut Passing::default()).await;
     assert!(end.seen.asked.len() == 1 && mind.asked.len() == 1 && world.is_on("El Feneri"), "{end:?}");
 }
@@ -716,4 +748,88 @@ async fn a_day_of_an_older_question_does_not_send_an_alarm_back() {
         done(&world, &Request { wish: Wish { before, ..said("Buna bir saat kala alarm kur").wish }, ..said("Buna bir saat kala alarm kur") }, &mut mind, &mut Passing::default()).await;
         assert_eq!(mind.asked.len(), thoughts, "{:?}", mind.asked.last());
     }
+}
+
+#[tokio::test(start_paused = true)]
+async fn chat_words_are_never_a_yes() {
+    for owner in [Owner::Words(true), Owner::Words(false), Owner::Add] {
+        let world = World::new();
+        let mut mind = writer(&["answer \"Bekliyorum.\""]);
+        let end = done(&world, &Request { owner, ..said(WORDS) }, &mut mind, &mut Passing::default()).await;
+        assert_eq!(world.count(SENT), 0);
+        assert!(end.is("answer", "Bekliyorum.") && end.lines("missed") == 1);
+        assert!(mind.asked[1].contains(if owner == Owner::Add { "bekle" } else { "öde" }));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn chat_words_before_send_hold_it_even_in_full_trust() {
+    let world = World::new();
+    let mut mind = writer(&["answer \"Bekliyorum.\""]);
+    let request = Request { mode: Mode::Full, trouble: Trouble::AddWhileTyping, ..said(WORDS) };
+    let end = done(&world, &request, &mut mind, &mut Passing::default()).await;
+    assert_eq!(world.count(SENT), 0);
+    assert!(end.seen.asked.is_empty() && mind.asked[1].contains("gönderme"));
+    assert!(end.is("answer", "Bekliyorum."));
+}
+
+#[tokio::test(start_paused = true)]
+async fn chat_picture_is_the_one_the_agent_looked_at() {
+    let world = World::new();
+    world.open(&["com.apple.mobiletimer"]);
+    let mut mind = Voice::new(&["picture"]);
+    mind.then(&["answer \"Bir alarm.\""]);
+    let end = done(&world, &said("Resimde ne var"), &mut mind, &mut Passing::default()).await;
+    assert_eq!(mind.pictures, [false, true]);
+    let picture = end.seen.lines.iter().find(|line| line["type"] == "picture").expect("the same picture");
+    assert_eq!(picture["jpeg_b64"], "/9j/2Q==");
+    assert!(picture["name"].as_str().is_some_and(|name| name.contains("Saat")), "{:?}", picture["name"]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn chat_words_go_with_a_request_that_becomes_a_job() {
+    let mut mind = writer(&["need hand \"Kendin bak\""]);
+    let mut book = Passing::default();
+    let end = done(&World::new(), &Request { owner: Owner::Add, ..said(WORDS) }, &mut mind, &mut book).await;
+    assert!(end.lines("job") > 0);
+    assert!(freefall::jobs::find(&book, "a1").expect("the job").words.ends_with("bekle"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn chat_words_cannot_pay() {
+    let world = World::new();
+    world.sign_in();
+    let mut mind = Voice::new(&["open \"Safari\" at \"https://www.ornek.fi/sepet\"", "tap \"Siparişi Tamamla\""]);
+    mind.then(&["tap \"Siparişi Tamamla\""]);
+    mind.then(&["answer \"Bekliyorum.\""]);
+    let end = done(&world, &Request { owner: Owner::Words(true), ..said("ornek.fi sepetindekini al") }, &mut mind, &mut Passing::default()).await;
+    assert_eq!(world.count("sipariş"), 0);
+    assert_eq!(end.seen.asked.len(), 2);
+    assert!(end.is("answer", "Bekliyorum.") && mind.asked.iter().any(|ask| ask.contains("öde")));
+}
+
+#[tokio::test(start_paused = true)]
+async fn chat_writing_takes_no_time() {
+    let start = Instant::now();
+    let mut mind = Writing::new(Voice::new(&[SUMMARY]));
+    let end = done(&World::new(), &said("Faturamı özetle"), &mut mind, &mut Passing::default()).await;
+    let lines: Vec<_> = end.seen.lines.iter().filter(|line| line["type"] == "writing").collect();
+    eprintln!("elapsed {:?}, {} thoughts, {} operations, {} snapshots", start.elapsed(), mind.voice.asked.len(), end.seen.ops, lines.len());
+    assert_eq!((mind.voice.asked.len(), end.seen.ops), (1, 2));
+    assert_eq!(start.elapsed(), Duration::from_millis(3036));
+    assert_eq!(lines.len(), 2);
+    assert!(lines[0]["text"].as_str().is_some_and(|text| text.contains("\n\n") && end.text.starts_with(text)));
+    assert_eq!(lines[1]["text"], end.text);
+}
+
+#[tokio::test(start_paused = true)]
+async fn chat_words_before_the_last_line_are_heard_first() {
+    let mut mind = Voice::new(&[SUMMARY]);
+    mind.then(&["answer \"Kısa.\""]);
+    let mut mind = Writing::new(mind);
+    let request = Request { trouble: Trouble::AddWhenTold, ..said("Faturamı özetle") };
+    let end = done(&World::new(), &request, &mut mind, &mut Passing::default()).await;
+    assert!(end.is("answer", "Kısa.") && mind.voice.asked[1].contains("kısalt"));
+    // whoever said it hears that it was not too late
+    assert_eq!(end.lines("heard"), 1);
 }

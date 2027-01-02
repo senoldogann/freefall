@@ -588,7 +588,7 @@ impl Service {
                 }
             };
             let message = match message {
-                Some(Some(message)) => match self.heed(message, &mut guess, app.as_ref())? {
+                Some(Some(message)) => match self.listen(message, &mut guess, app.as_ref()).await? {
                     Some(message) => Some(Some(message)),
                     None => continue,
                 },
@@ -658,7 +658,8 @@ impl Service {
                         ahead.look(|last| phone.look_ahead(last));
                     }
                 }
-                Some(Some(FromApp::Task { id, text, is_called, by_phrase })) => {
+                Some(Some(FromApp::Task { id, text, is_called, by_phrase, chat, before })) => {
+                    self.select_chat(chat, before, &mut guess);
                     (self.talk.by_phrase, self.talk.is_called) = (by_phrase, is_called);
                     if let Some(last_word) = last_word.take() {
                         info!(quiet_ms = last_word.elapsed().as_millis(), "sentence complete");

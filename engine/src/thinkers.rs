@@ -266,6 +266,7 @@ impl Mind for Watched {
 const MEMORY: Duration = Duration::from_secs(300);
 
 struct Talk {
+    chat: Option<String>,
     mind: Watched,
     thinkers: Thinkers,
     at: Duration,
@@ -313,12 +314,12 @@ impl Thinkers {
     }
 
     /// Whoever thought about the last request, if it was just now and the owner has chosen nobody else since. He has the whole limit of a request again.
-    pub fn who_heard(choice: &Choice, now: Duration) -> Option<(Watched, Self)> {
+    pub fn who_heard(choice: &Choice, chat: Option<&str>, now: Duration) -> Option<(Watched, Self)> {
         // the line to the provider wants to be closed where it was opened
         let _runtime = runtime().map(tokio::runtime::Runtime::enter);
-        let Talk { mind, thinkers, at } = locked(&TALK).take()?;
+        let Talk { chat: previous, mind, thinkers, at } = locked(&TALK).take()?;
         let is_his = locked(&KEY).as_ref() == Some(&thinkers.whose);
-        if thinkers.choice != *choice || !is_his || now.saturating_sub(at) >= MEMORY {
+        if previous.as_deref() != chat || thinkers.choice != *choice || !is_his || now.saturating_sub(at) >= MEMORY {
             return None;
         }
         thinkers.purse.renew();
@@ -326,8 +327,8 @@ impl Thinkers {
     }
 
     /// He may go on about what was just done.
-    pub fn listen_on(self, mind: Watched, now: Duration) {
-        *locked(&TALK) = Some(Talk { mind, thinkers: self, at: now });
+    pub fn listen_on(self, mind: Watched, chat: Option<String>, now: Duration) {
+        *locked(&TALK) = Some(Talk { chat, mind, thinkers: self, at: now });
     }
 
     /// Looks at the pictures that he has added, once.
@@ -371,8 +372,8 @@ impl Thinkers {
         let (web, mut questions) = mpsc::unbounded_channel::<Question>();
         let language = Language::now();
         tokio::spawn(language.during(async move {
-            while let Some(Question { text, opening, mut reply }) = questions.recv().await {
-                let (answer, whose) = (searcher.look_up_aloud(text, opening), whose.clone());
+            while let Some(Question { text, opening, writing, mut reply }) = questions.recv().await {
+                let (answer, whose) = (searcher.look_up_aloud(text, opening, writing), whose.clone());
                 tokio::spawn(language.during(async move {
                     let found = tokio::select! {
                         // what is told so late would be taken for news of a later question

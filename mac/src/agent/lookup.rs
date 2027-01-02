@@ -1,6 +1,7 @@
 //! What needs no screen of ours: a question for the internet, and an app that only ours can open now.
 
-use tokio::sync::oneshot;
+use tokio::sync::{oneshot, watch};
+use tokio::time::Instant;
 
 use super::{Agent, Event, Lines, Next, Outcome, Stop, refuse};
 use crate::core::catalog::App;
@@ -17,14 +18,31 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let Some(web) = &self.task.web else { return refuse("nobody can search the internet now") };
         let (reply, answer) = oneshot::channel();
         let (tell, opening) = oneshot::channel();
-        let _ = web.send(Question { text: question.to_owned(), opening: tell, reply });
+        let (writing, mut written) = watch::channel(String::new());
+        let _ = web.send(Question { text: question.to_owned(), opening: tell, writing, reply });
         let notify = self.notify;
         let early = async {
-            if let Some(lines) = lines
-                && lines.is_over().await
-                && let Ok(text) = opening.await
-            {
-                notify(Event::Opening { text });
+            let Some(lines) = lines else { return };
+            if !lines.is_over().await { return }
+            let mut last = None::<Instant>;
+            let mut opening = opening;
+            let mut waits = true;
+            loop {
+                tokio::select! {
+                    first = &mut opening, if waits => {
+                        waits = false;
+                        if let Ok(text) = first && !self.additions.is_some_and(super::Additions::pending) {
+                            notify(Event::Opening { text });
+                        }
+                    }
+                    Ok(()) = written.changed() => {
+                        if !self.additions.is_some_and(super::Additions::pending) && last.is_none_or(|at| at.elapsed() >= super::WRITING_INTERVAL) {
+                            last = Some(Instant::now());
+                            notify(Event::Writing { text: written.borrow().clone() });
+                        }
+                    }
+                    else => return,
+                }
             }
         };
         tokio::pin!(answer, early);

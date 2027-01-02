@@ -22,7 +22,7 @@ const OPENAI_RESULTS: u64 = 16_000;
 
 impl Chat {
     /// `opening` gets the first words of a long answer before its end.
-    pub(crate) async fn look_up(self, question: &str, opening: oneshot::Sender<String>) -> Result<Found, BrainError> {
+    pub(crate) async fn look_up(self, question: &str, opening: oneshot::Sender<String>, writing: tokio::sync::watch::Sender<String>) -> Result<Found, BrainError> {
         let Some((purse, provider)) = &self.purse else { return Err(BrainError::NotKept) };
         if searches_before_seeing(*provider, &self.endpoint.model) {
             return Err(BrainError::Refused("the model searches before it can decline".into()));
@@ -48,7 +48,7 @@ impl Chat {
         let mut held = purse.hold(price::UNKNOWN.question(read) + fee, output_rounds * price::UNKNOWN.answer(read), LEAST_ANSWER, ANSWER)?;
         body["max_output_tokens"] = json!(held.answer);
         let longest = (held.answer, held.span);
-        let response = hear(self.search(&mut body, &mut held).await?, opening).await?;
+        let response = hear(self.search(&mut body, &mut held).await?, opening, writing).await?;
         let usage = &response["usage"];
         let calls = calls(*provider, &response);
         if let Some(cost) = cost(*provider, &self.endpoint.model, usage, fee, calls) {
@@ -101,7 +101,7 @@ impl Chat {
 /// The whole response, which its last event brings, with what it cost. Meanwhile `opening` gets the first words of a long answer, but only once a search has worked:
 /// whatever is said before that is not from the internet. The events are those of github.com/openai/openai-python (types/responses) and of
 /// openrouter.ai/openapi.yaml (`StreamEvents`), read 2026-12-31; OpenRouter calls its own search `openrouter:web_search` there.
-async fn hear(mut stream: Response, opening: oneshot::Sender<String>) -> Result<Value, BrainError> {
+async fn hear(mut stream: Response, opening: oneshot::Sender<String>, writing: tokio::sync::watch::Sender<String>) -> Result<Value, BrainError> {
     let (mut opening, mut written) = (Some(opening), None::<String>);
     let (mut raw, mut items) = (Vec::new(), Vec::new());
     while let Some(bytes) = stream.chunk().await.map_err(stopped)? {
@@ -111,9 +111,13 @@ async fn hear(mut stream: Response, opening: oneshot::Sender<String>) -> Result<
             let Some(mut event) = String::from_utf8_lossy(&line).strip_prefix("data:").and_then(|data| serde_json::from_str::<Value>(data).ok()) else { continue };
             match event["type"].as_str() {
                 Some("response.output_text.delta") => {
-                    if let (Some(written), Some(text)) = (written.as_mut().filter(|_| opening.is_some()), event["delta"].as_str()) {
+                    if let (Some(written), Some(text)) = (written.as_mut(), event["delta"].as_str()) {
                         *written += text;
-                        tell_opening(&mut opening, &spoken(written));
+                        let text = spoken(written);
+                        tell_opening(&mut opening, &text);
+                        if !text.is_empty() && !is_not_for_the_internet(&text) {
+                            writing.send_replace(text);
+                        }
                     }
                 }
                 // as the parts are put together in the end
@@ -476,8 +480,10 @@ mod tests {
             // the pieces end in the middle of letters, of events and of the empty line
             let (base, _) = server_at(vec![answer(response)], 101, Duration::from_millis(1)).await;
             let (tell, opening) = oneshot::channel();
-            let looking = tokio::spawn(searcher(&base, provider, &plenty()).look_up_aloud(QUESTION.into(), tell));
+            let (writing, written) = tokio::sync::watch::channel(String::new());
+            let looking = tokio::spawn(searcher(&base, provider, &plenty()).look_up_aloud(QUESTION.into(), tell, writing));
             assert_eq!(opening.await.expect("told early"), FIRST);
+            assert!(written.borrow().starts_with(FIRST));
             assert!(!looking.is_finished(), "the rest is still to come");
             let found = looking.await.expect("no panic").expect("found");
             assert_eq!(found, Found { text: tidy(&summary("")), sources: vec![Source { title: "Maç günü".into(), url: "https://example.org".into() }] });
@@ -493,7 +499,7 @@ mod tests {
         for response in [searched(tool, "completed", FIRST), searched(tool, "completed", "## Özet\n\nMaç yarın.\n\n- Bir"), searched(tool, "completed", "-\n\nBu kişisel."), searched(tool, "failed", &summary("")), remembered] {
             let (base, _) = server(vec![answer(response.clone())]).await;
             let (tell, opening) = oneshot::channel();
-            let _ = searcher(&base, Provider::OpenRouter, &plenty()).look_up_aloud(QUESTION.into(), tell).await;
+            let _ = searcher(&base, Provider::OpenRouter, &plenty()).look_up_aloud(QUESTION.into(), tell, tokio::sync::watch::Sender::new(String::new())).await;
             assert!(opening.await.is_err(), "{response}");
         }
     }
@@ -506,7 +512,7 @@ mod tests {
         for (events, trouble) in [(half, Trouble::Unreachable), (&limited, Trouble::Wait { seconds: None })] {
             let (base, asked) = server(vec![stream(events)]).await;
             let (purse, (tell, opening)) = (plenty(), oneshot::channel());
-            let error = searcher(&base, Provider::OpenRouter, &purse).look_up_aloud(QUESTION.into(), tell).await.expect_err("half an answer");
+            let error = searcher(&base, Provider::OpenRouter, &purse).look_up_aloud(QUESTION.into(), tell, tokio::sync::watch::Sender::new(String::new())).await.expect_err("half an answer");
             assert_eq!((error.trouble(), opening.await.as_deref()), (trouble, Ok(FIRST)));
             assert!(!format!("{error:?} {error}").contains(KEY));
             assert!(purse.used() > 160_000_000, "the hold is kept");

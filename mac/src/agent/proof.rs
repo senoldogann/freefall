@@ -160,7 +160,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
 
     /// Whoever only looks, or has not pressed yet, makes way at once when the owner wants something else.
     pub(super) fn make_way(&self) -> Result<(), Stop> {
-        if *self.task.stopped.borrow() { Err(Stop::Ended(Box::new(Outcome::Stopped))) } else { Ok(()) }
+        if *self.task.stopped.borrow() { Err(Stop::Ended(Box::new(Outcome::Stopped))) } else { self.heard_first() }
     }
 
     async fn look_for(&mut self, proof: &Proof) -> Result<bool, Stop> {

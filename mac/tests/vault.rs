@@ -136,7 +136,7 @@ async fn run(world: &World, entries: &str, owner: Owner, lines: &[&'static [&'st
     lines[1..].iter().for_each(|more| voice.then(more));
     let (outgoing, from) = mpsc::unbounded_channel();
     let (to, mut incoming) = mpsc::unbounded_channel();
-    let wish = Wish { id: "a1", words: "mercan.example'daki siparişime, tuzak.example'a ve kargo.example'a bak", is_called: true, by_phrase: false, seen: None, before: Vec::new(), is_following: false, answer: None, attachment: None };
+    let wish = Wish { id: "a1", words: "mercan.example'daki siparişime, tuzak.example'a ve kargo.example'a bak", is_called: true, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None };
     let (start, atlas, mut book) = (tokio::time::Instant::now(), Atlas::default(), Passing::default());
     let clock = || start.elapsed();
     let work = async {

@@ -32,7 +32,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if item.role == Role::Password || self.phone.is_secret(item.object) {
             return refuse("only iOS or the owner fills in passwords and codes; leave the page open and end with need login or need code");
         }
-        if !guard::may_name_account(text, &item.label, self.task.words) {
+        if !guard::may_name_account(text, &item.label, &self.owner) {
             return refuse("into this field goes only what the owner has said in this request, letter for letter; if he has not, leave the page open and end with need login");
         }
         let found = numbers::masks(text);

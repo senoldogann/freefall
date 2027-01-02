@@ -100,9 +100,14 @@ impl Service {
         let is_refused = wish.is_watched && !self.choices.now().opens_when_asked && reach.is_locked().await?;
         let answer = match is_refused {
             true => Some(ToApp::Failed { text: say!("Telefon kilitli. Kilidini açıp yeniden söyle.", "The phone is locked. Unlock it and tell me again.") }),
-            false if wish.is_watched => match self.take_up(&wish, matches!(reach, Reach::Afar))?.map_or_else(|| self.runner.hear(&mut self.jobs, wish.words, now()).map(|said| said.map(str::to_owned)), |said| Ok(Some(said)))? {
+            false if wish.is_watched => match self.take_up(&wish, matches!(reach, Reach::Afar))? {
                 Some(text) => Some(ToApp::Done { text }),
-                None => self.hear_while_called(wish.words, catalog).await?,
+                // a card is answered where it stands, and what he asks for in a chat may mean anything else
+                None if self.talk.chat.is_some() => None,
+                None => match self.runner.hear(&mut self.jobs, wish.words, now())? {
+                    Some(text) => Some(ToApp::Done { text: text.to_owned() }),
+                    None => self.hear_while_called(wish.words, catalog).await?,
+                },
             },
             false => None,
         };
@@ -128,7 +133,11 @@ impl Service {
         }
         self.runner.make_way(&mut self.jobs)?;
         self.approved.clear();
-        let outcome = self.work(&wish, guess, &mut reach, catalog, app).await?;
+        let added = agent::Additions::default();
+        let outcome = self.work(&wish, &added, guess, &mut reach, catalog, app).await?;
+        let added = added.into_text();
+        let words = if added.is_empty() { None } else { Some(format!("{}{added}", wish.words)) };
+        let wish = Wish { words: words.as_deref().unwrap_or(wish.words), ..wish };
         let (way, approved) = (outcome.as_ref().map(|report| report.way.clone()).unwrap_or_default(), std::mem::take(&mut self.approved));
         if let Some((before, trail)) = self.broke.take() {
             let job = jobs::broken_off(&self.jobs, wish.id, wish.words, &before, &trail, now());
@@ -361,7 +370,7 @@ impl Shift<'_> {
         if was_locked {
             self.service.opened = Some(Instant::now());
         }
-        let result = match self.service.work(wish, None, &mut self.reach, self.catalog, self.app.as_deref_mut()).await {
+        let result = match self.service.work(wish, &agent::Additions::default(), None, &mut self.reach, self.catalog, self.app.as_deref_mut()).await {
             Ok(result) => result,
             Err(ServeError::Store(error)) => return Err(error.into()),
             Err(ServeError::Brain(error)) => Err(error.into()),

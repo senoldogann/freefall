@@ -104,7 +104,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let (start, mut has_reopened) = (Instant::now(), false);
         loop {
             let screen = match self.panel {
-                Some(panel) => match self.phone.read_panel(self.task.words, panel).await {
+                Some(panel) => match self.phone.read_panel(&self.owner, panel).await {
                     // it has not come yet, or has gone by itself
                     Ok(None) if start.elapsed() < PATIENCE => continue,
                     Ok(None) => {
@@ -113,7 +113,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                     }
                     panel => panel.map(|panel| found(panel.unwrap_or_default())),
                 },
-                None => self.phone.look(self.task.words, &self.now, wait).await,
+                None => self.phone.look(&self.owner, &self.now, wait).await,
             };
             match screen {
                 Ok(looked) => {

@@ -166,6 +166,17 @@ pub fn unglued(line: &str) -> Option<&str> {
         .find(|step| step.starts_with(|letter: char| letter.is_ascii_lowercase()) && parse(step).is_ok())
 }
 
+/// What is readable so far. A trailing escape has no letter yet.
+pub fn writing(written: &str) -> Option<String> {
+    let line = written.trim_start();
+    let line = if line.starts_with("answer \"") { line } else { unglued(line)? };
+    let text = line.strip_prefix("answer \"")?;
+    let escapes = text.bytes().rev().take_while(|byte| *byte == b'\\').count();
+    let text = &text[..text.len() - escapes % 2];
+    let (plain, _) = quoted(&format!("\"{text}\""))?;
+    (!plain.is_empty()).then_some(plain)
+}
+
 /// The opening of a long answer that is still being written: what stands before its first empty line, which is all of it that is said
 /// aloud (`prompt`: "first one or two plain sentences … then \n\n"). It can be said while the rest is written. `written` is what the model
 /// has written of the lines nobody has taken yet; only the one it is writing counts.
@@ -349,6 +360,14 @@ pub fn quoted(text: &str) -> Option<(String, &str)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_plain_answer_is_shown_as_it_is_written() {
+        assert_eq!(writing(r#"answer "Bir \"iki\"\nüç\"#).as_deref(), Some("Bir \"iki\"\nüç"));
+        assert_eq!(writing(r#"answer "ilk\\son""#).as_deref(), Some("ilk\\son"));
+        assert_eq!(writing(r#"type 2 "sır""#), None);
+        assert_eq!(writing("tap 1\nanswer \"erken\""), None);
+    }
 
     #[test]
     fn a_log_hears_the_kind_of_a_line_and_nothing_of_it() {

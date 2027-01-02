@@ -944,6 +944,22 @@ async fn yesterdays_job_asks_first_and_the_latest_request_goes_first() {
     assert!(team.disk.all().is_empty() && !runner.has_work(&team.disk, "", true, now));
 }
 
+/// Words on that card go along with the job, and words on another one change nothing.
+#[tokio::test(start_paused = true)]
+async fn chat_words_on_yesterdays_card_go_along_with_the_job() {
+    let (scenario, world, fate, catalog) = (&SCENARIOS[5], World::new(), Fate::new(&[]), catalog());
+    let mut team = Team::new(scenario, &world, &Arc::default(), &fate, &catalog, Claude::new(scenario, true, false, 0));
+    let (now, mut runner) = (team.now(), Runner::default());
+    jobs::save(&mut team.disk, job(scenario, "old", now.saturating_sub(13.hours()))).expect("the disk works");
+    runner.go_on(&mut team).await.expect("the disk works");
+    let (_, card) = runner.open_call(&team.disk).expect("he is asked");
+    runner.answer_in_words(&mut team.disk, "Göndereyim mi?", "evet", None, now).expect("the disk works");
+    assert!(runner.open_call(&team.disk).is_some_and(|(job, _)| job.words == scenario.said));
+    runner.answer_in_words(&mut team.disk, &card.id(), "olur, kısa tut", None, now).expect("the disk works");
+    assert!(runner.open_call(&team.disk).is_none());
+    assert!(jobs::find(&team.disk, "old").is_some_and(|job| job.words.ends_with("kısa tut") && job.was_asked(scenario.said) && !job.is_old(now)));
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_button_that_was_pressed_when_the_line_broke_is_not_pressed_again() {
     // a Mac that stops there still knows nothing of such a button: a plain request writes only what says that it cannot be undone

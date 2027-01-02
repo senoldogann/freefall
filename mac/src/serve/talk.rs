@@ -10,7 +10,7 @@ use super::{ServeError, Service, now};
 use crate::agent;
 use crate::brain::{Brain, BrainError, Thinker};
 use crate::brains;
-use crate::companion::Companion;
+use crate::companion::{Before, Companion};
 use crate::consent::{self, Judge};
 use crate::core::atlas::Told;
 use crate::core::catalog::Catalog;
@@ -107,6 +107,7 @@ pub(super) struct Conversation {
     pub(super) searcher: Option<Searcher>,
     pub(super) last_used: Option<Instant>,
     pub(super) lately: Lately,
+    pub(super) chat: Option<String>,
     /// What is being said now was called for with a phrase, which iOS hears in other talk, too.
     pub(super) by_phrase: bool,
     /// He has called for it at all. Otherwise the microphone was still open after an answer.
@@ -120,7 +121,19 @@ pub(super) struct Conversation {
 impl Conversation {
     pub(super) fn new(thinker: &Thinker) -> Self {
         let (current, spare) = (Brain::start(thinker, prompt::system()), Brain::start(thinker, prompt::system()));
-        Self { thinker: thinker.clone(), current, spare, searcher: Searcher::new(thinker), last_used: None, lately: Lately::default(), by_phrase: false, is_called: true, told: Told::new(), language: Language::now() }
+        Self { thinker: thinker.clone(), current, spare, searcher: Searcher::new(thinker), last_used: None, lately: Lately::default(), chat: None, by_phrase: false, is_called: true, told: Told::new(), language: Language::now() }
+    }
+
+    fn select_chat(&mut self, chat: Option<String>, before: Vec<Before>) {
+        if self.chat != chat {
+            self.start_over();
+            self.lately.clear();
+            self.chat = chat;
+        }
+        if self.chat.is_some() {
+            let at = Instant::now();
+            self.lately.exchanges = before.into_iter().map(|Before { words, answer }| Exchange { words, answer, at, is_told: false }).collect();
+        }
     }
 
     /// What he heard last, as long as he may still be speaking of it.
@@ -215,6 +228,16 @@ impl Service {
         Ok(Guess { words, screen: screen.unwrap_or_default(), is_following, search, searches })
     }
 
+    /// A guess made while he spoke could still belong to another chat.
+    pub(super) fn select_chat(&mut self, chat: Option<String>, before: Vec<Before>, guess: &mut Option<Guess>) {
+        if self.talk.chat != chat {
+            guess.take();
+            self.last_habit = None;
+            self.judge = judge(&self.talk.thinker);
+        }
+        self.talk.select_chat(chat, before);
+    }
+
     /// A wrong guess must not become part of a new talk. In one that goes on it is just one more thing that was said.
     pub(super) fn forget(&mut self, guess: Option<Guess>) {
         if guess.is_some_and(|guess| !guess.is_following) {
@@ -228,8 +251,10 @@ impl Service {
             let thinker = self.brains.thinker();
             guess.take();
             // whoever thinks from now on is told what was talked about
+            let chat = self.talk.chat.take();
             let lately = std::mem::take(&mut self.talk.lately);
             self.talk = Conversation::new(&thinker);
+            self.talk.chat = chat;
             self.talk.lately = lately;
             self.talk.lately.told(false);
             self.judge = judge(&thinker);
@@ -244,6 +269,18 @@ impl Service {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn chat_history_belongs_only_to_the_chosen_chat() {
+        let mut talk = Conversation::new(&Thinker::Other(crate::brain::Endpoint { base: "http://127.0.0.1".into(), key: None, model: "test".into(), effort: None }));
+        talk.select_chat(Some("a".into()), vec![crate::companion::Before { words: "ilk".into(), answer: "yanıt".into() }]);
+        assert!(talk.said_before().contains("ilk"));
+        talk.last_used = Some(Instant::now());
+        talk.select_chat(Some("a".into()), Vec::new());
+        assert!(talk.goes_on());
+        talk.select_chat(Some("b".into()), Vec::new());
+        assert!(!talk.goes_on() && talk.said_before().is_empty() && talk.just_now().is_none());
+    }
 
     fn at(minutes: u64) -> Instant { Instant::now() + Duration::from_secs(60 * minutes) }
 

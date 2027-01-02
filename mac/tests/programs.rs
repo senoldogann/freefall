@@ -72,7 +72,7 @@ async fn visit(world: &World, text: &str, claude: &mut Voice, owner: Owner) -> V
             biased;
             Some((task, message)) = said.recv() => {
                 let answer = match (&message, owner) {
-                    (ToApp::Ask { inquiry }, Owner::Agrees | Owner::Declines) => Some(FromApp::Consent { about: inquiry.id(), is_given: owner == Owner::Agrees }),
+                    (ToApp::Ask { inquiry }, Owner::Agrees | Owner::Declines) => Some(FromApp::Consent { words: None, id: None, about: inquiry.id(), is_given: owner == Owner::Agrees }),
                     (ToApp::Working { .. }, Owner::Calls) if !has_called => Some(FromApp::Listening),
                     (ToApp::Working { .. }, Owner::Stops) if !has_called => Some(FromApp::Stop { id: task.clone() }),
                     _ => None,

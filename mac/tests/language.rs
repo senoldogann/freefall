@@ -56,7 +56,8 @@ fn a_turkish_phone_tells_the_model_what_it_always_told() {
     // 2026-12-31: what several pages say is gathered in one answer
     // 2026-12-31: that to find something in Safari leaves the site that is open
     // 2026-12-31: what was found no way for is not told as done
-    assert_eq!(sum(&told), "ae4686c86bad5c5a851674bfb3c6c387439adb5329302f2db5397a5f2febc804");
+    // 2027-01-02: what the services for developers can do (`hack`, #407)
+    assert_eq!(sum(&told), "8f503afec6660f580a069e68f7eb5f8a0ea7b38457c41e21a459d493d0ec33c1");
     assert_eq!(sum(&Language::Turkish.within(|| self::told(&catalog()))), sum(&told));
 }
 

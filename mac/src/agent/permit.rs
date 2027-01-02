@@ -12,7 +12,7 @@ use crate::consent::{self, Question, Step};
 use crate::core::action::Direction;
 use crate::core::agreed::Agreed;
 use crate::core::atlas;
-use crate::core::guard::{self, Risk, Verdict};
+use crate::core::guard::{self, Risk, Rule, Verdict};
 use crate::core::job::Gate;
 use crate::core::prompt;
 use crate::core::screen::{Item, Role, Screen};
@@ -67,7 +67,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
 
     /// What he has said in this talk. A site that he has named a moment ago he need not name again.
     pub(super) fn his_words(&self) -> String {
-        prompt::exchanges(&self.task.before).into_iter().map(|(said, _)| said).chain([self.task.words]).collect::<Vec<_>>().join("\n")
+        prompt::exchanges(&self.task.before).into_iter().map(|(said, _)| said).chain([self.owner.as_str()]).collect::<Vec<_>>().join("\n")
     }
 
     pub(super) fn may_change(&self) -> Result<(), Stop> {
@@ -139,6 +139,9 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             return refuse("this press did not happen: the page was scrolled away before anybody could read its top, and what this confirms may stand there. Scroll up to the top and look, then come back and press again");
         }
         let risk = risk.or(confirmed.as_ref().map(|seen| if seen.is_money() { Risk::Pay } else { Risk::Commit }));
+        if risk.is_some() {
+            self.heard_first()?;
+        }
         // a second press after a lost answer must not pass for the "really?" of iOS
         if risk.is_some_and(|risk| !risk.may_be_repeated())
             && let Some(why) = self.task.book.doubt()
@@ -235,6 +238,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
 
     /// `button`: the control of the page that is to be pressed, if it is one.
     pub(super) async fn ask_consent(&mut self, risk: Risk, times: usize, control: &str, button: Option<ObjectRef>, seen: Option<Seen<'_>>) -> Result<(), Stop> {
+        self.heard_first()?;
         // before he is asked, or he would agree to something that is not done
         if self.task.book.may_be_lost() && !risk.may_be_repeated() {
             self.denials += 1;
@@ -247,13 +251,15 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let page_says = seen.as_ref().map(Seen::text).filter(|text| !text.is_empty());
         let whose = seen.as_ref().map_or(Whose::Judged, Seen::whose);
         let is_his = whose == Whose::His;
-        let question = Question { risk, times, owner: self.task.words, people: &self.people, part: &goal, app: &app, page: &page, control, written: &self.written, trail: &self.trail, page_says: page_says.as_deref(), is_his, failed: self.failed.as_deref() };
+        let question = Question { risk, times, owner: &self.owner, people: &self.people, part: &goal, app: &app, page: &page, control, written: &self.written, trail: &self.trail, page_says: page_says.as_deref(), is_his, failed: self.failed.as_deref() };
         // he may have gone on by himself while the line was gone, so nothing is done for good without his yes, and with it once more
         let is_new_ground = self.task.book.is_after_break() && !risk.may_be_repeated() && risk != Risk::Security;
-        let step = match is_new_ground || whose == Whose::HisUnlessHarmless {
+        let takes_his_key = self.takes_his_key() && guard::rule(self.task.consent.mode, risk) == Rule::Judge;
+        let step = match is_new_ground || takes_his_key || whose == Whose::HisUnlessHarmless {
             true => self.task.consent.ask_unless_harmless(&question, self.task.book.answer()).await?,
             false => self.task.consent.find(&question, self.task.book.answer()).await?,
         };
+        self.heard_first()?;
         match step {
             Step::Go if is_new_ground => self.task.book.agreed(control),
             Step::Free if is_new_ground && self.task.book.was_pressed_last(control) => self.task.book.forget_pressed()?,

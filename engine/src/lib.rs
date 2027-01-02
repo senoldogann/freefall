@@ -14,7 +14,7 @@ use freefall::agent::Outcome;
 use freefall::along::{self, FromMac, Gathered, Gathering, Piece, Took, Went};
 use freefall::brain::{Brain, BrainError, Endpoint, Thinker};
 use freefall::bridge::BridgeReply;
-use freefall::companion::{FromApp, ToApp};
+use freefall::companion::{Before, FromApp, ToApp};
 use freefall::core::action::{self, Action};
 use freefall::core::atlas;
 use freefall::core::catalog::{App, Catalog};
@@ -76,6 +76,7 @@ struct Request {
     /// What he said shortly before and what he heard, the last at the end.
     #[serde(default)]
     before: Vec<Before>,
+    chat: Option<String>,
     /// What is in the vault, without a value of it.
     #[serde(default)]
     vault: Vec<vault::Entry>,
@@ -102,17 +103,13 @@ impl Attachment {
     }
 }
 
-#[derive(serde::Deserialize)]
-struct Before {
-    words: String,
-    answer: String,
-}
-
 /// Which card he answered, and how.
 #[derive(serde::Deserialize)]
 struct Given {
     about: String,
+    #[serde(default)]
     is_given: bool,
+    words: Option<String>,
 }
 
 /// A sentence that is still being said.
@@ -263,7 +260,7 @@ fn mind(request: &Request, task: &str, catalog: &Catalog, habits: &[Habit]) -> O
     if request.plan.is_some() {
         thinkers::forget_talk();
     }
-    if let Some((mind, thinkers)) = request.thinker.as_ref().and_then(|choice| Thinkers::who_heard(choice, clock())) {
+    if let Some((mind, thinkers)) = request.thinker.as_ref().and_then(|choice| Thinkers::who_heard(choice, request.chat.as_deref(), clock())) {
         let teacher = thinkers.thinker();
         return Some(Thinking { mind, thinkers: Some(thinkers), is_following: true, teacher: Some(teacher) });
     }
@@ -641,7 +638,7 @@ fn take(piece: Piece) -> Took {
 }
 
 /// What he has added, in words. Pictures are looked at first, by whoever thinks, and nothing is done if that fails: `Err` is what he hears then.
-async fn read(attachment: Attachment, words: &str, id: &str, reader: Option<Watched>, incoming: &mut mpsc::UnboundedReceiver<FromApp>, listener: Listener) -> Result<String, String> {
+async fn read(attachment: Attachment, words: &mut String, id: &str, reader: Option<Watched>, incoming: &mut mpsc::UnboundedReceiver<FromApp>, listener: Listener) -> Result<String, String> {
     let Attachment { pictures, text } = attachment;
     if pictures.is_empty() {
         return Ok(text);
@@ -654,8 +651,14 @@ async fn read(attachment: Attachment, words: &str, id: &str, reader: Option<Watc
     loop {
         tokio::select! {
             biased;
-            message = incoming.recv() => if message.is_none_or(|message| matches!(message, FromApp::Stop { id: stopped } if stopped == id)) {
-                return Err(here::STOPPED.into());
+            message = incoming.recv() => match message {
+                None => return Err(here::STOPPED.into()),
+                Some(FromApp::Stop { id: stopped }) if stopped == id => return Err(here::STOPPED.into()),
+                Some(FromApp::Say { id: target, text }) if target == id => {
+                    words.push('\n');
+                    words.push_str(&text);
+                }
+                _ => {}
             },
             seen = &mut answer => return here::looked_at(seen, text),
         }
@@ -833,6 +836,7 @@ fn begin(request: Request, listener: Listener) -> bool {
         let mut heard = None;
         let carried = catch_unwind(AssertUnwindSafe(|| {
             Some(thinkers::runtime()?.block_on(async {
+                let mut words = request.words;
                 let attachment = match request.attachment {
                     None => None,
                     Some(attachment) => {
@@ -840,7 +844,7 @@ fn begin(request: Request, listener: Listener) -> bool {
                             Some(address) => rehearsed(address, prompt::INSPECT).map(Watched::without_key),
                             None => thinkers.as_ref().map(Thinkers::reader),
                         };
-                        match read(attachment, &request.words, &request.id, reader, &mut incoming, listener).await {
+                        match read(attachment, &mut words, &request.id, reader, &mut incoming, listener).await {
                             Ok(text) => Some(text),
                             Err(text) => return here::Carried { last: ToApp::Failed { text }, finished: None },
                         }
@@ -848,9 +852,9 @@ fn begin(request: Request, listener: Listener) -> bool {
                 };
                 let (outgoing, mut lines) = mpsc::unbounded_channel();
                 let started = plans.started.as_ref().map(|(_, started)| started);
-                let words = started.map_or(request.words.as_str(), |started| &started.words);
+                let words = started.map_or(words.as_str(), |started| &started.words);
                 let planning = Planning { plans: plans.diary.as_mut().map(|diary| &mut diary.plans), task: started.map(|started| started.task.as_str()) };
-                let wish = Wish { id: &request.id, words, is_called: request.is_called, by_phrase: request.by_phrase, seen: seen(request.seen, request.seen_ms), before: request.before.into_iter().map(|before| (before.words, before.answer)).collect(), is_following, answer: request.answer.map(|given| (given.about, given.is_given)), attachment: attachment.as_deref() };
+                let wish = Wish { id: &request.id, chat: request.chat.as_deref(), words, is_called: request.is_called, by_phrase: request.by_phrase, seen: seen(request.seen, request.seen_ms), before: request.before.into_iter().map(|before| (before.words, before.answer)).collect(), is_following, answer: request.answer.map(|given| (given.about, given.is_given, given.words)), attachment: attachment.as_deref() };
                 let mut app_book = if is_kept { place.as_ref().map(|(folder, seal)| AppBook { folder: folder.clone(), seal: seal.clone(), forgotten: None }) } else { None };
                 let mut passing = Passing::default();
                 let habits = habits.as_deref().unwrap_or(&[]);
@@ -872,15 +876,30 @@ fn begin(request: Request, listener: Listener) -> bool {
                 let minds = Minds { mind: &mut maker, judge: judge.as_mut(), listener: ear.as_mut(), web: thinkers.as_ref().and_then(Thinkers::web), vault: &request.vault, heard: Some(&mut heard) };
                 // on the heap: the whole request, with what it keeps, does not fit on the stack of this thread
                 let mut work = Box::pin(here::carry_out(&wish, request.mode, &catalog, minds, shelf, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock));
+                let mut job = None;
+                let mut tell = |message: ToApp| {
+                    if let ToApp::Job { job: current } = &message {
+                        job = current.as_ref().map(|job| job.id.clone());
+                    }
+                    if let Some(id) = job.as_deref()
+                        && matches!(message, ToApp::Working { .. } | ToApp::Missed | ToApp::Heard { .. } | ToApp::Picture { .. })
+                    {
+                        if let Ok(line) = serde_json::to_string(&message.about(id)) {
+                            listener.say(&line);
+                        }
+                    } else {
+                        listener.tell(&message);
+                    }
+                };
                 let carried = loop {
                     tokio::select! {
                         biased;
-                        Some(message) = lines.recv() => listener.tell(&message),
+                        Some(message) = lines.recv() => tell(message),
                         carried = &mut work => break carried,
                     }
                 };
                 while let Ok(message) = lines.try_recv() {
-                    listener.tell(&message);
+                    tell(message);
                 }
                 carried
             }))
@@ -892,7 +911,7 @@ fn begin(request: Request, listener: Listener) -> bool {
         // the book is back before the app may begin the next request with the last line
         drop(held);
         if let Some((mind, thinkers)) = heard.zip(thinkers) {
-            thinkers.listen_on(mind, clock());
+            thinkers.listen_on(mind, request.chat, clock());
         }
         // whoever hears the last line may begin the next request at once
         incoming.close();

@@ -9,7 +9,7 @@
 use std::time::{Duration, Instant};
 use crate::core::prompt;
 
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tracing::{info, warn};
 
@@ -98,21 +98,33 @@ pub struct Ahead {
     pub words: String,
     pub started: Instant,
     opening: oneshot::Receiver<String>,
+    written: watch::Receiver<String>,
     search: JoinHandle<Result<Found, BrainError>>,
 }
 
 impl Ahead {
     pub fn begin(searcher: &mut Searcher, words: String) -> Self {
         let (tell, opening) = oneshot::channel();
-        Self { search: tokio::spawn(searcher.look_up_aloud(words.clone(), tell)), opening, words, started: Instant::now() }
+        let (writing, written) = watch::channel(String::new());
+        Self { search: tokio::spawn(searcher.look_up_aloud(words.clone(), tell, writing)), opening, written, words, started: Instant::now() }
     }
 
     /// `opening` gets the first words of a long answer before the rest, as from whoever is asked only now.
-    pub async fn answer(mut self, opening: oneshot::Sender<String>) -> Result<Found, BrainError> {
-        if let Ok(text) = (&mut self.opening).await {
-            let _ = opening.send(text);
+    pub async fn answer(mut self, opening: oneshot::Sender<String>, writing: watch::Sender<String>) -> Result<Found, BrainError> {
+        let mut opening = Some(opening);
+        loop {
+            tokio::select! {
+                first = &mut self.opening, if opening.is_some() => {
+                    if let (Some(tell), Ok(text)) = (opening.take(), first) {
+                        let _ = tell.send(text);
+                    }
+                }
+                Ok(()) = self.written.changed() => {
+                    writing.send_replace(self.written.borrow().clone());
+                }
+                answer = &mut self.search => return answer.unwrap_or_else(|error| Err(BrainError::Stopped(error.to_string()))),
+            }
         }
-        (&mut self.search).await.unwrap_or_else(|error| Err(BrainError::Stopped(error.to_string())))
     }
 }
 
@@ -127,6 +139,7 @@ pub struct Question {
     pub text: String,
     /// Takes the opening of a long answer while the rest of it is written (`opening`). Whoever has nothing before the end drops it.
     pub opening: oneshot::Sender<String>,
+    pub writing: watch::Sender<String>,
     pub reply: oneshot::Sender<Result<Found, String>>,
 }
 
@@ -150,11 +163,11 @@ impl Searcher {
 
     /// The answer, in words for the owner.
     pub fn look_up(&mut self, question: String) -> impl Future<Output = Result<Found, BrainError>> + Send + use<> {
-        self.look_up_aloud(question, oneshot::channel().0)
+        self.look_up_aloud(question, oneshot::channel().0, watch::Sender::new(String::new()))
     }
 
     /// The same, and `opening` gets its first words before that if they are to be said early. Another one waits from now on, who knows nothing of this question.
-    pub fn look_up_aloud(&mut self, question: String, opening: oneshot::Sender<String>) -> impl Future<Output = Result<Found, BrainError>> + Send + use<> {
+    pub fn look_up_aloud(&mut self, question: String, opening: oneshot::Sender<String>, writing: watch::Sender<String>) -> impl Future<Output = Result<Found, BrainError>> + Send + use<> {
         if !self.waiting.is_there() {
             self.waiting = start(&self.thinker);
         }
@@ -163,11 +176,11 @@ impl Searcher {
         // he may have been started days ago, and takes that day for today unless he is told
         let question = format!("It is {} now.\n{question}", clock::now().strftime("%A %Y-%m-%d %H:%M"));
         let answer = async move {
-            match ask(searcher, &question, opening).await {
+            match ask(searcher, &question, opening, writing).await {
                 // he may have waited for hours, and the Mac may be signed in otherwise by now; whoever is asked with a key was not there yet, and is paid for each time
                 Err(error @ (BrainError::Stopped(_) | BrainError::Status { status: 401, .. })) if matches!(thinker, Thinker::Claude { .. }) => {
                     warn!(%error, "somebody else is asked to search");
-                    ask(start(&thinker), &question, oneshot::channel().0).await
+                    ask(start(&thinker), &question, oneshot::channel().0, watch::Sender::new(String::new())).await
                 }
                 answer => answer,
             }
@@ -184,12 +197,12 @@ impl Searcher {
     }
 }
 
-async fn ask(searcher: Brain, question: &str, opening: oneshot::Sender<String>) -> Result<Found, BrainError> {
+async fn ask(searcher: Brain, question: &str, opening: oneshot::Sender<String>, writing: watch::Sender<String>) -> Result<Found, BrainError> {
     let mut searcher = match searcher {
         #[cfg(feature = "direct")]
-        Brain::Direct(claude) => return claude.look_up(question, opening).await,
+        Brain::Direct(claude) => return claude.look_up(question, opening, writing).await,
         #[cfg(feature = "direct")]
-        Brain::Other(chat) => return chat.look_up(question, opening).await,
+        Brain::Other(chat) => return chat.look_up(question, opening, writing).await,
         searcher => searcher,
     };
     searcher.ask(question, None).await?;
@@ -198,6 +211,9 @@ async fn ask(searcher: Brain, question: &str, opening: oneshot::Sender<String>) 
         return Ok(first);
     }
     // the tool of Claude Code gives nothing before its end, and that of the short answer comes first. Whoever asked may not want it before the rest
+    if !is_not_for_the_internet(&first.text) {
+        writing.send_replace(first.text.clone());
+    }
     let _ = opening.send(first.text.clone());
     Ok(match next_found(&mut searcher).await {
         Ok(rest) => Found { text: format!("{}\n\n{}", first.text, rest.text), sources: rest.sources },
@@ -328,7 +344,7 @@ mod tests {
             (&[Some(SENTENCE), None], "", Some(SENTENCE), SENTENCE),
         ] {
             let (tell, opening) = oneshot::channel();
-            let answer = tokio::spawn(async move { ask(searches(brings, says), "Hangisi?", tell).await });
+            let answer = tokio::spawn(async move { ask(searches(brings, says), "Hangisi?", tell, watch::Sender::new(String::new())).await });
             let said = opening.await.ok();
             assert!(said.is_none() || !answer.is_finished(), "{brings:?}: it was said only at the end");
             let found = answer.await.expect("it ends").expect("an answer");

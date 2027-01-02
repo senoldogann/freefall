@@ -92,7 +92,11 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let app = self.task.book.app().and_then(|name| self.catalog.find(name));
         let (name, bundle_id) = app.map_or((&self.now.app, &self.now.bundle_id), |app| (&app.name, &app.bundle_id));
         let name = self.task.book.app().unwrap_or(name);
-        Ok(Gate::by_hand(need, what, name, bundle_id, &self.now, now()))
+        let gate = Gate::by_hand(need, what, name, bundle_id, &self.now, now());
+        if self.task.book.already_answered(&gate.card) {
+            return refuse("the owner already answered this call in words. Follow his reply or end with fail");
+        }
+        Ok(gate)
     }
 
     /// From here on it counts as something that may have happened.

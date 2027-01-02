@@ -5249,22 +5249,6 @@
         }
       }
     },
-    "Kamera kaydı" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Camera recording"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kamera kaydı"
-          }
-        }
-      }
-    },
     "Kapalı" : {
       "localizations" : {
         "en" : {
@@ -5773,22 +5757,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kilitliyken konuşarak değişmez, yalnızca buradan değişir."
-          }
-        }
-      }
-    },
-    "Kilitte de çalışır" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Works while locked"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kilitte de çalışır"
           }
         }
       }
