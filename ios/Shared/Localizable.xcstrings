@@ -113,6 +113,22 @@
         }
       }
     },
+    "%lld işten %lld doğru" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$lld of %1$lld tasks right"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld işten %lld doğru"
+          }
+        }
+      }
+    },
     "%lld küçük işin %lld tanesini yanlış yaptı." : {
       "localizations" : {
         "en" : {
@@ -173,6 +189,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld seçim yapıldı"
+          }
+        }
+      }
+    },
+    "Ad" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ad"
           }
         }
       }
@@ -305,6 +337,22 @@
         }
       }
     },
+    "Anladım, ona göre sürdürüyorum" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Got it, I go on with that in mind"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anladım, ona göre sürdürüyorum"
+          }
+        }
+      }
+    },
     "Anthropic'e" : {
       "localizations" : {
         "en" : {
@@ -401,6 +449,22 @@
         }
       }
     },
+    "Başka bir sohbette sürüyor." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It goes on in another chat."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Başka bir sohbette sürüyor."
+          }
+        }
+      }
+    },
     "Başlatamadım" : {
       "localizations" : {
         "en" : {
@@ -433,6 +497,22 @@
         }
       }
     },
+    "Başlayamadım. Bir daha söyler misin?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I could not begin. Could you say it once more?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Başlayamadım. Bir daha söyler misin?"
+          }
+        }
+      }
+    },
     "Bende bir aksilik oldu, isteğine başlayamadım. Freefall'ı kapatıp yeniden aç." : {
       "localizations" : {
         "en" : {
@@ -445,6 +525,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Bende bir aksilik oldu, isteğine başlayamadım. Freefall'ı kapatıp yeniden aç."
+          }
+        }
+      }
+    },
+    "Beyin seç" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose a model"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beyin seç"
           }
         }
       }
@@ -769,6 +865,38 @@
         }
       }
     },
+    "Bunun için karttaki tuşa basman gerekiyor." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "For that you have to press the key on the card."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bunun için karttaki tuşa basman gerekiyor."
+          }
+        }
+      }
+    },
+    "Durdurdun." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You stopped it."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Durdurdun."
+          }
+        }
+      }
+    },
     "Evet dedin" : {
       "localizations" : {
         "en" : {
@@ -801,6 +929,22 @@
         }
       }
     },
+    "Gruptan çıkar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Take out of the group"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gruptan çıkar"
+          }
+        }
+      }
+    },
     "Hakkında bildiklerim, öğrendiğim işler, hangi uygulamayı ne zaman kullandığın, kayıtlı yerlerin ve geçmişteki isteklerin silinir. Geri alınamaz." : {
       "localizations" : {
         "en" : {
@@ -817,6 +961,22 @@
         }
       }
     },
+    "Hangi gruba?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Which group?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hangi gruba?"
+          }
+        }
+      }
+    },
     "Hayır dedin" : {
       "localizations" : {
         "en" : {
@@ -829,6 +989,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hayır dedin"
+          }
+        }
+      }
+    },
+    "Mac'in" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your Mac"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac'in"
           }
         }
       }
@@ -913,6 +1089,38 @@
         }
       }
     },
+    "Sohbet silinsin mi?" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete this chat?"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sohbet silinsin mi?"
+          }
+        }
+      }
+    },
+    "Sohbetin adı" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Name of the chat"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sohbetin adı"
+          }
+        }
+      }
+    },
     "Söyledin" : {
       "localizations" : {
         "en" : {
@@ -925,6 +1133,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Söyledin"
+          }
+        }
+      }
+    },
+    "Süren iş de durur. Yazılanlar ve resimler telefondan silinir." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What is under way stops, too. Its text and pictures are deleted from the phone."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Süren iş de durur. Yazılanlar ve resimler telefondan silinir."
+          }
+        }
+      }
+    },
+    "Sıraya aldım." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I put it in line."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sıraya aldım."
           }
         }
       }
@@ -1229,22 +1469,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Buradaki parola artık okunamıyor. Face ID yeniden kurulduysa silinmiştir, yeniden yaz."
-          }
-        }
-      }
-    },
-    "Cevapladım." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "I answered."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cevapladım."
           }
         }
       }
@@ -1789,22 +2013,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Genç ve enerjik"
-          }
-        }
-      }
-    },
-    "Geçmişte ara" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Search history"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Geçmişte ara"
           }
         }
       }
@@ -3185,22 +3393,6 @@
         }
       }
     },
-    "Yapıldı." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Done."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Yapıldı."
-          }
-        }
-      }
-    },
     "Yapıyorum." : {
       "localizations" : {
         "en" : {
@@ -3213,6 +3405,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Yapıyorum."
+          }
+        }
+      }
+    },
+    "Yazılanlar ve resimler telefondan silinir." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Its text and pictures are deleted from the phone."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yazılanlar ve resimler telefondan silinir."
           }
         }
       }
@@ -3245,6 +3453,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Yeni bir Mac"
+          }
+        }
+      }
+    },
+    "Yeni grup" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New group"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeni grup"
+          }
+        }
+      }
+    },
+    "Yeni sohbet" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "New chat"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Yeni sohbet"
           }
         }
       }

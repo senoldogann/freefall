@@ -9,6 +9,8 @@ public struct IslandState: Codable, Hashable, Sendable {
     public var altitude: Double
     /// What the owner has to decide, in the phase `asking`.
     public var inquiry: Inquiry?
+    /// The request that has asked it. Nil if it belongs to none.
+    public var asker: String?
     public var outfit: Outfit
     /// While something is being done, what that is. Nil if nobody has said.
     public var doing: Doing?
@@ -28,6 +30,7 @@ public struct IslandState: Codable, Hashable, Sendable {
         text = try fields.decode(String.self, forKey: .text)
         altitude = try fields.decode(Double.self, forKey: .altitude)
         inquiry = try fields.decodeIfPresent(Inquiry.self, forKey: .inquiry)
+        asker = try fields.decodeIfPresent(String.self, forKey: .asker)
         doing = try fields.decodeIfPresent(Doing.self, forKey: .doing)
         // an activity that began before an update of the app may not know of looks
         outfit = try fields.decodeIfPresent(Outfit.self, forKey: .outfit) ?? .first

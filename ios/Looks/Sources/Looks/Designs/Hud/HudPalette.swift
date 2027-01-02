@@ -4,9 +4,6 @@ extension Palette {
     /// One phosphor green in several strengths.
     static let hud = Palette(phosphor: green, pale: Swatch(night: 0x86C7A1, contrast: 0xB9EFCF), warning: green, card: 0x0C1410)
 
-    /// The same green, but what has failed stands in amber.
-    fileprivate static let hudLog = Palette(phosphor: green, pale: hud.soft, warning: amber, card: 0x0C1410)
-
     /// Lines, signs and notes in amber. What says yes stays green, as everywhere in a cockpit.
     fileprivate static let hudAmber = Palette(phosphor: amber, pale: Swatch(night: 0xD0AE66, contrast: 0xF2D79C), warning: amber, card: 0x15100A)
 
@@ -47,39 +44,22 @@ private extension Swatch {
 
 extension View {
     /// Everything inside in amber while the owner is needed: he has to decide, or something went wrong.
-    func hudAmber(during phase: Phase) -> some View { modifier(HudVariant(name: "amber", isOn: phase == .asking || phase == .failed, palette: .hudAmber, sentence: nil)) }
-
-    /// Everything inside in amber, because it is a warning.
-    func hudAmber() -> some View { modifier(HudVariant(name: "amber", isOn: true, palette: .hudAmber, sentence: nil)) }
-
-    /// Amber only for what has failed.
-    func hudLog() -> some View { modifier(HudVariant(name: "log", isOn: true, palette: .hudLog, sentence: nil)) }
-
-    /// A long answer in smaller letters than a short one.
-    func hudSentence(of length: Int) -> some View {
-        modifier(HudVariant(name: "long", isOn: length > 56, palette: nil, sentence: Cut(.cockpit, .title2, .regular)))
-    }
+    func hudAmber(during phase: Phase) -> some View { modifier(HudVariant(name: "amber", isOn: phase == .asking || phase == .failed, palette: .hudAmber)) }
 }
 
 /// Hands on the look that is worn with some of it changed. SwiftUI knows a look by its name, so every variant has its own.
 private struct HudVariant: ViewModifier {
     let name: String
     let isOn: Bool
-    let palette: Palette?
-    let sentence: Cut?
+    let palette: Palette
     @Environment(\.look) private var look
 
     func body(content: Content) -> some View { content.environment(\.look, isOn ? variant : look) }
 
     private var variant: Look {
-        let type = look.type
-        return Look(
-            id: Look.ID(rawValue: "\(look.id.rawValue).\(name)"), name: look.called.name, motto: look.called.motto, palette: palette ?? look.palette,
-            type: TypeStyle(
-                wordmark: type.wordmark, state: type.state, sentence: sentence ?? type.sentence, question: type.question, place: type.place,
-                heading: type.heading, body: type.body, detail: type.detail, label: type.label, number: type.number
-            ),
-            corners: look.corners, motion: look.motion, glyphs: look.glyphs, surface: look.surface, titleBar: look.titleBar, scheme: look.scheme, drawing: look.drawing
+        Look(
+            id: Look.ID(rawValue: "\(look.id.rawValue).\(name)"), name: look.called.name, motto: look.called.motto, palette: palette,
+            type: look.type, corners: look.corners, motion: look.motion, glyphs: look.glyphs, surface: look.surface, scheme: look.scheme, drawing: look.drawing
         )
     }
 }

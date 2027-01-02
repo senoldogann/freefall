@@ -39,7 +39,6 @@ public extension Look {
         ),
         glyphs: .phosphor,
         surface: .glass,
-        titleBar: .own,
         scheme: nil,
         drawing: DropDrawing.self
     )
@@ -49,5 +48,4 @@ enum DropDrawing: Drawing {
     static func stage(_ flight: Flight) -> some View { DropStage(flight: flight) }
     static func backdrop(_ flight: Flight) -> some View { DropBackdrop() }
     static func badge(_ flight: Flight) -> some View { DropBadge(flight: flight) }
-    static func home(_ parts: HomeParts) -> some View { DropHome(parts: parts) }
 }

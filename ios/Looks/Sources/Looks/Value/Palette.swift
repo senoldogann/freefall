@@ -103,7 +103,7 @@ public struct Alerts: Hashable, Sendable {
 
     /// Amber and red, for a look whose own strong colour is another one.
     static let usual = Alerts(
-        warning: Swatch(light: 0x7C5C00, dark: 0xFFC53D, lightContrast: 0x544200, darkContrast: 0xFFE66B),
+        warning: Swatch(light: 0x705300, dark: 0xFFC53D, lightContrast: 0x544200, darkContrast: 0xFFE66B),
         badge: 0xFFB800,
         onBadge: 0x1A1200,
         danger: Swatch(light: 0xC2102E, dark: 0xFF7A80, lightContrast: 0x960019, darkContrast: 0xFFA6AA)

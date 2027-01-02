@@ -31,7 +31,7 @@ struct PosterStage: View {
         }
         .scaleEffect(y: flight.isPressed ? 0.95 : 1, anchor: .bottom)
         .animation(flight.isStill ? nil : look.motion.quick, value: flight.isPressed)
-        .padding(.horizontal, PosterHome.margin)
+        .padding(.horizontal, 16)
         .contentShape(.rect)
         .onChange(of: flight.phase) { _, phase in words = [Word(id: newest + 1, phase: phase), words[0]] }
     }

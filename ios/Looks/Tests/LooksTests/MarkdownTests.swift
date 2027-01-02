@@ -8,13 +8,17 @@ struct MarkdownTests {
     static let summary = "Belediye masrafın **yüzde kırkını** ödüyor. Son gün 15 Şubat.\n\n## Ne gerekiyor\n- Apartman *kararı*\n  - Çoğunluk yeter\n- Üç teklif\n\n1. Başvur.\n2. Bekle.\n\nPara altı ay içinde yatar."
 
     @Test("what was laid out for reading keeps its order, and nothing of it is lost")
-    func blocks() throws {
-        let answer = Answer(Self.summary, to: "Bunu özetle"), under = try #require(answer.unfolded)
-        #expect(answer.isWritten)
-        #expect(answer.essence == "Belediye masrafın yüzde kırkını ödüyor.")
-        #expect(under.headline == "Belediye masrafın yüzde kırkını ödüyor. Son gün 15 Şubat.")
-        #expect(under.blocks.map(\.text) == ["Ne gerekiyor", "Apartman kararı Çoğunluk yeter Üç teklif Başvur. Bekle.", "Para altı ay içinde yatar."])
-        guard case let .points(points) = under.blocks[1] else { Issue.record("no points"); return }
+    func blocks() {
+        let parsed = Markdown(Self.summary)
+        #expect(parsed.isWritten)
+        #expect(parsed.opening == "Belediye masrafın yüzde kırkını ödüyor. Son gün 15 Şubat.")
+        #expect(parsed.blocks.map(\.text) == [
+            "Belediye masrafın yüzde kırkını ödüyor. Son gün 15 Şubat.",
+            "Ne gerekiyor",
+            "Apartman kararı Çoğunluk yeter Üç teklif Başvur. Bekle.",
+            "Para altı ay içinde yatar.",
+        ])
+        guard case let .points(points) = parsed.blocks[2] else { Issue.record("no points"); return }
         #expect(points.map(\.mark) == ["•", "•", "•", "1.", "2."])
         #expect(points.map(\.depth) == [0, 1, 0, 0, 0])
         #expect(points[0].text.runs.contains { $0.inlinePresentationIntent == .emphasized })
@@ -40,25 +44,13 @@ struct MarkdownTests {
     func long() {
         let points = String(repeating: "\n- Bir madde daha", count: 30)
         #expect(Markdown.isLong("Özeti bu.\n\n## Maddeler\(points)"))
-        #expect(!Markdown.isLong(Self.summary) && !Markdown.isLong(Said.recipe) && !Markdown.isLong("**\(String(repeating: "uzun ", count: 100))son**"))
+        #expect(!Markdown.isLong(Self.summary) && !Markdown.isLong("**\(String(repeating: "uzun ", count: 100))son**"))
     }
 
-    @Test("an answer without its signs is laid out as before", arguments: Said.all + ["2 * 3 = 6 ve 4 * 5 = 20", "#1 numara", "**", "a_b_c dosyası"])
+    @Test("an answer without its signs is left as plain text", arguments: ["2 * 3 = 6 ve 4 * 5 = 20", "#1 numara", "**", "a_b_c dosyası", "Yarın Oulu'da kar var."])
     func others(text: String) {
         #expect(!Markdown.isIn(text))
         #expect(Markdown.plain(text) == text && Markdown.opening(text) == text && Markdown.aloud(text) == text)
-    }
-
-    @Test("one bold word makes no long answer")
-    func short() {
-        let answer = Answer("**Evet**, yarın açık.", to: "")
-        #expect(answer.essence == "Evet, yarın açık." && answer.unfolded == nil)
-    }
-
-    @Test("a list with nothing above it is there as a whole", arguments: ["- **Bir**\n- İki", "| Yol | Süre |\n|---|---|\n| Uçak | 1 saat |\n| Tren | 5 saat |", "## Başlık\nBir söz."])
-    func onlyList(text: String) throws {
-        let under = try #require(Answer(text, to: "").unfolded)
-        #expect(Answer.words(of: under) == Answer.words(of: Markdown.plain(text)))
     }
 
     @Test("a link is only its words, because the page of somebody else may have written it")
@@ -70,10 +62,10 @@ struct MarkdownTests {
     }
 
     @Test("a table keeps its columns, also with a cell too few, and the next one is another")
-    func table() throws {
+    func table() {
         let text = "Üç yol var.\n\n| Yol | **Süre** | Ücret |\n|---|:-:|---|\n| Uçak | 1 saat | 90 € |\n| Tren | 5 saat |\n\n| Gün |\n|---|\n| Cuma |"
-        let blocks = try #require(Answer(text, to: "").unfolded).blocks
-        guard blocks.count == 2, case let .table(ways) = blocks[0], case let .table(days) = blocks[1] else { Issue.record("no tables: \(blocks)"); return }
+        let blocks = Markdown(text).blocks
+        guard blocks.count == 3, case let .table(ways) = blocks[1], case let .table(days) = blocks[2] else { Issue.record("no tables: \(blocks)"); return }
         #expect(ways.names.map(\.plain) == ["Yol", "Süre", "Ücret"])
         #expect(ways.rows.map { $0.map(\.plain) } == [["Uçak", "1 saat", "90 €"], ["Tren", "5 saat"]])
         #expect(ways.points.map(\.text.plain) == ["Uçak, Süre: 1 saat, Ücret: 90 €", "Tren, Süre: 5 saat"])
@@ -81,7 +73,7 @@ struct MarkdownTests {
     }
 
     @Test("in other apps a table becomes points, and code stays as it is, also when its end is missing")
-    func others() {
+    func formattedPlain() {
         #expect(Markdown.plain("| Yol | Süre |\n|---|:-:|\n| Uçak | 1 saat |\n| Tren | 5 saat |") == "• Uçak, Süre: 1 saat\n• Tren, Süre: 5 saat")
         #expect(Markdown.plain("Çalıştır:\n```sh\nls  *.txt\n# not\n```") == "Çalıştır:\n\nls  *.txt\n# not")
         #expect(Markdown.plain("```\nls") == "ls")
@@ -89,7 +81,7 @@ struct MarkdownTests {
     }
 
     @Test("signs that belong to nothing do no harm", arguments: ["## ", "||||", "| |\n| |", "**a", "```", "```\n```", "> ", "- **", "# #", "|a|"])
-    func broken(text: String) { _ = (Answer(text, to: ""), Markdown.plain(text), Markdown.aloud(text)) }
+    func broken(text: String) { _ = (Markdown.blocks(in: text), Markdown.plain(text), Markdown.aloud(text)) }
 }
 
 @Suite("The same answer on the island, on screen and aloud")
@@ -99,7 +91,6 @@ struct ParsedMarkdownTests {
         let parsed = Markdown(text)
         #expect(!parsed.isWritten && !parsed.isLong)
         #expect(parsed.opening == text && parsed.plain == text && parsed.aloud == text)
-        #expect(Answer(text, to: "", parsed: parsed).essence == text.trimmingCharacters(in: .whitespacesAndNewlines))
     }
 
     @Test("what is read, spoken and shown", arguments: [
@@ -121,23 +112,12 @@ struct ParsedMarkdownTests {
         #expect(parsed.aloud(after: "") == aloud)
         #expect(parsed.aloud(after: "Something else.") == aloud)
         #expect(parsed.aloud(after: aloud).isEmpty)
-        #expect(Answer(text, to: "", parsed: parsed) == Answer(text, to: ""))
     }
 
     @Test("an opening already spoken is left out, even with a decomposed letter")
     func early() {
         let parsed = Markdown("**İyi**.\n- Bir\n- İki")
         #expect(parsed.aloud(after: "I\u{307}yi.") == "Bir. İki.")
-    }
-
-    @Test("only the screen removes indentation from the first line")
-    func trimmed() throws {
-        let text = "    - **İlk**\n- Son  \n"
-        let parsed = Markdown(text)
-        #expect(parsed.opening == "    • İlk")
-        let blocks = try #require(Answer(text, to: "", parsed: parsed).unfolded).blocks
-        guard case let .points(points)? = blocks.first else { Issue.record("no points"); return }
-        #expect(points.map(\.depth) == [0, 0])
     }
 
     @Test("length counts characters and a lone paragraph is never abbreviated")
@@ -150,14 +130,14 @@ struct ParsedMarkdownTests {
     }
 
     @Test("all items stay in order and in one list", arguments: [500, 1999])
-    func many(_ count: Int) throws {
+    func many(_ count: Int) {
         let items = (1...count).map { "Öğe \($0)" }
         let text = "# Liste" + items.map { "\n- **\($0)**" }.joined()
         let parsed = Markdown(text)
         #expect(parsed.isLong && parsed.opening == "Liste")
         #expect(parsed.plain == "Liste" + items.map { "\n• " + $0 }.joined())
         #expect(parsed.aloud(after: "Liste.") == items.map { $0 + "." }.joined(separator: " "))
-        let blocks = try #require(Answer(text, to: "", parsed: parsed).unfolded).blocks
+        let blocks = parsed.blocks
         guard blocks.count == 2, case let .points(points) = blocks[1] else { Issue.record("expected one list"); return }
         #expect(points.map(\.text.plain) == items)
     }

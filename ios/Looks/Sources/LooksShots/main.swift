@@ -8,46 +8,34 @@ import SwiftUI
 // usage: swift run LooksShots [look...]
 //        swift run LooksShots pages [page...] [look...]
 //        swift run LooksShots english ...  any of these in English, into `shots-english`
-//        swift run LooksShots attachments
+//        swift run LooksShots chats [look...]        the page of a chat in every state, into `chats`; mercury and ceramic if no look is named
+//        swift run LooksShots chats speed [look]     how long each change takes while an answer is written
+//        swift run LooksShots chat-list [look...]    the list of chats and its sheets, into `chat-list`
+//        swift run LooksShots models [look...]       the choice of the model, into `models`
 //        swift run LooksShots descent     how a request was done, into `descent`: the pictures that are shown to others
 //        swift run LooksShots emblems     the thing of every 2027 look alone, for tools/looks/icons.py
 //        swift run LooksShots english story   the four screens of the README, into `story-english`
-//
-// The second one takes pictures of the pages of the settings only, which the first one takes along, too: `pages/<page>-light.png`,
-// `-dark.png` and, on the smaller phone, `-largest.png`, each as long as the page is. What is on them is in LooksStudio/Pages.
-//
-// Writes into ~/Library/Caches/freefall/looks-work/shots/<look>: every phase in light and dark, at the usual and at the
-// largest text size, `all.png` with all of them, `first-start.png`, `crowded.png` with everything at once and a long answer, both also
-// as `-usual.png` on the smaller phone,
-// `answer-<kind>-<light|dark>.png` with long answers, and `-open.png` with the same unfolded,
-// `job.png` and `job-asking.png` with the steps of a longer request, `motion-*.png` with the stage from loud to quiet and step by step, and `island.png`.
+//        swift run LooksShots english wall    one new-chat screen for every look, for the README wall, into `wall-english`
 
 private let started = ContinuousClock.now
 private let isEnglish = CommandLine.arguments.dropFirst().first == "english"
 private let arguments = CommandLine.arguments.dropFirst(isEnglish ? 2 : 1)
 private let language = isEnglish ? Language.english : .turkish
-if arguments.first == "attachments" {
-    try Fonts.register()
-    let camera = try Camera()
-    let folder = URL.homeDirectory.appending(path: "Library/Caches/freefall/looks-work/attachments\(isEnglish ? "-english" : "")")
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let taste = Taste(look: Look.altimeter.id, family: nil, size: .system)
-    let sample = try camera.photograph(Emblem(look: .glacier, phase: .listening, level: 0.6), size: CGSize(width: 120, height: 120), scale: 1, isDark: true)
-    guard let jpeg = NSBitmapImageRep(cgImage: sample).representation(using: .jpeg, properties: [:]) else { throw NoStage(look: taste.look) }
-    let album = try Language.$rehearsed.withValue(language) {
-        var album = Album()
-        for name in ["empty", "photo", "file", "menu"] {
-            var state = Samples.used
-            if name == "photo" { state.tray?.items = [.photo(jpeg)] }
-            if name == "file" { state.tray?.items = [.file(isEnglish ? "Hiking route.pdf" : "Yürüyüş rotası.pdf")] }
-            if name == "menu" { state.tray?.mode = .choosing }
-            for scheme in [ColorScheme.light, .dark] {
-                album.add(try screen(state, taste, .large, scheme, .usual, camera), folder.appending(path: "\(name)-\(scheme).png"))
-            }
-        }
-        return album
+
+if arguments.first == "chats" {
+    let isMeasuring = arguments.dropFirst().first == "speed"
+    let names = arguments.dropFirst(isMeasuring ? 2 : 1)
+    let chosen = Look.all.filter { names.contains($0.id.rawValue) }
+    guard chosen.count == names.count else {
+        print("no such look; there are: \(Look.all.map(\.id.rawValue).joined(separator: ", "))")
+        exit(1)
     }
-    try await album.write()
+    if isMeasuring {
+        try await measureChats(wearing: chosen.first ?? .mercury)
+    } else {
+        let folder = URL.homeDirectory.appending(path: "Library/Caches/freefall/looks-work/chats\(isEnglish ? "-english" : "")")
+        try await photographChats(wearing: chosen.isEmpty ? [.mercury, .ceramic] : chosen, in: folder, language: language)
+    }
     exit(0)
 }
 if arguments.first == "story" {
@@ -58,11 +46,40 @@ if arguments.first == "story" {
     let taste = Taste(look: Look.altimeter.id, family: nil, size: .system)
     let album = try Language.$rehearsed.withValue(language) {
         var album = Album()
-        for (name, state) in Samples.story {
-            for scheme in [ColorScheme.light, .dark] {
-                // so loud that the needle leaves the sign below it free
-                let home = HomeScreen(state: state, level: { 0.76 }, actions: .none)
-                album.add(try photograph(home, taste, .large, scheme, .large, camera), folder.appending(path: "\(name)-\(scheme).png"))
+        let samples = ChatSamples.story
+        let sampleLooks: [Look] = [.altimeter, .ceramic]
+        for (place, picture) in samples.flatMap(\.pictures).enumerated() {
+            let previewTaste = Taste(look: sampleLooks[place % sampleLooks.count].id, family: nil, size: .system)
+            let phone = Phone(.large) { samples[0].screen.wearing(previewTaste) }.environment(\.frozenTime, Samples.time)
+            ChatPictures.keep(try camera.photograph(phone, size: Model.large.size, scale: 1, isDark: place.isMultiple(of: 2)), for: picture)
+        }
+        try withChatTextSize(16) {
+            for sample in samples {
+                for scheme in [ColorScheme.light, .dark] {
+                    let view = Phone(.large) { sample.screen.wearing(taste) }.environment(\.frozenTime, Samples.time).dynamicTypeSize(.large)
+                    album.add(try camera.photograph(view, size: Model.large.size, scale: 2, isDark: scheme == .dark), folder.appending(path: "\(sample.name)-\(scheme).png"))
+                }
+            }
+        }
+        return album
+    }
+    try await album.write()
+    exit(0)
+}
+if arguments.first == "wall" {
+    try Fonts.register()
+    let camera = try Camera()
+    let folder = URL.homeDirectory.appending(path: "Library/Caches/freefall/looks-work/wall\(isEnglish ? "-english" : "")")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let album = try Language.$rehearsed.withValue(language) {
+        var album = Album()
+        let newChat = ChatSamples.story[0]
+        try withChatTextSize(16) {
+            for look in Look.all {
+                let taste = Taste(look: look.id, family: nil, size: .system)
+                let scheme: ColorScheme = look.scheme ?? (look == .altimeter || look == .poster ? .dark : .light)
+                let view = Phone(.large) { newChat.screen.wearing(taste) }.environment(\.frozenTime, Samples.time).dynamicTypeSize(.large)
+                album.add(try camera.photograph(view, size: Model.large.size, scale: 2, isDark: scheme == .dark), folder.appending(path: "\(look.id.rawValue).png"))
             }
         }
         return album
@@ -90,6 +107,14 @@ if arguments.first == "descent" {
 }
 if arguments.first == "emblems" {
     try drawEmblems()
+    exit(0)
+}
+if arguments.first == "chat-list" {
+    try await drawChatList(Array(arguments.dropFirst()))
+    exit(0)
+}
+if arguments.first == "models" {
+    try await drawModels(Array(arguments.dropFirst()))
     exit(0)
 }
 private let isPagesOnly = arguments.first == "pages"
@@ -179,35 +204,8 @@ private func photograph(_ look: Look, with camera: Camera) throws -> Album {
     let folder = folder(of: look)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let taste = Taste(look: look.id, family: nil, size: .system)
-    guard let stage = Survey.parts(of: Samples.home(.working), wearing: taste, at: .large, on: .large)[.stage]?.first?.size else { throw NoStage(look: look.id) }
-    // some looks exist only in light or only in dark
     let schemes: [ColorScheme] = look.scheme.map { [$0] } ?? [.light, .dark]
-    var rows: [[CGImage]] = []
-    for (textSize, ending) in [(DynamicTypeSize.large, ""), (.accessibility5, "-largest")] {
-        for scheme in schemes {
-            rows.append(try Phase.allCases.map { phase in
-                let image = try screen(Samples.home(phase), taste, textSize, scheme, .large, camera)
-                album.add(image, folder.appending(path: "\(phase.rawValue)-\(scheme)\(ending).png"))
-                return image
-            })
-        }
-    }
-    if let sheet = contactSheet(of: rows) { album.add(sheet, folder.appending(path: "all.png")) }
-    for (state, name) in [(Samples.used, "used"), (Samples.firstStart, "first-start"), (Samples.crowded, "crowded"), (Samples.job(.working), "job"), (Samples.job(.asking), "job-asking")] {
-        album.add(try screen(state, taste, .large, schemes[0], .large, camera), folder.appending(path: "\(name).png"))
-    }
-    for (state, name) in [(Samples.firstStart, "first-start"), (Samples.crowded, "crowded")] {
-        album.add(try screen(state, taste, .large, schemes[0], .usual, camera), folder.appending(path: "\(name)-usual.png"))
-    }
-    for (name, state) in Samples.answers {
-        for scheme in schemes {
-            album.add(try screen(state, taste, .large, scheme, .large, camera), folder.appending(path: "answer-\(name)-\(scheme).png"))
-            album.add(try unfolded(state, taste, .large, scheme, .large, camera), folder.appending(path: "answer-\(name)-\(scheme)-open.png"))
-        }
-    }
-    album.add(try screen(Samples.answers[0].state, taste, .accessibility5, schemes[0], .usual, camera), folder.appending(path: "answer-largest.png"))
-    album.add(try unfolded(Samples.answers[0].state, taste, .accessibility5, schemes[0], .usual, camera), folder.appending(path: "answer-largest-open.png"))
-    album.add(try unfolded(Samples.crowdedAnswer, taste, .large, schemes[0], .usual, camera), folder.appending(path: "answer-crowded-open.png"))
+    let stage = CGSize(width: 360, height: 360)
     for scheme in schemes {
         let motion = MotionSheet(taste: taste, stage: stage)
         album.add(try camera.photograph(motion, size: motion.size, scale: 1, isDark: scheme == .dark), folder.appending(path: "motion-\(scheme).png"))
@@ -215,23 +213,4 @@ private func photograph(_ look: Look, with camera: Camera) throws -> Album {
     let island = IslandSheet(outfit: Outfit(look: look.id, family: nil, isDark: true))
     album.add(try camera.photograph(island, size: IslandSheet.size, scale: 1.5, isDark: true), folder.appending(path: "island.png"))
     return album
-}
-
-@MainActor
-private func screen(_ state: HomeState, _ taste: Taste, _ textSize: DynamicTypeSize, _ scheme: ColorScheme, _ model: Model, _ camera: Camera) throws -> CGImage {
-    try photograph(HomeScreen(state: state, level: { Samples.level }, actions: .none), taste, textSize, scheme, model, camera)
-}
-
-/// The same with the answer unfolded.
-@MainActor
-private func unfolded(_ state: HomeState, _ taste: Taste, _ textSize: DynamicTypeSize, _ scheme: ColorScheme, _ model: Model, _ camera: Camera) throws -> CGImage {
-    try photograph(HomeScreen(unfolded: state), taste, textSize, scheme, model, camera)
-}
-
-@MainActor
-private func photograph(_ home: HomeScreen, _ taste: Taste, _ textSize: DynamicTypeSize, _ scheme: ColorScheme, _ model: Model, _ camera: Camera) throws -> CGImage {
-    let view = Phone(model) { home.wearing(taste) }
-        .environment(\.frozenTime, Samples.time)
-        .dynamicTypeSize(textSize)
-    return try camera.photograph(view, size: model.size, scale: 2, isDark: scheme == .dark)
 }

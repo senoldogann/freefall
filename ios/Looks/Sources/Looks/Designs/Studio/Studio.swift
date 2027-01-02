@@ -11,7 +11,6 @@ public extension Look {
         motion: .kit,
         glyphs: .phosphor,
         surface: .solid,
-        titleBar: .own,
         scheme: .dark,
         drawing: StudioDrawing.self
     )
@@ -21,5 +20,4 @@ enum StudioDrawing: Drawing {
     static func stage(_ flight: Flight) -> some View { StudioStage(flight: flight) }
     static func backdrop(_ flight: Flight) -> some View { StudioBackdrop() }
     static func badge(_ flight: Flight) -> some View { KitBadge(flight: flight, isRound: true) }
-    static func home(_ parts: HomeParts) -> some View { KitHome(parts: parts, plan: KitPlan(order: [.stage, .words, .ideas], alignment: .leading, share: 0.4, keys: nil, ideas: .cards, margin: 20, calm: 0)) }
 }

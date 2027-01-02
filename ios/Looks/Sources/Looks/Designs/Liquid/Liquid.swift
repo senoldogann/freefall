@@ -11,7 +11,6 @@ public extension Look {
         motion: .kit,
         glyphs: .phosphor,
         surface: .glass,
-        titleBar: .own,
         scheme: nil,
         drawing: LiquidDrawing.self
     )
@@ -21,6 +20,7 @@ enum LiquidDrawing: Drawing {
     static func stage(_ flight: Flight) -> some View { LiquidStage(flight: flight) }
     /// Under the air that `LiquidAir` draws.
     static func backdrop(_ flight: Flight) -> some View { Rectangle().fill(.ground) }
+    static func aura(_ flight: Flight, around stage: CGRect) -> some View { LiquidAir(flight: flight, stage: stage) }
+    static var calm: Double { 0.62 }
     static func badge(_ flight: Flight) -> some View { KitBadge(flight: flight, isRound: true) }
-    static func home(_ parts: HomeParts) -> some View { KitHome(parts: parts, plan: KitPlan(order: [.stage, .words, .ideas], alignment: .center, share: 0.42, keys: nil, ideas: .strip, margin: 20, calm: 0.62)) { LiquidAir(flight: $0, stage: $1) } }
 }

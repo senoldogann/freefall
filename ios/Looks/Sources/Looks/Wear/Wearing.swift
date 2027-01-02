@@ -57,3 +57,12 @@ struct Wearing: ViewModifier {
 private extension Look {
     var calmed: Look { moving(motion.calmed) }
 }
+
+extension EnvironmentValues {
+    /// Whether a picture shows nothing but the stage of a look on its ground.
+    @Entry var isStageOnly = false
+    /// Leaves out everything that lies on the ground and the stage, for whoever looks whether it can be read there.
+    @Entry var isBare = false
+    /// Draws the thing itself without a sign on it.
+    @Entry var isEmblem = false
+}

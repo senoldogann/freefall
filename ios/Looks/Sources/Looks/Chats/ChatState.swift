@@ -132,6 +132,10 @@ public struct ChatState: Identifiable, Equatable, Sendable {
     public var helpers: [ChatHelper]
     /// What the owner has to decide right now. `asked` takes its place among the entries once he has.
     public var question: Inquiry?
+    /// He has agreed to it in words, and that takes the key.
+    public var needsKey = false
+    /// How the last request was done can be drawn.
+    public var hasPicture = false
 
     public init(id: UUID, title: String, standing: ChatStanding, entries: [ChatEntry], helpers: [ChatHelper] = [], question: Inquiry? = nil) {
         self.id = id
@@ -152,17 +156,21 @@ public final class LiveText {
     public private(set) var text = ""
     /// Whether more may come.
     public private(set) var isWriting = false
+    /// The entry that it becomes once it is whole. Under this number the page goes on showing it, and nothing of it is laid out once more.
+    public private(set) var entry = ChatEntry.ID()
 
     public init() {}
 
     /// `text` is the whole of it so far, not what was added.
     public func write(_ text: String) {
         guard text != self.text || !isWriting else { return }
-        (self.text, isWriting) = (text, true)
+        self.text = text
+        // whoever only asks whether something is written is not told with every word
+        if !isWriting { isWriting = true }
     }
 
     /// The answer has become an entry, or came to nothing.
-    public func clear() { (text, isWriting) = ("", false) }
+    public func clear() { (text, isWriting, entry) = ("", false, UUID()) }
 }
 
 /// A chat as the list shows it.

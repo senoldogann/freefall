@@ -21,7 +21,6 @@ public extension Look {
         ),
         glyphs: .phosphor,
         surface: .solid,
-        titleBar: .own,
         scheme: nil,
         drawing: InkDrawing.self
     )
@@ -32,7 +31,6 @@ enum InkDrawing: Drawing {
     static func backdrop(_ flight: Flight) -> some View { InkBackdrop() }
     static func badge(_ flight: Flight) -> some View { InkBadge(flight: flight) }
     static func mark(_ flight: Flight) -> some View { InkMark(flight: flight) }
-    static func home(_ parts: HomeParts) -> some View { InkHome(parts: parts) }
 }
 
 extension Palette {
@@ -58,7 +56,7 @@ extension Palette {
     )
 
     /// The colour of the seal as text.
-    static let vermilion = Swatch(light: 0xB42C16, dark: 0xF4806A, lightContrast: 0x8F1D0B, darkContrast: 0xFFA999)
+    static let vermilion = Swatch(light: 0xB42C16, dark: 0xFA9682, lightContrast: 0x8F1D0B, darkContrast: 0xFFA999)
 }
 
 extension TypeStyle {

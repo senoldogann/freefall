@@ -14,6 +14,10 @@ public enum Glyph: String, CaseIterable, Hashable, Codable, Sendable {
     case vault, house, car, shirt
     /// What can be added to a request.
     case picture, file
+    /// Chats, their groups, and the models that he likes best.
+    case chat, compose, more, folder, star, starOutline
+    /// The way back from a chat, and the picture of its steps.
+    case back, route
 
     func name(in set: GlyphSet) -> String { "\(set.rawValue).\(rawValue)" }
 }

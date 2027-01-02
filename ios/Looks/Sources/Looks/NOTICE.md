@@ -83,3 +83,11 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
+
+## Provider marks
+
+The provider marks in `Marks.xcassets` (`mark.claude`, `mark.gemini`, `mark.openrouter`, `mark.ollama`) come from Simple Icons, https://github.com/simple-icons/simple-icons, commit a56f8babc90e9b2b3c86197e2f3e65a9cd08f49f, CC0 1.0 Universal.
+
+## Chat list and model picker proportions
+
+The sizes, distances and motion of the chat list and model picker follow T3 Code (https://github.com/pingdotgg/t3code, MIT License).

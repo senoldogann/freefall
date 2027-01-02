@@ -123,7 +123,8 @@ final class Arrivals {
     private let places: Places
     private let manager = CLLocationManager()
     private let file = KeptFile<KeptPlaces>("places.json")
-    private var kept = KeptPlaces()
+    /// Only tests put something in from outside.
+    var kept = KeptPlaces()
     /// What was not read must not be written over.
     private var isUnread = true
     private var session: CLServiceSession?

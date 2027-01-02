@@ -33,7 +33,6 @@ public extension Look {
         ),
         glyphs: .lucide,
         surface: .solid,
-        titleBar: .own,
         scheme: .dark,
         drawing: HudDrawing.self
     )
@@ -44,5 +43,4 @@ enum HudDrawing: Drawing {
     static func backdrop(_ flight: Flight) -> some View { Rectangle().fill(.ground) }
     static func badge(_ flight: Flight) -> some View { HudBadge(flight: flight).hudAmber(during: flight.phase) }
     static func mark(_ flight: Flight) -> some View { HudMark(flight: flight).hudAmber(during: flight.phase) }
-    static func home(_ parts: HomeParts) -> some View { HudHome(parts: parts) }
 }

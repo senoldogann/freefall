@@ -60,7 +60,7 @@ Nobody touched the phone.
 <p align="center">
   <picture>
     <source media="(max-width: 600px)" srcset="docs/pictures/screens-narrow.webp">
-    <img src="docs/pictures/screens.webp" width="100%" alt="Four screens of Freefall. It listens to the request. It works through three steps, with Maps at the second. It answers: Your talk is at 14:00 at Galata Tower, a 24-minute walk from Taksim. And for another request it asks: Should I pay? Pay €12.90.">
+    <img src="docs/pictures/screens.webp" width="100%" alt="Four chat screens of Freefall. A new chat showing the altimeter dial and What should I do. A chat working through steps with two screenshots from Library side by side. An answer with a comparison table for collecting, mailing or reading books as e-books. And a payment card asking Should I pay? Pay €12.90, with Skip express shipping, use standard instead typed in the field below.">
   </picture>
 </p>
 
@@ -76,7 +76,7 @@ Nobody touched the phone.
 <br>
 
 <p align="center">
-  <img src="docs/pictures/looks.webp" width="100%" alt="A wall of phones, each showing Freefall in another look: a light bulb, ripples in water, a map, an altimeter, northern lights, a prism, a pill, a radar.">
+  <img src="docs/pictures/looks.webp" width="100%" alt="A wall of phones, each showing a new chat in another look: glacial ice, contour lines, liquid glass, an altimeter, northern lights, a capsule, magnetic tiles, a poster, a prism, marble, editorial quote marks, a head-up display.">
 </p>
 <p align="center"><sub>It comes in thirty-one looks, each with its own layout, motion and icon. These pictures are drawn by the app's own code.</sub></p>
 

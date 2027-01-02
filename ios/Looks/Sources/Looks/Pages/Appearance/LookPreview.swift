@@ -85,23 +85,23 @@ private struct InUse: View {
     }
 }
 
-/// The main screen of a look, which plays a made-up request once by itself.
+/// A new chat in a look, which plays a made-up request once by itself.
 private struct PlayedPicture: View {
     let look: Look
     let family: Family?
     let replays: Int
-    @State private var state = Rehearsal.still
+    @State private var moment = Rehearsal.still
     @Environment(\.accessibilityReduceMotion) private var isStill
 
-    var body: some View { HomePicture(look: look, family: family, state: state).task(id: replays) { await play() } }
+    var body: some View { HomePicture(look: look, family: family, moment: moment).task(id: replays) { await play() } }
 
     private func play() async {
-        state = Rehearsal.still
+        moment = Rehearsal.still
         guard replays > 0 || !isStill else { return }
         // stops at once when another look is chosen or the page is left
         if replays == 0 { guard (try? await Task.sleep(for: .seconds(0.7))) != nil else { return } }
-        for (moment, length) in Rehearsal.moments {
-            state = moment
+        for (step, length) in Rehearsal.moments {
+            moment = step
             guard (try? await Task.sleep(for: length)) != nil else { return }
         }
     }

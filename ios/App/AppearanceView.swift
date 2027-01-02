@@ -6,6 +6,7 @@ struct AppearanceView: View {
     @AppStorage(Taste.lookKey) private var look = Look.altimeter.id
     @AppStorage(Taste.familyKey) private var family: Family?
     @AppStorage(Taste.sizeKey) private var size = TextSize.system
+    @AppStorage(ChatTextSize.key) private var chatSize = ChatTextSize.usual
     @AppStorage("iconFollowsLook") private var iconFollowsLook = false
     @State private var browsing = Browsing.start(at: Taste.stored(in: .standard).look)
     @State private var icon = Self.iconInUse
@@ -19,7 +20,7 @@ struct AppearanceView: View {
             .navigationDestination(for: AppearancePlace.self) { place in
                 switch place {
                 case .family: FamilyScreen(taste: taste, choose: actions.setFamily)
-                case .size: SizeScreen(size: size, choose: actions.setSize)
+                case .size: SizeScreen(size: size, chats: chatSize, choose: actions.setSize, chooseForChats: { chatSize = $0 })
                 case .icon: IconScreen(looks: Look.all, icon: iconState, choose: actions.setIcon, setFollowsLook: actions.setIconFollowsLook)
                 }
             }

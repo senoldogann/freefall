@@ -5,7 +5,7 @@ import SwiftUI
 @main
 struct FreefallApp: App {
     @Environment(\.scenePhase) private var scenePhase
-    @State private var sheet: HomeView.Sheet?
+    @State private var tab = ChatsTab.chats
     /// Light or dark whatever the phone is, only from a rehearsal.
     @State private var rehearsedColors: ColorScheme?
     #if DEBUG
@@ -17,16 +17,17 @@ struct FreefallApp: App {
 
     var body: some Scene {
         WindowGroup {
-            HomeView(assistant: .shared, sheet: $sheet)
+            ChatsHome(assistant: .shared, tab: $tab)
                 #if DEBUG
                 // what lies under a rehearsed page is not to be read
                 .accessibilityHidden(rehearsedPage.hasPrefix("page:"))
                 .overlay {
                     switch rehearsedPage {
+                    case "page:chat": RehearsedChat(plays: true)
+                    case "page:chat:still": RehearsedChat(plays: false)
                     case "page:voice": NavigationStack { VoicePage(assistant: .shared) }
-                    case "page:settings": SettingsView(assistant: .shared)
+                    case "page:settings": SettingsView(assistant: .shared) {}
                     case "page:memory": NavigationStack { MemoryView(memory: Assistant.shared.memory, isMacThere: Assistant.shared.isMacThere) }
-                    case "page:history": PageSheet { close in PastPage(assistant: .shared, close: close) }
                     case "page:trust": NavigationStack { TrustPage(assistant: .shared) }
                     case "page:brain": NavigationStack { BrainPage(brains: Assistant.shared.brains, isMacThere: Assistant.shared.isMacThere) }
                     case let page where page.hasPrefix("page:brain:"):
@@ -47,6 +48,8 @@ struct FreefallApp: App {
                     #if DEBUG
                     Assistant.shared.onRehearsal = open
                     if rehearsedPage == "question" { Assistant.shared.rehearseInquiry() }
+                    if rehearsedPage == "many" { RehearsedChat.fill(Assistant.shared.chats) }
+                    if rehearsedPage == "frames" { RehearsedChat.watchFrames() }
                     #endif
                     await Assistant.shared.prepare()
                 }
@@ -66,7 +69,7 @@ struct FreefallApp: App {
 
     private func open(_ link: URL) {
         switch link.host() {
-        case "memory": sheet = .memory
+        case "memory": tab = .memory
         case "pair":
             if let key = field("key", of: link).flatMap(Key.init(hex:)) { Assistant.shared.meet(key) }
         case "mac":
@@ -103,6 +106,7 @@ struct FreefallApp: App {
                 let choice = words.dropFirst(word.count)
                 return UserDefaults.standard.set(choice.isEmpty ? nil : String(choice), forKey: key)
             }
+            if words.hasPrefix("chats:"), let size = Double(words.dropFirst("chats:".count)) { return UserDefaults.standard.set(size, forKey: ChatTextSize.key) }
             if ["silent", "aloud"].contains(words) { Loudspeaker.isSilent = words == "silent"; return }
             if let voice = Voice.allCases.first(where: { "voice:\($0)" == words }) { UserDefaults.standard.set(voice.rawValue, forKey: Voice.key); return }
             if words.hasPrefix("say:") { return Assistant.shared.rehearseHearing(words.replacing("say:", with: "")) }

@@ -46,7 +46,6 @@ struct Notices: View {
                     }
                 }
             }
-            .placed(.notices)
             .entering(\.entrance)
         }
     }
@@ -69,5 +68,15 @@ struct Notices: View {
             .typeset(\.label)
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
+    }
+}
+
+private extension TextAlignment {
+    var asHorizontal: HorizontalAlignment {
+        switch self {
+        case .leading: .leading
+        case .center: .center
+        case .trailing: .trailing
+        }
     }
 }

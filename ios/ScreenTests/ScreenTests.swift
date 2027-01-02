@@ -25,7 +25,7 @@ final class ScreenTests: XCTestCase {
         launch(category, nil)
         try look(at: "first")
         for page in [
-            "page:history", "page:settings", "page:look", "page:voice", "page:brain", "page:brain:claude_key", "page:memory", "page:trust", "page:vault",
+            "page:chat:still", "page:settings", "page:look", "page:voice", "page:brain", "page:brain:claude_key", "page:memory", "page:trust", "page:vault",
             "page:buttons", "page:setup", "page:pairing", "page:ownKey",
         ] {
             launch(category, page)

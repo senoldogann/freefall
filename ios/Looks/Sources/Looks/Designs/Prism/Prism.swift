@@ -11,7 +11,6 @@ public extension Look {
         motion: .kit,
         glyphs: .lucide,
         surface: .clearGlass,
-        titleBar: .own,
         scheme: .light,
         drawing: PrismDrawing.self
     )
@@ -20,6 +19,7 @@ public extension Look {
 enum PrismDrawing: Drawing {
     static func stage(_ flight: Flight) -> some View { PrismStage(flight: flight) }
     static func backdrop(_ flight: Flight) -> some View { Rectangle().fill(.ground) }
+    static func aura(_ flight: Flight, around stage: CGRect) -> some View { PrismLight(flight: flight, stage: stage) }
+    static var calm: Double { 0.72 }
     static func badge(_ flight: Flight) -> some View { KitBadge(flight: flight, isRound: false) }
-    static func home(_ parts: HomeParts) -> some View { KitHome(parts: parts, plan: KitPlan(order: [.stage, .words, .ideas], alignment: .center, share: 0.42, keys: nil, ideas: .strip, margin: 20, calm: 0.72)) { PrismLight(flight: $0, stage: $1) } }
 }

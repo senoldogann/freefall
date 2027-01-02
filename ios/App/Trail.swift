@@ -31,7 +31,7 @@ struct Trail: Equatable {
     }
 
     /// The number of the request.
-    let request: String
+    fileprivate(set) var request: String
     let said: String
     let began: ContinuousClock.Instant
     fileprivate(set) var steps: [Step] = []
@@ -163,6 +163,9 @@ struct Trails: Equatable {
         guard !all.contains(where: { $0.request == request }) else { return }
         all = Array((all + [Trail(request: request, said: said, began: time)]).suffix(Self.most))
     }
+
+    /// What he has said goes on with something that has a number of its own.
+    mutating func become(_ request: String, _ other: String) { if let at = all.firstIndex(where: { $0.request == request }) { all[at].request = other } }
 
     /// One that has ended hears nothing more.
     private mutating func change(_ request: String, _ change: (inout Trail) -> Void) {

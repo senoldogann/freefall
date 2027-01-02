@@ -11,7 +11,6 @@ public extension Look {
         motion: .kit,
         glyphs: .lucide,
         surface: .clearGlass,
-        titleBar: .own,
         scheme: .dark,
         drawing: GlowDrawing.self
     )
@@ -20,6 +19,7 @@ public extension Look {
 enum GlowDrawing: Drawing {
     static func stage(_ flight: Flight) -> some View { GlowStage(flight: flight) }
     static func backdrop(_ flight: Flight) -> some View { Rectangle().fill(.ground) }
+    static func aura(_ flight: Flight, around stage: CGRect) -> some View { GlowThreads(flight: flight, stage: stage) }
+    static var calm: Double { 0.5 }
     static func badge(_ flight: Flight) -> some View { KitBadge(flight: flight, isRound: false) }
-    static func home(_ parts: HomeParts) -> some View { KitHome(parts: parts, plan: KitPlan(order: [.words, .stage, .keys], alignment: .center, share: 0.42, keys: .bare, ideas: nil, margin: 20, calm: 0.5)) { GlowThreads(flight: $0, stage: $1) } }
 }

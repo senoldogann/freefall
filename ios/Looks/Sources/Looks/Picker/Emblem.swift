@@ -15,10 +15,14 @@ public struct Emblem: View {
 
     public var body: some View {
         let flight = Flight(phase: phase, altitude: 0, heard: "", status: "", inquiry: nil)
-        let parts = HomeParts(state: HomeState(flight: flight, notices: [], needsPermission: false, hasPast: true), level: { [level] in level }, actions: .none, answer: nil, isUnfolded: false, unfold: { _ in })
-        look.drawing.anyHome(parts)
-            .background { look.drawing.anyBackdrop(flight) }
-            .environment(\.isEmblem, true)
-            .wearing(Taste(look: look.id, family: nil, size: .system))
+        GeometryReader { area in
+            Running(flight: flight, level: { [level] in level }, rate: nil) { flight in
+                look.drawing.anyAura(flight, around: CGRect(origin: .zero, size: area.size))
+            }
+            StagePicture(flight: flight, level: level).frame(width: area.size.width, height: area.size.height)
+        }
+        .background { look.drawing.anyBackdrop(flight) }
+        .environment(\.isEmblem, true)
+        .wearing(Taste(look: look.id, family: nil, size: .system))
     }
 }

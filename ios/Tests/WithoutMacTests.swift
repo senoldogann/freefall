@@ -106,7 +106,7 @@ struct WithoutMacTests {
         assistant.ask("saat kaç")
         try await wait(for: "an answer") { assistant.phase == .landed }
         #expect(assistant.status.hasPrefix("Saat"), "\(assistant.status)")
-        #expect(assistant.past.first?.request == "saat kaç")
+        #expect(assistant.chats.last?.words == "saat kaç")
         // Apple's library waits ten seconds for the audio before it ends the app
         try await Task.sleep(for: .seconds(12))
     }
@@ -117,7 +117,7 @@ struct WithoutMacTests {
         assistant.stop()
         let reply = await assistant.askForSiri("saat kaç")
         #expect(reply.words.hasPrefix("Saat"), "\(reply)")
-        #expect(assistant.phase == .landed && assistant.past.first?.request == "saat kaç")
+        #expect(assistant.phase == .landed && assistant.chats.last?.words == "saat kaç")
         assistant.turnToOwner()
         let second = await assistant.askForSiri("saat kaç")
         #expect(second == .busy)
@@ -127,7 +127,7 @@ struct WithoutMacTests {
     @Test("half a sentence is not carried out when the recognizer fails in the middle of it")
     func brokenOff() async throws {
         struct Broken: Error {}
-        let before = assistant.past.count
+        let before = assistant.chats.all.count
         defer { assistant.stop() }
         assistant.turnToOwner()
         // understood by itself, so it would be answered at once
@@ -137,7 +137,7 @@ struct WithoutMacTests {
         }, for: .seconds(8))
         try await wait(for: "an end") { assistant.phase != .listening }
         #expect(assistant.phase == .failed && assistant.status == "Sözlerini alamadım, yarıda kaldı. Bir daha söyler misin?")
-        #expect(assistant.past.count == before)
+        #expect(assistant.chats.all.count == before)
     }
 
     @Test("whoever wants to speak reads why that does not work here")
@@ -235,15 +235,14 @@ struct WithoutMacTests {
         #expect(!Loudspeaker.isSilent)
     }
 
-    @Test("what a job has read is told, and not written down")
+    @Test("what a job has read is told and stands in its chat")
     func jobResult() throws {
         let job = #"{"type":"job","job":{"id":"3","request":"Örnek iş","steps":[]}}"#
         let done = #"{"type":"done","task":"3","text":"Örnek bir sayfadan okunan"}"#
         defer { assistant.stop() }
         for news in [job, done] { assistant.link.onMessage(try JSONDecoder().decode(FromMac.self, from: Data(news.utf8))) }
         #expect(assistant.status == "Örnek bir sayfadan okunan")
-        #expect(assistant.past.first?.request == "Örnek iş" && assistant.past.first?.result == "Yapıldı.")
-        #expect(assistant.past.first?.answer == "Örnek bir sayfadan okunan")
+        #expect(assistant.chats.last == Here.Before(words: "Örnek iş", answer: "Örnek bir sayfadan okunan"))
     }
 
     @Test("what the Mac told last can be read without it")

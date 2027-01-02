@@ -100,17 +100,22 @@ struct ConsentIntent: LiveActivityIntent {
     @Parameter(title: "Soru")
     var question: String
 
+    /// Whose question it was. Another request may ask the same in the same words.
+    @Parameter(title: "İstek")
+    var request: String
+
     init() {}
 
-    init(isGiven: Bool, to question: String) {
+    init(isGiven: Bool, to question: String, of request: String) {
         self.isGiven = isGiven
         self.question = question
+        self.request = request
     }
 
     @MainActor
     func perform() async throws -> some IntentResult {
         #if FREEFALL_APP
-        Assistant.shared.answer(isGiven, to: question)
+        Assistant.shared.answer(isGiven, to: question, of: request)
         #endif
         return .result()
     }

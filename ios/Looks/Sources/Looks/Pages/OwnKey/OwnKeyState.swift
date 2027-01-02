@@ -13,7 +13,7 @@ public enum OwnKeyLimits {
 public enum ThinkingEffort: String, Codable, Sendable, CaseIterable {
     case none, minimal, low, medium, high, xhigh, max
 
-    var name: String {
+    public var name: String {
         switch self {
         case .none: localized("Kapalı")
         case .minimal: localized("En az")

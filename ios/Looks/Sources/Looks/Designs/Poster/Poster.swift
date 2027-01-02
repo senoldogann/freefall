@@ -7,7 +7,18 @@ public extension Look {
         name: "Afiş",
         motto: "Konuşan bir konser afişi: tek kelime, iki renk.",
         palette: PosterPrint.sheet.palette,
-        type: PosterType.usual.style,
+        type: TypeStyle(
+            wordmark: Cut(.poster, .title2, .heavy).uppercased(),
+            state: Cut(.poster, .title3, .heavy),
+            sentence: Cut(.poster, .largeTitle, .heavy),
+            question: Cut(.poster, .largeTitle, .heavy),
+            place: Cut(.poster, .title2, .semibold),
+            heading: Cut(.poster, .headline, .heavy),
+            body: Cut(.poster, .body, .semibold),
+            detail: Cut(.sanFrancisco, .subheadline, .medium),
+            label: Cut(.poster, .subheadline, .heavy),
+            number: Cut(.poster, .largeTitle, .heavy)
+        ),
         corners: Corners(style: .round, chip: 0, button: 0, control: 0, card: 0, island: 8),
         motion: Motion(
             settle: .spring(duration: 0.2, bounce: 0.28),
@@ -22,7 +33,6 @@ public extension Look {
         ),
         glyphs: .phosphor,
         surface: .solid,
-        titleBar: .own,
         scheme: nil,
         drawing: PosterDrawing.self
     )
@@ -33,5 +43,4 @@ enum PosterDrawing: Drawing {
     static func backdrop(_ flight: Flight) -> some View { PosterBackdrop(flight: flight) }
     static func badge(_ flight: Flight) -> some View { PosterBadge(flight: flight) }
     static func mark(_ flight: Flight) -> some View { PosterMark(flight: flight) }
-    static func home(_ parts: HomeParts) -> some View { PosterHome(parts: parts) }
 }

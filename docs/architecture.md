@@ -58,6 +58,16 @@ look is added is written on `Look`.
 5. The voice begins about 0.05 s after the answer is there. The Turkish one is made on the phone (`voice/`), sentence by sentence while it is already being heard. In
    English the voice of iOS speaks.
 
+## Chats
+
+Every request stands in a chat with all that was said, done, asked and told in it (`ios/App/Chats.swift`), and whoever thinks hears what was said before in that chat and in no other. What he says
+behind other apps goes on with the last chat for five minutes, then it begins a new one.
+
+- A new request ends nothing. What is under way goes on behind it, or the new one waits in the line (`ios/App/RequestBehind.swift`); what the phone does by itself is done at once beside it.
+- A question is answered with its keys or in words. Words agree to nothing: the step is not taken, and the agent hears them and goes on. What is written into a request that is under way reaches
+  the agent with its next look, and until then nothing is done that cannot be undone.
+- An answer appears while it is written. Only its own row follows it, and of its text only the last paragraph is laid out again (`ios/Looks/Sources/Looks/Chats/Page`).
+
 ## Who thinks
 
 Claude Sonnet, through Claude Code and your own plan (`mac/src/brain/claude.rs`). On the page "Brain" you can choose another one: Claude, OpenAI, Gemini, OpenRouter or
@@ -169,7 +179,7 @@ to the lock screen and with every alarm, because those are drawn by another proc
 | facts, use, habits, how long requests were done (your words and the lines, for 90 days after they last helped), plans, unfinished jobs, and how the home screen was before it was sorted | sealed files in `~/Library/Application Support/Freefall` on the Mac, kept out of backups |
 | settings, the phone's address | files only you can read, in the same folder |
 | the passcode, if you gave it, your keys of other providers, the key of the sealed files, the key of the app, the key the phone knows this Mac by | the Mac's Keychain |
-| the last fifty requests and what came of them, without answers read off a page | the app's own folder on the phone, kept out of backups |
+| every chat, also what was read off a page for you, and the pictures the agent has looked at; the newest 200, pictures of the newest 30, until you delete them | sealed files in the app's own folder on the phone, kept out of backups; the key is made of one in the phone's Keychain |
 | what the Mac told last: plans, memory, who thinks | the same, to be read while the Mac is away |
 | what was done by the phone itself, and whom you meant by a name that was not heard for certain | the same |
 | what lets the phone into itself, and the key of the app | the phone's Keychain, never in a backup |
@@ -180,7 +190,7 @@ to the lock screen and with every alarm, because those are drawn by another proc
 
 To **whoever thinks**, which is Anthropic through your own sign-in, or the provider you chose in its place:
 
-- what you say, also half a sentence while you are still speaking, and the last six things that were said and answered within half an hour;
+- what you say, also half a sentence while you are still speaking, and the last six things that were said and answered in the same chat;
 - **what anybody says in the room for up to thirty seconds after an answer.** You can go on talking then without calling it again, and only whoever thinks can tell whether it was meant for the phone.
   "For 30 seconds after an answer" on the page "Voice" of the settings turns that off;
 - how something like it was done another day, your words of then included;

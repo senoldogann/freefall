@@ -10,7 +10,7 @@ enum AppearanceSamples {
             PageSample("appearance-other", bar: .back) { OnPhone { AppearanceScreen(state: other(taste, $0), actions: .none) } },
             PageSample("appearance-full", bar: .back) { OnPhone { AppearanceScreen(state: full(taste, $0), actions: .none) } },
             PageSample("appearance-family", bar: .back) { FamilyScreen(taste: taste) { _ in } },
-            PageSample("appearance-size", bar: .back) { SizeScreen(size: .system) { _ in } },
+            PageSample("appearance-size", bar: .back) { SizeScreen(size: .system, chats: 13, choose: { _ in }, chooseForChats: { _ in }) },
             PageSample("appearance-icon", bar: .back) {
                 IconScreen(looks: Look.all, icon: IconState(current: taste.look, followsLook: true), choose: { _ in }, setFollowsLook: { _ in })
             },
