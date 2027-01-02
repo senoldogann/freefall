@@ -107,7 +107,7 @@ mod tests {
 
     fn facts() -> Vec<Fact> {
         let known = [("Kahveyi sütlü içiyorsun.", None), ("Annem dediğin kişi Fatma Hanım.", Some(("annem", "Fatma Hanım"))), ("Toplantılarını Teams'te yapıyorsun.", None), ("Müzik için Spotify kullanıyorsun.", None), ("Spotify'da yüksek ses istiyorsun.", None)];
-        let new = |(text, name): (&str, Option<(&str, &str)>)| New { text: text.into(), slot: None, name: name.map(|(said, means)| Name { said: said.into(), means: means.into() }), quote: String::new(), source: Source::Said, until: None, is_on_purpose: true };
+        let new = |(text, name): (&str, Option<(&str, &str)>)| New { text: text.into(), slot: None, name: name.map(|(said, means)| Name { said: said.into(), means: means.into() }), quote: String::new(), source: Source::Said, until: None, is_on_purpose: true, asked: Vec::new() };
         known.into_iter().fold(Memory::default(), |memory, known| fact::learned(&memory, &new(known), TODAY)).facts
     }
 

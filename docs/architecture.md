@@ -97,8 +97,10 @@ asked through one interface, OpenAI's chat completions (`mac/src/brain/chat.rs`)
   believes only what is found in your own words, or a name on the card for a message or a call you agreed to. Passwords, codes, money and health are left out.
 - **Use** (`mac/src/core/usage.rs`): which app came to the front when, for four weeks, without banks, health, faith, dating and passwords. What is counted from that
   is a guess and allows nothing.
-- With a request the model is told whom you mean, which apps you use and at most eight other facts that fit. A habit looks for "mom" under the name the phone has for her, and
-  gives way to what you have said: after "always write to Emma on Instagram" she gets a habit of her own, and everybody else is written to as before.
+- With a request the model is told whom you mean, which apps you use and at most eight other facts that fit. A fact fits by its own words, and by up to twelve others with which
+  you might ask for something where it matters, such as "latte" for how you take your coffee. The same Claude writes them down, a few for older facts after each conversation.
+  They are told to no model and go with their fact. A habit looks for "mom" under the name the phone has for her, and gives way to what you have said: after "always write to
+  Emma on Instagram" she gets a habit of her own, and everybody else is written to as before.
 - The page "Memory" shows everything with its reason. There, and out loud ("forget that", "what do you know about me"), you correct and forget. Code does that and no
   model: the files are written anew, habits made of it go with it, the app clears it out of its list of requests, and the models that have heard of it are replaced. For
   30 days it does not come back by itself. What a provider has kept of a conversation is not reached by this.

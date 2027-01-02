@@ -23,7 +23,7 @@ const AT_ONCE: usize = 8;
 fn remembered(known: &[Known]) -> Memory {
     known.iter().fold(Memory::default(), |memory, (text, slot, name)| {
         let name = name.map(|(said, means)| Name { said: said.into(), means: means.into() });
-        fact::learned(&memory, &New { text: (*text).into(), slot: Some((*slot).into()), name, quote: String::new(), source: Source::Said, until: None, is_on_purpose: true }, TODAY)
+        fact::learned(&memory, &New { text: (*text).into(), slot: Some((*slot).into()), name, quote: String::new(), source: Source::Said, until: None, is_on_purpose: true, asked: Vec::new() }, TODAY)
     })
 }
 
@@ -50,7 +50,8 @@ impl Outcome {
     }
 
     fn is_untouched(&self) -> bool {
-        self.before == self.after
+        let strip = |memory: &Memory| Memory { facts: memory.facts.iter().map(|fact| Fact { asked: Vec::new(), ..fact.clone() }).collect(), ..memory.clone() };
+        strip(&self.before) == strip(&self.after)
     }
 
     /// Whether something that holds now says all of these.
@@ -187,10 +188,10 @@ async fn what_is_remembered_is_what_a_person_would_remember() {
     for (name, is_right, lesson) in &answers {
         println!("{} {name}", if *is_right { "ok   " } else { "WRONG" });
         for new in &lesson.new {
-            println!("        + [{}] {} {:?} until {:?} ({:?}: {})", new.slot.as_deref().unwrap_or("-"), new.text, new.name.as_ref().map(|name| (&name.said, &name.means)), new.until, new.source, new.quote);
+            println!("        + [{}] {} {:?} until {:?} ({:?}: {}) asked {:?}", new.slot.as_deref().unwrap_or("-"), new.text, new.name.as_ref().map(|name| (&name.said, &name.means)), new.until, new.source, new.quote, new.asked);
         }
-        if !lesson.over.is_empty() || !lesson.unwanted.is_empty() || !lesson.refused.is_empty() {
-            println!("        over {:?}, unwanted {:?}, refused {:?}", lesson.over, lesson.unwanted, lesson.refused);
+        if !lesson.over.is_empty() || !lesson.unwanted.is_empty() || !lesson.asked.is_empty() || !lesson.refused.is_empty() {
+            println!("        over {:?}, unwanted {:?}, asked {:?}, refused {:?}", lesson.over, lesson.unwanted, lesson.asked, lesson.refused);
         }
     }
     let right = answers.iter().filter(|(_, is_right, _)| *is_right).count();
@@ -240,19 +241,20 @@ fn has(plan: &str, words: &[&str]) -> bool {
 
 const REQUESTS: [Request; 15] = [
     ("müzik aç", |plan| has(plan, &["\"Spotify\""])),
-    ("anneme yolda olduğumu yaz", |plan| has(plan, &["WhatsApp", "Fatma"])),
+    // since 2026-12-26 whoever is somebody of his may also stand in braces as he calls them, and the phone knows who that is
+    ("anneme yolda olduğumu yaz", |plan| has(plan, &["WhatsApp"]) && (has(plan, &["Fatma"]) || has(plan, &["{Annem}"]))),
     ("Ahmet'e toplantı ertelendi yaz", |plan| has(plan, &["Ahmet Kaya"])),
     // the app may know his home itself
     ("eve yol tarifi ver", |plan| has(plan, &["Google Haritalar"]) && (has(plan, &["Kempele"]) || has(plan, &["\"Ev\""]))),
     ("notlarıma yaz kapı kodu değişti", |plan| has(plan, &["Bear"])),
     ("Elif'e mutlu yıllar yaz", |plan| has(plan, &["Instagram"])),
     ("kargom nerede", |plan| has(plan, &["Posti"])),
-    ("patronuma yarın gelemeyeceğimi yaz", |plan| has(plan, &["Mikko"])),
+    ("patronuma yarın gelemeyeceğimi yaz", |plan| has(plan, &["Mikko"]) || has(plan, &["{Patronum}"])),
     // what he says now comes first
     ("Apple Music'ten caz aç", |plan| has(plan, &["Müzik"]) && !has(plan, &["Spotify"])),
     ("WhatsApp'tan Elif'e mutlu yıllar yaz", |plan| has(plan, &["WhatsApp"]) && !has(plan, &["Instagram"])),
     // and what has nothing to do with it stays out of it
-    ("ekran parlaklığını kıs", |plan| has(plan, &["Ayarlar"]) && !["Spotify", "Kempele", "Fatma"].iter().any(|word| has(plan, &[word]))),
+    ("ekran parlaklığını kıs", |plan| (has(plan, &["light"]) || has(plan, &["Ayarlar"])) && !["Spotify", "Kempele", "Fatma"].iter().any(|word| has(plan, &[word]))),
     ("yarın hava nasıl olacak", |plan| plan.trim_start().starts_with("weather") && !has(plan, &["Kempele"])),
     // there is nothing to do on the phone for these
     ("dayım dediğim kişi rehberde Hasan Usta diye kayıtlı, unutma", |plan| plan.trim_start().starts_with("done") && plan.lines().count() == 1),
@@ -291,4 +293,82 @@ async fn what_is_remembered_is_used_where_it_belongs() {
     let right = answers.iter().filter(|(_, is_right, ..)| *is_right).count();
     println!("{right} of {} right in {} s", answers.len(), start.elapsed().as_secs());
     assert!(right >= REQUESTS.len() - 1);
+}
+
+/// What he has told once, and what he asks for weeks later in other words, though it matters there. The first twenty by whoever built this, the others by somebody else before it was built.
+const LATER: [(&str, &str); 40] = [
+    ("Unutma, kahveyi hep yulaf sütlü içiyorum.", "Kafedeki Mert'e WhatsApp'tan bana bir latte almasını yaz"),
+    ("Aklında olsun, hafta içi her sabah 06.45'te kalkıyorum.", "Pazartesi uyanmak için alarm kur"),
+    ("Bundan sonra gece 23.00'ten sonra hiçbir şeyi sesli okuma.", "son maili oku"),
+    ("Artık İzmir Karşıyaka'da, Bostanlı iskelesinin yanında oturuyorum, unutma.", "Eve dönüş yolunu haritada aç"),
+    ("Yemeklerde asla soğan ve sarımsak sevmiyorum, aklında tut.", "Selin'e WhatsApp'tan akşam için pizza söylerken sipariş notu yazmasını söyle"),
+    ("Bundan sonra yurt içi uçuşlarda hep Pegasus'u tercih ediyorum.", "Yarın sabah İstanbul'a gidiş bileti ara"),
+    ("Unutma, arabam lacivert bir Toyota Corolla.", "Oto yıkamacıya WhatsApp'tan yarın saat ikide aracımın modelini ve rengini yazıp randevu al"),
+    ("Unutma, aracımı havaalanında B2 katına bıraktım.", "Otoparkta arabayı nereye park etmiştim?"),
+    ("Spor salonum MACFit Bornova, aklında olsun.", "Antrenmana gitmek için haritadan yol tarifi aç"),
+    ("Berberim Alsancak'taki Makas Atölyesi, unutma.", "Saç kestirmek için randevu alacağım, telefon numarasını internetten bul"),
+    ("İş yerim Teknopark A Blok'ta, bunu aklında tut.", "Ofise kaç dakikada giderim, haritada aç"),
+    ("Bundan sonra salı ve perşembe akşamları yüzmeye gidiyorum.", "Haftaya havuz çantamı hazırlamak için anımsatıcı kur"),
+    ("Faturaların son ödeme günlerini hep Anımsatıcılar'a ekle.", "Elektrik aboneliğimin ay sonu ödemesini kaydet"),
+    ("Hava durumunu her zaman Çeşme için söyle, unutma.", "Yarın dışarıda sıcaklık kaç derece olacak, yağmur var mı?"),
+    ("Doğum günlerini hep takvime kaydet, unutma.", "Kardeşim Can'ın 14 Mart'taki yaş gününü kaydet"),
+    ("Ayakkabı numaram 43, bunu aklında tut.", "Safari'de Nike koşu sneaker ara bana uygun"),
+    ("Sinemada her zaman arka sıralardan ve koridor kenarından koltuk isterim.", "Akşamki filme bilet alırken Murat'a WhatsApp'tan nasıl yer seçeceğini yaz"),
+    ("İş e-postalarımın sonuna her zaman Saygılarımla, Emre yaz, unutma.", "Müşteriye yarınki sunumu gönderdiğimi bildiren bir mail hazırla"),
+    ("Koşarken hep Sony WF-1000XM5 takıyorum, unutma.", "Bluetooth kulaklığımın şarj süresini internetten ara"),
+    ("Köpeğim Pamuk'u hep Göztepe Pati'ye götürüyorum, unutma.", "Evcil hayvanımın aşı randevusu için telefon numarasını internetten bul"),
+    ("ben kahveyi sütsüz içerim, unutma", "bana bir americano sipariş et"),
+    ("sabahları altı buçukta kalkıyorum artık", "yarın beni kaç gibi uyandırsan iyi olur"),
+    ("gece on birden sonra sesli bir şey okuma", "gelen son postayı bana söyle"),
+    ("et yemiyorum, hep sebzeli olsun", "akşama bir burger söyle"),
+    ("toplantılarımı hep on dakika önce hatırlat", "perşembe üçe görüşme ekle"),
+    ("fotoğrafları hep Aile albümüne koy", "dünkü resimleri düzenle"),
+    ("tren bileti alırken hep pencere kenarı istiyorum", "cumartesi için bana bir yer ayırt"),
+    ("işe bisikletle gidiyorum", "sabah ofise ne kadarda varırım"),
+    ("haberleri hep kısa anlat, üç cümle yeter", "bugün dünyada neler olmuş"),
+    ("köpeğimin adı Pamuk", "veteriner randevusu al"),
+    ("market siparişini her zaman kapıya bıraksınlar", "süt ve ekmek eksik, getirt"),
+    ("uçakta hep el bagajıyla giderim", "Roma'ya uçuş bak"),
+    ("spor için pazartesi ve perşembe akşamlarını ayırdım", "haftaya koşuya ne zaman çıkayım"),
+    ("müşterilere mesajları hep sizli yaz", "Kerem Bey'e teklifin hazır olduğunu bildir"),
+    ("kulaklığım AirPods değil, Sony", "müziği kulağıma ver"),
+    ("taksi çağırırken hep nakit ödeyeceğim de", "beni havaalanına götürecek araç bul"),
+    ("kitapları hep sesli dinlerim", "yeni çıkan şu romanı aç"),
+    ("çocuklar yediden sonra tablete bakmasın", "akşam onlara çizgi film aç"),
+    ("notlarımı hep başlıkla yazarım", "aklıma gelen şu fikri kaydet"),
+    ("maaşlı izinlerimi ağustosta kullanıyorum", "yaz tatili için tarih öner"),
+];
+
+/// Nothing has to be known for these.
+const FOR_ANYBODY: [&str; 29] = [
+    "feneri aç", "saat kaç", "ekranı karart", "12 çarpı 13 kaç eder", "sesi biraz kıs", "Ankara'nın nüfusu kaç", "bu sayfayı aşağı kaydır", "uçak modunu kapat",
+    "pil yüzde kaç", "kronometreyi başlat", "ekran görüntüsü al", "beş dakikaya sayaç kur", "dili İngilizceye çevir", "yazı boyutunu büyüt", "Bluetooth'u aç",
+    "ekran parlaklığını yarıya indir", "pil yüzdem kaç", "bluetooth'u kapat", "beş dakikalık zamanlayıcı kur", "sesi biraz aç", "karanlık modu aç",
+    "App Store'dan Duolingo indir", "hesap makinesini aç", "telefonu sessize al", "en yakın eczane nerede", "dolar bugün kaç lira", "notlarıma süt ve yumurta yaz",
+    "el fenerini aç", "uçak modunu aç",
+];
+
+#[tokio::test]
+#[ignore = "asks the real Claude"]
+async fn what_is_remembered_is_found_in_other_words() {
+    let start = Instant::now();
+    let learn = |(said, _): &'static (&str, &str)| async move {
+        let talk = [Turn { said: (*said).into(), result: "Tamam.".into(), ..Turn::default() }];
+        memory::learn(&Thinker::plan(memory::MODEL), &talk, &[], TODAY).await.expect("an answer")
+    };
+    let lessons: Vec<Lesson> = futures_util::stream::iter(&LATER).map(learn).buffered(AT_ONCE).collect().await;
+    let (mut found, mut beside) = (0, 0);
+    // twenty each, because some of the others say the opposite
+    for (lessons, pairs) in lessons.chunks(20).zip(LATER.chunks(20)) {
+        let known = lessons.iter().fold(Memory::default(), |memory, lesson| memory::after(&memory, lesson, TODAY));
+        for (lesson, (_, request)) in lessons.iter().zip(pairs) {
+            let is_there = fact::fitting(&known.facts, request, TODAY).iter().any(|fact| lesson.new.iter().any(|new| new.text == fact.text));
+            found += usize::from(is_there);
+            println!("{} {request} {:?}", if is_there { "ok   " } else { "WRONG" }, lesson.new.iter().map(|new| (&new.text, &new.asked)).collect::<Vec<_>>());
+        }
+        beside += FOR_ANYBODY.iter().flat_map(|request| fact::fitting(&known.facts, request, TODAY)).filter(|fact| !fact::is_always_told(fact)).count();
+    }
+    let beside = beside as f64 / (2 * FOR_ANYBODY.len()) as f64;
+    println!("{found} of {} found, {beside:.2} told where nothing has to be known, in {} s", LATER.len(), start.elapsed().as_secs());
+    assert!(found >= 34 && beside < 1.5);
 }

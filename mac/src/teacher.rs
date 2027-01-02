@@ -326,7 +326,7 @@ mod tests {
     #[test]
     fn what_is_right_for_one_is_not_done_for_all() {
         let list = |lines: &[&str]| lines.iter().map(|line| (*line).to_owned()).collect::<Vec<_>>();
-        let new = |text: &str| fact::New { text: text.into(), slot: None, name: None, quote: String::new(), source: fact::Source::Said, until: None, is_on_purpose: true };
+        let new = |text: &str| fact::New { text: text.into(), slot: None, name: None, quote: String::new(), source: fact::Source::Said, until: None, is_on_purpose: true, asked: Vec::new() };
         let facts = fact::learned(&fact::Memory::default(), &new("Kardeşin Elif'e Instagram'dan yazılıyor."), jiff::civil::Date::default()).facts;
         let way = list(&["find \"Instagram\" \"Elif\"", "tap \"Elif\"", "type \"Mesaj\" \"geliyorum\"", "tap \"Gönder\""]);
         let learned = |said: &str, answer: &[&str]| read(&list(answer), &Finished { said, way: &way, result: "Yazdım.", page: "", names: &[], facts: &facts }).map(|(pattern, _)| pattern);

@@ -33,8 +33,11 @@ owner's stand over all of it: the computer goes (2026-12-28), and no overenginee
 
 **Before both lanes, his word of 2027-01-02: chats, and several agents at once** (`docs/superpowers/specs/2027-01-02-chats-design.md`). Each step goes on his phone when it is done, and only
 iOS 27.3.1 (line 3) comes between them, because of its date. Cards are answered in words, and words go into a request that is under way (#408). Every request has a chat of its own, on pages like those of
-T3 Code, and something new ends nothing (#409). Up to three requests at once inside the app, and helpers that look things up and leave each other notes (#410); the same with the Mac at home. Open: three at once
-over mobile data with the Mac, and the proof on the phone: three requests beside each other, three places compared by three helpers.
+T3 Code, and something new ends nothing (#409). Up to three requests at once inside the app, and helpers that look things up and leave each other notes (#410); the same with the Mac at home (#413).
+After his first hours with it he asked for more. Done: any model of any provider and how much it thinks, chosen at once, and several chats deleted together (#415); a plan whose time comes while the phone is
+locked gets in also when its screen reader had been ended (#414); what he told is found again when he asks in other words (`research_notes/2027-01-02-memory-by-meaning.md`). Open, in this order: photos and
+files that he adds to a request with the Mac; the page of the plans, of which he chooses one of three drafts; the vault with the Mac, if he says how; three at once over mobile data with the Mac; and the proof
+on the phone: three requests beside each other, three places compared by three helpers.
 
 **On the phone**
 

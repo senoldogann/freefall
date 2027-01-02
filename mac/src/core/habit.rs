@@ -967,7 +967,7 @@ mod tests {
     }
 
     fn facts(texts: &[(&str, Option<(&str, &str)>)]) -> Vec<Fact> {
-        let new = |(text, name): &(&str, Option<(&str, &str)>)| fact::New { text: (*text).into(), slot: None, name: name.map(|(said, means)| Name { said: said.into(), means: means.into() }), quote: String::new(), source: fact::Source::Said, until: None, is_on_purpose: true };
+        let new = |(text, name): &(&str, Option<(&str, &str)>)| fact::New { text: (*text).into(), slot: None, name: name.map(|(said, means)| Name { said: said.into(), means: means.into() }), quote: String::new(), source: fact::Source::Said, until: None, is_on_purpose: true, asked: Vec::new() };
         texts.iter().fold(fact::Memory::default(), |memory, known| fact::learned(&memory, &new(known), jiff::civil::Date::default())).facts
     }
 

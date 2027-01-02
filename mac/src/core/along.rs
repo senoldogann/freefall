@@ -235,7 +235,11 @@ fn with(memory: Memory, new: &Fact, other_side: &Memory, today: Date) -> Memory 
     let known = memory.facts.iter().find(|fact| fact::is_live(fact, today) && is_one(fact, new)).cloned();
     let (fact, last_id) = match &known {
         // a lock is no reason to believe a guess more than his own words
-        Some(known) => (if (new.source.weight(), new.since) >= (known.source.weight(), known.since) { Fact { id: known.id, ..new.clone() } } else { known.clone() }, memory.last_id),
+        Some(known) => {
+            let (kept, other) = if (new.source.weight(), new.since) >= (known.source.weight(), known.since) { (new, known) } else { (known, new) };
+            let asked = if kept.asked.is_empty() { other.asked.clone() } else { kept.asked.clone() };
+            (Fact { id: known.id, asked, ..kept.clone() }, memory.last_id)
+        }
         None => (Fact { id: memory.last_id + 1, ..new.clone() }, memory.last_id + 1),
     };
     let fact = Fact { is_locked: new.is_locked || known.as_ref().is_some_and(|known| known.is_locked), ..fact };

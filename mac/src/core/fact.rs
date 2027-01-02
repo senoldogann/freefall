@@ -33,6 +33,9 @@ pub struct Fact {
     pub ended: Option<Date>,
     /// Only the owner's own hand changes it.
     pub is_locked: bool,
+    /// Single words or short names by which he may ask for something where this matters. Never told to a model or shown as his words.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub asked: Vec<String>,
 }
 
 /// "Annem" is how he says it, "Fatma Hanım" is what the phone calls her.
@@ -76,6 +79,8 @@ pub struct New {
     pub until: Option<Date>,
     /// He wants it remembered, he did not only mention it.
     pub is_on_purpose: bool,
+    /// Single words or short names by which he may ask for something where this matters.
+    pub asked: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
@@ -100,6 +105,12 @@ pub(super) const DAYS_TO_GO: i64 = 30;
 const MOST_FACTS: usize = 500;
 const MOST_ALWAYS_TOLD: usize = 25;
 const MOST_FOUND: usize = 8;
+/// How many search words a fact may carry besides its own.
+pub const MOST_ASKED: usize = 12;
+/// How much a word from `asked` counts. One of the fact itself counts more, unless the fact is very long.
+const ASKED_WEIGHT: f64 = 0.15;
+/// A word from `asked` that more facts than these answer to says nothing, as "sipariş" among ten things about food.
+const MOST_SHARING: usize = 3;
 
 pub fn is_live(fact: &Fact, today: Date) -> bool {
     fact.ended.is_none() && fact.until.is_none_or(|until| until >= today)
@@ -151,8 +162,8 @@ pub fn learned(memory: &Memory, new: &New, today: Date) -> Memory {
     let ids: Vec<u32> = rivals.iter().map(|fact| fact.id).collect();
     let Memory { mut facts, gone, last_id } = ended(memory, &ids, today);
     let id = last_id + 1;
-    let New { text, slot, name, quote, source, until, .. } = new.clone();
-    facts.push(Fact { id, text, slot, name, quote, source, since: today, until, ended: None, is_locked: false });
+    let New { text, slot, name, quote, source, until, asked, .. } = new.clone();
+    facts.push(Fact { id, text, slot, name, quote, source, since: today, until, ended: None, is_locked: false, asked });
     Memory { facts: newest(facts), gone: gone.into_iter().filter(|gone| !marks.contains(&gone.mark)).collect(), last_id: id }
 }
 
@@ -183,10 +194,12 @@ pub fn forgotten(memory: &Memory, ids: &[u32], today: Date) -> Memory {
     // whom he means by a word is known for as long as a sentence that he can see says it
     let lost: Vec<&String> = names.iter().chain(&things).filter(|word| !kept.iter().any(|fact| says(&fact.text, word))).collect();
     let is_from_there = |fact: &Fact| fact.source != Source::Counted && (lost.iter().any(|word| says(&fact.quote, word)) || gone.iter().any(|gone| is_one_sentence(&gone.quote, &fact.quote)));
+    let is_lost_word = |word: &String| lost.iter().any(|lost| says(word, lost) || (word.split_whitespace().any(is_proper) && says(lost, word)));
     let cleaned = |fact: &&Fact| Fact {
         name: fact.name.clone().filter(|name| !lost.contains(&&name.means)),
         slot: fact.slot.clone().filter(|slot| !lost.iter().any(|word| says(slot, word))),
         quote: if is_from_there(fact) { String::new() } else { fact.quote.clone() },
+        asked: fact.asked.iter().filter(|word| !is_lost_word(word)).cloned().collect(),
         ..(*fact).clone()
     };
     let until = today.saturating_add(DAYS_TO_GO.days());
@@ -208,6 +221,7 @@ pub fn changed(memory: &Memory, id: u32, text: &str, today: Date) -> Memory {
         text: text.to_owned(),
         name: fact.name.clone().filter(|name| says(text, &name.means)),
         quote: String::new(),
+        asked: Vec::new(),
         source: Source::Written,
         since: today,
         ..fact.clone()
@@ -219,10 +233,30 @@ pub fn changed(memory: &Memory, id: u32, text: &str, today: Date) -> Memory {
 
 /// The memory once it is known what a sentence is about that the owner wrote anew. What was known about that is over.
 pub fn understood(memory: &Memory, id: u32, new: &New, today: Date) -> Memory {
-    let meaning = |fact: &Fact| Fact { slot: new.slot.clone().or(fact.slot.clone()), name: new.name.clone().or(fact.name.clone()), until: new.until, ..fact.clone() };
+    let meaning = |fact: &Fact| Fact {
+        slot: new.slot.clone().or(fact.slot.clone()),
+        name: new.name.clone().or(fact.name.clone()),
+        asked: if new.asked.is_empty() { fact.asked.clone() } else { new.asked.clone() },
+        until: new.until,
+        ..fact.clone()
+    };
     let rivals: Vec<u32> = memory.facts.iter().filter(|fact| fact.id != id && is_live(fact, today) && is_about_the_same(fact, new.slot.as_deref(), new.name.as_ref())).map(|fact| fact.id).collect();
     let Memory { facts, gone, last_id } = ended(memory, &rivals, today);
     Memory { facts: facts.iter().map(|fact| if fact.id == id { meaning(fact) } else { fact.clone() }).collect(), gone, last_id }
+}
+
+/// Whether this fact still needs search words of its own. Names and default apps are told anyway, and guesses are recounted every day.
+pub fn needs_asked(fact: &Fact, today: Date) -> bool {
+    is_live(fact, today) && fact.source != Source::Counted && !is_always_told(fact) && fact.asked.is_empty()
+}
+
+/// The memory once old facts that had no search words of their own have been given some.
+pub fn with_asked(memory: &Memory, additions: &[(u32, Vec<String>)], today: Date) -> Memory {
+    let after = |fact: &Fact| match additions.iter().find(|(id, words)| *id == fact.id && !words.is_empty()) {
+        Some((_, words)) if is_live(fact, today) && fact.source != Source::Counted && fact.asked.is_empty() => Fact { asked: words.clone(), ..fact.clone() },
+        _ => fact.clone(),
+    };
+    Memory { facts: memory.facts.iter().map(after).collect(), ..memory.clone() }
 }
 
 pub fn locked(memory: &Memory, id: u32, is_locked: bool) -> Memory {
@@ -426,21 +460,42 @@ pub fn face(fact: &Fact) -> Vec<String> {
     telling_words(&format!("{} {name}", fact.text))
 }
 
-/// How well each of these fits a sentence. Zero has nothing to do with it; a word that many have in common says little.
-fn scores(faces: &[Vec<String>], said: &str) -> Vec<f64> {
+/// What of `asked` finds the fact besides its own words. Of a short name all words have to be said: "king" alone is no "Burger King".
+fn hints(fact: &Fact, face: &[String]) -> Vec<Vec<String>> {
+    let mut hints: Vec<Vec<String>> = fact
+        .asked
+        .iter()
+        .map(|entry| telling_words(entry))
+        .filter(|words| !words.is_empty() && (words.len() > 1 || words[0].len() >= 3) && words.iter().any(|word| word.len() >= 3) && !words.iter().all(|word| has_word(face, word)))
+        .collect();
+    hints.sort_unstable();
+    hints.dedup();
+    hints
+}
+
+/// How well each of these, its own words and its search words, fits a sentence. Zero has nothing to do with it; a word that many have in common says little.
+fn scores(faces: &[(Vec<String>, Vec<Vec<String>>)], said: &str) -> Vec<f64> {
+    let words = telling_words(said);
     let mut scores = vec![0.0; faces.len()];
-    for word in telling_words(said) {
-        let hits: Vec<usize> = faces.iter().enumerate().filter(|(_, face)| face.iter().any(|other| endings::is_same_word(&word, other))).map(|(at, _)| at).collect();
+    for word in &words {
+        let in_face = |face: &[String]| has_word(face, word);
+        let in_hints = |hints: &[Vec<String>]| hints.iter().any(|hint| has_word(hint, word) && hint.iter().all(|part| has_word(&words, part)));
+        // which of them answer to it, and whether with a word of their own
+        let hits: Vec<(usize, bool)> = faces.iter().enumerate().filter_map(|(at, (face, hints))| if in_face(face) { Some((at, true)) } else { in_hints(hints).then_some((at, false)) }).collect();
         let weight = (faces.len() as f64 / (1.0 + hits.len() as f64) + 1.0).ln();
-        for at in hits {
-            scores[at] += weight / (4.0 + faces[at].len() as f64).sqrt();
+        for (at, is_direct) in &hits {
+            scores[*at] += match is_direct {
+                true => weight / (4.0 + faces[*at].0.len() as f64).sqrt(),
+                false if hits.len() <= MOST_SHARING => weight * ASKED_WEIGHT,
+                false => 0.0,
+            };
         }
     }
     scores
 }
 
 /// Whom he means and which app he uses instead of another. Which request needs that cannot be told from its words.
-fn is_always_told(fact: &Fact) -> bool {
+pub fn is_always_told(fact: &Fact) -> bool {
     fact.name.is_some() || is_app_slot(fact)
 }
 
@@ -456,7 +511,15 @@ pub fn is_app_slot(fact: &Fact) -> bool {
 pub fn fitting<'a>(facts: &'a [Fact], said: &str, today: Date) -> Vec<&'a Fact> {
     // when he opens which app is for himself to see
     let live: Vec<&Fact> = facts.iter().filter(|fact| is_live(fact, today) && (fact.source != Source::Counted || is_app_slot(fact))).collect();
-    let mut scored: Vec<(f64, &Fact)> = scores(&live.iter().map(|fact| face(fact)).collect::<Vec<_>>(), said).into_iter().zip(live).collect();
+    let faces: Vec<(Vec<String>, Vec<Vec<String>>)> = live
+        .iter()
+        .map(|fact| {
+            let face = face(fact);
+            let hints = hints(fact, &face);
+            (face, hints)
+        })
+        .collect();
+    let mut scored: Vec<(f64, &Fact)> = scores(&faces, said).into_iter().zip(live).collect();
     scored.sort_by(|(a, fact), (b, other)| b.total_cmp(a).then(other.id.cmp(&fact.id)));
     let (always, others): (Vec<_>, Vec<_>) = scored.into_iter().partition(|(_, fact)| is_always_told(fact));
     let found = others.into_iter().filter(|(score, _)| *score > 0.0).take(MOST_FOUND);
@@ -549,7 +612,7 @@ mod tests {
 
     fn new(text: &str, slot: &str, name: Option<(&str, &str)>) -> New {
         let name = name.map(|(said, means)| Name { said: said.into(), means: means.into() });
-        New { text: text.into(), slot: (!slot.is_empty()).then(|| slot.into()), name, quote: text.to_lowercase(), source: Source::Said, until: None, is_on_purpose: true }
+        New { text: text.into(), slot: (!slot.is_empty()).then(|| slot.into()), name, quote: text.to_lowercase(), source: Source::Said, until: None, is_on_purpose: true, asked: Vec::new() }
     }
 
     const TODAY: &str = "2026-12-25";
@@ -817,5 +880,105 @@ mod tests {
         for text in ["Müzik için Spotify kullanıyorsun.", "Hafta içi 06.45'te kalkıyorsun.", "Doğum günün 24 Mart 1988.", "Arabanı P3'e bıraktın.", "2026-12-25'ten beri Kempele'desin.", "Spor salonun Fitness24Seven.", "Pinokyo'yu seviyorsun.", "İki üç gün Tampere'desin."] {
             assert!(!is_secret(text, None), "{text}");
         }
+    }
+
+    #[test]
+    fn a_fact_is_found_by_what_he_may_ask_for() {
+        let with = |text: &str, asked: &[&str]| New { asked: asked.iter().map(|word| (*word).to_owned()).collect(), ..new(text, "", None) };
+        let known = memory(&[
+            with("Kahveyi sütlü içiyorsun.", &["latte", "espresso", "Starbucks", "sipariş"]),
+            with("Hafta içi sabahları 06.45'te kalkıyorsun.", &["uyanmak", "alarm", "uyku"]),
+            with("Gece 23.00'ten sonra hiçbir şeyin sesli okunmasını istemiyorsun.", &["mail", "mesaj", "bildirim"]),
+            with("Yemeklerde soğan istemiyorsun.", &["pizza", "lokanta", "sipariş"]),
+            with("Ayakkabı numaran 43.", &["sneaker", "bot", "sipariş"]),
+            with("Evin Bostanlı'da.", &["adres", "taksi", "kargo", "sipariş"]),
+            with("Hamburgerde turşu istemiyorsun.", &["Burger King", "lokanta"]),
+            with("Vejetaryensin.", &["et"]),
+        ]);
+        let found = |said: &str| texts(&fitting(&known.facts, said, day(TODAY)));
+        for (said, text) in [
+            ("bir latte söyle", "Kahveyi sütlü içiyorsun."),
+            ("Starbucks'tan bir şey söyle", "Kahveyi sütlü içiyorsun."),
+            ("yarın kaçta uyanmalıyım", "Hafta içi sabahları 06.45'te kalkıyorsun."),
+            ("son maili oku", "Gece 23.00'ten sonra hiçbir şeyin sesli okunmasını istemiyorsun."),
+            ("Burger King'den menü söyle", "Hamburgerde turşu istemiyorsun."),
+            // what most of them share finds none of them
+            ("pizza siparişi ver", "Yemeklerde soğan istemiyorsun."),
+        ] {
+            assert_eq!(found(said), [text], "{said}");
+        }
+        assert_eq!(found("bir lokanta bul").len(), 2, "what a few share finds all of them");
+        // of a short name all words have to be said, and two letters are no word
+        assert!(["sipariş nerede", "king filmi aç", "sipariş et"].iter().all(|said| found(said).is_empty()));
+        // a word of its own counts more, also in a long sentence
+        let long = learned(&known, &with("Büyük boy yulaf sütlü latteyi soğuk ve şekersiz olarak tercih ediyorsun.", &[]), day(TODAY));
+        assert_eq!(texts(&fitting(&long.facts, "bir latte söyle", day(TODAY))), ["Büyük boy yulaf sütlü latteyi soğuk ve şekersiz olarak tercih ediyorsun.", "Kahveyi sütlü içiyorsun."]);
+        // nobody is told any of these words
+        let told = known.facts.iter().map(as_told).collect::<String>();
+        assert!(["latte", "uyanmak", "mail", "pizza", "taksi"].iter().all(|word| !told.contains(word)));
+        Language::English.within(|| {
+            let english = memory(&[with("You take your coffee with milk.", &["latte", "espresso", "Starbucks", "cafe"])]);
+            assert_eq!(texts(&fitting(&english.facts, "order me a latte", day(TODAY))), ["You take your coffee with milk."]);
+        });
+    }
+
+    #[test]
+    fn old_and_new_files_are_mutually_readable() {
+        // an old file without "asked" is read by the new struct
+        let old_json = r#"{"facts":[{"id":1,"text":"Kahveyi sütlü içiyorsun.","slot":"coffee","name":null,"quote":"kahveyi sütlü içiyorum","source":"said","since":"2026-12-25","until":null,"ended":null,"is_locked":false}],"gone":[],"last_id":1}"#;
+        let read: Memory = serde_json::from_str(old_json).expect("old file reads");
+        assert!(read.facts[0].asked.is_empty());
+        assert_eq!(serde_json::to_string(&read).expect("written"), old_json, "empty asked is not written");
+        // a new file with "asked" is read by an old struct that does not know the field
+        #[derive(Deserialize)]
+        struct OldFact {
+            id: u32,
+            text: String,
+        }
+        #[derive(Deserialize)]
+        struct OldMemory {
+            facts: Vec<OldFact>,
+        }
+        let with_words = with_asked(&read, &[(1, vec!["latte".into(), "espresso".into()])], day(TODAY));
+        let new_json = serde_json::to_string(&with_words).expect("written");
+        assert!(new_json.contains("latte"));
+        let old: OldMemory = serde_json::from_str(&new_json).expect("old app reads new file");
+        assert_eq!((old.facts[0].id, old.facts[0].text.as_str()), (1, "Kahveyi sütlü içiyorsun."));
+    }
+
+    #[test]
+    fn forgetting_and_rewriting_take_asked_words_along() {
+        let with = |text: &str, slot: &str, name: Option<(&str, &str)>, asked: &[&str]| New { asked: asked.iter().map(|word| (*word).to_owned()).collect(), ..new(text, slot, name) };
+        let before = memory(&[
+            with("Annem dediğin kişi Fatma Hanım.", "mother contact", Some(("annem", "Fatma Hanım")), &["valide"]),
+            with("Kahveyi sütlü içiyorsun.", "coffee", None, &["latte", "Fatma", "espresso"]),
+        ]);
+        let after = forgotten(&before, &[1], day(TODAY));
+        let file = serde_json::to_string(&after).expect("written");
+        assert!(!file.contains("valide") && !file.contains("Fatma") && file.contains("latte"), "{file}");
+        // rewriting clears old asked words until the new sentence is understood
+        let rewritten = changed(&after, 2, "Çayı şekersiz içiyorsun.", day(TODAY));
+        assert!(rewritten.facts[0].asked.is_empty());
+        let understood = understood(&rewritten, 2, &with("Çayı şekersiz içiyorsun.", "tea", None, &["demli", "kafe"]), day(TODAY));
+        assert_eq!(understood.facts[0].asked, ["demli", "kafe"]);
+    }
+
+    #[test]
+    fn old_facts_without_asked_can_be_filled_in_once() {
+        let before = memory(&[
+            new("Müzik için Spotify kullanıyorsun.", "music app", None),
+            new("Kahveyi sütlü içiyorsun.", "coffee", None),
+            New { source: Source::Counted, is_on_purpose: false, ..new("Sabahları Yle açıyorsun.", "routine fi.yle.app", None) },
+        ]);
+        assert!(!needs_asked(&before.facts[0], day(TODAY)));
+        assert!(needs_asked(&before.facts[1], day(TODAY)));
+        assert!(!needs_asked(&before.facts[2], day(TODAY)));
+        let filled = with_asked(&before, &[(2, vec!["latte".into(), "kafe".into()]), (3, vec!["haber".into()])], day(TODAY));
+        assert_eq!(filled.facts[1].asked, ["latte", "kafe"]);
+        assert!(filled.facts[2].asked.is_empty(), "a guess is not given search words");
+        assert!(!needs_asked(&filled.facts[1], day(TODAY)));
+        // once a fact has words, with_asked does not overwrite them
+        let again = with_asked(&filled, &[(2, vec!["espresso".into()])], day(TODAY));
+        assert_eq!(again.facts[1].asked, ["latte", "kafe"]);
     }
 }
