@@ -238,6 +238,23 @@ struct ChatRowTests {
         #expect(Following.next(false, isAtEnd: true, isDrawnBack: false))
     }
 
+    @Test("as many of the newest entries as fill a page are drawn when it opens, and no more")
+    func newest() {
+        let at = Date(timeIntervalSince1970: 0)
+        let said = ChatEntry(at: at, kind: .said("a", [])), told = { (rows: Int) in ChatEntry(at: at, kind: .told(Array(repeating: "b", count: rows).joined(separator: "\n"))) }
+        let short = (0..<30).flatMap { _ in [ChatEntry(at: at, kind: .said("a", [])), told(1)] }
+        #expect(ChatLine.newest(of: [], scale: 1) == nil)
+        #expect(ChatLine.newest(of: [said, told(1)], scale: 1) == said.id, "all of it is less than a page")
+        // 62 and 34 points for each of the two
+        #expect(ChatLine.newest(of: short, scale: 1) == short[60 - 20].id)
+        let long = told(200)
+        #expect(ChatLine.newest(of: short + [long], scale: 1) == long.id)
+        #expect(ChatLine.newest(of: short + [long, said], scale: 1) == long.id)
+        // smaller letters need more entries
+        #expect(ChatLine.newest(of: short, scale: 0.7) == short[60 - 24].id)
+        #expect(Left(320, page: 874) == .little && Left(321, page: 874) == .page && Left(875, page: 874) == .many)
+    }
+
     @Test("the round key sends what is written, stops what is under way, and rests")
     func roundKey() {
         #expect(RoundKey.now(hasWords: true, isLoading: false, isListening: false, isUnderWay: true) == .send)

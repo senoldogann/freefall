@@ -71,7 +71,8 @@ passed on the phone.
 - The app's own tests without a phone, in a simulator that takes a quarter of the memory and is gone afterwards: `tools/test-app.sh`. Such a simulator for
   anything else: `tools/light-simulator.sh nothing <command>`, which finds it in `$SIMULATOR`; `widgets` instead of `nothing` leaves Live Activities on.
 - Apple's accessibility audit of the first page and every page of the settings, in English, at the usual and the largest text size: `tools/test-app.sh FreefallScreens`
-  (`ios/ScreenTests`), about fifteen minutes. After a change to a page, not in every pull request; `TEST_RUNNER_SCREENS=<folder>` keeps a picture of every screen.
+  (`ios/ScreenTests`), about fifteen minutes. After a change to a page, not in every pull request; `TEST_RUNNER_SCREENS=<folder>` keeps a picture of every screen, which
+  shows what no audit finds, and `TEST_RUNNER_ONLY="page:chat:still|question"` looks at some pages alone.
 - Without a phone: GitHub checks every pull request by itself, the app in a simulator with its own tests (`ios/Tests`). A branch:
   `gh workflow run check.yml --ref <branch> -f part=mac|tailnet|packages|app`. It costs nothing since the repository is public.
 - Signs, fonts and app icons: `uv run tools/looks/glyphs.py`, `fonts.py`, `icons.py`. Never edit by hand what they write.

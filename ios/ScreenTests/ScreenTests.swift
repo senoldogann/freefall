@@ -11,6 +11,8 @@ final class ScreenTests: XCTestCase {
     private var size = ""
     private var found: [String] = []
     private var seen: Set<String> = []
+    /// Some pages alone, for whoever has changed them: `TEST_RUNNER_ONLY="page:chat:still|question" tools/test-app.sh FreefallScreens`.
+    private let only = ProcessInfo.processInfo.environment["ONLY"]?.split(separator: "|").map(String.init)
 
     override func setUp() { continueAfterFailure = false }
 
@@ -22,40 +24,48 @@ final class ScreenTests: XCTestCase {
         size = name
         (found, seen) = ([], [])
 
-        launch(category, nil)
-        try look(at: "first")
+        if isWanted("first") {
+            launch(category, nil)
+            try look(at: "first")
+        }
         for page in [
             "page:chat:still", "page:settings", "page:look", "page:voice", "page:brain", "page:brain:claude_key", "page:memory", "page:trust", "page:vault",
             "page:buttons", "page:setup", "page:pairing", "page:ownKey",
-        ] {
+        ] where isWanted(page) {
             launch(category, page)
             try look(at: page)
         }
-        launch(category, "question")
-        // the question that is rehearsed is in Turkish whatever the phone speaks
-        XCTAssertTrue(app.buttons["Gönder"].waitForExistence(timeout: 15), "no question came")
-        try look(at: "question")
+        if isWanted("question") {
+            launch(category, "question")
+            // the question that is rehearsed is in Turkish whatever the phone speaks
+            XCTAssertTrue(app.buttons["Gönder"].waitForExistence(timeout: 15), "no question came")
+            try look(at: "question")
+        }
 
         // "Alarms and timers" is the permission, and pressing that lays a question of iOS over the page
-        for row in ["Alarms, None", "Plans", "On the go", "Permissions"] {
+        for row in ["Alarms, None", "Plans", "On the go", "Permissions"] where isWanted(row) {
             launch(category, "page:settings")
             try tap(row)
             try look(at: row)
         }
-        for row in ["Font", "Text size"] {
+        for row in ["Font", "Text size"] where isWanted(row) {
             launch(category, "page:look")
             try tap(row)
             try look(at: row)
         }
         // the icons are left out of the build for tests, and then there is no such row
-        launch(category, "page:look")
-        if button("App icon").exists {
-            try tap("App icon")
-            try look(at: "App icon")
+        if isWanted("App icon") {
+            launch(category, "page:look")
+            if button("App icon").exists {
+                try tap("App icon")
+                try look(at: "App icon")
+            }
         }
 
         XCTAssert(found.isEmpty, "\(found.count) findings:\n\(found.joined(separator: "\n"))")
     }
+
+    private func isWanted(_ page: String) -> Bool { only?.contains(page) ?? true }
 
     private func launch(_ category: String, _ page: String?) {
         app.terminate()
@@ -82,7 +92,8 @@ final class ScreenTests: XCTestCase {
         row.tap()
     }
 
-    /// One screen after the other, down to the end of the page.
+    /// One screen after the other, down to the end of the page. The audit changes the letters ten times within a second, and a long chat in the largest ones is not drawn anew after
+    /// that, though it is where he changes them himself (iOS 27.2): only the first picture of it counts.
     private func look(at page: String) throws {
         // what slides in is measured where it comes to rest
         Thread.sleep(forTimeInterval: 1)
