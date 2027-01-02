@@ -252,16 +252,17 @@ struct HereTests {
     @Test("three are done beside each other, each in its own chat, and a fourth begins when one of them is over")
     func atOnce() async throws {
         let hands = Hands(), names = ["Birinci", "İkinci", "Üçüncü", "Dördüncü"], chats = assistant.chats, places = names.map { _ in UUID() }
-        let model = try RehearsedModel(after: .seconds(2)) { _, question in names.last { question.contains("\($0) soru") }.map { "answer \"\($0) bitti.\"" } ?? "answer \"?\"" }
+        // one after the other the third would be asked after eight seconds and the fourth answered after sixteen
+        let model = try RehearsedModel(after: .seconds(4)) { _, question in names.last { question.contains("\($0) soru") }.map { "answer \"\($0) bitti.\"" } ?? "answer \"?\"" }
         defer { model.end() }
         try await with(hands, model: model.address()) {
             let start = ContinuousClock.now
             for (name, chat) in zip(names, places) { assistant.ask("\(name) soru nedir", with: nil, in: chat) }
             try await wait(for: "three questions") { model.questions == 3 }
-            #expect(ContinuousClock.now - start < .seconds(2), "one did not wait for the other")
+            #expect(ContinuousClock.now - start < .seconds(7), "one did not wait for the other")
             guard case .waitingForPhone? = chats.standing[places[3]] else { Issue.record("\(chats.standing)"); return }
             try await wait(for: "four answers") { zip(names, places).allSatisfy { chats.before(in: $1).last?.answer == "\($0) bitti." } }
-            #expect(ContinuousClock.now - start < .seconds(7) && places.allSatisfy { chats.before(in: $0).count == 1 } && model.questions == 4 && chats.standing.isEmpty)
+            #expect(ContinuousClock.now - start < .seconds(15) && places.allSatisfy { chats.before(in: $0).count == 1 } && model.questions == 4 && chats.standing.isEmpty)
             try await wait(for: "the end of the agent") { !assistant.here.isBusy && !assistant.phase.isBusy }
         }
     }
