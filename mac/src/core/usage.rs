@@ -95,14 +95,15 @@ pub fn came_to_front<'a>(before: &[String], now: &'a [String]) -> Option<&'a str
     }
 }
 
-/// The diary with one more use in it, unless it is still the same one.
-pub fn noted(diary: &Diary, app: &str, at: DateTime) -> Diary {
+/// The diary with one more use in it. Nothing if it is still the same use: then the diary stays as it is.
+pub fn noted(diary: &Diary, app: &str, at: DateTime) -> Option<Diary> {
     let since = at.saturating_sub(ONE_USE.minutes());
-    if diary.uses.iter().any(|used| used.app == app && used.at > since && used.at <= at) {
-        return diary.clone();
+    // the latest are at the end, so whoever comes back is found at once
+    if diary.uses.iter().rev().any(|used| used.app == app && used.at > since && used.at <= at) {
+        return None;
     }
     let kept = tidied(diary, at.date());
-    Diary { uses: kept.uses.into_iter().chain([Use { at, app: app.to_owned() }]).collect(), counted: diary.counted }
+    Some(Diary { uses: kept.uses.into_iter().chain([Use { at, app: app.to_owned() }]).collect(), counted: diary.counted })
 }
 
 pub fn tidied(diary: &Diary, today: Date) -> Diary {
@@ -270,15 +271,112 @@ mod tests {
     #[test]
     fn coming_back_soon_is_one_use_and_four_weeks_are_enough() {
         let at = |text: &str| text.parse::<DateTime>().unwrap_or_default();
-        let one = noted(&Diary::default(), "com.spotify.client", at("2026-12-25T10:00:00"));
-        assert_eq!(noted(&one, "com.spotify.client", at("2026-12-25T10:29:00")), one);
-        assert_eq!(noted(&one, "com.spotify.client", at("2026-12-25T10:30:00")).uses.len(), 2);
-        assert_eq!(noted(&one, "net.whatsapp.WhatsApp", at("2026-12-25T10:01:00")).uses.len(), 2);
-        assert_eq!(noted(&one, "net.whatsapp.WhatsApp", at("2027-01-22T10:00:00")).uses.len(), 2);
-        assert_eq!(noted(&one, "net.whatsapp.WhatsApp", at("2027-01-23T10:00:00")).uses.len(), 1);
+        let one = noted(&Diary::default(), "com.spotify.client", at("2026-12-25T10:00:00")).expect("a first use");
+        let count = |app: &str, when: &str| noted(&one, app, at(when)).map(|diary| diary.uses.len());
+        assert_eq!(count("com.spotify.client", "2026-12-25T10:29:00"), None);
+        assert_eq!(count("com.spotify.client", "2026-12-25T10:30:00"), Some(2));
+        assert_eq!(count("net.whatsapp.WhatsApp", "2026-12-25T10:01:00"), Some(2));
+        assert_eq!(count("net.whatsapp.WhatsApp", "2027-01-22T10:00:00"), Some(2));
+        assert_eq!(count("net.whatsapp.WhatsApp", "2027-01-23T10:00:00"), Some(1));
         assert!(without(&one, "com.spotify.client").uses.is_empty());
         // only when and which
         assert_eq!(serde_json::to_string(&one).ok().as_deref(), Some(r#"{"uses":[{"at":"2026-12-25T10:00:00","app":"com.spotify.client"}],"counted":null}"#));
+    }
+
+    /// The rule of `noted` said the long way: every entry is looked at from the first one on, and a diary always comes out.
+    fn said_in_full(diary: &Diary, app: &str, at: DateTime) -> Diary {
+        let since = at.saturating_sub(ONE_USE.minutes());
+        if diary.uses.iter().any(|used| used.app == app && used.at > since && used.at <= at) {
+            return diary.clone();
+        }
+        let mut next = tidied(diary, at.date());
+        next.uses.push(Use { at, app: app.to_owned() });
+        next
+    }
+
+    /// Nothing comes out exactly when the diary would have stayed as it was, and otherwise the same diary. Returns the diary after it.
+    fn check(diary: &Diary, app: &str, at: DateTime) -> Diary {
+        let full = said_in_full(diary, app, at);
+        let expected = (full != *diary).then(|| full.clone());
+        assert_eq!(noted(diary, app, at), expected, "{app} at {at} after {} uses", diary.uses.len());
+        full
+    }
+
+    const NOON: DateTime = jiff::civil::datetime(2026, 12, 25, 12, 0, 0, 0);
+
+    fn earlier(seconds: i64) -> DateTime {
+        NOON.saturating_sub(seconds.seconds())
+    }
+
+    #[test]
+    fn the_same_use_ends_after_thirty_minutes_to_the_second() {
+        let with = |ago: i64| Diary { uses: vec![Use { at: earlier(ago), app: "a".into() }], counted: Some(TODAY) };
+        for (ago, is_same) in [(0, true), (1, true), (29 * 60 + 59, true), (30 * 60, false), (30 * 60 + 1, false), (-1, false), (-86_400, false)] {
+            let diary = with(ago);
+            check(&diary, "a", NOON);
+            assert_eq!(noted(&diary, "a", NOON).is_none(), is_same, "{ago} s ago");
+            assert!(noted(&diary, "b", NOON).is_some(), "another app, {ago} s ago");
+            check(&diary, "b", NOON);
+        }
+        assert_eq!(noted(&Diary::default(), "a", NOON).map(|diary| diary.uses.len()), Some(1));
+    }
+
+    /// The diary is in the local time of the phone, so it need not be in order: clocks are set back, and somebody flies west.
+    #[test]
+    fn the_same_use_is_found_wherever_it_stands() {
+        let used = |ago: i64, app: &str| Use { at: earlier(ago), app: app.into() };
+        let old = 29 * 86_400;
+        for uses in [
+            vec![used(60, "a"), used(120, "b")],
+            vec![used(60, "a"), used(7_200, "b"), used(-7_200, "c")],
+            vec![used(-7_200, "a"), used(60, "a"), used(7_200, "a")],
+            // what is too old stays as long as nothing new is written down
+            vec![used(old, "b"), used(60, "a")],
+        ] {
+            let diary = Diary { uses, counted: None };
+            assert_eq!(noted(&diary, "a", NOON), None, "{diary:?}");
+            check(&diary, "a", NOON);
+            check(&diary, "new", NOON);
+        }
+        // the first day that is kept, and the last that is not
+        let diary = Diary { uses: vec![used(28 * 86_400 + 12 * 3_600, "a"), used(28 * 86_400 + 12 * 3_600 + 1, "a")], counted: None };
+        assert_eq!(check(&diary, "a", NOON).uses.iter().map(|used| used.at).collect::<Vec<_>>(), [diary.uses[0].at, NOON]);
+    }
+
+    #[test]
+    fn long_and_disorderly_diaries_come_out_the_same() {
+        use rand::rngs::StdRng;
+        use rand::{Rng, SeedableRng};
+
+        let apps = ["a", "b", "c", "d", "e"];
+        for length in [100, 1_000, 4_000] {
+            let uses = (0..length).rev().map(|index| Use { at: earlier(index * 600), app: apps[index as usize % apps.len()].into() }).collect();
+            let diary = Diary { uses, counted: Some(TODAY) };
+            for app in apps.into_iter().chain(["new"]) {
+                for late in [0, 1, 29 * 60 + 59, 30 * 60, 30 * 60 + 1, 29 * 86_400] {
+                    check(&diary, app, NOON.saturating_add(late.seconds()));
+                }
+            }
+        }
+        for seed in 0..20 {
+            let mut random = StdRng::seed_from_u64(seed);
+            let (mut diary, mut now, mut same) = (Diary::default(), NOON, 0);
+            for _ in 0..500 {
+                let step = match random.random_range(0..20) {
+                    0 => -random.random_range(0..7_200),
+                    1 => random.random_range(0..40 * 86_400),
+                    2 => 0,
+                    3 => 30 * 60 + random.random_range(-1..=1),
+                    _ => random.random_range(0..900),
+                };
+                now = now.saturating_add(step.seconds());
+                let app = apps[random.random_range(0..apps.len())];
+                let next = check(&diary, app, now);
+                same += usize::from(next == diary);
+                diary = next;
+            }
+            assert!((50..450).contains(&same), "both ways are taken, {same} of 500 with seed {seed}");
+        }
     }
 
     #[test]
