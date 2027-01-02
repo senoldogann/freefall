@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The mark of an AI provider: a Simple Icons template where one exists, or a clean two-letter tile otherwise.
+/// The mark of an AI provider, in its own colours if it has some, or a clean two-letter tile for one without a mark here.
 public struct ProviderMark: View {
     public enum Kind: Equatable, Sendable {
         case asset(String)
@@ -20,12 +20,13 @@ public struct ProviderMark: View {
 
     public nonisolated static func kind(for id: String, name: String) -> Kind {
         switch id.lowercased() {
-        case "claude", "anthropic": .asset("mark.claude")
-        case "gemini", "google", "google-gemini": .asset("mark.gemini")
+        // as the Mac calls them (`Provider` in mac/src/core/provider.rs): the plan and the key are the same Claude
+        case "claude_plan", "claude_key": .asset("mark.claude")
+        case "gemini": .asset("mark.gemini")
         case "openrouter": .asset("mark.openrouter")
         case "ollama": .asset("mark.ollama")
-        case "openai": .monogram("OA")
-        case "xai", "grok": .monogram("xA")
+        case "openai": .asset("mark.openai")
+        case "xai": .asset("mark.xai")
         default: .monogram(Self.initials(of: name))
         }
     }
@@ -43,8 +44,8 @@ public struct ProviderMark: View {
     public var body: some View {
         switch Self.kind(for: id, name: name) {
         case let .asset(assetName):
+            // the catalog says of each whether it has colours of its own or takes that of the text
             Image(assetName, bundle: .module)
-                .renderingMode(.template)
                 .resizable()
                 .scaledToFit()
                 .frame(width: size, height: size)

@@ -6,9 +6,9 @@ use serde_json::{Value, json};
 use tokio::sync::oneshot;
 use tracing::{info, warn};
 
-use super::{Chat, LEAST_ANSWER, PAUSES, dislikers, refusal, signed, stopped};
+use super::{Chat, LEAST_ANSWER, PAUSES, refusal, signed, stopped};
 use crate::brain::{BrainError, DOLLAR, price, purse::Held};
-use crate::core::provider::{self, Provider, Span, Trouble};
+use crate::core::provider::{self, Effort, Provider, Span, Trouble};
 use crate::web::{Found, Source, is_not_for_the_internet, tell_opening, tidy};
 
 const EXA: u64 = 7 * DOLLAR / 1_000;
@@ -39,7 +39,7 @@ impl Chat {
             "model": self.endpoint.model, "instructions": self.messages[0]["content"], "input": question,
             "tools": [tool], "max_tool_calls": 1, "max_output_tokens": ANSWER, "store": false, "stream": true
         });
-        if self.endpoint.effort.is_some() && !dislikers().contains(&(self.endpoint.base.clone(), self.endpoint.model.clone())) {
+        if self.endpoint.effort.is_some() && !self.endpoint.refuses(Effort::Low) {
             body["reasoning"] = json!({ "effort": "low" });
         }
         // The model reads the question twice, the second time with its tool call and the results.
@@ -81,7 +81,7 @@ impl Chat {
                     if matches!(&error, BrainError::Status { status: 400 | 422, body, .. } if body.contains("reasoning"))
                         && body.as_object_mut().is_some_and(|body| body.remove("reasoning").is_some())
                     {
-                        dislikers().insert((self.endpoint.base.clone(), self.endpoint.model.clone()));
+                        self.endpoint.has_refused(Effort::Low);
                         continue;
                     }
                     return Err(BrainError::Status { status: status.as_u16(), body: String::new(), trouble: error.trouble() });

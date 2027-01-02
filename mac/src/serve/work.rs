@@ -338,7 +338,7 @@ impl Service {
                 // what he wants besides is begun as soon as there is room for it
                 while let Some(asked) = self.beside.comes_up_beside() {
                     self.opened = None;
-                    let giving = Giving { keeper: &self.keeper, habits: &self.habits, choices: &self.choices, catalog, thinker: &self.talk.thinker, spare: &mut self.talk.spare, language: self.talk.language, searcher: self.talk.searcher.as_ref() };
+                    let giving = Giving { keeper: &self.keeper, habits: &self.habits, choices: &self.choices, catalog, mind: &self.talk.mind, thinker: &self.talk.thinker, spare: &mut self.talk.spare, language: self.talk.language, searcher: self.talk.searcher.as_ref() };
                     let (stock, thinking) = giving.to(&asked);
                     self.beside.begin(asked, stock, thinking);
                 }

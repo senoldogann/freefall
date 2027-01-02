@@ -172,6 +172,6 @@ extension Assistant {
     /// Who thinks, for the field of a chat.
     var thinker: ComposerState.Thinker {
         if alone.isOn || here.isAlone() { return .init(name: mind.shown ?? localized("Beyin seç"), effort: mind.choice.effort?.name) }
-        return .init(name: brains.used.map { Brains.name(of: $0.model) } ?? localized("Mac'in"), effort: nil)
+        return .init(name: brains.used.map { Brains.name(of: $0.model) } ?? localized("Mac'in"), effort: brains.used?.effort.flatMap(ThinkingEffort.init)?.name)
     }
 }

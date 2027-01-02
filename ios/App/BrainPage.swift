@@ -15,7 +15,7 @@ struct BrainPage: View {
 
     private var used: BrainState.Used? {
         brains.used.map { used in
-            let trial = brains.row(of: used.provider)?.trial.flatMap { $0.choice == used ? $0 : nil }
+            let trial = brains.row(of: used.provider)?.trial.flatMap { $0.choice.isSameModel(as: used) ? $0 : nil }
             return BrainState.Used(offer: used.provider.offer, model: BrainModel(used.model), trial: trial.map(BrainTrial.init))
         }
     }

@@ -897,6 +897,22 @@
         }
       }
     },
+    "Claude aboneliğin" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your Claude plan"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude aboneliğin"
+          }
+        }
+      }
+    },
     "Durdurdun." : {
       "localizations" : {
         "en" : {
@@ -1037,6 +1053,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Mac'in"
+          }
+        }
+      }
+    },
+    "Mac'ine bağlı değilim. Bağlanınca seçebilirsin." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I'm not connected to your Mac. You can choose once I am."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mac'ine bağlı değilim. Bağlanınca seçebilirsin."
+          }
+        }
+      }
+    },
+    "Modeller geliyor." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The models are on their way."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modeller geliyor."
           }
         }
       }

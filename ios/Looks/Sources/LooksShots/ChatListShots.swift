@@ -36,6 +36,7 @@ func drawChatList(_ args: [String]) async throws {
                         album.add(try photographList(ChatListSamples.full, attention: .waiting, taste: taste, textSize: .large, scheme: scheme, model: .large, camera: camera), folder.appending(path: "full-\(tag)-\(scheme).png"))
                         if chatPoints == 13.0 {
                             album.add(try photographList(ChatListSamples.searching, attention: .waiting, taste: taste, textSize: .large, scheme: scheme, model: .large, camera: camera), folder.appending(path: "search-\(tag)-\(scheme).png"))
+                            album.add(try photographList(ChatListSamples.choosing, attention: .none, taste: taste, textSize: .large, scheme: scheme, model: .large, camera: camera), folder.appending(path: "choosing-\(tag)-\(scheme).png"))
                             album.add(try photographList(ChatListSamples.empty, attention: .none, taste: taste, textSize: .large, scheme: scheme, model: .large, camera: camera), folder.appending(path: "empty-\(tag)-\(scheme).png"))
                             album.add(try photographGroupSheet(taste: taste, textSize: .large, scheme: scheme, model: .large, camera: camera), folder.appending(path: "group-sheet-\(tag)-\(scheme).png"))
                         }
@@ -115,7 +116,7 @@ private func photographList(
     let view = Phone(model) {
         ZStack(alignment: .bottom) {
             ChatListScreen(state: state, actions: .none)
-            ChatsBar(selected: .chats, attention: attention, select: { _ in }, newChat: {})
+            if !state.isChoosing { ChatsBar(selected: .chats, attention: attention, select: { _ in }, newChat: {}) }
         }
         .wearing(taste)
     }

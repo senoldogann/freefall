@@ -16,6 +16,8 @@ struct ChatListRow: View {
     let badgeGroup: ChatGroup?
     let groups: [ChatGroup]
     let now: Date
+    /// Whether he has marked it. Nil while he marks none.
+    let isChosen: Bool?
     let actions: ChatListActions
     @State private var isMoving = false
     @Environment(\.calendar) private var calendar
@@ -27,6 +29,28 @@ struct ChatListRow: View {
     private static let treeIndent: CGFloat = 44
 
     var body: some View {
+        if let isChosen {
+            Button { actions.choose(.toggle(row.id)) } label: {
+                HStack(spacing: 14) {
+                    ChosenSign(isChosen: isChosen)
+                    content
+                }
+                .padding(.leading, Self.margin)
+                .padding(.trailing, Self.margin)
+                .padding(.vertical, 9)
+                .frame(maxWidth: .infinity, minHeight: 54, alignment: .leading)
+                .background(isChosen ? AnyShapeStyle(.quiet) : AnyShapeStyle(.clear))
+            }
+            .buttonStyle(RowStyle())
+            .contentShape(.rect)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(isChosen ? .isSelected : [])
+        } else {
+            plain
+        }
+    }
+
+    private var plain: some View {
         Button { actions.open(row) } label: {
             content
                 .padding(.leading, leadingInset)
@@ -61,6 +85,9 @@ struct ChatListRow: View {
                 }
             } label: {
                 Label { Text(localized("Gruba taşı")) } icon: { Sign(.folder) }
+            }
+            Button { actions.choose(.begin(row.id)) } label: {
+                Label { Text(localized("Seç")) } icon: { Sign(.check) }
             }
             Button(role: .destructive) { actions.delete(row) } label: {
                 Label { Text(localized("Sil")) } icon: { Sign(.trash) }
@@ -157,6 +184,30 @@ struct ChatListRow: View {
                     .fixedSize()
             }
         }
+    }
+}
+
+/// The round mark before a chat while he chooses several.
+private struct ChosenSign: View {
+    let isChosen: Bool
+    @Environment(\.chatScale) private var scale
+
+    var body: some View {
+        let side = 22 * min(scale, 1.4)
+        ZStack {
+            if isChosen {
+                Circle().fill(.signal)
+                Sign(.check)
+                    .font(.system(size: side * 0.52, weight: .bold))
+                    .lineHeight(nil)
+                    .dynamicTypeSize(.large)
+                    .foregroundStyle(.onSignal)
+            } else {
+                Circle().strokeBorder(.soft.opacity(0.7), lineWidth: 1.5)
+            }
+        }
+        .frame(width: side, height: side)
+        .accessibilityHidden(true)
     }
 }
 

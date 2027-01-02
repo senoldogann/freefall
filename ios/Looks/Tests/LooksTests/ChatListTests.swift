@@ -82,6 +82,23 @@ struct ChatListTests {
         #expect(emptySearch.searchResults().isEmpty)
     }
 
+    /// A closed group and the fold hide some from him, but "Tümü" says all.
+    @Test("all means every chat, and while he searches only what was found")
+    func choosingAll() {
+        let hidden = ChatGroup(id: UUID(), name: "Kapalı", glyph: .folder, tint: .grey, isOpen: false)
+        let rows = [("Müzik listesi", hidden.id), ("Fatura", nil), ("Eski fatura", nil)].enumerated().map { at, one in
+            ChatRow(id: UUID(), title: one.0, standing: .done, line: "", group: one.1, at: now.addingTimeInterval(-86_400 * 20 * Double(at)))
+        }
+        var state = ChatListState(rows: rows, groups: [hidden], notices: [], needsPermission: false, search: nil, isOlderOpen: false, now: now)
+        #expect(!state.isChoosing && !state.hasChosenAll)
+        state.chosen = []
+        #expect(state.isChoosing && state.choosable == Set(rows.map(\.id)) && !state.hasChosenAll)
+        state.chosen = state.choosable
+        #expect(state.hasChosenAll)
+        state.search = "fatura"
+        #expect(state.choosable == Set(rows.dropFirst().map(\.id)))
+    }
+
     @Test("elapsed time formats seconds, minutes and hours in Turkish and English")
     func elapsedFormatting() {
         let base = now

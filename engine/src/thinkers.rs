@@ -362,7 +362,7 @@ impl Thinkers {
 
     /// Names the moments of a request that is over (`freefall::recount`), with instructions of its own.
     pub fn recounter(&self, instructions: &str) -> Watched {
-        self.watched(Brain::start(&self.thinker, instructions))
+        self.watched(Brain::start(&self.thinker.quick(), instructions))
     }
 
     /// The same thinker and purse, for what the request leaves to teach.
@@ -381,7 +381,7 @@ impl Thinkers {
 
     /// Tells what he means by what he says while a job waits for him.
     pub fn listener(&self) -> Watched {
-        self.watched(Brain::start(&self.thinker, &prompt::told(handover::LISTENER)))
+        self.watched(Brain::start(&self.thinker.quick(), &prompt::told(handover::LISTENER)))
     }
 
     /// Searches only through the provider of the same key.

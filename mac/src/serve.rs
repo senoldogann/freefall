@@ -116,16 +116,18 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
     let last = left.next();
     left.for_each(|Begun { id, result }| beside.keeps(&id, result));
     let brains = Brains::load()?;
-    let thinker = brains.thinker();
     let apps = Apps::load(&seal)?;
     let choices = Choices::load()?;
+    // in the language that he has chosen
+    let talk = Conversation::new(&brains.thinker());
     let (rehearsals, calls) = control::listen()?;
     let mut service = Service {
         udid: udid.to_owned(),
         way: Way::new(udid, store::anywhere(udid)?),
         pairing: Pairing::load()?,
-        talk: Conversation::new(&thinker),
-        judge: judge(&thinker),
+        keeper: Keeper::load(&seal, talk.thinker.clone())?,
+        judge: judge(&talk.thinker),
+        talk,
         brains,
         numbers: Numbers::default(),
         plans: Plans::load(&seal)?.beside_others(&desk),
@@ -138,7 +140,6 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
         rehearsals,
         calls,
         habits: Habits::load(&seal)?,
-        keeper: Keeper::load(&seal, thinker)?,
         wanted: Wanted::by(&choices.now()),
         breaks: 0,
         is_letting_go: false,
@@ -787,6 +788,10 @@ impl Service {
                     }
                     if !is_speaking && hearing.is_none() && guess.is_none() {
                         self.join_beside(app.as_ref())?;
+                        // he may have opened the app to say something
+                        if came_in.elapsed() > appointment::BEFORE_OWED {
+                            self.look_around();
+                        }
                     }
                     while let Some(plan) = schedule::due(self.plans.all(), now()).filter(|_| self.beside.is_free_for("") && !self.choices.now().works_alone && (locked.is_some() || !self.runner.is_undisturbed(&self.jobs, now()))) {
                         let Some(_at_hand) = self.beside.sits_down("") else { break };

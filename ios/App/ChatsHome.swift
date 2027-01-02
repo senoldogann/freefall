@@ -8,13 +8,15 @@ struct ChatsHome: View {
     @Binding var tab: ChatsTab
     /// The chat that lies over the list. One that has just been begun has nothing in it yet.
     @State private var path: [ChatSummary.ID] = []
+    /// Those that he has marked in the list. Nil while he marks none.
+    @State private var chosen: Set<ChatSummary.ID>?
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         TabView(selection: $tab) {
             Tab(value: ChatsTab.chats) {
                 NavigationStack(path: $path) {
-                    ChatsPage(assistant: assistant) { path = [$0] }
+                    ChatsPage(assistant: assistant, chosen: $chosen) { path = [$0] }
                         .toolbarVisibility(.hidden, for: .navigationBar)
                         .navigationDestination(for: ChatSummary.ID.self) { chat in
                             ChatPage(assistant: assistant, chat: chat) { path = [] }.id(chat)
@@ -27,7 +29,8 @@ struct ChatsHome: View {
             Tab(value: ChatsTab.settings) { SettingsView(assistant: assistant) { show(assistant.talkedIn) }.toolbarVisibility(.hidden, for: .tabBar) }
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            if tab != .chats || path.isEmpty {
+            // while he marks chats the list has a bar of its own there
+            if tab != .chats || path.isEmpty && chosen == nil {
                 ChatsBar(selected: tab, attention: assistant.chats.isAsking ? .waiting : .none, select: { tab = $0 }, newChat: { show(UUID()) })
             }
         }
@@ -79,6 +82,7 @@ struct ChatsHome: View {
 /// The list of all chats.
 private struct ChatsPage: View {
     let assistant: Assistant
+    @Binding var chosen: Set<ChatSummary.ID>?
     let open: (ChatSummary.ID) -> Void
     @State private var search: String?
     @State private var isOlderOpen = false
@@ -111,10 +115,25 @@ private struct ChatsPage: View {
         .onChange(of: scenePhase, initial: true) { findMissing() }
     }
 
+    private func choose(_ choosing: ChoosingChats, among state: ChatListState) {
+        switch choosing {
+        case let .begin(chat): withAnimation { chosen = Set([chat].compactMap(\.self)) }
+        case let .toggle(chat): chosen?.formSymmetricDifference([chat])
+        case .all: chosen?.formUnion(state.choosable)
+        case .none: chosen = []
+        case .end: withAnimation { chosen = nil }
+        case .delete:
+            withAnimation {
+                chosen?.forEach(assistant.remove)
+                chosen = nil
+            }
+        }
+    }
+
     private func state(at now: Date) -> ChatListState {
         ChatListState(
             rows: assistant.chats.rows, groups: assistant.chats.groups, notices: assistant.notices(at: now).filter { !putAway.hides($0, at: now) },
-            needsPermission: !missing.isEmpty, search: search, isOlderOpen: isOlderOpen, now: now
+            needsPermission: !missing.isEmpty, search: search, isOlderOpen: isOlderOpen, chosen: chosen, now: now
         )
     }
 
@@ -129,6 +148,7 @@ private struct ChatsPage: View {
         ChatListActions(
             open: { open($0.id) },
             delete: { doomed = $0 },
+            choose: { choose($0, among: state(at: .now)) },
             renameChat: { (name, renamed) = ($0.title, $0) },
             moveChat: { assistant.chats.move($0.id, to: $1) },
             toggleGroup: { assistant.chats.fold($0) },

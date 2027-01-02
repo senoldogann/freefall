@@ -23,7 +23,7 @@ use crate::core::provider::{Choice, Effort, Secret, Trouble};
 pub use chat::{Endpoint, models};
 #[cfg(feature = "direct")]
 pub use chat::offered;
-pub use claude::sign_in;
+pub use claude::{claudes, sign_in};
 #[cfg(feature = "direct")]
 pub use direct::Place;
 #[cfg(feature = "direct")]
@@ -88,8 +88,8 @@ impl BrainError {
 /// Who is asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Thinker {
-    /// Without a key on the owner's plan.
-    Claude { model: String, key: Option<Secret> },
+    /// Without a key on the owner's plan. `effort`: `None` for one that cannot be told how much to think.
+    Claude { model: String, key: Option<Secret>, effort: Option<Effort> },
     /// The same Claude without Claude Code, for a phone that works by itself. It is paid for by use, so nobody asks without a purse.
     #[cfg(feature = "direct")]
     Direct { model: String, key: Secret, place: Place, effort: Effort, purse: Purse },
@@ -102,26 +102,43 @@ pub enum Thinker {
 impl Thinker {
     /// The owner's plan with this Claude.
     pub fn plan(model: &str) -> Self {
-        Self::Claude { model: model.to_owned(), key: None }
+        Self::Claude { model: model.to_owned(), key: None, effort: Some(Effort::Low) }
     }
 
+    /// Whoever does what the owner asks for, and thinks about it as much as he has chosen. Everything beside that is for `quick` or `with_claude`.
     pub fn new(choice: &Choice, key: Option<Secret>) -> Self {
+        let (model, effort) = (choice.model.clone(), choice.takes_effort.then_some(choice.effort));
         match choice.provider.base() {
-            None => Self::Claude { model: choice.model.clone(), key },
-            Some(base) => Self::Other(Endpoint { base: base.to_owned(), key, model: choice.model.clone(), effort: choice.takes_effort.then_some(Effort::Low) }),
+            None => Self::Claude { model, key, effort },
+            Some(base) => Self::Other(Endpoint { base: base.to_owned(), key, model, effort }),
         }
     }
 
-    /// For work whose instructions were tried with one Claude only: the same account, but that model. Of another provider
+    /// The same with little thought, however much the owner has chosen. Whoever judges, listens or learns would hold up every step otherwise.
+    pub fn quick(&self) -> Self {
+        let little = |effort: &mut Option<Effort>| *effort = effort.map(|effort| effort.min(Effort::Low));
+        let mut quick = self.clone();
+        match &mut quick {
+            Self::Claude { effort, .. } => little(effort),
+            #[cfg(feature = "direct")]
+            Self::Direct { effort, .. } => *effort = (*effort).min(Effort::Low),
+            Self::Other(endpoint) => little(&mut endpoint.effort),
+            #[cfg(feature = "direct")]
+            Self::Metered(endpoint, ..) => little(&mut endpoint.effort),
+        }
+        quick
+    }
+
+    /// For work whose instructions were tried with one Claude only: the same account, but that model, and as quick as they were tried. Of another provider
     /// there is only the model the owner chose.
     pub fn with_claude(&self, model: &str) -> Self {
         match self {
-            Self::Claude { key, .. } => Self::Claude { model: model.to_owned(), key: key.clone() },
+            Self::Claude { key, .. } => Self::Claude { model: model.to_owned(), key: key.clone(), effort: Some(Effort::Low) },
             #[cfg(feature = "direct")]
             Self::Direct { key, place, purse, .. } => Self::Direct { model: model.to_owned(), key: key.clone(), place: *place, effort: Effort::Low, purse: purse.clone() },
-            Self::Other(_) => self.clone(),
+            Self::Other(_) => self.quick(),
             #[cfg(feature = "direct")]
-            Self::Metered(..) => self.clone(),
+            Self::Metered(..) => self.quick(),
         }
     }
 
@@ -151,7 +168,7 @@ impl Brain {
     /// Claude is ready for the first question a second or two later, so start it ahead of time.
     pub fn start(thinker: &Thinker, instructions: &str) -> Self {
         Self::or_nobody(match thinker {
-            Thinker::Claude { model, key } => claude::ClaudeCode::start(model, key.as_ref(), instructions, &[]).map(Self::Claude),
+            Thinker::Claude { model, key, effort } => claude::ClaudeCode::start(model, key.as_ref(), *effort, instructions, &[]).map(Self::Claude),
             #[cfg(feature = "direct")]
             Thinker::Direct { model, key, place, effort, purse } => direct::Direct::new(*place, model, key, *effort, purse, instructions, None).map(|claude| Self::Direct(Box::new(claude))),
             Thinker::Other(endpoint) => chat::Chat::new(endpoint.clone(), instructions, None).map(Self::Other),
@@ -163,7 +180,7 @@ impl Brain {
     /// A fresh talk for a search, without the agent's history.
     pub fn start_searcher(thinker: &Thinker, instructions: &str) -> Self {
         Self::or_nobody(match thinker {
-            Thinker::Claude { model, key } => claude::ClaudeCode::start_with("WebSearch", model, key.as_ref(), instructions, &[]).map(Self::Claude),
+            Thinker::Claude { model, key, effort } => claude::ClaudeCode::start_with("WebSearch", model, key.as_ref(), *effort, instructions, &[]).map(Self::Claude),
             #[cfg(feature = "direct")]
             Thinker::Direct { model, key, place, effort, purse } => direct::Direct::new(*place, model, key, *effort, purse, instructions, None).map(|claude| Self::Direct(Box::new(claude))),
             #[cfg(feature = "direct")]
@@ -207,7 +224,7 @@ impl Brain {
 
     /// Whether Claude takes a key, for a few thousandths of a cent. Nothing but a question shows that it is paid for, too.
     pub async fn check_key(key: &Secret) -> Result<(), BrainError> {
-        let mut claude = claude::ClaudeCode::start(CHEAPEST, Some(key), "Answer with ok.", &[])?;
+        let mut claude = claude::ClaudeCode::start(CHEAPEST, Some(key), Some(Effort::Low), "Answer with ok.", &[])?;
         claude.ask("ok?", None).await?;
         claude.whole().await.map(drop)
     }
@@ -215,8 +232,8 @@ impl Brain {
     /// Asks one question whose answer is a form: JSON as `schema` describes it.
     pub async fn fill_in(thinker: &Thinker, instructions: &str, schema: &str, message: &str) -> Result<String, BrainError> {
         match thinker {
-            Thinker::Claude { model, key } => {
-                let mut brain = claude::ClaudeCode::start(model, key.as_ref(), instructions, &["--json-schema", schema])?;
+            Thinker::Claude { model, key, effort } => {
+                let mut brain = claude::ClaudeCode::start(model, key.as_ref(), *effort, instructions, &["--json-schema", schema])?;
                 brain.ask(message, None).await?;
                 brain.whole().await
             }
@@ -363,4 +380,35 @@ fn take_line(pending: &mut String) -> Option<String> {
 /// What is left when nothing more comes.
 fn take_rest(pending: &mut String) -> Option<String> {
     Some(std::mem::take(pending).trim().to_owned()).filter(|line| !line.is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::provider::{Provider, SONNET};
+
+    /// Every step would wait for whoever judges or listens beside it.
+    #[test]
+    fn only_whoever_does_the_request_thinks_as_much_as_he_has_chosen() {
+        let chosen = |provider, model: &str, takes_effort, effort| Thinker::new(&Choice { provider, model: model.into(), takes_effort, effort }, None);
+        for (provider, model) in [(Provider::ClaudePlan, "claude-opus-5-6"), (Provider::Ollama, "some")] {
+            let [low, high] = [Effort::Low, Effort::High].map(|effort| chosen(provider, model, true, effort));
+            assert_ne!(low, high);
+            assert_eq!((high.quick(), high.with_claude(model)), (low.clone(), low));
+        }
+        // whoever thinks less than that is not told to think more, and one that cannot be told is not
+        assert_eq!(chosen(Provider::Ollama, "some", true, Effort::None).quick(), chosen(Provider::Ollama, "some", true, Effort::None));
+        let untold = chosen(Provider::ClaudePlan, "claude-haiku-4-5-20251001", false, Effort::High);
+        assert_eq!((untold.quick(), untold.with_claude(SONNET)), (untold.clone(), Thinker::plan(SONNET)));
+    }
+
+    #[cfg(feature = "direct")]
+    #[test]
+    fn the_same_holds_for_the_phone_alone() {
+        let purse = Purse::new(Limits { request: DOLLAR, day: DOLLAR }, 0);
+        let claude = |model: &str, effort| Thinker::Direct { model: model.into(), key: Secret::new("invented"), place: Place::Here(9), effort, purse: purse.clone() };
+        assert_eq!((claude("some", Effort::Max).quick(), claude("some", Effort::Max).with_claude(SONNET)), (claude("some", Effort::Low), claude(SONNET, Effort::Low)));
+        let other = |effort| Thinker::Metered(Endpoint { base: "http://127.0.0.1:9/v1".into(), key: None, model: "some".into(), effort: Some(effort) }, purse.clone(), Provider::OpenAi);
+        assert_eq!((other(Effort::High).quick(), other(Effort::High).with_claude(SONNET)), (other(Effort::Low), other(Effort::Low)));
+    }
 }
