@@ -161,7 +161,7 @@ struct VaultTests {
         try await work(hands, model)
         try await wait(for: "an end") { !assistant.phase.isBusy }
         try await wait(for: "the end of the agent") { here.request == nil }
-        #expect(vault.take("parola", of: "Mercan", for: "any") == nil && !assistant.past.contains { "\($0)".contains("Uydurma") }, "the list of past requests has names only")
+        #expect(vault.take("parola", of: "Mercan", for: "any") == nil && !assistant.chats.all.contains { assistant.chats.book(of: $0.id).entries.contains { "\($0)".contains("Uydurma") } }, "a chat has names only")
     }
 
     @Test("after his face the tunnel gets the value once, and the engine never does")

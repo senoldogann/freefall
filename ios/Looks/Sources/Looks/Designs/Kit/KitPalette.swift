@@ -2,15 +2,21 @@ import SwiftUI
 
 /// Palettes of the 2027 looks. Ink and soft stay the proven reading colours; each look brings its own ground and signal.
 enum KitPalette {
-    /// What went wrong stands in a colour that the look uses for nothing else: amber, or a red where the look itself is amber or paper.
+    /// What went wrong stands in a colour that the look uses for nothing else: amber, red, or a cold crimson where the look itself is orange at night.
     enum Alert {
-        case amber, red
+        case amber, red, crimson
 
-        fileprivate var alerts: Alerts { self == .amber ? Self.ambers : Self.reds }
+        fileprivate var alerts: Alerts {
+            switch self {
+            case .amber: Self.ambers
+            case .red: Self.reds
+            case .crimson: Self.crimsons
+            }
+        }
 
-        /// The usual ones, but by day a little more yellow, because two of the looks on paper are red themselves.
+        /// The usual ones, but by day a little darker and warmer, because two of the looks on paper are red themselves.
         private static let ambers = Alerts(
-            warning: Swatch(light: 0x706000, dark: usual.warning.dark, lightContrast: usual.warning.lightContrast, darkContrast: usual.warning.darkContrast),
+            warning: Swatch(light: 0x5E4E00, dark: usual.warning.dark, lightContrast: usual.warning.lightContrast, darkContrast: usual.warning.darkContrast),
             badge: usual.badge,
             onBadge: usual.onBadge,
             danger: usual.danger
@@ -18,7 +24,15 @@ enum KitPalette {
 
         /// By day a cold red, which nobody takes for the burnt orange of ceramic and capsule.
         private static let reds = Alerts(
-            warning: Swatch(light: 0xB3003C, dark: 0xFF9485, lightContrast: 0x8F0034, darkContrast: 0xFFB9AE),
+            warning: Swatch(light: 0x9C003D, dark: 0xFF9485, lightContrast: 0x7A0038, darkContrast: 0xFFB9AE),
+            badge: 0xD93A2E,
+            onBadge: 0xFFFFFF,
+            danger: usual.danger
+        )
+
+        /// Cold crimson in both light and dark, so it stays apart from orange LEDs.
+        private static let crimsons = Alerts(
+            warning: Swatch(light: 0x9C003D, dark: 0xFF92B0, lightContrast: 0x7A0038, darkContrast: 0xFFA3C0),
             badge: 0xD93A2E,
             onBadge: 0xFFFFFF,
             danger: usual.danger
@@ -36,7 +50,7 @@ enum KitPalette {
             page: Swatch(light: s(page), dark: 0x14171C),
             card: Swatch(light: s(card), dark: 0x1C2026),
             lock: Swatch(light: s(card), dark: 0x101318),
-            quiet: Swatch(light: Shade(0x12233A, opacity: 0.10), dark: Shade(0xDCE8F5, opacity: 0.17)),
+            quiet: Swatch(light: Shade(0x12233A, opacity: 0.10), dark: Shade(0xDCE8F5, opacity: 0.12)),
             line: Swatch(light: Shade(0x12233A, opacity: 0.20), dark: Shade(0xDCE8F5, opacity: 0.22)),
             ink: Swatch(light: 0x0C1524, dark: 0xF1F5F9, lightContrast: 0x000000, darkContrast: 0xFFFFFF),
             soft: Swatch(light: 0x3F4C5C, dark: 0xA3AFBE, lightContrast: 0x2C3747, darkContrast: 0xD0D9E3),
@@ -57,7 +71,7 @@ enum KitPalette {
             page: Swatch(night: s(page), contrast: s(page)),
             card: Swatch(night: s(card), contrast: s(card)),
             lock: Swatch(night: s(page), contrast: s(page)),
-            quiet: Swatch(night: Shade(0xDCE8F5, opacity: 0.17), contrast: Shade(0xDCE8F5, opacity: 0.17)),
+            quiet: Swatch(night: Shade(0xDCE8F5, opacity: 0.12), contrast: Shade(0xDCE8F5, opacity: 0.12)),
             line: Swatch(night: Shade(0xDCE8F5, opacity: 0.22), contrast: Shade(0xDCE8F5, opacity: 0.22)),
             ink: Swatch(night: 0xF1F5F9, contrast: 0xFFFFFF),
             soft: Swatch(night: 0xB7C0CC, contrast: 0xD0D9E3),

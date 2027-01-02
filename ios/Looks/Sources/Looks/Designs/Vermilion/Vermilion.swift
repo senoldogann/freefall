@@ -11,7 +11,6 @@ public extension Look {
         motion: .kit,
         glyphs: .phosphor,
         surface: .solid,
-        titleBar: .own,
         scheme: .light,
         drawing: VermilionDrawing.self
     )
@@ -20,6 +19,6 @@ public extension Look {
 enum VermilionDrawing: Drawing {
     static func stage(_ flight: Flight) -> some View { VermilionStage(flight: flight) }
     static func backdrop(_ flight: Flight) -> some View { VermilionBackdrop() }
+    static var calm: Double { 0.4 }
     static func badge(_ flight: Flight) -> some View { KitBadge(flight: flight, isRound: true) }
-    static func home(_ parts: HomeParts) -> some View { KitHome(parts: parts, plan: KitPlan(order: [.stage, .words, .keys], alignment: .leading, share: 0.46, keys: .bare, ideas: nil, margin: 24, calm: 0.4)) }
 }

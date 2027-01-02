@@ -31,6 +31,14 @@ Two lanes since 2026-12-30, at the owner's word. What needs the phone is done on
 written by agents in the cloud meanwhile (`AGENTS.md`, "Where the work is done"). What is finished leaves this list, and its proof goes to `docs/proofs.md`. Two words of the
 owner's stand over all of it: the computer goes (2026-12-28), and no overengineering, but finish (2026-12-29).
 
+**The owner's word of 2027-01-02**, before both lanes: every request has a chat of its own, questions are answered in words, and two or three agents work at once
+(`docs/superpowers/specs/2027-01-02-chats-design.md`). In this order, each finished by itself: words as an answer and into a request that is under way; the pages; chats in the app; three at
+once; helpers that leave notes and hand over. Only iOS 27.3.1 (line 3) comes between them, because of its date.
+
+**Before both lanes, his word of 2027-01-02: chats, and several agents at once** (`docs/superpowers/specs/2027-01-02-chats-design.md`). Each step goes on his phone when it is done. (1) Cards are answered in words, and
+words go into a running request: #408. (2) Every request has a chat of its own, on pages like those of T3 Code, and something new ends nothing: this change. (3) Three at once in the app, and (4) helpers that look things up, leave
+notes and hand over: both engines are written (`feat/chats-three`, `feat/chats-helpers`), the app's side is not. Done when three requests were done beside each other on the phone, and three places compared by three helpers.
+
 **On the phone**
 
 1. **It can be shown.** A README for whoever comes from outside, one setting for whoever signs it with an account of his own, English to the end. Done when somebody else has

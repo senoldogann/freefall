@@ -37,7 +37,6 @@ public enum PageSamples {
     /// The first name is what `swift run LooksShots pages <name>` asks for.
     public static let all: [(name: String, samples: @MainActor (Taste) -> [PageSample])] = [
         ("kit", KitSamples.all(wearing:)),
-        ("past", PastSamples.all(wearing:)),
         ("settings", SettingsSamples.all(wearing:)),
         ("appearance", AppearanceSamples.all(wearing:)),
         ("brain", BrainSamples.all(wearing:)),

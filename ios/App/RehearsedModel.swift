@@ -7,10 +7,12 @@ import Synchronization
 /// chat completions. After the last one it answers with that again.
 final class RehearsedModel: Sendable {
     private let listener: NWListener
-    private let asked = Mutex(0)
+    private let asked = Mutex<[String]>([])
 
     /// How often it was asked.
-    var questions: Int { asked.withLock { $0 } }
+    var questions: Int { asked.withLock { $0.count } }
+    /// What it was told the last time.
+    var heard: String { asked.withLock { $0.last ?? "" } }
 
     init(says answers: [String], after time: Duration) throws {
         listener = try NWListener(using: .tcp, on: .any)
@@ -18,11 +20,11 @@ final class RehearsedModel: Sendable {
             // nobody but this device
             guard case let .hostPort(host, _) = connection.endpoint, "\(host)".hasPrefix("127.0.0.1") else { return connection.cancel() }
             connection.start(queue: .global())
-            connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { _, _, _, _ in
+            Self.read(connection, after: Data()) { [weak self] question in
                 guard let self else { return connection.cancel() }
-                let turn = self.asked.withLock { count in
-                    count += 1
-                    return count - 1
+                let turn = self.asked.withLock { asked in
+                    asked.append(question)
+                    return asked.count - 1
                 }
                 Task {
                     try? await Task.sleep(for: time)
@@ -40,6 +42,22 @@ final class RehearsedModel: Sendable {
     }
 
     func end() { listener.cancel() }
+
+    /// All of a question, which may come in pieces.
+    private static func read(_ connection: NWConnection, after before: Data, then hear: @escaping @Sendable (String) -> Void) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 1 << 20) { more, _, isOver, error in
+            let all = before + (more ?? Data())
+            guard isOver || error != nil || isWhole(all) else { return read(connection, after: all, then: hear) }
+            hear(String(decoding: all, as: UTF8.self))
+        }
+    }
+
+    private static func isWhole(_ request: Data) -> Bool {
+        guard let end = request.firstRange(of: Data("\r\n\r\n".utf8)) else { return false }
+        let head = String(decoding: request[..<end.lowerBound], as: UTF8.self).lowercased().components(separatedBy: "\r\n")
+        let length = head.first { $0.hasPrefix("content-length:") }.flatMap { Int($0.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces)) }
+        return request.distance(from: end.upperBound, to: request.endIndex) >= length ?? 0
+    }
 
     private static func response(_ answer: String) -> Data {
         let content = (try? JSONEncoder().encode(answer + "\n")).map { String(decoding: $0, as: UTF8.self) } ?? "\"\""

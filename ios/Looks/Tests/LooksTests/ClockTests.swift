@@ -18,7 +18,7 @@ struct ClockTests {
         // the arc of Altimetre is turned by iOS and not by this clock
         let isTurnedByIOS = look.id == Look.altimeter.id && phase == .working
         guard look.motion.stageRate.inPhase(phase) == nil, !isTurnedByIOS else { return }
-        let (camera, size) = (try Moments.camera.get(), CGSize(width: 300, height: 300))
+        let (camera, size) = (try BackdropTests.camera.get(), CGSize(width: 300, height: 300))
         let picture = { (time: Double) in
             let stage = StagePicture(flight: Samples.flight(phase), level: 0).environment(\.frozenTime, time).frame(width: size.width, height: size.height)
             return try camera.photograph(stage.wearing(Taste(look: look.id, family: nil, size: .system)), size: size, scale: 1, isDark: look.scheme != .light).dataProvider?.data

@@ -121,6 +121,15 @@ GLYPHS: Dict[str, Tuple[Recipe, Recipe]] = {
     "copy": (line("copy", 1), line("copy", 1)),
     "unfold": (line("caret-down", 1.25), line("chevron-down", 1.25)),
     "fold": (line("caret-up", 1.25), line("chevron-up", 1.25)),
+    "chat": (solid("chat-text"), line("message-square", 1)),
+    "compose": (line("note-pencil", 1), line("square-pen", 1)),
+    "more": (solid("dots-three-outline"), body("ellipsis", 1)),
+    "folder": (solid("folder"), line("folder", 1)),
+    "star": (solid("star"), body("star", 1)),
+    "starOutline": (line("star", 1), line("star", 1)),
+    # a chat: the way back, and the picture of its steps
+    "back": (line("caret-left", 1.25), line("chevron-left", 1.25)),
+    "route": (line("path", 1), line("route", 1)),
 }
 
 

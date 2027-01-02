@@ -59,6 +59,10 @@ final class OwnMind {
     /// What the provider offers this key. Empty until it was asked.
     private(set) var models: [String] = []
     private var levels: [String: [ThinkingEffort]] = [:]
+    /// For whom a key is kept, and what each of them offers it, for whoever chooses among all of them.
+    private(set) var keyed: Set<Provider> = []
+    private(set) var offered: [Provider: [String]] = [:]
+    private var offeredLevels: [Provider: [String: [ThinkingEffort]]] = [:]
     private(set) var spentToday: Int?
     /// What the last request that needed a thought ran into.
     private var lastTrouble: OwnKeyState.Trouble?
@@ -162,6 +166,27 @@ final class OwnMind {
         look()
     }
 
+    /// Asks everybody for whom there is a key what it may use. That costs nothing.
+    func lookAround() async {
+        look()
+        let keys = Self.houses.compactMap { provider in if case let .found(key) = shelf.read(provider) { (provider, key) } else { nil } }
+        keyed = Set(keys.map(\.0))
+        // the one in use first, because his models are looked at first
+        for (provider, key) in keys.sorted(by: { one, _ in one.0 == choice.provider }) {
+            if case let .models(found, levels) = await engine.check(provider, key) { (offered[provider], offeredLevels[provider]) = (found, levels) }
+        }
+    }
+
+    func efforts(of model: String, by provider: Provider) -> [ThinkingEffort] { offeredLevels[provider]?[model] ?? [] }
+
+    /// Somebody else may think from now on.
+    func choose(_ model: String, of provider: Provider) {
+        guard !isBusy else { return }
+        if provider != choice.provider { choose(provider) }
+        (models, levels) = (offered[provider] ?? models, offeredLevels[provider] ?? levels)
+        choose(model: model)
+    }
+
     /// What the chosen model can be told to think. Empty if it cannot be told, or before the provider was asked.
     var efforts: [ThinkingEffort] { choice.model.flatMap { levels[$0] } ?? [] }
 
@@ -177,7 +202,7 @@ final class OwnMind {
         choice.model = found.contains(Self.usual) ? Self.usual : found.count == 1 ? found.first : nil
     }
 
-    private static let usual = "claude-sonnet-5-6"
+    static let usual = "claude-sonnet-5-6"
 
     private func keepChoice() {
         guard let data = try? JSONEncoder().encode(choice) else { return }

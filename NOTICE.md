@@ -26,6 +26,9 @@ Freefall is its owner's own program, under the licence in `LICENSE`. These parts
   [go-ios](https://github.com/danielpaulus/go-ios), MIT, and [pymobiledevice3](https://github.com/doronz88/pymobiledevice3).
   None of their code is in here. How a hand is turned in the Dynamic Island comes from
   [ClockHandKit](https://github.com/giljihun/ClockHandKit), MIT, copyright (c) 2026 GIL, and [omi](https://github.com/BasedHardware/omi).
+- **How a chat is measured and moves**: sizes, distances and times from the iPhone app of [T3 Code](https://github.com/pingdotgg/t3code), MIT, copyright (c) 2026 T3 Tools Inc.
+  How an answer appears word by word (`ios/Looks/Sources/Looks/Chats/Page/StreamPacer.swift`) is the `StreamingPacer` of
+  [react-native-enriched-markdown](https://github.com/software-mansion/enriched-markdown), MIT, copyright (c) 2025 Software Mansion, written anew in Swift.
 - **Apple's developer image**: what lies in `mac/src/image` is Apple's, taken from Xcode. The image itself is not in here; the phone fetches it from
   [DeveloperDiskImage](https://github.com/doronz88/DeveloperDiskImage).
 - **The names in the tests**: common first names from

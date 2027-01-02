@@ -13,7 +13,7 @@ struct HereTests {
     private func wait(for what: Comment, _ isTrue: () -> Bool) async throws {
         // what takes a tenth of a second here took more than 15 s once on a busy machine of GitHub (2026-12-29)
         for _ in 0..<1200 where !isTrue() { try await Task.sleep(for: .milliseconds(50)) }
-        try #require(isTrue(), what)
+        try #require(isTrue(), "\(what): \(assistant.phase), \(assistant.status)")
     }
 
     /// What the tunnel would say, and what it was asked.
@@ -57,17 +57,17 @@ struct HereTests {
         let address = try #require(await model.address())
         try await with(hands, model: address) {
             let attachment = Attachment(pictures: [Data([255, 216, 1])], text: "")
-            assistant.ask("Saat kaç", with: attachment)
+            assistant.ask("Saat kaç", with: attachment, in: UUID())
             try await wait(for: "the look at it") { assistant.status == "Eki inceliyorum" || !assistant.phase.isBusy }
             try await wait(for: "an answer") { !assistant.phase.isBusy && assistant.here.request == nil }
             #expect(assistant.status == "Deneme yanıtı." && model.questions == 2 && !hands.asked.isEmpty)
-            #expect(assistant.past.first?.request == "Saat kaç" && assistant.past.first?.answer == "Deneme yanıtı.")
+            #expect(assistant.chats.last == Here.Before(words: "Saat kaç", answer: "Deneme yanıtı."))
             assistant.here.isReady = { false }
-            assistant.ask("Bunu not al", with: attachment)
+            assistant.ask("Bunu not al", with: attachment, in: UUID())
             try await wait(for: "a refusal") { !assistant.phase.isBusy }
             assistant.here.isReady = { true }
             assistant.here.isAlone = { false }
-            assistant.ask("Bunu not al", with: attachment)
+            assistant.ask("Bunu not al", with: attachment, in: UUID())
             try await wait(for: "a refusal") { !assistant.phase.isBusy }
             #expect(assistant.status == Assistant.needsPhone && model.questions == 2)
         }
@@ -81,7 +81,7 @@ struct HereTests {
             try await wait(for: "an end") { !assistant.phase.isBusy }
             #expect(assistant.phase == .landed, "\(assistant.status), asked: \(hands.asked)")
             #expect(hands.asked.count { $0.hasPrefix(#"{"op":"perform""#) } == 1, "\(hands.asked)")
-            #expect(assistant.past.first?.request == "Telefonu kilitle")
+            #expect(assistant.chats.last?.words == "Telefonu kilitle")
             try await wait(for: "the end of the agent") { assistant.here.request == nil }
         }
     }
@@ -223,7 +223,7 @@ struct HereTests {
             try await wait(for: "an answer") { !assistant.phase.isBusy }
             #expect(assistant.phase == .landed && assistant.status == "Bu sayfa boş.", "\(assistant.status)")
             // his next words may be about it
-            #expect(assistant.here.justNow().last == Here.Before(words: "Bu sayfada ne yazıyor", answer: "Bu sayfa boş."))
+            #expect(assistant.chats.last == Here.Before(words: "Bu sayfada ne yazıyor", answer: "Bu sayfa boş."))
             #expect(model.questions == 1)
         }
     }
@@ -247,18 +247,100 @@ struct HereTests {
         }
     }
 
-    @Test("half an hour later he may still speak of the last six requests, also of one that came to nothing")
-    func lately() {
-        let now = Date(timeIntervalSince1970: 1_800_000_000)
-        let turn = { (request: String, minutes: Double, hasWorked: Bool, answer: String?) in
-            Turn(id: UUID(), request: request, result: "Yapıldı.", hasWorked: hasWorked, date: now.addingTimeInterval(-60 * minutes), answer: answer)
+    @Test("what he asks for meanwhile ends nothing: it waits in the line and begins after it")
+    func inLine() async throws {
+        let hands = Hands(), model = try RehearsedModel(says: [#"answer "Birinci bitti.""#, #"answer "İkinci bitti.""#], after: .seconds(2))
+        defer { model.end() }
+        let first = UUID(), second = UUID(), chats = assistant.chats
+        try await with(hands, model: model.address()) {
+            assistant.ask("Bu sayfada ne yazıyor", with: nil, in: first)
+            try await wait(for: "the question") { model.questions == 1 }
+            assistant.ask("Öbür sayfada ne yazıyor", with: nil, in: second)
+            try await wait(for: "a place in the line") { if case .waitingForPhone? = chats.standing[second] { true } else { false } }
+            #expect(assistant.phase == .working && assistant.heard == "Bu sayfada ne yazıyor" && chats.request(in: first) != nil, "\(assistant.phase), \(assistant.heard)")
+            try await wait(for: "both answers") { chats.before(in: second).last?.answer == "İkinci bitti." }
+            #expect(chats.before(in: first).map(\.answer) == ["Birinci bitti."] && model.questions == 2 && chats.standing.isEmpty)
+            try await wait(for: "the end of the agent") { assistant.here.request == nil }
         }
-        let turns = [turn("d", 2, false, "Bulamadım."), turn("c", 20, true, nil), turn("b", 29, true, "Üç kişi."), turn("a", 31, true, nil)]
-        #expect(Turn.lately(turns, at: now).map(\.words) == ["b", "c", "d"])
-        #expect(Turn.lately((1...8).map { turn("\($0)", Double($0), true, nil) }, at: now).map(\.words) == ["6", "5", "4", "3", "2", "1"])
-        #expect(Turn.lately(turns, at: now).last?.answer == "Bulamadım.")
-        #expect(Turn.lately(turns, at: now.addingTimeInterval(120)).map(\.words) == ["c", "d"])
-        #expect(Turn.lately(turns, at: now.addingTimeInterval(1800)).isEmpty)
+    }
+
+    @Test("what the phone does by itself is told at once, and what was under way goes on behind it")
+    func besides() async throws {
+        let hands = Hands(), model = try RehearsedModel(says: [#"answer "Bitti işte.""#], after: .seconds(4))
+        defer { model.end() }
+        let long = UUID(), short = UUID(), chats = assistant.chats
+        try await with(hands, model: model.address()) {
+            assistant.ask("Bu sayfada ne yazıyor", with: nil, in: long)
+            try await wait(for: "the question") { model.questions == 1 }
+            assistant.ask("saat kaç", with: nil, in: short)
+            try await wait(for: "the time") { chats.before(in: short).last?.answer.hasPrefix("Saat") == true }
+            #expect(chats.request(in: long) != nil && assistant.here.request != nil, "it goes on")
+            try await wait(for: "the answer") { chats.before(in: long).last?.answer == "Bitti işte." }
+            try await wait(for: "the end of the agent") { assistant.here.request == nil }
+        }
+    }
+
+    @Test("two requests that are written one right after the other are done once each, in their own chats")
+    func oneAfterTheOther() async throws {
+        let hands = Hands(), model = try RehearsedModel(says: [#"answer "Bu sayfa boş.""#], after: .zero)
+        defer { model.end() }
+        let first = UUID(), second = UUID(), chats = assistant.chats
+        try await with(hands, model: model.address()) {
+            assistant.ask("saat kaç", with: nil, in: first)
+            assistant.ask("Bu sayfada ne yazıyor", with: nil, in: second)
+            try await wait(for: "both answers") { !chats.before(in: first).isEmpty && !chats.before(in: second).isEmpty }
+            try await wait(for: "the end of the agent") { assistant.here.request == nil && !assistant.phase.isBusy }
+            #expect(chats.before(in: first).map(\.words) == ["saat kaç"] && chats.before(in: second).map(\.answer) == ["Bu sayfa boş."] && model.questions == 1)
+        }
+    }
+
+    @Test("with something added it is a request of its own, also where another one is under way")
+    func addedToWork() async throws {
+        let hands = Hands(), model = try RehearsedModel(says: [#"answer "Birinci.""#, "Fişte 84,50 yazıyor", #"answer "İkinci.""#], after: .seconds(1))
+        defer { model.end() }
+        let chat = UUID(), chats = assistant.chats
+        try await with(hands, model: model.address()) {
+            assistant.ask("Bu sayfada ne yazıyor", with: nil, in: chat)
+            try await wait(for: "the question") { model.questions == 1 }
+            assistant.write("Fişte ne yazıyor", with: Attachment(pictures: [Data([255, 216, 1])], text: ""), in: chat)
+            let other = try #require(chats.all.first?.id)
+            try await wait(for: "both answers") { !chats.before(in: chat).isEmpty && !chats.before(in: other).isEmpty }
+            #expect(other != chat && chats.before(in: chat).map(\.answer) == ["Birinci."] && chats.before(in: other).map(\.answer) == ["İkinci."])
+            try await wait(for: "the end of the agent") { assistant.here.request == nil && !assistant.phase.isBusy }
+        }
+    }
+
+    @Test("a chat that waits in the line can be stopped without the one before it")
+    func outOfLine() async throws {
+        let hands = Hands(), model = try RehearsedModel(says: [#"answer "Tek cevap.""#], after: .seconds(2))
+        defer { model.end() }
+        let first = UUID(), second = UUID(), chats = assistant.chats
+        try await with(hands, model: model.address()) {
+            assistant.ask("Bu sayfada ne yazıyor", with: nil, in: first)
+            try await wait(for: "the question") { model.questions == 1 }
+            assistant.ask("Öbür sayfada ne yazıyor", with: nil, in: second)
+            try await wait(for: "a place in the line") { chats.request(in: second) != nil && chats.standing[second] != nil }
+            assistant.stop(in: second)
+            #expect(chats.standing[second] == nil && chats.before(in: second).last?.answer == "Durdurdun.")
+            try await wait(for: "the answer") { chats.before(in: first).last?.answer == "Tek cevap." }
+            try await wait(for: "the end of the agent") { assistant.here.request == nil && !assistant.phase.isBusy }
+            #expect(model.questions == 1)
+        }
+    }
+
+    @Test("what he writes into a chat in which something is under way reaches whoever is at it, and ends nothing")
+    func intoTheWork() async throws {
+        let hands = Hands(), model = try RehearsedModel(says: ["look", #"answer "Kısa anlattım.""#], after: .seconds(1))
+        defer { model.end() }
+        let chat = UUID(), chats = assistant.chats
+        try await with(hands, model: model.address()) {
+            assistant.ask("Bu sayfayı anlat", with: nil, in: chat)
+            try await wait(for: "the question") { model.questions == 1 }
+            assistant.write("kısa olsun", with: nil, in: chat)
+            try await wait(for: "the answer") { chats.before(in: chat).last?.answer == "Kısa anlattım." }
+            #expect(model.questions == 2 && model.heard.contains("kısa olsun"), "\(model.questions): \(model.heard.suffix(300)), \(chats.book(of: chat).entries.map(\.kind))")
+            try await wait(for: "the end of the agent") { assistant.here.request == nil }
+        }
     }
 
     @Test("whoever stops it hears nothing of it any more, and the next request is done")
@@ -270,7 +352,7 @@ struct HereTests {
             try await wait(for: "the question") { model.questions == 1 }
             assistant.stop()
             try await wait(for: "the end of the agent") { assistant.here.request == nil }
-            #expect(assistant.phase == .idle && assistant.past.first?.answer != "Geç kaldım.")
+            #expect(assistant.phase == .idle && assistant.chats.last?.answer == "Durdurdun.")
             assistant.ask("Telefonu kilitle")
             try await wait(for: "an end") { !assistant.phase.isBusy }
             #expect(assistant.phase == .landed, "\(assistant.status)")
@@ -321,7 +403,7 @@ struct HereTests {
         here.place = { BookPlace(folder: folder, key: Data(repeating: 7, count: 32)) }
         here.onMessage = { message in
             // nobody judges here, so he is asked
-            if message.type == .ask, let inquiry = message.inquiry { here.hear(.consent(true, to: inquiry.id)) }
+            if message.type == .ask, let inquiry = message.inquiry { here.hear(.consent(true, to: inquiry.id, of: nil, words: nil)) }
             if [.done, .answer, .failed].contains(message.type) { ends.append(message) }
         }
         #expect(await here.begin(Errand(text: "Her sabah sekizde hava durumunu söyle", isCalled: true, byPhrase: false), mode: .smart) == .begun)
@@ -337,25 +419,58 @@ struct HereTests {
         #expect(here.unplan(plan.id) && here.plans()?.plans == [])
     }
 
-    /// Until his turn comes, with a book of its own and a model that calls him first.
-    private func called(_ says: [String], _ work: (RehearsedModel) async throws -> Void) async throws {
+    @Test("what he answers in his own words agrees to nothing, and whoever asked goes on with it", arguments: [false, true])
+    func inHisWords(isSpoken: Bool) async throws {
+        let hands = Hands(), model = try RehearsedModel(says: [#"schedule "daily 08:00" "Hava durumunu söyle""#, #"answer "Peki, planlamadım.""#], after: .zero)
+        let folder = URL.temporaryDirectory.appending(path: "words-\(UUID().uuidString)"), here = assistant.here, place = here.place
+        defer { here.place = place; model.end() }
+        // without a book nothing is planned, and nobody is asked
+        here.place = { BookPlace(folder: folder, key: Data(repeating: 7, count: 32)) }
+        let chat = UUID(), chats = assistant.chats
+        let say = { (words: String) in if isSpoken { assistant.rehearseSaid(words) } else { assistant.write(words, with: nil, in: chat) } }
+        try await with(hands, model: model.address()) {
+            assistant.ask("Her sabah sekizde hava durumunu söyle", with: nil, in: chat)
+            try await wait(for: "his turn") { assistant.phase == .asking }
+            say("Evet")
+            try await wait(for: "the card again") { assistant.phase == .asking }
+            #expect(chats.book(of: chat).needsKey && chats.book(of: chat).question != nil && model.questions == 1, "a yes takes the key, and nobody has to think about that")
+            say("Yalnız bugün söyle")
+            try await wait(for: "an answer") { chats.before(in: chat).last?.answer == "Peki, planlamadım." }
+            #expect(model.questions == 2 && model.heard.contains("Yalnız bugün söyle") && !chats.book(of: chat).needsKey, "\(model.questions): \(model.heard.suffix(300))")
+            #expect(chats.before(in: chat).last?.words == "Her sabah sekizde hava durumunu söyle\nYalnız bugün söyle" && chats.all.count { $0.id == chat } == 1)
+            try await wait(for: "the end of the agent") { assistant.here.request == nil }
+        }
+    }
+
+    private static let signIn = "Sitede bankamla giriş yap, sonra oranımı söyle"
+
+    /// With a book of its own and a model that calls him first.
+    private func calling(_ says: [String], after time: Duration = .zero, _ work: (RehearsedModel) async throws -> Void) async throws {
         let folder = URL.temporaryDirectory.appending(path: "rests-\(UUID().uuidString)"), here = assistant.here, place = here.place
-        let hands = Hands(), model = try RehearsedModel(says: [#"need login "İsteği bankanın uygulamasında onayla""#] + says, after: .zero)
+        let hands = Hands(), model = try RehearsedModel(says: [#"need login "İsteği bankanın uygulamasında onayla""#] + says, after: time)
         defer { here.place = place; model.end() }
         here.place = { BookPlace(folder: folder, key: Data(repeating: 7, count: 32)) }
         try await with(hands, model: model.address()) {
             assistant.rehearseAlone(Alone(isOn: true, hasMacHeard: true))
             defer { assistant.rehearseAlone(.no) }
-            assistant.ask("Sitede bankamla giriş yap, sonra oranımı söyle")
-            try await wait(for: "his turn") { assistant.phase == .asking && here.request == nil }
-            #expect(assistant.inquiry?.content.contains("bankanın uygulamasında onayla") == true && assistant.job != nil, "\(String(describing: assistant.inquiry))")
             try await work(model)
+        }
+    }
+
+    /// The same once his turn has come, in a chat of its own.
+    private func called(_ says: [String], after time: Duration = .zero, _ work: (RehearsedModel, ChatSummary.ID) async throws -> Void) async throws {
+        try await calling(says, after: time) { model in
+            let chat = UUID()
+            assistant.ask(Self.signIn, with: nil, in: chat)
+            try await wait(for: "his turn") { assistant.phase == .asking && assistant.here.request == nil }
+            #expect(assistant.inquiry?.content.contains("bankanın uygulamasında onayla") == true && assistant.job != nil, "\(String(describing: assistant.inquiry))")
+            try await work(model, chat)
         }
     }
 
     @Test("a job rests while he signs in, and goes on when he says that he has")
     func rests() async throws {
-        try await called([#"done "Oranın %18,5.""#]) { model in
+        try await called([#"done "Oranın %18,5.""#]) { model, _ in
             // the bank may take minutes, and nobody is asked meanwhile
             try await Task.sleep(for: .seconds(1))
             #expect(model.questions == 1 && assistant.phase == .asking)
@@ -363,26 +478,104 @@ struct HereTests {
             let card = assistant.inquiry
             assistant.rehearseReturn()
             #expect(assistant.phase == .asking && assistant.inquiry == card && card != nil, "\(String(describing: assistant.inquiry))")
-            assistant.answer(true)
+            // another request may have asked the same in the same words, and its key may still be on the lock screen
+            assistant.answer(true, to: try #require(card?.id), of: "another")
+            #expect(assistant.phase == .asking && model.questions == 1)
+            assistant.answer(true, to: try #require(card?.id), of: try #require(assistant.job?.id))
             try await wait(for: "an end") { !assistant.phase.isBusy }
             #expect(assistant.phase == .landed && assistant.status == "Oranın %18,5." && assistant.job == nil, "\(assistant.phase) \(assistant.status)")
         }
-        try await called([#"done "Oranın %18,5.""#]) { _ in
-            // spoken, because a question is open
-            assistant.turnToOwner()
-            assistant.follow(AsyncThrowingStream { words in
-                words.yield("Bitti")
-                words.finish()
-            }, for: .seconds(1))
+        try await called([#"done "Oranın %18,5.""#]) { _, _ in
+            // behind another app
+            assistant.rehearseSaid("Bitti")
             try await wait(for: "an end") { !assistant.phase.isBusy }
             #expect(assistant.phase == .landed && assistant.status == "Oranın %18,5." && assistant.job == nil, "\(assistant.phase) \(assistant.status)")
+        }
+    }
+
+    @Test("what waits in the line is done while a job waits for him, and he is asked again after it")
+    func besidesTheJob() async throws {
+        let chats = assistant.chats, first = UUID(), second = UUID()
+        try await calling([#"answer "Bu sayfa boş.""#], after: .seconds(1)) { model in
+            assistant.ask(Self.signIn, with: nil, in: first)
+            try await wait(for: "the question") { model.questions == 1 }
+            assistant.ask("Bu sayfada ne yazıyor", with: nil, in: second)
+            try await wait(for: "the answer") { chats.before(in: second).last?.answer == "Bu sayfa boş." }
+            #expect(chats.book(of: first).question != nil && chats.request(in: first) != nil && model.questions == 2)
+            try await wait(for: "his turn again") { assistant.phase == .asking }
+            #expect(assistant.job?.need == assistant.inquiry && assistant.inquiry != nil)
+            assistant.stop()
+            try await wait(for: "the end of the agent") { assistant.here.request == nil && !assistant.phase.isBusy }
+        }
+    }
+
+    @Test("the key on a card answers that card, also while something else is before him")
+    func itsOwnCard() async throws {
+        let chats = assistant.chats, other = UUID()
+        try await called([#"answer "Bu sayfa boş.""#, #"done "Oranın %18,5.""#], after: .seconds(1)) { model, resting in
+            assistant.ask("Bu sayfada ne yazıyor", with: nil, in: other)
+            try await wait(for: "the other one") { model.questions == 2 }
+            assistant.answer(true, in: resting)
+            #expect(chats.book(of: resting).question == nil && assistant.heard == "Bu sayfada ne yazıyor", "\(assistant.heard)")
+            try await wait(for: "the end of the job") { chats.before(in: resting).last?.answer == "Oranın %18,5." }
+            #expect(chats.before(in: other).map(\.answer) == ["Bu sayfa boş."] && model.questions == 3 && assistant.job == nil)
+            try await wait(for: "the end of the agent") { assistant.here.request == nil && !assistant.phase.isBusy }
+        }
+    }
+
+    @Test("what the phone asks by itself is over when he turns to another card, and nothing comes of it")
+    func anotherCard() async throws {
+        let chats = assistant.chats, other = UUID(), arrivals = assistant.hands.arrivals
+        // they are read from the disk only once
+        #expect(arrivals.known != nil)
+        let kept = arrivals.kept
+        defer { arrivals.kept = kept }
+        arrivals.kept.spots["home"] = Spot(latitude: 11.25, longitude: 10)
+        try await called([#"done "Oranın %18,5.""#]) { model, resting in
+            assistant.ask("Evimin yerini unut", with: nil, in: other)
+            try await wait(for: "its question") { chats.book(of: other).question != nil }
+            assistant.answer(true, in: resting)
+            try await wait(for: "the end of the job") { chats.before(in: resting).last?.answer == "Oranın %18,5." }
+            #expect(arrivals.kept.spots["home"] != nil && chats.before(in: other).map(\.answer) == ["Durdurdun."] && model.questions == 2)
+            try await wait(for: "the end of the agent") { assistant.here.request == nil && !assistant.phase.isBusy }
+        }
+    }
+
+    @Test("\"devam et\" in another chat goes on with the job there, and a stop ends it")
+    func goesOnElsewhere() async throws {
+        let chats = assistant.chats, other = UUID()
+        try await called([#"done "Oranın %18,5.""#], after: .seconds(1)) { model, resting in
+            let job = try #require(assistant.job?.id)
+            assistant.ask("devam et", with: nil, in: other)
+            try await wait(for: "the job there") { chats.request(in: other) == job && model.questions == 2 }
+            #expect(chats.request(in: resting) == nil && chats.book(of: resting).question == nil)
+            assistant.stop(in: other)
+            try await wait(for: "the end of the agent") { assistant.here.request == nil && !assistant.phase.isBusy }
+            #expect(chats.before(in: other) == [Here.Before(words: "devam et", answer: "Durdurdun.")] && model.questions == 2)
+        }
+    }
+
+    @Test("a job that rests is over when he stops or deletes its chat, also while something else is before him")
+    func endedElsewhere() async throws {
+        let chats = assistant.chats
+        for isDeleted in [false, true] {
+            try await called([#"answer "Bu sayfa boş.""#], after: .seconds(1)) { model, resting in
+                let other = UUID()
+                assistant.ask("Bu sayfada ne yazıyor", with: nil, in: other)
+                try await wait(for: "the other one") { model.questions == 2 }
+                if isDeleted { assistant.remove(resting) } else { assistant.stop(in: resting) }
+                try await wait(for: "the answer") { chats.before(in: other).last?.answer == "Bu sayfa boş." }
+                try await wait(for: "the end of the job") { assistant.job == nil && assistant.here.request == nil && !assistant.phase.isBusy }
+                #expect(assistant.here.waiting() == nil && chats.request(in: resting) == nil && model.questions == 2)
+                #expect(chats.all.contains { $0.id == resting } != isDeleted && chats.all.count { $0.title.hasPrefix("Sitede bankamla") && $0.hasWorked == nil } == 0)
+            }
         }
     }
 
     @Test("a job that rests ends when he does not want it any more")
     func givenUp() async throws {
         for giveUp in [{ $0.answer(false) }, { $0.stop() }] as [(Assistant) -> Void] {
-            try await called([#"done "Oranın %18,5.""#]) { model in
+            try await called([#"done "Oranın %18,5.""#]) { model, _ in
                 giveUp(assistant)
                 try await wait(for: "an end") { !assistant.phase.isBusy }
                 #expect(assistant.phase == .failed && assistant.job == nil && model.questions == 1, "\(assistant.phase) \(assistant.status)")

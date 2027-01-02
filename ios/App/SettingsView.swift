@@ -6,16 +6,18 @@ import SwiftUI
 /// Fills the page "Ayarlar" of the package with what holds on this phone, and shows the pages behind it.
 struct SettingsView: View {
     let assistant: Assistant
+    /// A plan that he starts goes on in its chat.
+    let showChat: () -> Void
     @AppStorage(Mouth.isLoudKey) private var isLoud = true
     @AppStorage(Voice.key) private var voice = Voice.chosen
     @AppStorage(Taste.lookKey) private var look = Look.altimeter.id
     @State private var phone: OnPhone
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @Environment(\.scenePhase) private var scenePhase
 
-    init(assistant: Assistant) {
+    init(assistant: Assistant, showChat: @escaping () -> Void) {
         self.assistant = assistant
+        self.showChat = showChat
         phone = OnPhone(hands: assistant.hands)
     }
 
@@ -40,15 +42,10 @@ struct SettingsView: View {
                 case .buttons: ButtonsPage()
                 case .permissions: PermissionsPage(phone: phone)
                 case .alarms: AlarmsPage(phone: phone)
-                case .plans:
-                    if assistant.isByItself { PhonePlansPage(assistant: assistant) { dismiss() } } else { PlansPage(assistant: assistant) }
+                case .plans: if assistant.isByItself { PhonePlansPage(assistant: assistant, showChat: showChat) } else { PlansPage(assistant: assistant) }
                 }
             }
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { CloseButton { dismiss() } }
-            }
         }
-        .presentationDetents([.large])
         .onChange(of: scenePhase) { phone.look() }
         .task {
             phone.look()
@@ -164,6 +161,16 @@ private struct AlarmsPage: View {
     }
 }
 
+/// What is planned, as a page of its own.
+struct PlansHome: View {
+    let assistant: Assistant
+    let showChat: () -> Void
+
+    var body: some View {
+        NavigationStack { if assistant.isByItself { PhonePlansPage(assistant: assistant, showChat: showChat) } else { PlansPage(assistant: assistant) } }
+    }
+}
+
 private struct PlansPage: View {
     let assistant: Assistant
     @State private var doomed: Plan?
@@ -185,8 +192,8 @@ private struct PlansPage: View {
 /// What this phone has planned by itself.
 private struct PhonePlansPage: View {
     let assistant: Assistant
-    /// He sees on the first page how it goes, and is asked there.
-    let close: () -> Void
+    /// He sees there how it goes, and is asked there.
+    let showChat: () -> Void
     @State private var doomed: PhonePlan?
     @State private var isEditing = false
     @State private var isKept = false
@@ -212,8 +219,8 @@ private struct PhonePlansPage: View {
 
     private func start(_ one: DuePlan) {
         guard let due = assistant.phonePlans?.due.first(where: { String($0.plan) == one.id }) else { return }
-        close()
         assistant.startPlan(due.time)
+        showChat()
     }
 
     private func allow() {

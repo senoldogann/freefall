@@ -31,10 +31,15 @@ nor its logo).
 ## Rules
 
 - **Words are never a yes.** Paying, sending, deleting and whatever else asks goes ahead only with the key, or his face for the vault. An answer in words counts as
-  "not this press", and the agent hears the words.
-- What he writes into a request that is under way reaches the agent with its next look, and ends nothing. A new chat begins a new request.
+  "not this press", and the agent hears the words. For the rest of that request such a step needs the key even where whoever judges would let it pass as asked for.
+  A plain "evet" the app answers itself: the card stays and says which key to press.
+- **What he says while something is asked is the answer to it:** in the chat whose key he has pressed, and wherever else he calls from in the one that asks. What the phone does by
+  itself ("saat kaç") gets a chat of its own there.
+- What he writes into a request that is under way reaches the agent with its next look, and ends nothing. What came too late for that is asked for anew below the answer. A
+  new chat begins a new request.
 - At most three at once. One of them has the screen, because iOS shows one app; the others think, search the internet or use what our app does without the screen.
-  Who waits for him, for a helper or for the internet gives the screen to the next. A payment, a code or his face keeps it for three minutes, as today (`HOLD`).
+  Whoever has the screen keeps it until he is done or rests, and hands it on earlier only where he opens another app anyway: no page is lost there. A question keeps it while it stands there,
+  and a payment, a code or his face for three minutes, as today (`HOLD`).
 - Helpers find out. They read, search and leave notes for each other; only the agent of the chat pays, sends, deletes and plans, with the same questions as ever.
 - Every chat has its own context: what was said and told in it, and nothing of another.
 - Chats stay on this phone, sealed with a key from its Keychain, in no backup. What was read off the screen is in there, too; he has agreed to that. What he deletes is

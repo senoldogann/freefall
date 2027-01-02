@@ -6,32 +6,6 @@ import SwiftUI
 /// Lays views out without drawing them, to find out where things end up and how large they are.
 @MainActor
 public enum Survey {
-    /// Where each part of the main screen lies, in points of the phone. A part that was placed twice is there twice.
-    public static func parts(of state: HomeState, wearing taste: Taste, at textSize: DynamicTypeSize, on model: Model) -> [HomePart: [CGRect]] {
-        parts(of: HomeScreen(state: state, level: { Samples.level }, actions: .none), wearing: taste, at: textSize, on: model)
-    }
-
-    /// The same with a long answer unfolded.
-    public static func parts(ofUnfolded state: HomeState, wearing taste: Taste, at textSize: DynamicTypeSize, on model: Model) -> [HomePart: [CGRect]] {
-        parts(of: HomeScreen(unfolded: state), wearing: taste, at: textSize, on: model)
-    }
-
-    private static func parts(of home: HomeScreen, wearing taste: Taste, at textSize: DynamicTypeSize, on model: Model) -> [HomePart: [CGRect]] {
-        let found = Found()
-        let screen = Phone(model) { home.wearing(taste) }
-            .environment(\.frozenTime, Samples.time)
-            .dynamicTypeSize(textSize)
-            .overlayPreferenceValue(PlacedParts.self) { parts in
-                GeometryReader { screen in
-                    let _ = found.parts = parts.mapValues { $0.map { screen[$0] } }
-                    // with nothing inside, the reader would not be asked for its content
-                    Color.clear
-                }
-            }
-        lay(out: screen, in: model.size)
-        return found.parts
-    }
-
     /// How high a view becomes in this width.
     public static func height(of view: some View, width: CGFloat) -> CGFloat {
         let host = NSHostingView(rootView: view.frame(width: width).fixedSize(horizontal: false, vertical: true))
@@ -40,25 +14,6 @@ public enum Survey {
 
     /// How wide a view would like to be.
     public static func width(of view: some View) -> CGFloat { NSHostingView(rootView: view.fixedSize()).fittingSize.width }
-
-    private static let app: Void = {
-        // a Mac that takes itself for one with a mouse gives every page a scroll bar of 17 points, which no iPhone has
-        let given = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
-        UserDefaults.standard.setVolatileDomain(given.merging(["AppleShowScrollBars": "WhenScrolling"]) { _, ours in ours }, forName: UserDefaults.argumentDomain)
-        NSApplication.shared.setActivationPolicy(.prohibited)
-    }()
-
-    private static func lay(out view: some View, in size: CGSize) {
-        _ = app
-        let host = NSHostingView(rootView: view)
-        host.frame = CGRect(origin: .zero, size: size)
-        let window = NSWindow(contentRect: host.frame, styleMask: [.borderless], backing: .buffered, defer: true)
-        window.isReleasedWhenClosed = false
-        window.contentView = host
-        host.layoutSubtreeIfNeeded()
-    }
-
-    private final class Found { var parts: [HomePart: [CGRect]] = [:] }
 }
 
 /// The colours of a picture, to be asked point by point.

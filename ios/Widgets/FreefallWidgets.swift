@@ -31,7 +31,7 @@ struct FlightActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: FlightAttributes.self) { context in
             let state = context.isStale ? context.state.unknown : context.state
-            LockCard(state: state) { StopButton() } answers: { Answers(inquiry: state.inquiry) }
+            LockCard(state: state) { StopButton() } answers: { Answers(inquiry: state.inquiry, asker: state.asker) }
                 .modifier(OnLockScreen(outfit: state.outfit))
         } dynamicIsland: { context in
             let state = context.isStale ? context.state.unknown : context.state
@@ -40,7 +40,7 @@ struct FlightActivity: Widget {
                 DynamicIslandExpandedRegion(.center) { IslandCenter(state: state).onIsland(wearing: state.outfit) }
                 DynamicIslandExpandedRegion(.trailing) { IslandTrailing(state: state) { StopButton() }.onIsland(wearing: state.outfit) }
                 DynamicIslandExpandedRegion(.bottom) {
-                    IslandBottom(state: state) { Answers(inquiry: state.inquiry) }.onIsland(wearing: state.outfit)
+                    IslandBottom(state: state) { Answers(inquiry: state.inquiry, asker: state.asker) }.onIsland(wearing: state.outfit)
                 }
             } compactLeading: {
                 IslandBadge(state: state, size: 24).onIsland(wearing: state.outfit)
@@ -79,13 +79,14 @@ private struct StopButton: View {
 
 private struct Answers: View {
     let inquiry: Inquiry?
+    let asker: String?
 
     var body: some View {
         if let inquiry {
             HStack(spacing: 10) {
-                Button(intent: ConsentIntent(isGiven: false, to: inquiry.id)) { IslandAnswerLabel(inquiry.no, isYes: false) }
+                Button(intent: ConsentIntent(isGiven: false, to: inquiry.id, of: asker ?? "")) { IslandAnswerLabel(inquiry.no, isYes: false) }
                 // iOS looks for his face only in the app
-                if inquiry.vault == nil { Button(intent: ConsentIntent(isGiven: true, to: inquiry.id)) { IslandAnswerLabel(inquiry.yes, isYes: true) } }
+                if inquiry.vault == nil { Button(intent: ConsentIntent(isGiven: true, to: inquiry.id, of: asker ?? "")) { IslandAnswerLabel(inquiry.yes, isYes: true) } }
             }
             .buttonStyle(.plain)
         }

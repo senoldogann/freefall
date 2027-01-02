@@ -28,8 +28,10 @@ enum ToMac: Encodable {
     /// `isCalled`: as in `Errand`. Of what he has not called for nothing is begun before it is judged.
     case hearing(String, byPhrase: Bool, isCalled: Bool)
     case task(Errand)
-    /// `to` is the `Inquiry.id` of the question that stood above the button.
-    case consent(Bool, to: String)
+    /// `to` is the `Inquiry.id` of the question that stood above the button, and `of` the request that has asked it. `words`: what he said instead of yes or no.
+    case consent(Bool, to: String, of: String?, words: String?)
+    /// He says something to the request with this number, which is under way.
+    case say(String, String)
     /// This app has answered the owner by itself. His next words may be about it.
     case answered(ByItself)
     /// What came of the order with this number: what to tell the owner, or why it did not work.
@@ -55,7 +57,7 @@ enum ToMac: Encodable {
     case ping
 
     private enum Key: String, CodingKey {
-        case type, text, nonce, proof, id, settings, correction, wish, address, port, orders, words, answer
+        case type, text, nonce, proof, id, settings, correction, wish, address, port, orders, words, answer, chat, before
         case showsVisitors = "shows_visitors"
         case secureVersion = "secure_version"
         case isPaired = "is_paired"
@@ -69,6 +71,7 @@ enum ToMac: Encodable {
         case place, edge, ago
         case said, told, steps
         case showsSteps = "shows_steps"
+        case showsChats = "shows_chats"
         case priorUnknown = "prior_unknown"
     }
 
@@ -91,6 +94,8 @@ enum ToMac: Encodable {
             try fields.encode(true, forKey: .showsVisitors)
             // a Mac tells only such an app that it names the moments of a request
             try fields.encode(true, forKey: .showsSteps)
+            // one from before there were chats is sent neither pictures nor what is being written
+            try fields.encode(true, forKey: .showsChats)
             // the Mac may be newer than this app
             try fields.encode(WireOrder.kinds, forKey: .orders)
         case let .proof(proof):
@@ -103,10 +108,15 @@ enum ToMac: Encodable {
             try fields.encode(done.answer, forKey: .answer)
             // it may have waited for the Mac
             try fields.encode(Int(max(0, Date.now.timeIntervalSince(done.at))), forKey: .ago)
-        case let .consent(isGiven, question):
+        case let .consent(isGiven, question, request, words):
             try fields.encode("consent", forKey: .type)
             try fields.encode(question, forKey: .about)
             try fields.encode(isGiven, forKey: .isGiven)
+            try fields.encodeIfPresent(words, forKey: .words)
+            try fields.encodeIfPresent(request, forKey: .id)
+        case let .say(request, words):
+            try fields.encode(request, forKey: .id)
+            try write("say", words)
         case let .did(id, outcome):
             try fields.encode(id, forKey: .id)
             try fields.encode(outcome.isDone, forKey: .isDone)
@@ -149,6 +159,8 @@ enum ToMac: Encodable {
             try fields.encode(errand.id.uuidString, forKey: .id)
             try fields.encode(errand.isCalled, forKey: .isCalled)
             try fields.encode(errand.byPhrase, forKey: .byPhrase)
+            try fields.encodeIfPresent(errand.chat?.uuidString, forKey: .chat)
+            try fields.encode(errand.before, forKey: .before)
             try write("task", errand.text)
         case let .hearing(text, byPhrase, isCalled):
             try fields.encode(byPhrase, forKey: .byPhrase)
@@ -165,11 +177,17 @@ struct Errand: Equatable {
     struct Given: Equatable, Encodable {
         let about: String
         let is_given: Bool
+        /// What he said instead. It agrees to nothing.
+        let words: String?
     }
 
     /// Whoever goes on with a job has its number.
     let id: UUID
-    let text: String
+    /// He may have more to say before anybody begins with it.
+    var text: String
+    /// The chat it belongs to, and what was said and heard in that before.
+    var chat: ChatSummary.ID?
+    var before: [Here.Before] = []
     /// Whether he called for it, or just went on speaking after an answer.
     let isCalled: Bool
     /// Whether he called with a phrase. iOS hears it in other talk, too, so whoever thinks looks first whether this was meant for us.
@@ -189,10 +207,10 @@ struct Errand: Equatable {
         (id, self.text, isCalled, byPhrase, self.plan, answer) = (UUID(), text, true, false, plan, nil)
     }
 
-    /// His answer to what this job waits for. Nil if no app has given it its number.
-    init?(_ job: Job, _ given: Given) {
-        guard let id = UUID(uuidString: job.id) else { return nil }
-        (self.id, text, isCalled, byPhrase, plan, answer) = (id, job.request, true, false, nil, given)
+    /// His answer to what the job with this number waits for. Nil if no app has given it its number.
+    init?(resting job: String, said words: String, _ given: Given) {
+        guard let id = UUID(uuidString: job) else { return nil }
+        (self.id, text, isCalled, byPhrase, plan, answer) = (id, words, true, false, nil, given)
     }
 }
 
@@ -216,7 +234,7 @@ struct FromMac: Decodable {
     }
 
     enum Kind: String, Decodable {
-        case hello, ready, pong, known, working, look, ask, expired, leaving, order, done, opening, answer, failed, rests, report, plans, memory, brains, notices, job, bell, introduction, visitor, recounts, recounted
+        case hello, ready, pong, known, working, missed, heard, picture, writing, look, ask, expired, leaving, order, done, opening, answer, failed, rests, report, plans, memory, brains, notices, job, bell, introduction, visitor, recounts, recounted
         #if DEBUG
         case rehearse
         #endif
@@ -225,6 +243,11 @@ struct FromMac: Decodable {
     let text: String?
     /// What is being done just now, for its sign.
     let doing: Doing?
+    /// What the agent has looked at, and where that was.
+    let jpeg: Data?
+    let name: String?
+    /// So many of his words were heard.
+    let count: Int?
     /// The errand this is about. The agent in the app does only one and does not say so (`Here`).
     var task: String?
     let nonce: String?
@@ -273,7 +296,8 @@ struct FromMac: Decodable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case type, text, doing, task, nonce, proof, request, plans, notices, question, place, content, yes, vault, about, id, moments, order, rows, names, forgotten, used, providers, job, address, record, link
+        case type, text, doing, name, count, task, nonce, proof, request, plans, notices, question, place, content, yes, vault, about, id, moments, order, rows, names, forgotten, used, providers, job, address, record, link
+        case jpeg = "jpeg_b64"
         case hasWorked = "has_worked"
         case isLeftBehind = "is_left_behind"
         case secureVersion = "secure_version"

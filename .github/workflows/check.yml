@@ -107,8 +107,6 @@ jobs:
           path: ios/Reflex/.build
           key: reflex-${{ hashFiles('ios/Reflex/Package.swift') }}
           restore-keys: reflex-
-      # The tests of the looks draw, and one process draws on one core only. The last of the three takes whatever the other two leave out,
-      # so a new test always runs. SwiftPM lets several work on one build only without its lock; nothing is built any more then.
       - name: Test Reflex and Looks in parallel
         run: |
           # on 2026-12-27 the first of all Metal files failed twice without a word. A guess: Xcode loads the Metal toolchain when it is first used
@@ -120,14 +118,9 @@ jobs:
           failed=0
           for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
           test "$failed" -eq 0
-          looks() { swift test --skip-build --ignore-lock --package-path ios/Looks "$@"; }
           swift test --skip-build --package-path ios/Reflex &
           pids=($!)
-          looks --filter 'BackdropTests/text' &
-          pids+=($!)
-          looks --filter 'BackdropTests/answers' &
-          pids+=($!)
-          looks --skip 'BackdropTests/text' --skip 'BackdropTests/answers' &
+          swift test --skip-build --package-path ios/Looks &
           pids+=($!)
           for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
           test "$failed" -eq 0

@@ -11,7 +11,6 @@ public extension Look {
         motion: .kit,
         glyphs: .lucide,
         surface: .solid,
-        titleBar: .own,
         scheme: .dark,
         drawing: EclipseDrawing.self
     )
@@ -20,6 +19,6 @@ public extension Look {
 enum EclipseDrawing: Drawing {
     static func stage(_ flight: Flight) -> some View { EclipseStage(flight: flight) }
     static func backdrop(_ flight: Flight) -> some View { EclipseBackdrop() }
+    static var calm: Double { 0.5 }
     static func badge(_ flight: Flight) -> some View { KitBadge(flight: flight, isRound: true) }
-    static func home(_ parts: HomeParts) -> some View { KitHome(parts: parts, plan: KitPlan(order: [.stage, .words, .keys], alignment: .center, share: 0.44, keys: .bare, ideas: nil, margin: 20, calm: 0.5)) }
 }

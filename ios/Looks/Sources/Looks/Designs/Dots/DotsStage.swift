@@ -14,6 +14,7 @@ struct DotsStage: View {
         let isLit = isLit || isPicture || frozenTime != nil || flight.isStill
         Falling(flight: flight, altitude: flight.altitude, isLit: isLit)
             .animation(flight.isStill ? nil : look.motion.drift, value: flight.altitude)
+            .aspectRatio(1, contentMode: .fit)
             .contentShape(.rect)
             .surface(.control, in: look.corners[\.card])
             .environment(\.colorScheme, .dark)

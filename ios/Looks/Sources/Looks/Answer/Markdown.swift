@@ -113,9 +113,31 @@ public struct Markdown: Sendable {
 
     public var isLong: Bool { isWritten && plain.count > 320 && opening != plain }
 
-    var blocks: [Answer.Block] {
-        guard let parts else { return [] }
-        var blocks: [Answer.Block] = []
+    /// One block of a Markdown answer.
+    enum Block: Hashable, Sendable {
+        case heading(String)
+        case text(AttributedString)
+        case points([Point])
+        case table(Table)
+        case code(String)
+
+        var text: String {
+            switch self {
+            case let .heading(text), let .code(text): text
+            case let .text(text): text.plain
+            case let .points(points): points.map(\.text.plain).joined(separator: " ")
+            case let .table(table): table.points.map(\.text.plain).joined(separator: " ")
+            }
+        }
+    }
+
+    var blocks: [Block] { parts.map(Self.blocks(of:)) ?? [] }
+
+    /// What a text is made of, whether or not it has signs enough to be taken for Markdown: in a chat everything the agent tells is.
+    static func blocks(in text: String) -> [Block] { blocks(of: parts(of: text)) }
+
+    private static func blocks(of parts: [Part]) -> [Block] {
+        var blocks: [Block] = []
         var points: [Point] = []
         for part in parts {
             if !points.isEmpty, !part.isPoint {

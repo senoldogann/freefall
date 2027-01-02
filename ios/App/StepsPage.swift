@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 /// How a request was done, as large as the screen lets it, to look at and to show to others.
 struct StepsPage: View {
     let assistant: Assistant
-    let turn: Turn.ID
+    let turn: UUID
     let close: () -> Void
     /// The picture is drawn for others with what stands on the screen.
     @Environment(\.self) private var environment

@@ -44,6 +44,50 @@ struct PaletteTests {
         expect("onSignal", shade(\.onSignal), on: "signal", shade(\.signal), over: shade(\.ground), atLeast: forText)
     }
 
+    @Test("in the chats and their list", arguments: Look.all.flatMap { look in Variant.all(of: look).map { (look, $0) } })
+    func chats(look: Look, variant: Variant) {
+        let shade = { (role: KeyPath<Palette, Swatch>) in look.palette[keyPath: role].shade(variant.scheme, variant.contrast) }
+        let ground = shade(\.ground)
+        let chatGround = variant.scheme == .dark ? Shade(0x000000, opacity: 0.45) : ground
+        let card = shade(\.card)
+        let quiet = shade(\.quiet)
+
+        // on the darkened chat ground
+        expect("ink", shade(\.ink), on: "chatGround", chatGround, over: ground, atLeast: forText)
+        expect("soft", shade(\.soft), on: "chatGround", chatGround, over: ground, atLeast: forText)
+        expect("signalText", shade(\.signalText), on: "chatGround", chatGround, over: ground, atLeast: forText)
+        expect("warning", shade(\.alerts.warning), on: "chatGround", chatGround, over: ground, atLeast: forText)
+        expect("danger", shade(\.alerts.danger), on: "chatGround", chatGround, over: ground, atLeast: forText)
+        expect("signal", shade(\.signal), on: "chatGround", chatGround, over: ground, atLeast: forSigns)
+        for tint in ChatGroup.Tint.allCases {
+            expect("tint.\(tint.rawValue)", tint.swatch.shade(variant.scheme, variant.contrast), on: "chatGround", chatGround, over: ground, atLeast: forSigns)
+        }
+
+        // chips, bubbles and keys on quiet surfaces
+        let quietOnChat = variant.scheme == .dark ? blend(quiet, over: blend(chatGround, over: ground)) : blend(quiet, over: ground)
+        let quietOnCard = blend(quiet, over: card)
+        expect("ink", shade(\.ink), on: "quiet on chatGround", quietOnChat, over: quietOnChat, atLeast: forText)
+        expect("soft", shade(\.soft), on: "quiet on chatGround", quietOnChat, over: quietOnChat, atLeast: forSigns)
+        expect("ink", shade(\.ink), on: "quiet on card", quietOnCard, over: quietOnCard, atLeast: forText)
+        expect("warning", shade(\.alerts.warning), on: "quiet on card", quietOnCard, over: quietOnCard, atLeast: forText)
+        expect("signalText", shade(\.signalText), on: "quiet on card", quietOnCard, over: quietOnCard, atLeast: forText)
+        expect("soft", shade(\.soft), on: "quiet on card", quietOnCard, over: quietOnCard, atLeast: forSigns)
+
+        // quiet buttons on a card must be distinguishable from the card itself
+        let cardGap = zip(card.parts, quietOnCard.parts).map { abs($0 - $1) }.max() ?? 0
+        #expect(cardGap >= 0.04, "quiet on card is indistinguishable (\(cardGap.formatted(.number.precision(.fractionLength(3)))))")
+
+        // action keys on cards
+        expect("onDeep", shade(\.onDeep), on: "deep on card", shade(\.deep), over: card, atLeast: forText)
+        expect("onSignal", shade(\.onSignal), on: "signal on card", shade(\.signal), over: card, atLeast: forText)
+    }
+
+    private func blend(_ top: Shade, over bottom: Shade) -> Shade {
+        let parts = zip(top.parts, bottom.parts).map { $0 * top.opacity + $1 * (1 - top.opacity) }
+        let hex = UInt32((parts[0] * 255).rounded()) << 16 | UInt32((parts[1] * 255).rounded()) << 8 | UInt32((parts[2] * 255).rounded())
+        return Shade(hex, opacity: 1)
+    }
+
     @Test("a warning is told apart from what is fine", arguments: Look.all.flatMap { look in Variant.all(of: look).map { (look, $0) } })
     func warning(look: Look, variant: Variant) {
         let parts = { (role: KeyPath<Palette, Swatch>) in look.palette[keyPath: role].shade(variant.scheme, variant.contrast).parts }

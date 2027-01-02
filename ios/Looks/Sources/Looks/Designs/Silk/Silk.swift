@@ -11,7 +11,6 @@ public extension Look {
         motion: .kit,
         glyphs: .lucide,
         surface: .clearGlass,
-        titleBar: .own,
         scheme: .dark,
         drawing: SilkDrawing.self
     )
@@ -20,6 +19,7 @@ public extension Look {
 enum SilkDrawing: Drawing {
     static func stage(_ flight: Flight) -> some View { SilkStage(flight: flight) }
     static func backdrop(_ flight: Flight) -> some View { Rectangle().fill(.ground) }
+    static func aura(_ flight: Flight, around stage: CGRect) -> some View { SilkCloth(flight: flight, stage: stage) }
+    static var calm: Double { 0.94 }
     static func badge(_ flight: Flight) -> some View { KitBadge(flight: flight, isRound: false) }
-    static func home(_ parts: HomeParts) -> some View { KitHome(parts: parts, plan: KitPlan(order: [.stage, .words, .keys], alignment: .leading, share: 0.46, keys: .bare, ideas: nil, margin: 20, calm: 0.86)) { SilkCloth(flight: $0, stage: $1) } }
 }

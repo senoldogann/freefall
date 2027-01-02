@@ -21,8 +21,8 @@ public extension Look {
             soft: Swatch(light: 0x54585E, dark: 0xA3A7AD, lightContrast: 0x33363A, darkContrast: 0xD2D5D9),
             signal: Swatch(light: 0xFF2D20, dark: 0xFF2D20, lightContrast: 0xC41507, darkContrast: 0xFF5145),
             onSignal: Swatch(light: 0x000000, dark: 0x000000, lightContrast: 0xFFFFFF, darkContrast: 0x000000),
-            signalText: Swatch(light: 0xCC1C0E, dark: 0xFF4538, lightContrast: 0x920D02, darkContrast: 0xFF8A81),
-            alert: Swatch(light: 0xCC1C0E, dark: 0xFF4538, lightContrast: 0x920D02, darkContrast: 0xFF8A81),
+            signalText: Swatch(light: 0xB51609, dark: 0xFF857D, lightContrast: 0x920D02, darkContrast: 0xFF8A81),
+            alert: Swatch(light: 0xB51609, dark: 0xFF857D, lightContrast: 0x920D02, darkContrast: 0xFF8A81),
             deep: Swatch(light: 0xFF2D20, dark: 0xFF2D20, lightContrast: 0xC41507, darkContrast: 0xFF5145),
             onDeep: Swatch(light: 0x000000, dark: 0x000000, lightContrast: 0xFFFFFF, darkContrast: 0x000000),
             alerts: .usual
@@ -51,7 +51,6 @@ public extension Look {
         ),
         glyphs: .phosphor,
         surface: .solid,
-        titleBar: .own,
         scheme: nil,
         drawing: DotsDrawing.self
     )
@@ -63,5 +62,4 @@ enum DotsDrawing: Drawing {
     static func backdrop(_ flight: Flight) -> some View { Rectangle().fill(.ground) }
     static func badge(_ flight: Flight) -> some View { DotsBadge(flight: flight) }
     static func mark(_ flight: Flight) -> some View { DotsMark(flight: flight) }
-    static func home(_ parts: HomeParts) -> some View { DotsHome(parts: parts) }
 }

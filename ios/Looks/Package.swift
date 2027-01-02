@@ -10,7 +10,7 @@ let package = Package(
         // The phone runs a debug build, and without this a look works out its pictures several times as slowly, in every frame.
         // SwiftPM has no other setting for it, and takes unsafeFlags only from a package that is used by its path, as the app does.
         .target(
-            name: "Looks", resources: [.process("Glyphs.xcassets"), .process("Previews.xcassets"), .process("Localizable.xcstrings"), .copy("NOTICE.md")],
+            name: "Looks", resources: [.process("Glyphs.xcassets"), .process("Marks.xcassets"), .process("Previews.xcassets"), .process("Localizable.xcstrings"), .copy("NOTICE.md")],
             swiftSettings: [.unsafeFlags(["-O"], .when(configuration: .debug))]
         ),
         // only for the Mac: photographs looks, for the eye and for the tests

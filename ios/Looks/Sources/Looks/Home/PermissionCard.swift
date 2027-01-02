@@ -26,7 +26,6 @@ struct PermissionCard: View {
             .multilineTextAlignment(.leading)
             .padding(16)
             .surface(.card, in: look.corners[\.card])
-            .placed(.permission)
             .entering(\.entrance)
         }
     }

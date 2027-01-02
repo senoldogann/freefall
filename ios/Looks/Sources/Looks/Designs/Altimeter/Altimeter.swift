@@ -21,11 +21,17 @@ public extension Look {
             // the same orange, a touch darker in light: signs need 3 to 1
             signal: Swatch(light: 0xF24E07, dark: 0xFF5A1F, lightContrast: 0xC93A05, darkContrast: 0xFF8A5C),
             onSignal: Swatch(light: 0x000000, dark: 0x000000, lightContrast: 0xFFFFFF, darkContrast: 0x000000),
-            signalText: Swatch(light: 0xB23303, dark: 0xFF8A5C, lightContrast: 0x8A2600, darkContrast: 0xFFB08F),
-            alert: Swatch(light: 0xB23303, dark: 0xFF8A5C, lightContrast: 0x8A2600, darkContrast: 0xFFB08F),
+            signalText: Swatch(light: 0xB23303, dark: 0xFF9970, lightContrast: 0x8A2600, darkContrast: 0xFFB08F),
+            alert: Swatch(light: 0xB23303, dark: 0xFF9970, lightContrast: 0x8A2600, darkContrast: 0xFFB08F),
             deep: Swatch(light: 0xC93A05, dark: 0xC93A05, lightContrast: 0xA52E02, darkContrast: 0xA52E02),
             onDeep: Swatch(light: 0xFFFFFF, dark: 0xFFFFFF),
-            alerts: .usual
+            // cold crimson so a question card does not clash with the orange look
+            alerts: Alerts(
+                warning: Swatch(light: 0x9C003D, dark: 0xFFA2BC, lightContrast: 0x7A0038, darkContrast: 0xFFB8CC),
+                badge: 0xD93A2E,
+                onBadge: 0xFFFFFF,
+                danger: Alerts.usual.danger
+            )
         ),
         type: TypeStyle(
             wordmark: Cut(.sanFrancisco, .headline, .semibold).width(.expanded),
@@ -51,7 +57,6 @@ public extension Look {
         ),
         glyphs: .phosphor,
         surface: .glass,
-        titleBar: .system,
         scheme: nil,
         drawing: AltimeterDrawing.self
     )
@@ -61,5 +66,4 @@ enum AltimeterDrawing: Drawing {
     static func stage(_ flight: Flight) -> some View { AltimeterStage(flight: flight) }
     static func backdrop(_ flight: Flight) -> some View { AltimeterBackdrop(flight: flight) }
     static func badge(_ flight: Flight) -> some View { AltimeterBadge(flight: flight) }
-    static func home(_ parts: HomeParts) -> some View { AltimeterHome(parts: parts) }
 }

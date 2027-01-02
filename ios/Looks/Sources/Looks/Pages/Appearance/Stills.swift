@@ -29,16 +29,15 @@ final class Stills {
         return picture
     }
 
-    /// The part of the main screen around its stage, which stands somewhere else in every look. Without the words, or the edge
-    /// would cut through them.
+    /// The part of a new chat around its stage. Without the words, or the edge would cut through them.
     func draw(_ look: Look, _ key: Key, scale: CGFloat) -> CGImage? {
         let found = Found(), screen = HomePicture.screen
-        let view = HomePicture(look: look, family: key.family, state: Rehearsal.still)
+        let view = HomePicture(look: look, family: key.family, moment: Rehearsal.still)
             .environment(\.isStageOnly, true)
             .frame(width: Self.size.width)
-            .overlayPreferenceValue(PlacedParts.self) { parts in
+            .overlayPreferenceValue(NewChatAnchors.self) { anchors in
                 GeometryReader { area in
-                    let _ = found.stage = parts[.stage]?.first.map { area[$0] }
+                    let _ = found.stage = anchors.stage.map { area[$0] }
                     // with nothing inside, the reader would not be asked for its content
                     Color.clear
                 }

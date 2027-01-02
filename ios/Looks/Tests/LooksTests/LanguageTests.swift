@@ -80,10 +80,10 @@ struct LanguageTests {
 
     @Test("a text is there in both languages, and one is not many")
     func both() {
-        Language.$rehearsed.withValue(.turkish) { #expect(localized("Geçmiş") == "Geçmiş" && localized("\(3) satır daha") == "3 satır daha") }
+        Language.$rehearsed.withValue(.turkish) { #expect(localized("Sohbetler") == "Sohbetler" && localized("\(3) uygulama açtı") == "3 uygulama açtı") }
         Language.$rehearsed.withValue(.english) {
-            #expect(localized("Geçmiş") == "History")
-            #expect([1, 3].map { localized("\($0) satır daha") } == ["1 more line", "3 more lines"])
+            #expect(localized("Sohbetler") == "Chats")
+            #expect([1, 3].map { localized("\($0) uygulama açtı") } == ["opened 1 app", "opened 3 apps"])
             #expect(OwnKeyState.money(250) == "$2.50" && Look.ink.name == "Ink" && LookFilter.light.name == "Light")
         }
         #expect(OwnKeyState.money(250) == "2,50 $" && Look.ink.name == "Mürekkep")
@@ -95,28 +95,8 @@ struct LanguageTests {
         calendar.timeZone = .gmt
         let day = try #require(calendar.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 9, minute: 38)))
         let later = try #require(calendar.date(byAdding: .day, value: 4, to: day))
-        let said = { [PastState.name(of: day, now: later, in: calendar), PastState.name(of: day, now: day, in: calendar), PastState.time(of: day, in: calendar)] }
-        #expect(said() == ["24 Aralık Perşembe", "Bugün", "09.38"])
-        #expect(Language.$rehearsed.withValue(.english, operation: said).map { $0.replacing("\u{202F}", with: " ") } == ["Thursday, December 24", "Today", "9:38 AM"])
-    }
-
-    @Test("a long answer in English is laid out in rows, and no word of it is lost")
-    func answers() throws {
-        try Language.$rehearsed.withValue(.english) {
-            for (name, state) in Samples.answers {
-                let answer = Answer(state.flight.status, to: state.flight.heard)
-                // that keeps the order it was written in (`MarkdownTests`)
-                if answer.isWritten { continue }
-                let under = try #require(answer.unfolded)
-                #expect(Answer.words(of: under) == Answer.words(of: state.flight.status), "\(name)")
-            }
-            let rows = { (name: String) -> [Answer.Row] in
-                let state = Samples.answers.first { $0.name == name }?.state
-                return (state.flatMap { Answer($0.flight.status, to: $0.flight.heard).unfolded }?.blocks ?? []).flatMap { block -> [Answer.Row] in if case let .rows(rows) = block { rows } else { [] } }
-            }
-            #expect(rows("day").prefix(3).compactMap(\.lead?.text) == ["9:30 AM", "1 PM", "5:45 PM"])
-            #expect(rows("list").compactMap(\.trail?.text).contains("600 m"), "\(rows("list"))")
-            #expect(rows("recipe").contains { $0.lead?.text == "1.5 cups" })
-        }
+        let said = { [ChatListState.rowTime(of: day, now: later, in: calendar), ChatListState.rowTime(of: day, now: day, in: calendar)] }
+        #expect(said() == ["24 Ara", "09.38"])
+        #expect(Language.$rehearsed.withValue(.english, operation: said).map { $0.replacing("\u{202F}", with: " ") } == ["Dec 24", "9:38 AM"])
     }
 }

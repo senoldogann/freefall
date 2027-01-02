@@ -1,5 +1,13 @@
 import SwiftUI
 
+/// How what one could ask is laid out.
+public enum IdeaStyle: Hashable, Sendable {
+    /// Lines of text between hairlines.
+    case lines
+    /// A card for each.
+    case cards
+}
+
 /// What one could ask, for whoever has not asked anything yet.
 struct Ideas: View {
     let style: IdeaStyle
@@ -13,11 +21,9 @@ struct Ideas: View {
             switch style {
             case .lines: VStack(alignment: .leading, spacing: 0) { rows }
             case .cards: VStack(alignment: .leading, spacing: 10) { rows }
-            case .strip: ScrollView(.horizontal) { HStack(alignment: .top, spacing: 10) { rows } }.scrollIndicators(.hidden).scrollClipDisabled()
             }
         }
         .multilineTextAlignment(.leading)
-        .placed(.ideas)
         .entering(\.entrance)
     }
 
@@ -29,7 +35,6 @@ private struct IdeaRow: View {
     let style: IdeaStyle
     let ask: () -> Void
     @Environment(\.look) private var look
-    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.pixelLength) private var hair
 
     var body: some View {
@@ -47,7 +52,6 @@ private struct IdeaRow: View {
         switch style {
         case .lines: button.overlay(alignment: .bottom) { Rectangle().fill(.line).frame(height: hair) }
         case .cards: button.surface(.control, in: look.corners[\.button])
-        case .strip: button.frame(width: textSize.isAccessibilitySize ? 340 : 230).surface(.control, in: look.corners[\.button])
         }
     }
 }

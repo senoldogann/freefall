@@ -84,3 +84,15 @@ struct Entering: Transition {
         if case let .focus(points) = entrance, !phase.isIdentity { points } else { 0 }
     }
 }
+
+extension View {
+    /// Lets a part come and go the way the look moves.
+    func entering(_ kind: KeyPath<Motion, Entrance>) -> some View { modifier(EnteringByLook(kind: kind)) }
+}
+
+private struct EnteringByLook: ViewModifier {
+    let kind: KeyPath<Motion, Entrance>
+    @Environment(\.look) private var look
+
+    func body(content: Content) -> some View { content.transition(Entering(entrance: look.motion[keyPath: kind])) }
+}
