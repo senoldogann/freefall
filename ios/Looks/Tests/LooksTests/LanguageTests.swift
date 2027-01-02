@@ -13,6 +13,8 @@ struct LanguageTests {
             let variations: [String: [String: Text]]?
 
             var texts: [String] { stringUnit.map { [$0.value] } ?? (variations ?? [:]).values.flatMap(\.values).flatMap(\.texts) }
+            /// Without what is said of exactly one: that may do without its number, as "once" does.
+            var ofMany: [String] { stringUnit.map { [$0.value] } ?? (variations ?? [:]).values.flatMap { $0.filter { $0.key != "one" }.values }.flatMap(\.texts) }
         }
         struct Unit: Decodable { let value: String }
 
@@ -72,9 +74,9 @@ struct LanguageTests {
     func turkishStaysAsItIsWritten(place: String) throws {
         for (key, entry) in try Self.catalog(Self.ios.appending(path: "\(place)/Localizable.xcstrings")).strings {
             #expect(entry.localizations["tr"]?.texts == [key])
-            let english = try #require(entry.localizations["en"]?.texts)
+            let text = try #require(entry.localizations["en"]), english = text.texts
             #expect(!english.contains { $0.contains(/[çğıöşüÇĞİÖŞÜ]/) || $0.contains("!") }, "\(english)")
-            #expect(english.allSatisfy { Self.pieces($0).count == Self.pieces(key).count }, "\(english) says something else than \(key)")
+            #expect(!text.ofMany.isEmpty && text.ofMany.allSatisfy { Self.pieces($0).count == Self.pieces(key).count }, "\(english) says something else than \(key)")
         }
     }
 
@@ -84,6 +86,7 @@ struct LanguageTests {
         Language.$rehearsed.withValue(.english) {
             #expect(localized("Sohbetler") == "Chats")
             #expect([1, 3].map { localized("\($0) uygulama açtı") } == ["opened 1 app", "opened 3 apps"])
+            #expect([1, 3].map { localized("internette \($0) arama yaptı") } == ["searched the internet once", "searched the internet 3 times"])
             #expect(OwnKeyState.money(250) == "$2.50" && Look.ink.name == "Ink" && LookFilter.light.name == "Light")
         }
         #expect(OwnKeyState.money(250) == "2,50 $" && Look.ink.name == "Mürekkep")
