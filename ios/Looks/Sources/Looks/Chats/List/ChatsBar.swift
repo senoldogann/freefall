@@ -87,7 +87,7 @@ public struct ChatsBar: View {
                 .mask { LinearGradient(colors: [.clear, Shade(0x000000, opacity: 0.92).color, Shade(0x000000, opacity: 1).color], startPoint: .top, endPoint: .bottom) }
                 .ignoresSafeArea(edges: .bottom)
                 .allowsHitTesting(false)
-                .accessibilityHidden(true)
+            // nobody is told of a shape anyway; hidden from VoiceOver it became an element without a name (iOS 27.2)
         }
     }
 

@@ -65,6 +65,7 @@ struct ChatComposer: View {
                     .chat(.said)
                     .lineLimit(1...6)
                     .focused($isWriting)
+                    .accessibilityLabel(hint)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 2)
@@ -101,7 +102,8 @@ struct ChatComposer: View {
             if let end = composer.fullTrust { TrustChip(end: end, finish: actions.endFullTrust).layoutPriority(1) }
             ThinkerChip(thinker: composer.thinker, hasEffort: composer.fullTrust == nil && scale <= 1.25, choose: actions.chooseThinker)
         }
-        .lineLimit(1)
+        // below each other they have room for a second line
+        .lineLimit(scale > 1.25 ? 2 : 1)
     }
 
     private func key(_ glyph: Glyph, _ name: String, action: @escaping () -> Void) -> some View {

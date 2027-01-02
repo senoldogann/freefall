@@ -14,15 +14,17 @@ struct ChatTimeline: View, Equatable {
     let actions: ChatActions
     let open: (ChatPicture) -> Void
 
+    @State private var newest = Newest()
     @State private var told = ToldTexts()
     @State private var unfolded: Set<ChatEntry.ID>
     @State private var position = ScrollPosition()
     @State private var follows = true
     /// His finger is on it. What still runs out after that is no wish of his.
     @State private var isInHand = false
-    @State private var isFar = false
+    @State private var left = Left.little
     @Environment(\.look) private var look
     @Environment(\.isCalm) private var isCalm
+    @Environment(\.chatScale) private var scale
 
     init(
         state: ChatState, live: LiveText, last: LastAnswer, unfolded: Set<ChatEntry.ID>, actions: ChatActions, open: @escaping (ChatPicture) -> Void
@@ -40,17 +42,23 @@ struct ChatTimeline: View, Equatable {
 
     private struct Place: Equatable {
         let isAtEnd: Bool
-        let isFar: Bool
+        let left: Left
         let offset: CGFloat
     }
 
     var body: some View {
+        let lines = lines, newest = newest.place(in: lines, of: entries, scale: scale)
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
-                ForEach(lines) { line in VStack(alignment: .leading, spacing: 0) { row(line) } }
-                // not before the answer is whole
-                if !isUnderWay, case let .told(text)? = entries.last?.kind { ChatAnswerKeys(text: text, last: last, actions: actions) }
-                VStack(alignment: .leading, spacing: 0) { ThinkingRow(live: live, told: told, isThinking: isThinking) }
+                ForEach(lines[..<newest]) { line in VStack(alignment: .leading, spacing: 0) { row(line) } }
+                // All of this is one row with nothing below it. How high a row is that was not drawn yet SwiftUI guesses by the others, and with long answers among short ones
+                // the page opened behind the end of the chat, where nothing is (iOS 27.2, 2027-01-02, `ChatEndTests`)
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(lines[newest...]) { row($0) }
+                    // not before the answer is whole
+                    if !isUnderWay, case let .told(text)? = entries.last?.kind { ChatAnswerKeys(text: text, last: last, actions: actions) }
+                    ThinkingRow(live: live, told: told, isThinking: isThinking)
+                }
             }
             .padding(.top, 8)
             .padding(.bottom, 16)
@@ -61,15 +69,17 @@ struct ChatTimeline: View, Equatable {
         .onScrollGeometryChange(for: Place.self) { scroll in
             // not by `containerSize`: between our two bars that is smaller than the page by both of them, whatever its documentation says (iOS 27.2, 2027-01-02)
             let left = scroll.contentSize.height + scroll.contentInsets.bottom - scroll.visibleRect.maxY
-            return Place(isAtEnd: left < 1, isFar: left > Following.far, offset: scroll.contentOffset.y)
+            return Place(isAtEnd: left < 1, left: Left(left, page: scroll.visibleRect.height), offset: scroll.contentOffset.y)
         } action: { before, place in
             let next = Following.next(follows, isAtEnd: place.isAtEnd, isDrawnBack: isInHand && place.offset < before.offset)
             if next != follows { follows = next }
             // whoever reads further up is not moved
             if next, !place.isAtEnd, !isInHand { position.scrollTo(edge: .bottom) }
-            if place.isFar != isFar { isFar = place.isFar }
+            if place.left != left { left = place.left }
         }
         .onScrollPhaseChange { _, phase in isInHand = phase == .tracking || phase == .interacting }
+        // he sees what he says, also if he has read further up
+        .onChange(of: entries.last?.id) { if !follows, case .said? = entries.last?.kind { goToEnd() } }
         #if os(iOS)
         .scrollDismissesKeyboard(.interactively)
         #endif
@@ -116,13 +126,16 @@ struct ChatTimeline: View, Equatable {
         withAnimation(look.motion.quick) { unfolded.formSymmetricDifference([id]) }
     }
 
+    /// Within a page it glides there. From further up SwiftUI would glide to an end that it only guesses, up to 1,200 points beside the real one (iOS 27.2, 2027-01-02).
+    private func goToEnd() {
+        follows = true
+        withAnimation(left == .many ? nil : look.motion.flow) { position.scrollTo(edge: .bottom) }
+    }
+
     private var toTheEnd: some View {
         ZStack {
-            if isFar {
-                Button {
-                    follows = true
-                    withAnimation(look.motion.flow) { position.scrollTo(edge: .bottom) }
-                } label: {
+            if left != .little {
+                Button(action: goToEnd) {
                     Sign(.unfold).font(.system(size: 15, weight: .semibold)).frame(width: 40, height: 40).contentShape(.circle).surface(.control, in: .circle)
                 }
                 .buttonStyle(.plain)
@@ -131,7 +144,7 @@ struct ChatTimeline: View, Equatable {
                 .transition(.opacity)
             }
         }
-        .animation(.easeOut(duration: isFar ? 0.18 : 0.12), value: isFar)
+        .animation(.easeOut(duration: left == .little ? 0.12 : 0.18), value: left == .little)
     }
 }
 
@@ -144,6 +157,19 @@ extension ChatState {
         }
         if case let .steps(steps)? = entries.last?.kind, steps.last?.state == .running { return false }
         return !helpers.contains { if case .running = $0.state { true } else { false } }
+    }
+}
+
+/// Where the newest entries begin, which are drawn as soon as the page opens. What comes later stands below them.
+@MainActor
+private final class Newest {
+    private var first: ChatEntry.ID?
+
+    func place(in lines: [ChatLine], of entries: [ChatEntry], scale: CGFloat) -> Int {
+        let place = { [self] in lines.firstIndex { $0.id == first.map(ChatLine.ID.entry) } }
+        if let known = place() { return known }
+        first = ChatLine.newest(of: entries, scale: scale)
+        return place() ?? 0
     }
 }
 

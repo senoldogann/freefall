@@ -100,11 +100,40 @@ enum ChatLine: Identifiable, Equatable {
     }
 }
 
+extension ChatLine {
+    /// The first of the newest entries, as many as fill a page in any case. The highest iPhone has 956 points.
+    static func newest(of entries: [ChatEntry], scale: CGFloat) -> ChatEntry.ID? {
+        var left: CGFloat = 956
+        let first = entries.reversed().first { entry in
+            left -= entry.leastHeight(scale)
+            return left <= 0
+        }
+        return (first ?? entries.first)?.id
+    }
+}
+
+extension ChatEntry {
+    /// It is at least so high, and mostly a little higher: some fifty letters stand in a row at the usual size, and a line of its own is seldom full.
+    fileprivate func leastHeight(_ scale: CGFloat) -> CGFloat {
+        let rows = { (text: String) in max(CGFloat(text.utf8.count) * scale / 55 + CGFloat(text.utf8.count { $0 == 10 }) * 0.4, 1) * 22 * scale }
+        return switch kind {
+        case let .said(text, _): 40 + rows(text)
+        case let .told(text), let .failed(text): 12 + rows(text)
+        case .steps, .asked, .note: 19 * scale
+        }
+    }
+}
+
 /// Whether the page keeps to the end of the chat.
 enum Following {
     /// He lets go by drawing it back with his finger, and takes up again at the very end. What grows by itself changes nothing.
     static func next(_ follows: Bool, isAtEnd: Bool, isDrawnBack: Bool) -> Bool { isAtEnd || follows && !isDrawnBack }
+}
 
-    /// The key that leads to the end is there from this distance on, as in T3 Code.
-    static let far: CGFloat = 320
+/// How much of a chat is below what he sees.
+enum Left {
+    case little, page, many
+
+    /// The key that leads to the end is there from 320 points on, as in T3 Code.
+    init(_ points: CGFloat, page: CGFloat) { self = points > page ? .many : points > 320 ? .page : .little }
 }
