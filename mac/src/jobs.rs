@@ -18,7 +18,7 @@ use crate::core::order::Order;
 use crate::core::proof;
 use crate::core::screen::{Role, Screen, lines, reads_much_the_same, reads_the_same_but_for_numbers};
 use crate::core::words::fold;
-use crate::handover::Verdict;
+use crate::handover::{Reply, Verdict};
 use crate::language::both;
 use crate::store::{Keep, StoreError};
 
@@ -79,6 +79,46 @@ pub fn answer(jobs: &mut dyn Keep, id: &str, about: &str, is_yes: bool, now: Dat
     save(jobs, if is_yes { answered.renewed(now) } else { answered }).map(|()| true)
 }
 
+/// He has something more to say about a job that none of its parts is being done of. False: there is none any more.
+pub fn hear_more(jobs: &mut dyn Keep, id: &str, words: &str) -> Result<bool, StoreError> {
+    let Some(job) = find(jobs, id).filter(|job| !job.parts.is_empty() && job.end.is_none()) else { return Ok(false) };
+    let job = job.with_words(words);
+    save(jobs, job).map(|()| true)
+}
+
+/// Only a call for his own hand may be over on his word. In particular a doubt stays in the ledger.
+pub fn answer_in_words(jobs: &mut dyn Keep, id: &str, about: &str, words: &str, reply: Option<Reply>, now: DateTime) -> Result<bool, StoreError> {
+    let Some(job) = find(jobs, id) else { return Ok(false) };
+    if about == job.renewal().id() {
+        return still_wanted(jobs, id, words, now);
+    }
+    let Some(number) = job.asked_in(about) else { return Ok(false) };
+    reply_to_part(jobs, id, number, words, reply, now)
+}
+
+/// He was asked whether he still wants it at all. Whatever is no plain no is something to go on with, and each step that asks will ask again.
+fn still_wanted(jobs: &mut dyn Keep, id: &str, words: &str, now: DateTime) -> Result<bool, StoreError> {
+    if Need::Hand.answer(words) == Some(false) {
+        return remove(jobs, id).map(|()| true);
+    }
+    let Some(job) = find(jobs, id) else { return Ok(false) };
+    let job = job.renewed(now).with_words(words);
+    save(jobs, job).map(|()| true)
+}
+
+fn reply_to_part(jobs: &mut dyn Keep, id: &str, number: usize, words: &str, reply: Option<Reply>, now: DateTime) -> Result<bool, StoreError> {
+    let Some(job) = find(jobs, id) else { return Ok(false) };
+    let Some(gate) = job.gate(number) else { return Ok(false) };
+    let next = match (gate.need.is_by_hand(), reply) {
+        (true, Some(Reply::Done)) => job.answered(number, true).renewed(now),
+        (true, Some(Reply::Stop)) => job.answered(number, false),
+        // The page stays his if nobody could tell whether he is done.
+        (true, Some(Reply::Later) | None) => return Ok(false),
+        _ => job.answered_in_words(number, words).renewed(now),
+    };
+    save(jobs, next).map(|()| true)
+}
+
 /// He does not want it any more. What was done for good stays known for a while, or the same words would do it once more.
 pub fn give_up(jobs: &mut dyn Keep, id: &str) -> Result<(), StoreError> {
     match find(jobs, id).filter(|job| may_have_done(job).is_some()).cloned() {
@@ -89,13 +129,12 @@ pub fn give_up(jobs: &mut dyn Keep, id: &str) -> Result<(), StoreError> {
 
 /// The plan that began with the same words and is not done yet.
 pub fn unfinished<'a>(jobs: &'a dyn Keep, words: &str) -> Option<&'a Job> {
-    jobs.all().iter().find(|job| !job.parts.is_empty() && job.is_planned && fold(&job.words) == fold(words))
+    jobs.all().iter().find(|job| !job.parts.is_empty() && job.is_planned && job.was_asked(words))
 }
 
 /// All that he asked for with these words and that is not done yet.
 fn same<'a>(jobs: &'a dyn Keep, words: &str) -> impl Iterator<Item = &'a Job> {
-    let words = fold(words);
-    jobs.all().iter().filter(move |job| !job.parts.is_empty() && !job.is_planned && fold(&job.words) == words)
+    jobs.all().iter().filter(move |job| !job.parts.is_empty() && !job.is_planned && job.was_asked(words))
 }
 
 /// The job that a request becomes if it takes several parts or the owner's own hand.
@@ -312,6 +351,23 @@ impl<'a> Book<'a> {
     /// What the owner was asked for the part at hand, and what he said.
     pub fn answer(&self) -> Option<&(Inquiry, bool)> {
         self.page()?.1.answer.as_ref()
+    }
+
+    pub(crate) fn already_answered(&self, card: &Inquiry) -> bool {
+        self.page().is_some_and(|(_, part)| part.replies.iter().any(|(asked, _)| asked == card))
+    }
+
+    /// Whether a card about a step of this part was answered in words.
+    pub(crate) fn was_answered_in_words(&self) -> bool { self.page().is_some_and(|(_, part)| part.takes_his_key) }
+
+    pub(crate) fn add_words(&mut self, words: &str) -> Result<(), StoreError> {
+        let Some((job, part)) = self.page() else { return Ok(()) };
+        let number = part.number;
+        let mut job = job.with_words(words);
+        if let Some(part) = job.parts.iter_mut().find(|part| part.number == number) {
+            part.answer = None;
+        }
+        save(self.jobs, job)
     }
 
     /// He said no.
@@ -761,6 +817,19 @@ impl Runner {
         self.pause = Some((0, now.saturating_add(GLANCE.seconds())));
     }
 
+    pub fn answer_in_words(&mut self, jobs: &mut dyn Keep, about: &str, words: &str, reply: Option<Reply>, now: DateTime) -> Result<(), StoreError> {
+        let Some(call) = self.waiting.clone().filter(|_| self.belongs_to_open(jobs, about)) else { return Ok(()) };
+        let is_answered = match call.part {
+            Some(part) => reply_to_part(jobs, &call.job, part, words, reply, now)?,
+            None => still_wanted(jobs, &call.job, words, now)?,
+        };
+        if is_answered {
+            self.waiting = None;
+            self.wake();
+        }
+        Ok(())
+    }
+
     /// The owner pressed yes or no on what he was asked.
     pub fn answer(&mut self, jobs: &mut dyn Keep, is_yes: bool, now: DateTime) -> Result<(), StoreError> {
         let Some(call) = self.waiting.take() else { return Ok(()) };
@@ -805,7 +874,7 @@ impl Runner {
         }
         // done a second time it would be there twice, whether he says its words or "devam et"
         let has_double = |job: &&Job| job.broke.is_some() && same(jobs, &job.words).any(|other| other.broke.is_none());
-        let is_same = |job: &&Job| job.broke.is_some() && fold(&job.words) == fold(said);
+        let is_same = |job: &&Job| job.broke.is_some() && job.was_asked(said);
         let job = jobs.all().iter().rfind(|job| !job.parts.is_empty() && !job.is_planned && (job::goes_on(said) || is_same(job)) && !has_double(job)).map(|job| job.renewed(now));
         let Some(job) = job else { return Ok(None) };
         self.waiting = None;

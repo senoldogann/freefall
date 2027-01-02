@@ -1,5 +1,5 @@
 /// Every sign of the app, the Dynamic Island and the lock screen. Drawn by tools/looks/glyphs.py in each `GlyphSet`.
-public enum Glyph: String, CaseIterable, Hashable, Sendable {
+public enum Glyph: String, CaseIterable, Hashable, Codable, Sendable {
     // what Freefall is doing
     case microphone, wave, down, question, check, exclamation, warning
     // what can be done

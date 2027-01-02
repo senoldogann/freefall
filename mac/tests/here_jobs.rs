@@ -62,7 +62,7 @@ fn apps() -> Catalog {
 }
 
 fn wish<'a>(id: &'a str, words: &'a str) -> Wish<'a> {
-    Wish { id, words, is_called: true, by_phrase: false, seen: None, before: Vec::new(), is_following: false, answer: None, attachment: None }
+    Wish { id, words, is_called: true, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None }
 }
 
 /// A mind that answers from a script: the plan, each part by what that part is about, and what a look at the proof says.
@@ -325,7 +325,7 @@ async fn his_no_at_a_gate_ends_the_job_without_doing_the_next_part() {
     let (last, seen) = run(&world, &wish("a1", "Sepeti sipariş et ve Zeynep için not yaz"), &scripts, &mut book, Lasting::Kept, PhoneApp::default()).await;
     assert_eq!(last_line(&last.expect("the last line")).0, "rests");
     let card = seen.cards.first().expect("the card went out with the job").id();
-    let no = Wish { answer: Some((card, false)), ..wish("a1", "Sepeti sipariş et ve Zeynep için not yaz") };
+    let no = Wish { answer: Some((card, false, None)), ..wish("a1", "Sepeti sipariş et ve Zeynep için not yaz") };
     let (last, _seen) = run(&world, &no, &scripts, &mut book, Lasting::Kept, PhoneApp::default()).await;
     let last = last.expect("the last line");
     assert_eq!(last_line(&last).0, "failed", "{last}");

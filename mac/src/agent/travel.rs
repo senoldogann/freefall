@@ -254,7 +254,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         self.turn_page();
         let mut end = self.end.take().filter(|(way, _)| *way == direction).map(|(_, end)| end);
         let read = loop {
-            match self.phone.read_on(self.task.words, self.now.clone(), direction, pages.min(MOST_PAGES), pages.max(MOST_PAGES) * READ_OF_A_SCREEN, end).await {
+            match self.phone.read_on(&self.owner, self.now.clone(), direction, pages.min(MOST_PAGES), pages.max(MOST_PAGES) * READ_OF_A_SCREEN, end).await {
                 // who has seen all of a page asks for what comes behind its end
                 Ok(read) if end.is_none() && !read.is_all && read.end.is_some() && read.found.is_empty() && here.is_empty() => end = read.end,
                 Ok(read) => break read,
@@ -329,7 +329,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
     pub(super) async fn look_beyond(&mut self, direction: Direction) -> Result<Pages, Stop> {
         let is_hurried = self.read_what_came().await?;
         self.turn_page();
-        let read = match self.phone.read_on(self.task.words, self.now.clone(), direction, 0, MOST_LOOKED_THROUGH, None).await {
+        let read = match self.phone.read_on(&self.owner, self.now.clone(), direction, 0, MOST_LOOKED_THROUGH, None).await {
             Ok(read) => read,
             // whoever looks for something there scrolls for it then
             Err(PhoneError::Ax(_)) => return Ok(Pages::default()),
@@ -364,6 +364,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 }
                 self.steps.push(Step::Scrolled);
             }
+            self.show_picture(&picture);
             pictures.push(picture);
             if pictures.len() > screens {
                 break "The page may go on: for more, your only line now is picture down 10.";

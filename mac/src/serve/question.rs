@@ -1,6 +1,7 @@
 //! The question that he has before him while something is being done.
 
 use tokio::sync::oneshot;
+use crate::agent::Additions;
 
 use super::remember;
 use crate::core::inquiry::Inquiry;
@@ -12,6 +13,14 @@ pub(crate) struct OpenQuestion {
 }
 
 impl OpenQuestion {
+    /// Both ends run this and the agent in the same select loop. Only a live question can add words.
+    pub(crate) fn respond(self, is_given: bool, words: Option<String>, added: &Additions) -> Result<Option<String>, String> {
+        let Some(words) = words else { return self.answer(is_given) };
+        self.answer(false)?;
+        added.answer(words);
+        Ok(None)
+    }
+
     /// Hands over what he said, and tells whom he has agreed to write to or call. If nobody waits for it any more it counts for nothing: then the
     /// id of the question, because he has to hear that. His app has just said "Tamam".
     pub(crate) fn answer(self, is_given: bool) -> Result<Option<String>, String> {

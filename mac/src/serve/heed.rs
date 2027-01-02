@@ -15,7 +15,7 @@ use crate::companion::{Companion, FromApp, ToApp};
 use crate::core::account::SignIn;
 use crate::core::lesson::Stretch;
 use crate::keeper::{Found, Keeper};
-use crate::recount;
+use crate::{jobs, recount};
 
 /// What comes from within this Mac.
 pub(super) enum Within {
@@ -66,13 +66,37 @@ impl Service {
         Ok(())
     }
 
+    pub(super) async fn listen(&mut self, message: FromApp, guess: &mut Option<Guess>, app: Option<&Companion>) -> Result<Option<FromApp>, ServeError> {
+        if let FromApp::Consent { about, words: Some(words), id, .. } = message {
+            if self.is_open(&about, id.as_deref()) {
+                let reply = match self.runner.open_gate(&self.jobs) {
+                    Some(gate) => crate::handover::understand(&self.talk.thinker, gate, &words).await,
+                    None => None,
+                };
+                self.runner.answer_in_words(&mut self.jobs, &about, &words, reply, now())?;
+                self.opened = None;
+            }
+            self.show_job(app);
+            return Ok(None);
+        }
+        self.heed(message, guess, app)
+    }
+
+    /// Whether this question stands before him, and is that of the job that he has answered.
+    fn is_open(&self, about: &str, id: Option<&str>) -> bool {
+        self.runner.belongs_to_open(&self.jobs, about) && id.is_none_or(|id| self.runner.open_call(&self.jobs).is_some_and(|(job, _)| job.id == id))
+    }
+
     /// Does what the app tells, or hands it back if that is about the screen or a request.
     pub(super) fn heed(&mut self, message: FromApp, guess: &mut Option<Guess>, app: Option<&Companion>) -> Result<Option<FromApp>, ServeError> {
         self.recounter.heed(&message);
         match message {
             FromApp::Recount { id, request } => self.recount(id, request, app),
-            FromApp::Consent { about, is_given } => {
-                if self.runner.belongs_to_open(&self.jobs, &about) {
+            // between two parts of a job nobody is at it, and whoever does the next one reads it there
+            FromApp::Say { id, text } => if jobs::hear_more(&mut self.jobs, &id, &text)? && let Some(app) = app { app.send_about(&id, ToApp::Heard { count: 1 }) },
+            FromApp::Consent { words: Some(_), .. } => return Ok(Some(message)),
+            FromApp::Consent { about, is_given, words: None, id } => {
+                if self.is_open(&about, id.as_deref()) {
                     self.opened = None;
                     self.runner.answer(&mut self.jobs, is_given, now())?;
                 } else {

@@ -97,11 +97,26 @@ pub fn look_meanwhile(thinker: &Thinker, words: &str, gate: &Gate, screen: &Scre
 
 /// What he means. `None` if nobody can tell now.
 pub async fn understand(thinker: &Thinker, gate: &Gate, said: &str) -> Option<Reply> {
-    understood_by(&mut Brain::start(thinker, LISTENER), gate, said).await
+    match plain(gate, said) {
+        None => weighed(&mut Brain::start(thinker, LISTENER), gate, said).await,
+        reply => reply,
+    }
 }
 
 /// The same with a mind that was begun with `LISTENER`.
 pub async fn understood_by(mind: &mut impl Mind, gate: &Gate, said: &str) -> Option<Reply> {
+    match plain(gate, said) {
+        None => weighed(mind, gate, said).await,
+        reply => reply,
+    }
+}
+
+/// What can mean nothing else nobody has to weigh: "bitti", "vazgeç".
+pub fn plain(gate: &Gate, said: &str) -> Option<Reply> {
+    gate.need.answer(said).map(|is_done| if is_done { Reply::Done } else { Reply::Stop })
+}
+
+async fn weighed(mind: &mut impl Mind, gate: &Gate, said: &str) -> Option<Reply> {
     let reply = in_time(listen(mind, gate, said)).await.flatten();
     info!(?reply, "heard while the owner is called");
     reply
@@ -117,6 +132,34 @@ async fn in_time<T>(answer: impl Future<Output = Result<T, BrainError>>) -> Opti
         Err(_) => {
             warn!(seconds = TIME_TO_TELL.as_secs(), "nobody told in time what the owner is at");
             None
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::job::Need;
+
+    /// Says "later" to everything.
+    #[derive(Default)]
+    struct Weighs(usize);
+
+    impl Mind for Weighs {
+        async fn ask(&mut self, _: &str, _: Option<&[u8]>) -> Result<(), BrainError> {
+            self.0 += 1;
+            Ok(())
+        }
+
+        async fn next_line(&mut self) -> Result<Option<String>, BrainError> { Ok(Some("later".into())) }
+    }
+
+    #[tokio::test]
+    async fn only_what_can_mean_several_things_is_weighed() {
+        let gate = Gate::by_hand(Need::Login, "ornek.fi'ye giriş yap", "Safari", "com.apple.mobilesafari", &Screen::default(), crate::clock::now());
+        let mut mind = Weighs::default();
+        for (said, reply, asked) in [("Bitti", Reply::Done, 0), ("devam et", Reply::Done, 0), ("vazgeçtim", Reply::Stop, 0), ("bir dakika", Reply::Later, 1), ("tamam", Reply::Later, 2)] {
+            assert_eq!((understood_by(&mut mind, &gate, said).await, mind.0), (Some(reply), asked), "{said}");
         }
     }
 }

@@ -15,7 +15,7 @@ use tokio::sync::{mpsc, oneshot, watch};
 use tracing::warn;
 
 use crate::abilities::{self, Deed, Work};
-use crate::agent::{Agent, AgentError, Errand, Event, OrderReply, Outcome, Proof, Report, Start, Task};
+use crate::agent::{Additions, Agent, AgentError, Errand, Event, OrderReply, Outcome, Proof, Report, Start, Task};
 use crate::brain::BrainError;
 use crate::bridge::{BridgeDevice, BridgeOp, BridgeReply, BridgeSender, Pump};
 use crate::clock;
@@ -37,7 +37,6 @@ use crate::core::prompt;
 use crate::core::provider::Trouble;
 use crate::core::screen::Screen;
 use crate::core::vault::{self, Entry};
-use crate::core::words::fold;
 use crate::handover::{self, Reply, Verdict};
 use crate::language::{Both, both};
 use crate::jobs::{self, Book, Broken, Crew, Lasting, Runner};
@@ -60,10 +59,12 @@ pub struct Wish<'a> {
     pub seen: Option<speaking::Seen>,
     /// What he said shortly before and what he heard, the last at the end: "oraya" and "ona da yaz" are about it.
     pub before: Vec<(String, String)>,
+    /// The chat in which he says it. A resting job is answered there by its card alone.
+    pub chat: Option<&'a str>,
     /// Whoever thinks heard that himself, and the pages of it (`Minds::heard`).
     pub is_following: bool,
-    /// He answers the card of the job with this id: which card, and yes or no.
-    pub answer: Option<(String, bool)>,
+    /// The card of this job, the key, and any words in place of it.
+    pub answer: Option<(String, bool, Option<String>)>,
     /// What he has added to it, as it was read. Whoever does not think knows nothing of it, so nothing known answers the request and nothing is learned from it.
     pub attachment: Option<&'a str>,
 }
@@ -221,7 +222,7 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
         Some(_) => leave_the_last_time(jobs, wish.words).map(|()| About::SomethingElse),
         // the same words mean another thing with another picture
         None if wish.attachment.is_some() => Ok(About::SomethingElse),
-        None => about_standing(jobs, wish, minds.listener.take().filter(|_| !is_known), begun.0).await,
+        None => about_standing(jobs, wish, minds.listener.take().filter(|_| !is_known || wish.answer.is_some()), begun.0).await,
     };
     let about = match about {
         Ok(about) => about,
@@ -310,7 +311,7 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
     // where only he can go on it becomes a job of one part, as on the Mac: he may be done in a minute or in an hour
     if lasting == Lasting::Kept
         && let Ok(outcome) = &outcome
-        && let Some(mut job) = jobs::made_of(app.jobs, wish.id, wish.words, !wish.is_called, outcome, app.time())
+        && let Some(mut job) = jobs::made_of(app.jobs, wish.id, &app.words, !wish.is_called, outcome, app.time())
     {
         // the one part of it is what the plan asks for. With the words of the planning it would plan it once more
         if let (Some(task), Outcome::Needs(_)) = (task, outcome) {
@@ -333,8 +334,8 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
         app.report.take().map(|report| {
             let pattern = app.used_pattern.take();
             let broken = pattern.as_deref().and_then(|pattern| habits.iter().find(|habit| habit.pattern == pattern).cloned());
-            let turn = memory::turn(wish.words, &last, &report.way, app.approved.clone());
-            Finished { said: wish.words.to_owned(), report, pattern, broken, way: app.way.cloned(), is_heard: app.is_heard, is_called: wish.is_called, when: app.time(), turn, heard_before: wish.before.iter().map(|(_, answer)| answer.as_str()).collect::<Vec<_>>().join("\n") }
+            let turn = memory::turn(&app.words, &last, &report.way, app.approved.clone());
+            Finished { said: app.words.clone(), report, pattern, broken, way: app.way.cloned(), is_heard: app.is_heard, is_called: wish.is_called, when: app.time(), turn, heard_before: wish.before.iter().map(|(_, answer)| answer.as_str()).collect::<Vec<_>>().join("\n") }
         })
     } else {
         None
@@ -371,19 +372,37 @@ enum About {
 
 /// A plan that he starts anew: what is left of the last time is out of date, as on the Mac.
 fn leave_the_last_time(jobs: &mut dyn Keep, words: &str) -> Result<(), StoreError> {
-    let left: Vec<String> = jobs.all().iter().filter(|job| !job.parts.is_empty() && job.end.is_none() && fold(&job.words) == fold(words)).map(|job| job.id.clone()).collect();
+    let left: Vec<String> = jobs.all().iter().filter(|job| !job.parts.is_empty() && job.end.is_none() && job.was_asked(words)).map(|job| job.id.clone()).collect();
     left.iter().try_for_each(|id| jobs::give_up(jobs, id))
+}
+
+async fn answer_to_call<M: Mind>(gate: Option<&Gate>, listener: Option<&mut M>, words: &str) -> Option<Reply> {
+    let gate = gate.filter(|gate| gate.need.is_by_hand())?;
+    match listener {
+        Some(listener) => handover::understood_by(listener, gate, words).await,
+        None => handover::plain(gate, words),
+    }
 }
 
 /// A job rests in the book as long as only he can go on, and after the app was ended in the middle of it. Whatever else he wants is done meanwhile.
 async fn about_standing<M: Mind>(jobs: &mut dyn Keep, wish: &Wish<'_>, listener: Option<&mut M>, now: DateTime) -> Result<About, StoreError> {
-    if let Some((about, is_yes)) = &wish.answer {
-        jobs::answer(jobs, wish.id, about, *is_yes, now)?;
+    if let Some((about, is_yes, words)) = &wish.answer {
+        if let Some(words) = words {
+            let gate = jobs::find(jobs, wish.id).and_then(|job| job.gate(job.asked_in(about)?));
+            let reply = answer_to_call(gate, listener, words).await;
+            jobs::answer_in_words(jobs, wish.id, about, words, reply, now)?;
+        } else {
+            jobs::answer(jobs, wish.id, about, *is_yes, now)?;
+        }
         // an answer that came too late begins it all the same: it shows what it waits for now
         return Ok(if jobs::find(jobs, wish.id).is_some() { About::Going(wish.id.to_owned()) } else { About::ItsEnd(None, LEFT.into()) });
     }
     let Some(job) = jobs.all().iter().rfind(|job| !job.parts.is_empty() && job.end.is_none()).cloned() else { return Ok(About::SomethingElse) };
-    let is_same = fold(&job.words) == fold(wish.words);
+    let is_same = job.was_asked(wish.words);
+    // A card is answered where it stands. What he asks for in a chat may mean anything else, unless it says itself that it is about what was left
+    if wish.chat.is_some() && !is_same && !(job::goes_on(wish.words) && wish.before.is_empty()) {
+        return Ok(About::SomethingElse);
+    }
     if job::goes_on(wish.words) || is_same || !job.is_old(now) {
         if let Some((about, is_yes)) = job.answered_by(wish.words) {
             jobs::answer(jobs, &job.id, &about, is_yes, now)?;
@@ -433,11 +452,10 @@ fn stopped(job: &Job) -> String {
 /// The request in the book that may have done the same thing already: not ended, the same words, no older than an hour,
 /// with a step in its ledger that must not happen twice.
 fn may_have_done(jobs: &dyn Keep, words: &str) -> Option<(String, String)> {
-    let folded = fold(words);
     let now = clock::now();
     jobs.all().iter().rev().find_map(|job| {
         let entry = jobs::may_have_done(job)?;
-        (job.end.is_none() && fold(&job.words) == folded && job.since >= now.saturating_sub(jobs::ASKED_AGAIN_WITHIN.hours())).then(|| (job.id.clone(), entry.title()))
+        (job.end.is_none() && job.was_asked(words) && job.since >= now.saturating_sub(jobs::ASKED_AGAIN_WITHIN.hours())).then(|| (job.id.clone(), entry.title()))
     })
 }
 
@@ -459,9 +477,10 @@ async fn ask_again(wish_id: &str, inquiry: Inquiry, incoming: &mut mpsc::Unbound
             }
             message = incoming.recv() => match message {
                 None => return false,
-                Some(FromApp::Consent { about: answered, is_given }) => {
+                Some(FromApp::Consent { about: answered, is_given, words, .. }) => {
                     let is_late = asked.is_late(clock);
                     if let Some(question) = asked.question.take_if(|question| question.inquiry.id() == answered) {
+                        let is_given = is_given && words.is_none();
                         if is_late || question.answer(is_given).is_err() {
                             drop(outgoing.send(ToApp::Expired { about: answered }));
                             return false;
@@ -541,11 +560,16 @@ fn silent(error: &BrainError) -> String {
 }
 
 /// What the owner sees while it is done.
-fn shown(event: Event) -> Option<ToApp> {
+pub(crate) fn shown(event: Event) -> Option<ToApp> {
+    use base64::Engine as _;
     match event {
         Event::Starting { what, doing } => Some(ToApp::Working { text: what, doing }),
         Event::Look { place } => Some(ToApp::Look { text: say!("Telefona bakar mısın? {place} için yüzün gerekiyor.", "Could you look at the phone? {place} needs your face.") }),
         Event::Opening { text } => Some(ToApp::Opening { text }),
+        Event::Writing { text } => Some(ToApp::Writing { text }),
+        Event::Picture { jpeg, name } => Some(ToApp::Picture { jpeg_b64: base64::engine::general_purpose::STANDARD.encode(jpeg), name }),
+        Event::Step { problem: Some(_), .. } => Some(ToApp::Missed),
+        Event::Heard { count } => Some(ToApp::Heard { count }),
         Event::Thought { .. } | Event::Step { .. } | Event::Shown { .. } => None,
     }
 }
@@ -728,11 +752,21 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
         let stopped_for_task = stopped.clone();
         let mut device = BridgeDevice::new(sender.clone());
         let (ask, mut questions) = mpsc::unbounded_channel();
+        let added = Additions::default();
+        if !is_shut {
+            pending.retain(|message| {
+                if let FromApp::Say { id: target, text } = message && target == id {
+                    added.say(text.clone());
+                    return false;
+                }
+                true
+            });
+        }
         let (hands, mut orders) = mpsc::unbounded_channel();
         let (mut nowhere, mut layouts, mut heard) = (Plans::none(), Layouts::none(), Told::new());
         let tell = |message: ToApp| drop(outgoing.send(message));
         // what a part of a job has found out is not yet what he hears in the end
-        let notify = |event: Event| if let Some(message) = shown(event).filter(|message| plain || !matches!(message, ToApp::Opening { .. })) { tell(message) };
+        let notify = |event: Event| if let Some(message) = shown(event).filter(|message| plain || !matches!(message, ToApp::Opening { .. } | ToApp::Writing { .. })) { tell(message) };
         let before = prompt::doubt(is_called || !plain, by_phrase);
         // a part of a job has nobody who could be asked for his face, so its sign-in is left to him as always
         let vault = minds.vault;
@@ -782,7 +816,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
                             }
                             None => Start::Blank,
                         };
-                        Agent::run(&mut device, brain, catalog, task, start, &notify).await.map(|report| {
+                        Agent::listening(&mut device, brain, catalog, task, start, &notify, Some(&added)).await.map(|report| {
                             thoughts.set(report.thoughts);
                             let outcome = report.outcome.clone();
                             (outcome, Some(report))
@@ -793,20 +827,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
             tokio::pin!(work);
             loop {
                 tokio::select! {
-                    outcome = &mut work => break outcome,
-                    (number, op) = pump.next() => if *is_heard { tell(ToApp::Bridge { id: number, op }) } else { pump.hang_up() },
-                    // without an app `reply` is dropped, and whoever asks hears at once that there is nobody
-                    Some((inquiry, reply)) = questions.recv() => if *is_heard {
-                        asked = Asked { question: Some(OpenQuestion { inquiry: inquiry.clone(), reply }), at: clock() };
-                        tell(ToApp::Ask { inquiry });
-                    },
-                    about = asked.over(clock), if asked.question.is_some() => tell(ToApp::Expired { about }),
-                    Some(Errand { id: order_id, order, reply }) = orders.recv() => if *is_heard {
-                        open_order = Some((order_id.clone(), reply));
-                        tell(ToApp::Order { id: order_id, order });
-                    } else {
-                        drop(reply.send(Err(order::NO_APP.into())));
-                    },
+                    biased;
                     message = incoming.recv(), if *is_heard => match message {
                         // nobody is there to press, to answer or to hear of it
                         None => {
@@ -816,14 +837,20 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
                         }
                         Some(FromApp::BridgeResult { id: number, reply }) => pump.answer(number, *reply),
                         Some(FromApp::Did { id: number, receipt }) => if let Some((_, reply)) = open_order.take_if(|(open, _)| *open == number) { drop(reply.0.send(receipt)) },
-                        Some(FromApp::Consent { about, is_given }) => {
+                        Some(FromApp::Say { id: target, text }) if target == id && !is_shut => {
+                            added.say(text);
+                            if let Some(open) = asked.question.take() {
+                                tell(ToApp::Expired { about: open.inquiry.id() });
+                            }
+                        }
+                        Some(FromApp::Consent { about, is_given, words, .. }) => {
                             // the phone may have slept since, and the clock is looked at only now
                             let is_late = asked.is_late(clock);
                             if let Some(question) = asked.question.take_if(|question| question.inquiry.id() == about) {
                                 if is_late {
                                     tell(ToApp::Expired { about });
                                 } else {
-                                    match question.answer(is_given) {
+                                    match question.respond(is_given, words, &added) {
                                         Ok(person) => approved.extend(person),
                                         Err(about) => tell(ToApp::Expired { about }),
                                     }
@@ -835,6 +862,20 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
                             stop.send_replace(true);
                         }
                         Some(other) => pending.push_back(other),
+                    },
+                    outcome = &mut work => break outcome,
+                    (number, op) = pump.next() => if *is_heard { tell(ToApp::Bridge { id: number, op }) } else { pump.hang_up() },
+                    // without an app `reply` is dropped, and whoever asks hears at once that there is nobody
+                    Some((inquiry, reply)) = questions.recv() => if *is_heard && !added.pending() {
+                        asked = Asked { question: Some(OpenQuestion { inquiry: inquiry.clone(), reply }), at: clock() };
+                        tell(ToApp::Ask { inquiry });
+                    },
+                    about = asked.over(clock), if asked.question.is_some() => tell(ToApp::Expired { about }),
+                    Some(Errand { id: order_id, order, reply }) = orders.recv() => if *is_heard {
+                        open_order = Some((order_id.clone(), reply));
+                        tell(ToApp::Order { id: order_id, order });
+                    } else {
+                        drop(reply.send(Err(order::NO_APP.into())));
                     },
                 }
             }
@@ -851,6 +892,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
             Ok(went) => went,
             Err(error) => return Err(error),
         };
+        self.words.push_str(&added.into_text());
         *recorded = report;
         Ok(outcome)
     }
@@ -871,13 +913,19 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
     }
 
     /// What came in between two runs of `Runner`: the owner's answer on the card, or his stop.
-    fn take_words(&mut self, runner: &mut Runner) -> Result<(), StoreError> {
-        while let Some(message) = self.pending.pop_front() {
+    async fn take_words(&mut self, runner: &mut Runner) -> Result<(), StoreError> {
+        for message in std::mem::take(&mut self.pending) {
             match message {
-                FromApp::Consent { about, is_given } => {
+                FromApp::Say { id, text } if id == self.id => self.pending.push_back(FromApp::Say { id, text }),
+                FromApp::Consent { about, is_given, words, .. } => {
                     if runner.belongs_to_open(self.jobs, &about) {
                         let now = self.time();
-                        runner.answer(self.jobs, is_given, now)?;
+                        if let Some(words) = words {
+                            let reply = answer_to_call(runner.open_gate(self.jobs), self.minds.listener.as_deref_mut(), &words).await;
+                            runner.answer_in_words(self.jobs, &about, &words, reply, now)?;
+                        } else {
+                            runner.answer(self.jobs, is_given, now)?;
+                        }
                         self.show_job(runner);
                     }
                 }
@@ -914,7 +962,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
         let mut runner = Runner::of(&self.id);
         self.show_job(&runner);
         loop {
-            if let Err(error) = self.take_words(&mut runner) {
+            if let Err(error) = self.take_words(&mut runner).await {
                 warn!(%error, "the job broke off");
                 return ToApp::Failed { text: BROKE_OFF.into() };
             }
@@ -1022,6 +1070,7 @@ impl<'m, 'j, M: Mind> Crew for App<'_, 'm, 'j, M> {
             return Err(Broken::PutOff);
         };
         self.mind = Some(mind);
+        self.words.clone_from(&job.words);
         let brief = job.brief(number);
         // what nobody had called for is asked about in every part, too
         let outcome = self.do_agent(&brief, !job.is_planned, false, Vec::new(), Scope::Part(number), None).await;

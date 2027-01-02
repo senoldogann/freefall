@@ -173,7 +173,7 @@ pub async fn carry_out<D: Device, M: Mind>(asked: &Asked, gone: impl Future<Outp
             Event::Starting { what, doing } => ToApp::Working { text: what, doing },
             Event::Look { place } => ToApp::Look { text: say!("Telefona bakar mısın? {place} için yüzün gerekiyor.", "Could you look at the phone? {place} needs your face.") },
             // of the rest nothing is logged and nothing said early
-            Event::Thought { .. } | Event::Step { .. } | Event::Shown { .. } | Event::Opening { .. } => return,
+            Event::Writing { .. } | Event::Heard { .. } | Event::Picture { .. } | Event::Thought { .. } | Event::Step { .. } | Event::Shown { .. } | Event::Opening { .. } => return,
         };
         let _ = steps.send(message);
     };
@@ -217,9 +217,9 @@ pub async fn carry_out<D: Device, M: Mind>(asked: &Asked, gone: impl Future<Outp
                 message = incoming.recv(), if !is_app_gone => match message {
                     // nobody would see what is done
                     None => (is_app_gone, ends) = (true, true),
-                    Some(FromApp::Consent { about, is_given }) => match open_question.take_if(|question| question.inquiry.id() == about) {
-                        Some(question) => if let Err(about) = question.answer(is_given) { say(&id, ToApp::Expired { about }) },
-                        None => put_off.push_back(FromApp::Consent { about, is_given }),
+                    Some(FromApp::Consent { about, is_given, words, id: asker }) => match open_question.take_if(|question| question.inquiry.id() == about && asker.as_ref().is_none_or(|asker| *asker == id)) {
+                        Some(question) => if let Err(about) = question.answer(is_given && words.is_none()) { say(&id, ToApp::Expired { about }) },
+                        None => put_off.push_back(FromApp::Consent { about, is_given, words, id: asker }),
                     },
                     Some(FromApp::Did { id: order, receipt }) => {
                         if let Some((_, reply)) = open_order.take_if(|(open, _)| *open == order) { let _ = reply.0.send(receipt); }

@@ -12,7 +12,7 @@ use super::talk::{Guess, is_thought_about, judge};
 use super::{BROKE_OFF, ServeError, Service, next, now, shift};
 use crate::abilities;
 use crate::afar::{Afar, Reach};
-use crate::agent::{Agent, AgentError, Errand, Event, OrderReply, Outcome, Proof, Report, Start, Task};
+use crate::agent::{Additions, Agent, AgentError, Errand, Event, OrderReply, Outcome, Proof, Report, Start, Task};
 use crate::brain::{self, BrainError};
 use crate::bridge::{BridgeOp, Pump};
 use crate::companion::{Companion, FromApp, ToApp};
@@ -127,12 +127,14 @@ impl Service {
 
     /// If whoever thinks does not answer, somebody else is asked once: a program may have ended, and the Mac may be signed in with
     /// another account by now. What was done until then is in the book, so nothing of it is done twice.
-    pub(super) async fn work(&mut self, wish: &Wish<'_>, guess: Option<Guess>, reach: &mut Reach<'_>, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
+    pub(super) async fn work(&mut self, wish: &Wish<'_>, added: &Additions, guess: Option<Guess>, reach: &mut Reach<'_>, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
         // somebody other than Claude may have been out of reach only while the owner was still speaking
         let was_guess = guess.is_some() && !self.talk.thinker.is_claude();
         let way = self.way_for(wish, catalog);
-        let first = self.try_to_work(wish, guess, wish.page, way, reach, catalog, app.as_deref_mut()).await?;
+        let first = self.try_to_work(wish, added, guess, wish.page, way, reach, catalog, app.as_deref_mut()).await?;
         let Err(AgentError::Brain(error)) = &first else { return Ok(first) };
+        // A retry with the old request could take the very step he just changed.
+        if !added.is_empty() { return Ok(first) }
         let is_plan = self.brains.provider() == Provider::ClaudePlan;
         let is_another = is_plan && brain::sign_in().await.is_ok_and(|sign_in| self.meet(sign_in));
         if !is_another && !was_guess && !matches!(error, BrainError::Stopped(_) | BrainError::CutOff) {
@@ -144,11 +146,11 @@ impl Service {
         }
         let catalog = self.catalog.clone();
         // some of it may be done already, and whoever is told a way would do all of it again
-        self.try_to_work(wish, None, None, None, reach, &catalog, app).await
+        self.try_to_work(wish, added, None, None, None, reach, &catalog, app).await
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn try_to_work(&mut self, wish: &Wish<'_>, guess: Option<Guess>, page: Option<&Screen>, way: Option<Habit>, reach: &mut Reach<'_>, catalog: &Catalog, app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
+    async fn try_to_work(&mut self, wish: &Wish<'_>, added: &Additions, guess: Option<Guess>, page: Option<&Screen>, way: Option<Habit>, reach: &mut Reach<'_>, catalog: &Catalog, app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
         // another program that reads the screen ends our reading of it
         if let Reach::Here(phone) = reach
             && !phone.eyes().is_open()
@@ -161,9 +163,9 @@ impl Service {
             return Ok(Ok(Report { outcome: Outcome::Failed(why.into()), way: Vec::new(), page: String::new(), thoughts: 0, is_out_of_date: false, gap: None, steps: Vec::new(), apps: None, sources: Vec::new() }));
         }
         let result = match reach {
-            Reach::Here(phone) => self.have_it_done(wish, guess, page, way, *phone, None, catalog, app).await,
-            Reach::Bridge(device, pump) => self.have_it_done(wish, guess, page, way, *device, Some(pump), catalog, app).await,
-            Reach::Afar => self.have_it_done(wish, guess, page, way, &mut Afar, None, catalog, app).await,
+            Reach::Here(phone) => self.have_it_done(wish, added, guess, page, way, *phone, None, catalog, app).await,
+            Reach::Bridge(device, pump) => self.have_it_done(wish, added, guess, page, way, *device, Some(pump), catalog, app).await,
+            Reach::Afar => self.have_it_done(wish, added, guess, page, way, &mut Afar, None, catalog, app).await,
         }?;
         // an app installed since the catalog was told is known from the next request on
         if let Ok(report) = &result
@@ -177,7 +179,7 @@ impl Service {
     }
 
     #[allow(clippy::too_many_arguments)]
-    async fn have_it_done<D: Device>(&mut self, wish: &Wish<'_>, guess: Option<Guess>, page: Option<&Screen>, way: Option<Habit>, phone: &mut D, mut pump: Option<&mut Pump>, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
+    async fn have_it_done<D: Device>(&mut self, wish: &Wish<'_>, added: &Additions, guess: Option<Guess>, page: Option<&Screen>, way: Option<Habit>, phone: &mut D, mut pump: Option<&mut Pump>, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
         // plans have nothing to do with what was just talked about
         if !wish.is_talk() && self.talk.last_used.is_some() {
             self.talk.start_over();
@@ -237,31 +239,34 @@ impl Service {
         let walked = trail.clone();
         let (stop, stopped) = watch::channel(false);
         let (steps, mut news) = mpsc::unbounded_channel();
+        let chats = app.as_ref().is_some_and(|app| app.shows_chats);
+        let plain = wish.share.is_none();
         // what the owner wrote or read stays out of the log unless it is asked for
         let is_traced = std::env::var_os("FREEFALL_TRACE").is_some() && fold(wish.words) == fold(&self.last_rehearsed);
         let notify = move |event: Event| {
             walked.lock().unwrap_or_else(PoisonError::into_inner).hear(&event, now());
-            match event {
-            Event::Starting { what, doing } => {
-                let _ = steps.send(ToApp::Working { text: what, doing });
+            match &event {
+                Event::Look { .. } => info!("iOS waits for the owner's face"),
+                Event::Step { line, ms, problem, .. } if is_traced => info!(line, ms = ms.round(), problem, "step"),
+                Event::Thought { ms } => info!(ms = ms.round(), "thought"),
+                Event::Opening { text } => info!(letters = text.chars().count(), "the opening of an answer is said before its end"),
+                Event::Step { line, ms, problem, .. } => info!(kind = action::kind(line), ms = ms.round(), fits = problem.is_none(), why = problem.as_deref().map(reason::word), "step"),
+                Event::Shown { screen } if is_traced => info!(lines = screen.lines().count(), "page\n{screen}"),
+                Event::Shown { screen } => info!(lines = screen.lines().count(), "page"),
+                _ => {}
             }
-            Event::Look { place } => {
-                info!("iOS waits for the owner's face");
-                let _ = steps.send(ToApp::Look { text: say!("Telefona bakar mısın? {place} için yüzün gerekiyor.", "Could you look at the phone? {place} needs your face.") });
-            }
-            Event::Step { line, ms, problem, .. } if is_traced => info!(line, ms = ms.round(), problem, "step"),
-            Event::Thought { ms } => info!(ms = ms.round(), "thought"),
-            Event::Opening { text } => {
-                info!(letters = text.chars().count(), "the opening of an answer is said before its end");
-                let _ = steps.send(ToApp::Opening { text });
-            }
-            // where the time goes may be read there, but not what was done
-            Event::Step { line, ms, problem, .. } => info!(kind = action::kind(&line), ms = ms.round(), fits = problem.is_none(), why = problem.as_deref().map(reason::word), "step"),
-            Event::Shown { screen } if is_traced => info!(lines = screen.lines().count(), "page\n{screen}"),
-            Event::Shown { screen } => info!(lines = screen.lines().count(), "page"),
+            let show = match event {
+                Event::Writing { .. } => chats && plain,
+                Event::Opening { .. } => plain,
+                Event::Look { .. } => true,
+                Event::Starting { .. } => plain || chats,
+                _ => chats,
+            };
+            if show && let Some(message) = crate::here::shown(event) {
+                let _ = steps.send(message);
             }
         };
-        let tell = |app: &Companion, message: ToApp| if wish.is_watched { app.send_about(wish.id, message) } else { app.send(message) };
+        let tell = |app: &Companion, message: ToApp| if wish.is_watched || chats && !plain { app.send_about(wish.id, message) } else { app.send(message) };
         if wish.is_watched && wish.share.is_none() {
             self.last = Some(Begun { id: wish.id.to_owned(), result: ToApp::Failed { text: BROKE_OFF.into() } });
         }
@@ -304,60 +309,13 @@ impl Service {
             let work = async {
                 match proof {
                     Some(proof) => Agent::prove(phone, &mut self.talk.current, catalog, task, proof, &notify).await,
-                    None => Agent::run(phone, &mut self.talk.current, catalog, task, begin, &notify).await,
+                    None => Agent::listening(phone, &mut self.talk.current, catalog, task, begin, &notify, Some(added)).await,
                 }
             };
             tokio::pin!(work);
             loop {
                 tokio::select! {
-                    outcome = &mut work => break outcome,
-                    (id, op) = asked(&mut pump) => match &app {
-                        Some(app) => app.send(ToApp::Bridge { id, op }),
-                        None => if let Some(pump) = &mut pump { pump.hang_up() },
-                    },
-                    // of a job only the parts are shown
-                    Some(message) = news.recv() => if let Some(app) = &app && (wish.share.is_none() || matches!(message, ToApp::Look { .. })) { tell(app, message) },
-                    Some((inquiry, reply)) = questions.recv() => {
-                        info!("the owner is asked");
-                        // dropped, it counts as not answered, and never as a yes
-                        if let Some(app) = &app {
-                            open_question = Some(OpenQuestion { inquiry: inquiry.clone(), reply });
-                            tell(app, ToApp::Ask { inquiry });
-                        }
-                    }
-                    // a job goes on waiting for him, with the same question
-                    about = expired(&mut open_question) => if let Some(app) = app.as_ref().filter(|_| wish.share.is_none()) { tell(app, ToApp::Expired { about }) },
-                    Some(Errand { id, order, reply }) = orders.recv() => match &app {
-                        Some(app) if !app.knows(&order) => drop(reply.send(Err(order::OLD_APP.into()))),
-                        None if order.names_somebody() => drop(reply.send(Err(order::NO_APP.into()))),
-                        app => {
-                            let is_weather = matches!(order, Order::Weather { .. });
-                            if is_weather {
-                                self.weather_order = Some(id.clone());
-                            }
-                            // Apple takes a second and more for its no, so after one nobody waits for the next
-                            if is_weather && self.is_weather_refused {
-                                drop(reply.send(Err("Apple does not tell this app the weather".into())));
-                            } else {
-                                open_order = Some((id.clone(), reply));
-                            }
-                            if let Some(app) = app { tell(app, ToApp::Order { id, order }) }
-                        }
-                    },
-                    Some(Question { text, opening, reply }) = lookups.recv() => {
-                        let begun = ahead.take();
-                        let is_taken = begun.as_ref().is_some_and(|ahead| ahead.started.elapsed() < STILL_TRUE && fold(&text) == fold(&ahead.words));
-                        if let Some(ahead) = &begun {
-                            info!(is_taken, ms = ahead.started.elapsed().as_millis(), "searched ahead");
-                        }
-                        if let Some(ahead) = begun.filter(|_| is_taken) {
-                            // what was refused as private is not asked again word for word; the thought can still write a question of its own
-                            tokio::spawn(async move { reply.send(ahead.answer(opening).await.map_err(|error| error.to_string())) });
-                        } else if let Some(searcher) = &mut self.talk.searcher {
-                            let answer = searcher.look_up_aloud(text, opening);
-                            tokio::spawn(async move { reply.send(answer.await.map_err(|error| error.to_string())) });
-                        }
-                    },
+                    biased;
                     message = next(app.as_deref_mut()) => match message {
                         // without the app nobody reaches the phone
                         None => {
@@ -383,8 +341,14 @@ impl Service {
                             self.keeper.copies.heard(&settings)?;
                             self.choices.change(settings)?;
                         }
-                        Some(FromApp::Consent { about, is_given }) => if let Some(question) = open_question.take_if(|question| question.inquiry.id() == about) {
-                            match question.answer(is_given) {
+                        Some(FromApp::Say { id, text }) if wish.id == id && proof.is_none() => {
+                            added.say(text);
+                            if let Some(open) = open_question.take() && let Some(app) = &app {
+                                tell(app, ToApp::Expired { about: open.inquiry.id() });
+                            }
+                        }
+                        Some(FromApp::Consent { about, is_given, words, id }) => if let Some(question) = open_question.take_if(|question| question.inquiry.id() == about && id.as_deref().is_none_or(|id| id == wish.id)) {
+                            match question.respond(is_given, words, added) {
                                 Ok(person) => self.approved.extend(person),
                                 Err(about) => if let Some(app) = app.as_ref().filter(|_| wish.share.is_none()) { tell(app, ToApp::Expired { about }) },
                             }
@@ -404,9 +368,62 @@ impl Service {
                         }
                         _ => {}
                     },
+                    Some(message) = news.recv() => if let Some(app) = &app { tell(app, message) },
+                    outcome = &mut work => break outcome,
+                    (id, op) = asked(&mut pump) => match &app {
+                        Some(app) => app.send(ToApp::Bridge { id, op }),
+                        None => if let Some(pump) = &mut pump { pump.hang_up() },
+                    },
+                    Some((inquiry, reply)) = questions.recv() => {
+                        info!("the owner is asked");
+                        // dropped, it counts as not answered, and never as a yes
+                        if let Some(app) = &app && !added.pending() {
+                            open_question = Some(OpenQuestion { inquiry: inquiry.clone(), reply });
+                            tell(app, ToApp::Ask { inquiry });
+                        }
+                    }
+                    // a job goes on waiting for him, with the same question
+                    about = expired(&mut open_question) => if let Some(app) = app.as_ref().filter(|_| wish.share.is_none()) { tell(app, ToApp::Expired { about }) },
+                    Some(Errand { id, order, reply }) = orders.recv() => match &app {
+                        Some(app) if !app.knows(&order) => drop(reply.send(Err(order::OLD_APP.into()))),
+                        None if order.names_somebody() => drop(reply.send(Err(order::NO_APP.into()))),
+                        app => {
+                            let is_weather = matches!(order, Order::Weather { .. });
+                            if is_weather {
+                                self.weather_order = Some(id.clone());
+                            }
+                            // Apple takes a second and more for its no, so after one nobody waits for the next
+                            if is_weather && self.is_weather_refused {
+                                drop(reply.send(Err("Apple does not tell this app the weather".into())));
+                            } else {
+                                open_order = Some((id.clone(), reply));
+                            }
+                            if let Some(app) = app { tell(app, ToApp::Order { id, order }) }
+                        }
+                    },
+                    Some(Question { text, opening, writing, reply }) = lookups.recv() => {
+                        let begun = ahead.take();
+                        let is_taken = begun.as_ref().is_some_and(|ahead| ahead.started.elapsed() < STILL_TRUE && fold(&text) == fold(&ahead.words));
+                        if let Some(ahead) = &begun {
+                            info!(is_taken, ms = ahead.started.elapsed().as_millis(), "searched ahead");
+                        }
+                        if let Some(ahead) = begun.filter(|_| is_taken) {
+                            // what was refused as private is not asked again word for word; the thought can still write a question of its own
+                            tokio::spawn(async move { reply.send(ahead.answer(opening, writing).await.map_err(|error| error.to_string())) });
+                        } else if let Some(searcher) = &mut self.talk.searcher {
+                            let answer = searcher.look_up_aloud(text, opening, writing);
+                            tokio::spawn(async move { reply.send(answer.await.map_err(|error| error.to_string())) });
+                        }
+                    },
                 }
             }
         };
+        // The last update may have been written in the same poll that finished the request.
+        if let Some(app) = &app {
+            while let Ok(message) = news.try_recv() {
+                tell(app, message);
+            }
+        }
         if ahead.is_some() {
             info!("searched ahead for nothing");
         }
@@ -441,7 +458,7 @@ impl Service {
                 self.last_habit = Some((pattern.clone(), Instant::now()));
             }
             match &wish.share {
-                None => {
+                None if added.is_empty() => {
                     self.draw_lesson(wish.request, pattern.as_deref(), report, phone.is_in_reach())?;
                     if wish.is_watched && wish.is_called && phone.is_in_reach() {
                         self.keep_way(wish.words, told.as_ref(), report)?;
@@ -449,12 +466,111 @@ impl Service {
                 }
                 // whether that was right nobody knows before its proof was read
                 Some(Share { part, alone: Some(alone), .. }) => self.unproven = Some(Unproven { job: wish.id.to_owned(), part: *part, said: alone.said.clone(), pattern, report: report.clone() }),
-                Some(_) => {}
+                _ => {}
             }
             if report.thoughts == 0 && !is_ahead {
                 self.keeper.untell();
             }
         }
         Ok(outcome)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::VecDeque;
+
+    use super::*;
+    use crate::brain::BrainError;
+    use crate::consent::Judge;
+    use crate::core::{atlas::{Atlas, Told}, numbers::Numbers};
+    use crate::ports::Mind;
+    use crate::seal::Seal;
+    use crate::store::{Layouts, Passing, Plans};
+
+    struct Script(Vec<String>);
+
+    impl Mind for Script {
+        async fn ask(&mut self, message: &str, _: Option<&[u8]>) -> Result<(), BrainError> {
+            self.0.push(message.to_owned());
+            Ok(())
+        }
+
+        async fn next_line(&mut self) -> Result<Option<String>, BrainError> {
+            Ok(Some(if self.0.len() == 1 { "schedule \"daily 08:00\" \"hava durumunu söyle\"" } else { "answer \"Peki.\"" }.into()))
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn chat_words_go_back_to_the_service_agent_without_agreement() {
+        let (ask, mut questions) = mpsc::unbounded_channel();
+        let added = Additions::default();
+        let (_stop, stopped) = watch::channel(false);
+        let mut mind = Script(Vec::new());
+        let mut plans = Plans::none();
+        let (mut jobs, mut phone) = (Passing::default(), Afar);
+        let task = Task {
+            request: "planla", words: "planla", plans: &mut plans, layouts: &mut Layouts::none(), facts: Vec::new(), before: String::new(),
+            way: String::new(), atlas: &Atlas::default(), numbers: &mut Numbers::default(), told: &mut Told::new(), his: Vec::new(),
+            is_following: false, is_called: true, known: Vec::new(), limits: Limits { may_change: true, apps: None },
+            consent: Consent { mode: Mode::Ask, judge: None, owner: Some(ask) }, book: Book::new(&mut jobs, "a", "planla", None),
+            hands: None, web: None, vault: &[], stopped,
+        };
+        let catalog = Catalog::new(Vec::new());
+        let (report, person) = tokio::join!(Agent::listening(&mut phone, &mut mind, &catalog, task, Start::Blank, &|_| {}, Some(&added)), async {
+            let (inquiry, reply) = questions.recv().await.expect("a card");
+            OpenQuestion { inquiry, reply }.respond(true, Some("yalnız bugün".into()), &added)
+        });
+        assert_eq!(person, Ok(None));
+        assert_eq!(report.expect("a report").outcome, Outcome::Answer("Peki.".into()));
+        assert!(plans.all().is_empty() && mind.0[1].contains("yalnız bugün"));
+    }
+
+    /// Says one of these after the other, each after a question.
+    struct Turns(VecDeque<&'static [&'static str]>, VecDeque<&'static str>);
+
+    impl Turns {
+        fn new(turns: &[&'static [&'static str]]) -> Self { Self(turns.iter().copied().collect(), VecDeque::new()) }
+    }
+
+    impl Mind for Turns {
+        async fn ask(&mut self, _: &str, _: Option<&[u8]>) -> Result<(), BrainError> {
+            self.1 = self.0.pop_front().unwrap_or_default().iter().copied().collect();
+            Ok(())
+        }
+
+        async fn next_line(&mut self) -> Result<Option<String>, BrainError> { Ok(self.1.pop_front().map(str::to_owned)) }
+    }
+
+    /// Whoever judges hears his words, too, and says then that he has asked for it. Only his key agrees.
+    #[tokio::test(start_paused = true)]
+    async fn chat_words_on_a_card_leave_the_next_press_to_his_key() {
+        const PLAN: &str = "schedule \"daily 08:00\" \"hava durumunu söyle\"";
+        let folder = std::env::temp_dir().join(format!("freefall-words-{}", std::process::id()));
+        let mut plans = Plans::load_from(&folder, &Seal::new(&[7; 32])).expect("a folder of its own");
+        let (ask, mut questions) = mpsc::unbounded_channel();
+        let added = Additions::default();
+        let (_stop, stopped) = watch::channel(false);
+        let (mut mind, mut judge) = (Turns::new(&[&[PLAN], &[PLAN, "answer \"Planladım.\""]]), Judge::new(Turns::new(&[&["unsure"], &["asked"]])));
+        let (mut jobs, mut phone) = (Passing::default(), Afar);
+        let task = Task {
+            request: "planla", words: "planla", plans: &mut plans, layouts: &mut Layouts::none(), facts: Vec::new(), before: String::new(),
+            way: String::new(), atlas: &Atlas::default(), numbers: &mut Numbers::default(), told: &mut Told::new(), his: Vec::new(),
+            is_following: false, is_called: true, known: Vec::new(), limits: Limits { may_change: true, apps: None },
+            consent: Consent { mode: Mode::Smart, judge: Some(&mut judge), owner: Some(ask) }, book: Book::new(&mut jobs, "a", "planla", None),
+            hands: None, web: None, vault: &[], stopped,
+        };
+        let catalog = Catalog::new(Vec::new());
+        let (report, cards) = tokio::join!(Agent::listening(&mut phone, &mut mind, &catalog, task, Start::Blank, &|_| {}, Some(&added)), async {
+            let mut cards = 0;
+            while let Some((inquiry, reply)) = questions.recv().await {
+                let words = (cards == 0).then(|| "olur, ama adı kısa olsun".to_owned());
+                OpenQuestion { inquiry, reply }.respond(true, words, &added).expect("somebody waits for it");
+                cards += 1;
+            }
+            cards
+        });
+        assert_eq!((report.expect("a report").outcome, cards, plans.all().len()), (Outcome::Answer("Planladım.".into()), 2, 1));
+        std::fs::remove_dir_all(folder).expect("clean up");
     }
 }

@@ -130,13 +130,14 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let leaves_nothing = order.leaves_nothing();
         if !leaves_nothing {
             self.may_change()?;
+            self.heard_first()?;
             // the book tells the same alarm in other words from a second one, and this one would not know of the first
             if self.task.book.may_be_lost() {
                 return refuse("refused by the phone: nothing here would remember that it was set, so it could be there twice. The owner was not asked. End with fail and say that the phone cannot set this by itself yet");
             }
         }
         let talk = prompt::exchanges(&self.task.before);
-        if matches!(order, Order::Silence { .. }) && !order::speaks_of_alarms(self.task.words) && !talk.iter().any(|(said, _)| order::speaks_of_alarms(said)) {
+        if matches!(order, Order::Silence { .. }) && !order::speaks_of_alarms(&self.owner) && !talk.iter().any(|(said, _)| order::speaks_of_alarms(said)) {
             return refuse("only the owner himself has an alarm taken away, and he did not speak of one");
         }
         if matches!(order, Order::Here { .. }) && self.task.book.is_for_another() {
@@ -156,7 +157,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             // the page that is open has nothing to do with it, and another one would make it another card
             let (title, goal) = (order.title(), self.task.book.goal());
             let risk = if is_overheard { Risk::Delete } else { Risk::Plan };
-            let question = Question { risk, times: 0, owner: self.task.words, people: &self.people, part: &goal, app: "Freefall", page: "", control: &title, written: &[], trail: &[], page_says: None, is_his: false, failed: None };
+            let question = Question { risk, times: 0, owner: &self.owner, people: &self.people, part: &goal, app: "Freefall", page: "", control: &title, written: &[], trail: &[], page_says: None, is_his: false, failed: None };
             let step = self.task.consent.ask(&question, self.task.book.answer()).await;
             self.make_way()?;
             match step {

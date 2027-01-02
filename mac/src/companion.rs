@@ -53,6 +53,12 @@ fn was_called() -> bool {
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Before {
+    pub words: String,
+    pub answer: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum FromApp {
     /// `nonce` is for the Mac to prove itself with.
@@ -73,6 +79,8 @@ pub enum FromApp {
         /// Whether it draws how a request was done (`crate::recount`), and can be told that this Mac names the moments of it.
         #[serde(default)]
         shows_steps: bool,
+        #[serde(default)]
+        shows_chats: bool,
         #[serde(default, deserialize_with = "secure_version")]
         secure_version: Option<u8>,
     },
@@ -102,6 +110,9 @@ pub enum FromApp {
     /// `is_called`: he called for it. Otherwise the microphone was still open after an answer, and it may have been said to somebody else.
     /// `by_phrase`: he called with a phrase and not with a button, and iOS takes other talk for that phrase now and then.
     Task {
+        chat: Option<String>,
+        #[serde(default)]
+        before: Vec<Before>,
         id: String,
         text: String,
         #[serde(default = "was_called")]
@@ -111,7 +122,9 @@ pub enum FromApp {
     },
     /// The owner's answer to `ToApp::Ask` or to what a job needs. `about` is the `Inquiry::id` of what he had before him: one that has expired
     /// must not answer the next.
-    Consent { about: String, is_given: bool },
+    /// `id`: the request that has asked. Two of them may ask the same in the same words. An app from before does not say which it was.
+    Consent { about: String, #[serde(default)] is_given: bool, words: Option<String>, id: Option<String> },
+    Say { id: String, text: String },
     /// The app has answered him by itself, so what was said here before that is not the last thing any more.
     /// `has_changed`: it set, wrote or deleted something. An app that is older does not say so, nor what he said and heard.
     Answered {
@@ -174,6 +187,12 @@ pub enum ToApp {
     /// The answer to it: what holds of what was written, which may be nothing.
     Recounted { id: String, moments: Vec<recount::Moment> },
     Pong,
+    Writing { text: String },
+    Missed,
+    /// The next so many things that he has said to the request have reached whoever is at it. Words that are never counted were said too late, and the app asks for
+    /// them anew.
+    Heard { count: usize },
+    Picture { jpeg_b64: String, name: String },
     Working { text: String, doing: Doing },
     /// The owner has to look at the phone, which he may not have in his hand: said out loud as well.
     Look { text: String },
@@ -293,6 +312,13 @@ struct Line {
     task: Option<String>,
 }
 
+impl ToApp {
+    /// The engine uses the same task field as the Mac for news of a job.
+    pub fn about(self, task: &str) -> impl Serialize {
+        Line { message: self, task: Some(task.to_owned()) }
+    }
+}
+
 pub struct Companion {
     pub incoming: mpsc::UnboundedReceiver<FromApp>,
     outgoing: mpsc::UnboundedSender<Line>,
@@ -303,6 +329,7 @@ pub struct Companion {
     /// Whether it can take over what this Mac has learned. Never over a line that is not sealed.
     pub takes_along: bool,
     pub shows_visitors: bool,
+    pub shows_chats: bool,
     /// Known to nobody but the two that share the key, and to nobody who only passed on what they said to each other.
     seal: [u8; 32],
 }
@@ -448,6 +475,7 @@ struct Greeting {
     takes_along: bool,
     shows_visitors: bool,
     shows_steps: bool,
+    shows_chats: bool,
     seal: [u8; 32],
     records: Option<Mutex<Records>>,
 }
@@ -508,7 +536,7 @@ impl Companion {
 
     async fn greet(reader: &mut (impl AsyncBufRead + Unpin), writer: &mut (impl AsyncWrite + Unpin), key: &[u8], sides: &Sides, floor: &impl VersionFloor) -> Result<Greeting, Missing> {
         let hello = newline(reader, LONGEST_GREETING).await.ok_or(Missing::Absent)?;
-        let FromApp::Hello { nonce, is_paired, orders, has_introduction, takes_along, shows_visitors, shows_steps, secure_version } = serde_json::from_slice(&hello).map_err(|_| Missing::Stranger)? else {
+        let FromApp::Hello { nonce, is_paired, orders, has_introduction, takes_along, shows_visitors, shows_steps, shows_chats, secure_version } = serde_json::from_slice(&hello).map_err(|_| Missing::Stranger)? else {
             return Err(Missing::Stranger)
         };
         let secure = if secure_version.is_some() {
@@ -555,11 +583,11 @@ impl Companion {
         let ready = serde_json::to_vec(&ToApp::Ready).map_err(|_| Missing::HungUp)?;
         write_payload(writer, ready, records.as_ref()).await.ok_or(Missing::HungUp)?;
         let orders = if orders.is_empty() { FIRST_ORDERS.map(str::to_owned).to_vec() } else { orders };
-        Ok(Greeting { orders, has_introduction, takes_along: takes_along && records.is_some(), shows_visitors, shows_steps, seal, records })
+        Ok(Greeting { orders, has_introduction, takes_along: takes_along && records.is_some(), shows_visitors, shows_steps, shows_chats, seal, records })
     }
 
     fn over(mut reader: impl AsyncBufRead + Unpin + Send + 'static, mut writer: impl AsyncWrite + Unpin + Send + 'static, greeting: Greeting) -> Self {
-        let Greeting { orders, has_introduction, takes_along, shows_visitors, shows_steps, seal, records } = greeting;
+        let Greeting { orders, has_introduction, takes_along, shows_visitors, shows_steps, shows_chats, seal, records } = greeting;
         let (heard, incoming) = mpsc::unbounded_channel();
         let (outgoing, mut queue) = mpsc::unbounded_channel::<Line>();
         // whoever only listens does not keep the connection open
@@ -593,6 +621,9 @@ impl Companion {
             };
             let send = async {
                 while let Some(line) = queue.recv().await {
+                    if !shows_chats && matches!(line.message, ToApp::Writing { .. } | ToApp::Missed | ToApp::Heard { .. } | ToApp::Picture { .. }) {
+                        continue;
+                    }
                     let Ok(json) = serde_json::to_vec(&line) else { continue };
                     if write_payload(&mut writer, json, records.as_ref()).await.is_none() {
                         break;
@@ -612,7 +643,7 @@ impl Companion {
             }
             // Drop both halves even if the stream would not finish a shutdown.
         });
-        let companion = Self { incoming, outgoing, orders, has_introduction, takes_along, shows_visitors, seal };
+        let companion = Self { incoming, outgoing, orders, has_introduction, takes_along, shows_visitors, shows_chats, seal };
         if shows_steps {
             companion.send(ToApp::Recounts);
         }
@@ -723,7 +754,7 @@ impl Companion {
     /// An app at the other end of a line in memory, which has greeted already.
     pub(crate) fn for_a_test(stream: tokio::io::DuplexStream) -> Self {
         let (reader, writer) = tokio::io::split(stream);
-        Self::over(BufReader::new(reader), writer, Greeting { orders: Vec::new(), has_introduction: false, takes_along: true, shows_visitors: false, shows_steps: false, seal: [0; 32], records: None })
+        Self::over(BufReader::new(reader), writer, Greeting { orders: Vec::new(), has_introduction: false, takes_along: true, shows_visitors: false, shows_steps: false, shows_chats: false, seal: [0; 32], records: None })
     }
 }
 
@@ -764,7 +795,7 @@ mod tests {
     async fn a_line_that_has_ended_is_known_before_anything_is_sent_on_it() {
         let (own, theirs) = tokio::io::duplex(64);
         let (reader, writer) = tokio::io::split(own);
-        let mut app = Companion::over(BufReader::new(reader), writer, Greeting { orders: Vec::new(), has_introduction: false, takes_along: false, shows_visitors: false, shows_steps: false, seal: [0; 32], records: None });
+        let mut app = Companion::over(BufReader::new(reader), writer, Greeting { orders: Vec::new(), has_introduction: false, takes_along: false, shows_visitors: false, shows_steps: false, shows_chats: false, seal: [0; 32], records: None });
         assert!(!app.is_gone());
         drop(theirs);
         assert!(app.incoming.recv().await.is_none());
@@ -794,11 +825,12 @@ mod tests {
     #[test]
     fn both_sides_speak_the_same_lines() {
         let read = |line: &str| serde_json::from_str::<FromApp>(line).ok();
-        assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç"}"#), Some(FromApp::Task { id: "a1".into(), text: "saat kaç".into(), is_called: true, by_phrase: false }), "an app from before");
-        assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç","is_called":false}"#), Some(FromApp::Task { id: "a1".into(), text: "saat kaç".into(), is_called: false, by_phrase: false }));
-        assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç","by_phrase":true}"#), Some(FromApp::Task { id: "a1".into(), text: "saat kaç".into(), is_called: true, by_phrase: true }));
+        assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç"}"#), Some(FromApp::Task { chat: None, before: Vec::new(), id: "a1".into(), text: "saat kaç".into(), is_called: true, by_phrase: false }), "an app from before");
+        assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç","is_called":false}"#), Some(FromApp::Task { chat: None, before: Vec::new(), id: "a1".into(), text: "saat kaç".into(), is_called: false, by_phrase: false }));
+        assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç","by_phrase":true}"#), Some(FromApp::Task { chat: None, before: Vec::new(), id: "a1".into(), text: "saat kaç".into(), is_called: true, by_phrase: true }));
         assert_eq!(read(r#"{"type":"hearing","text":"saat"}"#), Some(FromApp::Hearing { text: "saat".into(), by_phrase: false, is_called: true }), "an app from before");
-        assert_eq!(read(r#"{"type":"consent","about":"Göndereyim mi?\nAli, WhatsApp\nGeliyorum","is_given":true}"#), Some(FromApp::Consent { about: "Göndereyim mi?\nAli, WhatsApp\nGeliyorum".into(), is_given: true }));
+        assert_eq!(read(r#"{"type":"consent","about":"Göndereyim mi?\nAli, WhatsApp\nGeliyorum","is_given":true}"#), Some(FromApp::Consent { words: None, id: None, about: "Göndereyim mi?\nAli, WhatsApp\nGeliyorum".into(), is_given: true }));
+        assert_eq!(read(r#"{"type":"consent","about":"Göndereyim mi?","words":"önce göster","id":"a1"}"#), Some(FromApp::Consent { words: Some("önce göster".into()), id: Some("a1".into()), about: "Göndereyim mi?".into(), is_given: false }));
         assert_eq!(read(r#"{"type":"stop","id":"a1"}"#), Some(FromApp::Stop { id: "a1".into() }));
         assert_eq!(read(r#"{"type":"answered","has_changed":true}"#), Some(FromApp::Answered { has_changed: true, words: String::new(), answer: String::new(), ago: 0 }), "an app from before");
         assert_eq!(read(r#"{"type":"answered","has_changed":false,"words":"saat kaç","answer":"14.30","ago":60}"#), Some(FromApp::Answered { has_changed: false, words: "saat kaç".into(), answer: "14.30".into(), ago: 60 }));
@@ -851,7 +883,7 @@ mod tests {
     /// An app from before says nothing of the steps, and is told nothing of them.
     #[tokio::test]
     async fn only_an_app_that_draws_the_steps_hears_that_this_mac_names_them() {
-        for (says, hears) in [("", None), (",\"shows_steps\":true", Some(r#"{"type":"recounts"}"#))] {
+        for (says, hears) in [("", None), (",\"shows_steps\":true", Some(r#"{"type":"recounts"}"#)), (",\"shows_chats\":true", None)] {
             let key = [7; 32];
             let (mac, app) = tokio::io::duplex(8192);
             let peer = async {
@@ -865,8 +897,20 @@ mod tests {
             };
             let floor = MemoryFloor::default();
             let (connected, mut app) = tokio::join!(Companion::meet(Box::new(mac), &key, &ENTERED, &floor), peer);
-            drop(connected.expect("our app"));
+            let connected = connected.expect("our app");
+            connected.send_about("a1", ToApp::Writing { text: "Deneme".into() });
+            connected.send(ToApp::Missed);
+            connected.send(ToApp::Heard { count: 2 });
+            connected.sayer()("a1", ToApp::Picture { jpeg_b64: "AA==".into(), name: "Test".into() });
+            if says.contains("shows_chats") {
+                assert!(connected.shows_chats);
+                for expected in [r#"{"type":"writing","text":"Deneme","task":"a1"}"#, r#"{"type":"missed"}"#, r#"{"type":"heard","count":2}"#, r#"{"type":"picture","jpeg_b64":"AA==","name":"Test","task":"a1"}"#] {
+                    assert_eq!(app.next_line().await.expect("a line").as_deref(), Some(expected));
+                }
+            }
+            drop(connected);
             assert_eq!(app.next_line().await.expect("a line or the end").as_deref(), hears, "{says}");
+            assert!(app.next_line().await.expect("the end").is_none());
         }
     }
 

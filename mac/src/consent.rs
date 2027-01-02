@@ -103,8 +103,8 @@ fn for_judge(question: &Question) -> String {
     };
     let failed = question.failed.map(|said| format!("\nAfter the last such press the app said that it did not work: {}.", quoted(said))).unwrap_or_default();
     format!(
-        "The owner said: {}{people}{part}\nThe agent wants to press {control} in the app {} on the page {}. A check of single words says it might mean {}, which is often wrong.{given}{trail}{written}{again}{failed}",
-        quoted(question.owner), quoted(question.app), quoted(question.page), question.risk.name()
+        "The owner said: \"{}\"{people}{part}\nThe agent wants to press {control} in the app {} on the page {}. A check of single words says it might mean {}, which is often wrong.{given}{trail}{written}{again}{failed}",
+        cleared(question.owner, usize::MAX), quoted(question.app), quoted(question.page), question.risk.name()
     )
 }
 
@@ -364,6 +364,8 @@ mod tests {
         let asked = for_owner(&question);
         assert_eq!((asked.place.as_str(), asked.content.as_str(), asked.yes.as_str()), ("Ali, WhatsApp", "Geliyorum", "Gönder"));
         assert!(for_judge(&question).contains("The agent has written: \"Geliyorum\""));
+        let owner = format!("{}\nGönderme", "uzun ".repeat(65));
+        assert!(for_judge(&Question { owner: &owner, ..question.clone() }).contains("Gönderme"));
         let is_to_somebody = |risk: Risk| TO_SOMEBODY.iter().any(|yes| yes.now() == for_owner(&Question { risk, ..question.clone() }).yes);
         let is_right = || is_to_somebody(Risk::Send) && is_to_somebody(Risk::Call) && !is_to_somebody(Risk::Pay) && !is_to_somebody(Risk::Publish);
         assert!(is_right() && Language::English.within(is_right));

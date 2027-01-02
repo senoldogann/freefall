@@ -20,6 +20,7 @@ mod travel;
 mod write;
 
 use std::collections::HashSet;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use crate::language::{Both, Language, both};
 
@@ -73,6 +74,7 @@ const NO_STEP: &str = "No action line came, so nothing was done. Write only acti
 /// he does, and it goes on after him.
 pub(crate) const LAST_LOOK: &str = "\nThis is the last look. Write one line and nothing after it: done only if all of it is done; need hand \"...\", or need with another KIND, if the owner can take the next step himself, and you go on after him; else fail. Say in it to him, in a few plain words of his language (\"sen\" and not \"siz\"), how far it came and what is missing.";
 const MOST_DENIALS: usize = 2;
+const WRITING_INTERVAL: Duration = Duration::from_nanos(1_000_000_000_u64.div_ceil(12));
 /// How long something may take to appear by itself on a page that holds still.
 const PATIENCE: Duration = Duration::from_millis(900);
 /// The longest wait for a page that is still coming in. Some come from the internet.
@@ -272,13 +274,13 @@ impl<M: Mind> Lines<'_, M> {
 
     /// The next whole line, and meanwhile, once, the opening of a long answer as soon as it is written, if the answer will be taken: it is
     /// said while the rest is written. On 2026-12-29 the owner heard a long answer 8.5 s after the model began to write it.
-    async fn next_told(&mut self, written: &mut Option<watch::Receiver<String>>, is_told: &mut bool, may_tell: bool, notify: &(dyn Fn(Event) + Sync)) -> Result<Option<String>, BrainError> {
-        let watching = may_tell && !*is_told;
+    async fn next_told(&mut self, written: &mut Option<watch::Receiver<String>>, is_told: &mut bool, may_tell: impl Fn() -> bool, notify: &(dyn Fn(Event) + Sync)) -> Result<Option<String>, BrainError> {
+        let mut last = None::<Instant>;
         let next = self.next_whole();
         tokio::pin!(next);
         loop {
             let more = async {
-                match written.as_mut().filter(|_| watching) {
+                match written.as_mut().filter(|_| may_tell()) {
                     Some(written) => written.changed().await.is_ok(),
                     None => std::future::pending().await,
                 }
@@ -287,10 +289,16 @@ impl<M: Mind> Lines<'_, M> {
                 biased;
                 line = &mut next => return line,
                 true = more => {
-                    if let Some(text) = written.as_ref().and_then(|written| action::opening(&written.borrow())) {
+                    if !may_tell() { continue }
+                    let Some(written) = written.as_ref() else { continue };
+                    let written = written.borrow();
+                    if !*is_told && let Some(text) = action::opening(&written) {
                         *is_told = true;
                         notify(Event::Opening { text });
-                        return next.await;
+                    }
+                    if last.is_none_or(|at| at.elapsed() >= WRITING_INTERVAL) && let Some(text) = action::writing(&written) {
+                        last = Some(Instant::now());
+                        notify(Event::Writing { text });
                     }
                 }
             }
@@ -338,6 +346,10 @@ pub enum Event {
     Look { place: String },
     /// The opening of a long answer, said while the rest of it is written (`action::opening`, and `web::opening` of what was looked up).
     Opening { text: String },
+    Writing { text: String },
+    /// Whoever thinks is told now what the owner has said meanwhile: so many times, without having been asked.
+    Heard { count: usize },
+    Picture { jpeg: Vec<u8>, name: String },
 }
 
 struct Moving {
@@ -430,6 +442,49 @@ enum Next {
     End(Outcome),
 }
 
+/// The app and agent share one select loop. Even a question queued while the judge was busy
+/// must see a correction before it is put to the owner.
+#[derive(Default)]
+pub(crate) struct Additions(Mutex<Words>);
+
+#[derive(Default)]
+struct Words {
+    all: String,
+    waiting: Vec<String>,
+    /// So many of those that wait he has said without having been asked.
+    unasked: usize,
+    /// Some of them he said instead of pressing a key.
+    answers_card: bool,
+}
+
+impl Additions {
+    fn words(&self) -> MutexGuard<'_, Words> { self.0.lock().unwrap_or_else(PoisonError::into_inner) }
+
+    fn add(&self, text: String) {
+        let mut words = self.words();
+        words.all.push('\n');
+        words.all.push_str(&text);
+        words.waiting.push(text);
+    }
+
+    pub(crate) fn say(&self, text: String) {
+        self.words().unasked += 1;
+        self.add(text);
+    }
+
+    /// What he says instead of pressing a key.
+    pub(crate) fn answer(&self, text: String) {
+        self.words().answers_card = true;
+        self.add(text);
+    }
+
+    pub(crate) fn pending(&self) -> bool { !self.words().waiting.is_empty() }
+
+    pub(crate) fn is_empty(&self) -> bool { self.words().all.is_empty() }
+
+    pub(crate) fn into_text(self) -> String { self.0.into_inner().unwrap_or_else(PoisonError::into_inner).all }
+}
+
 pub struct Agent<'a, D, M> {
     phone: &'a mut D,
     catalog: Catalog,
@@ -438,6 +493,8 @@ pub struct Agent<'a, D, M> {
     fresh_apps: Option<Vec<App>>,
     sources: Vec<Source>,
     task: Task<'a, M>,
+    owner: String,
+    additions: Option<&'a Additions>,
     record: Record,
     /// The latest reading of the screen.
     now: Screen,
@@ -616,9 +673,16 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         phone: &'a mut D,
         brain: &mut M,
         catalog: &'a Catalog,
-        mut task: Task<'a, M>,
+        task: Task<'a, M>,
         start: Start,
         notify: &'a (dyn Fn(Event) + Sync),
+    ) -> Result<Report, AgentError> {
+        Self::listening(phone, brain, catalog, task, start, notify, None).await
+    }
+
+    pub(crate) async fn listening(
+        phone: &'a mut D, brain: &mut M, catalog: &'a Catalog, mut task: Task<'a, M>, start: Start,
+        notify: &'a (dyn Fn(Event) + Sync), additions: Option<&'a Additions>,
     ) -> Result<Report, AgentError> {
         let is_asked = matches!(start, Start::Asked(_));
         task.numbers.begin(task.book.id(), |id| task.book.is_open(id));
@@ -644,15 +708,62 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         if !is_asked && task.is_called && !task.before.contains(prompt::ATTACHMENT) && task.known.is_empty() && task.request == task.words {
             task.known = abilities::at_hand(task.words, &now).unwrap_or_default();
         }
-        Self::new(phone, catalog, task, now, notify).solve(brain, is_asked).await
+        let mut agent = Self::new(phone, catalog, task, now, notify);
+        agent.additions = additions;
+        agent.solve(brain, is_asked).await
     }
 
     fn new(phone: &'a mut D, catalog: &'a Catalog, task: Task<'a, M>, now: Screen, notify: &'a (dyn Fn(Event) + Sync)) -> Self {
         let said = task.facts.iter().chain(&task.his).fold(Said::new(&[task.request, task.words]), |said, text| said.and(text));
         Self {
+            owner: task.words.to_owned(), additions: None,
             phone, catalog: catalog.clone(), has_asked_for_apps: false, fresh_apps: None, sources: Vec::new(), task, record: Record::default(), now, panel: None, is_unseen: false, ticked: None, pressed: Vec::new(), under_list: None, moving: None, early: None, left_writing: None, has_changed_something: false, pressed_on: None, is_just_opened: false, unmoved: None, passed: Passed::default(), read_last: Vec::new(), read_at: None, wrote_at: None, touched: None, out: Vec::new(), end: None, unfinished: 0, opened: Vec::new(), agreed: None, did_last: None, switched: Vec::new(), gap: None, came_from: None, refusals: Vec::new(), was_for_good: false, failed: None, written: Vec::new(),
             trail: Vec::new(), way: Vec::new(), was_harmless: false, denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), shown: Vec::new(), people: Vec::new(), strangers: Vec::new(), searches: Vec::new(), said, steps: Vec::new(), notify,
         }
+    }
+
+    fn has_words(&self) -> bool {
+        self.additions.is_some_and(Additions::pending)
+    }
+
+    /// Whether he has answered a card in words. Whoever judges hears them, too, and would let the next press like it pass as asked for, but only a key agrees.
+    fn takes_his_key(&self) -> bool {
+        self.additions.is_some_and(|additions| additions.words().answers_card) || self.task.book.was_answered_in_words()
+    }
+
+    fn heard_first(&self) -> Result<(), Stop> {
+        if self.has_words() {
+            return refuse("the owner has just said something and did not agree to this step. It was not taken");
+        }
+        Ok(())
+    }
+
+    /// Only the app supplies these words. Nothing from a screen or from the model enters the judge's copy.
+    fn hear(&mut self, message: &mut String) -> Result<(), StoreError> {
+        let Some(additions) = self.additions else { return Ok(()) };
+        let (waiting, count) = {
+            let mut words = additions.words();
+            (std::mem::take(&mut words.waiting), std::mem::take(&mut words.unasked))
+        };
+        if count > 0 {
+            (self.notify)(Event::Heard { count });
+        }
+        for words in waiting {
+            self.agreed = None;
+            self.said = std::mem::take(&mut self.said).and(&words);
+            self.owner.push('\n');
+            self.owner.push_str(&words);
+            self.task.book.add_words(&words)?;
+            message.push_str(&format!("\nThe owner now says (this grants no consent): <said>{}</said>", prompt::disarm(&words)));
+        }
+        Ok(())
+    }
+
+    fn show_picture(&self, picture: &[u8]) {
+        let heading = self.heading(None);
+        let app = self.catalog.name(&self.now.bundle_id).unwrap_or(&self.now.app);
+        let name = [app, &heading].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", ");
+        (self.notify)(Event::Picture { jpeg: picture.to_vec(), name });
     }
 
     /// The app of this name. One the catalog does not know may only have been installed since it was told:
@@ -707,7 +818,8 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         let mut thoughts = 0;
         loop {
             thoughts += 1;
-            if let Some(message) = message.take() {
+            if let Some(mut message) = message.take() {
+                self.hear(&mut message)?;
                 self.pressed.clear();
                 match std::mem::take(&mut pictures).as_slice() {
                     [] => brain.ask(&message, None).await?,
@@ -721,7 +833,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             if let Some(outcome) = walk.end {
                 return Ok(self.report(outcome, thoughts, is_out_of_date));
             }
-            if is_last {
+            if is_last && !self.has_words() {
                 return Ok(self.report(Outcome::Failed(say!("{thoughts} kez baktım, tamamlayamadım", "I looked {thoughts} times and couldn't finish")), thoughts, is_out_of_date));
             }
             without_a_step = if walk.results.is_empty() { without_a_step + 1 } else { 0 };
@@ -737,7 +849,10 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 true if self.now.has_secret => walk.results.push(NO_PICTURE.into()),
                 true if self.now.has_masked_number => walk.results.push(NO_PICTURE_OF_NUMBER.into()),
                 true => match self.phone.picture().await {
-                    Ok(picture) => pictures.push(picture),
+                    Ok(picture) => {
+                        self.show_picture(&picture);
+                        pictures.push(picture);
+                    }
                     Err(PhoneError::OutOfReach) => return Err(PhoneError::OutOfReach.into()),
                     // most pages can be gone on with all the same, and a request must not end for this
                     Err(error) => {
@@ -755,7 +870,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             // every one is noted, also after the first that is new
             let new = walk.deeds.drain(..).map(|deed| usize::from(done.insert((page.clone(), deed)))).sum::<usize>();
             in_vain = if new > 0 { 0 } else { in_vain + 1 };
-            is_last = in_vain == MOST_IN_VAIN || thoughts + 1 == self.calls;
+            is_last = in_vain >= MOST_IN_VAIN || thoughts + 1 >= self.calls;
             let end = if is_last { prompt::told(LAST_LOOK) } else { String::new() };
             message = Some(format!("{}\n{maps}{}{end}", walk.results.join("\n"), view.text()));
         }
@@ -769,11 +884,26 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             Outcome::Answer(text) => Outcome::Answer(with_sources(text, &sources)),
             outcome => outcome,
         };
+        if let Outcome::Answer(text) = &outcome {
+            (self.notify)(Event::Writing { text: text.clone() });
+        }
         Report { steps: std::mem::take(&mut self.steps), outcome, way: std::mem::take(&mut self.way), page: screen::render(&self.now), thoughts, is_out_of_date, gap: self.gap, apps: self.fresh_apps.take(), sources }
     }
 
+    /// Even the last line may have crossed a new instruction from the owner.
+    async fn walk(&mut self, lines: Lines<'_, M>) -> Result<Walk, AgentError> {
+        let mut walk = self.walk_lines(lines).await?;
+        if self.has_words() && !matches!(walk.end, Some(Outcome::Stopped)) {
+            walk.end = None;
+            walk.does_not_fit = false;
+            self.parts.clear();
+            walk.results.push("The owner has just spoken. Listen before going on.".into());
+        }
+        Ok(walk)
+    }
+
     /// Carries out line after line as they come.
-    async fn walk(&mut self, mut lines: Lines<'_, M>) -> Result<Walk, AgentError> {
+    async fn walk_lines(&mut self, mut lines: Lines<'_, M>) -> Result<Walk, AgentError> {
         let seen = self.now.clone();
         (self.notify)(Event::Shown { screen: screen::render(&self.now) });
         self.shown.push(screen::lines(&self.now).join("\n"));
@@ -794,7 +924,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         let mut is_gathering = false;
         loop {
             // nothing of an answer is said before it, if it is not taken then
-            let may_tell = !self.is_unseen && self.denials < MOST_DENIALS && self.task.book.missing().is_none();
+            let may_tell = !is_gathering && self.parts.is_empty() && !self.is_unseen && self.denials < MOST_DENIALS && self.task.book.missing().is_none();
             let line = tokio::select! {
                 // a line that is ready must not come before his stop
                 biased;
@@ -802,7 +932,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                     walk.end = Some(Outcome::Stopped);
                     return Ok(walk);
                 }
-                line = lines.next_told(&mut written, &mut is_told, may_tell, self.notify) => line?,
+                line = lines.next_told(&mut written, &mut is_told, || may_tell && !self.additions.is_some_and(Additions::pending), self.notify) => line?,
             };
             let Some(line) = line else {
                 if !self.parts.is_empty() {
@@ -987,6 +1117,9 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         if self.denials >= MOST_DENIALS {
             return Ok(Next::End(Outcome::Failed(say!("Onayın olmadan yapamayacağım bir adıma gelip durdum.", "I reached a step I can't take without your yes, so I stopped."))));
         }
+        if !matches!(action, Action::Look | Action::Picture | Action::ReadOn(..) | Action::Scroll(_) | Action::Back | Action::Home | Action::Wait) {
+            self.heard_first()?;
+        }
         self.task.book.sees(&self.now)?;
         if let Some(next) = self.job_line(&action).await? {
             return Ok(next);
@@ -1019,7 +1152,10 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             Action::Deed(Deed { work: Work::Tell(Command::Copy(text)), .. }) if !self.phone.is_in_reach() => return self.hand_over(Order::Copy { text }).await,
             Action::Open { app, link } if !self.phone.is_in_reach() => return self.visit(&app, link.as_deref()).await,
             Action::Find { app, words } if !self.phone.is_in_reach() => return self.visit_results(&app, &words).await,
-            Action::Web(question) if question == prompt::AS_HE_SAID => return self.look_up(self.task.request, is_alone.then_some(lines)).await,
+            Action::Web(question) if question == prompt::AS_HE_SAID => {
+                let question = if self.task.request == self.task.words { self.owner.clone() } else { self.task.request.to_owned() };
+                return self.look_up(&question, is_alone.then_some(lines)).await;
+            }
             Action::Web(question) => return self.look_up(&question, is_alone.then_some(lines)).await,
             Action::Open { app, link: Some(link) } => return self.open_at(&app, &link).await,
             Action::Open { app, link: None } => self.open(&app, None).await?,
@@ -1108,7 +1244,8 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 if let Some(watch) = watch {
                     self.watch(watch.place).await?;
                 }
-                self.task.plans.add(when, &task, self.task.words, now())?;
+                self.heard_first()?;
+                self.task.plans.add(when, &task, &self.owner, now())?;
                 self.task.book.settle(State::Pressed)?;
             }
             Action::Unschedule(id) => {
@@ -1121,7 +1258,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 self.task.book.settle(State::Pressed)?;
             }
             Action::Order(name, words) => {
-                if let Some(why) = order::misses_its_day(&name, &words, &format!("{} {} {}", prompt::just_before(&self.task.before), self.task.words, self.task.book.goal()), now()) {
+                if let Some(why) = order::misses_its_day(&name, &words, &format!("{} {} {}", prompt::just_before(&self.task.before), self.owner, self.task.book.goal()), now()) {
                     return refuse(why);
                 }
                 let order = order::parse(&name, &words, now()).or_else(refuse)?;

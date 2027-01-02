@@ -275,7 +275,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             return ax::act(self.phone.eyes(), object, act).await;
         }
         let since = Instant::now();
-        let (did, looked) = self.phone.act(object, act, self.task.words, &self.now, quiet).await?;
+        let (did, looked) = self.phone.act(object, act, &self.owner, &self.now, quiet).await?;
         self.early = looked.map(|looked| (since, looked));
         Ok(did)
     }

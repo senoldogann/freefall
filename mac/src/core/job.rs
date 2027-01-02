@@ -116,6 +116,12 @@ pub struct Part {
     pub doubts: usize,
     /// What he was asked for it last and what he said, so that nobody asks him the same once more.
     pub answer: Option<(Inquiry, bool)>,
+    /// What he said instead of pressing either key. It never authorizes a step.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub replies: Vec<(Inquiry, String)>,
+    /// One of them was about a step that asks, so from then on only his key allows such a step.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub takes_his_key: bool,
     /// What he has done for it with his own hand.
     #[serde(default)]
     pub by_hand: Vec<String>,
@@ -274,7 +280,7 @@ impl Part {
     fn new(number: usize, goal: &str, app: &str) -> Self {
         Self {
             number, goal: goal.to_owned(), app: app.to_owned(), after: Vec::new(), gives: Vec::new(), each: Vec::new(), item: None, about: String::new(), there: Vec::new(), gone: Vec::new(),
-            is_final: false, state: State::Waiting, tries: 0, breaks: 0, was_left: false, calls: 0, doubts: 0, answer: None, by_hand: Vec::new(), notes: Vec::new(), said: String::new(),
+            is_final: false, state: State::Waiting, tries: 0, breaks: 0, was_left: false, calls: 0, doubts: 0, answer: None, replies: Vec::new(), takes_his_key: false, by_hand: Vec::new(), notes: Vec::new(), said: String::new(),
         }
     }
 
@@ -895,6 +901,29 @@ impl Job {
         Self { ledger: ledger::settled(&self.ledger, key, state), ..self.clone() }
     }
 
+    /// His answer changes the request, never the record of what may already have happened.
+    pub fn answered_in_words(&self, number: usize, words: &str) -> Self {
+        let Some(gate) = self.gate(number) else { return self.clone() };
+        self.change(number, |mut part| {
+            part.replies.push((gate.card.clone(), words.to_owned()));
+            part.takes_his_key |= !gate.need.is_by_hand();
+            part.answer = None;
+            part.state = State::Waiting;
+            part
+        }).with_words(words)
+    }
+
+    /// Whether these are the words with which he asked for it. What he has said more since then does not make another request of it.
+    pub fn was_asked(&self, words: &str) -> bool {
+        let words = fold(words);
+        self.words.match_indices('\n').map(|(end, _)| &self.words[..end]).chain([self.words.as_str()]).any(|said| fold(said) == words)
+    }
+
+    /// He has said something more about it.
+    pub fn with_words(&self, words: &str) -> Self {
+        Self { words: format!("{}\n{words}", self.words), ..self.clone() }
+    }
+
     /// The owner decided, or did what only he can do.
     pub fn answered(&self, number: usize, is_yes: bool) -> Self {
         let Some(gate) = self.gate(number) else { return self.clone() };
@@ -1078,6 +1107,9 @@ impl Job {
         let done: Vec<String> = done.map(|entry| format!("\n- {} {}: \"{}\" ({})", entry.at.strftime("%H:%M"), entry.step.kind, entry.step.content, entry.step.place())).collect();
         if !done.is_empty() {
             text += &format!("\nThis was done already and must never be done again:{}", done.concat());
+        }
+        for (card, words) in &part.replies {
+            text += &format!("\nAsked {:?}, the owner did not agree. He replied {:?}. Follow that instead. Do not ask the same question again.", card.id(), words);
         }
         for done in &part.by_hand {
             text += &format!("\nThe owner was called for this and has done it with his own hand: \"{}\" Look first and go on from where he left the page. Never do it again or take it back. If the page shows that he is not done after all, end with need once more.", done.replace('"', "'"));
@@ -1424,6 +1456,11 @@ mod tests {
         let doubted = with(informed().begun(3), 3, Intended).picked_up().doubted(3, at("10:02:00")).begun(4).proven(4);
         // it is looked for once more before the owner is bothered
         assert_eq!((doubted.next("", at("10:02:09")), doubted.next("", at("10:02:10"))), (Next::Later, Next::Owner(3)));
+        let words = doubted.answered_in_words(3, "bir daha yap");
+        assert_eq!(words.ledger, doubted.ledger);
+        // what he has said since does not make another request of it, and a part of his words is not the request
+        assert!(words.was_asked(&doubted.words) && words.was_asked(&words.words) && !words.was_asked("bir daha yap"));
+        assert!(words.part(3).is_some_and(|part| part.answer.is_none()));
         let again = doubted.answered(3, true);
         assert_eq!((again.next("", at("10:03:00")), again.open(3).len()), (Next::Part(3), 0));
         let left = doubted.answered(3, false);

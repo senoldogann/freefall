@@ -334,7 +334,7 @@ impl Service {
             {
                 self.forget(guess.take());
             }
-            match self.heed(message, guess, app.as_ref())? {
+            match self.listen(message, guess, app.as_ref()).await? {
                 Some(FromApp::BridgeResult { id, reply }) => within_phone.pump.answer(id, *reply),
                 Some(FromApp::Local { ready, is_outside, apps }) => {
                     info!(ready, is_outside, apps = apps.len(), "the phone reads itself");
@@ -394,7 +394,8 @@ impl Service {
                         app.send(ToApp::Known { text });
                     }
                 }
-                Some(FromApp::Task { id, text, is_called, by_phrase }) => {
+                Some(FromApp::Task { id, text, is_called, by_phrase, chat, before }) => {
+                    self.select_chat(chat, before, guess);
                     (self.talk.by_phrase, self.talk.is_called) = (by_phrase, is_called);
                     (hearing, listening) = (None, None);
                     asked = Some(Asked { id, text, is_called, since: Instant::now() });

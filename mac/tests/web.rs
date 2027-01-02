@@ -84,7 +84,7 @@ async fn what_was_searched_ahead_is_told_and_what_is_dropped_ends() {
     tokio::time::sleep(Duration::from_millis(300)).await;
     // taken: the answer that was searched ahead is told, and nobody searches again for it
     let ahead = Ahead::begin(&mut searcher, "Yarın maç saat kaçta?".into());
-    assert_eq!(ahead.answer(tokio::sync::oneshot::channel().0).await.expect("an answer").text, "Cevap budur.");
+    assert_eq!(ahead.answer(tokio::sync::oneshot::channel().0, tokio::sync::watch::Sender::new(String::new())).await.expect("an answer").text, "Cevap budur.");
     assert_eq!(asked(), 1);
     // dropped: no answer is told and the searcher process is gone
     let ahead = Ahead::begin(&mut searcher, "Son deprem nerede oldu?".into());

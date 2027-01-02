@@ -49,7 +49,7 @@ fn apps() -> Catalog {
 }
 
 fn wish<'a>(id: &'a str, words: &'a str) -> Wish<'a> {
-    Wish { id, words, is_called: true, by_phrase: false, seen: None, before: Vec::new(), is_following: false, answer: None, attachment: None }
+    Wish { id, words, is_called: true, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None }
 }
 
 enum Reply {
@@ -339,7 +339,7 @@ async fn run_judged(world: &World, wish: &Wish<'_>, mode: Mode, scripts: &Script
 /// He answers the card that the last request left there.
 async fn answered(world: &World, id: &str, words: &str, seen: &Seen, is_yes: bool, scripts: &Scripts, book: &mut dyn Keep) -> (Value, Seen) {
     let card = seen.job_cards.last().expect("a card to answer").id();
-    let wish = Wish { answer: Some((card, is_yes)), ..wish(id, words) };
+    let wish = Wish { answer: Some((card, is_yes, None)), ..wish(id, words) };
     run_judged(world, &wish, Mode::Smart, scripts, book, PhoneApp::default()).await
 }
 
@@ -510,7 +510,7 @@ async fn what_nobody_called_for_is_asked_about_in_every_part() {
     ];
     let scripts = Scripts::new(PLAN, PARTS, &[]);
     let mut book = Passing::default();
-    let uncalled = Wish { id: "u1", words: "Tüm alarmları kapat ve Ali'ye toplantı iptal yaz", is_called: false, by_phrase: false, seen: None, before: Vec::new(), is_following: false, answer: None, attachment: None };
+    let uncalled = Wish { id: "u1", words: "Tüm alarmları kapat ve Ali'ye toplantı iptal yaz", is_called: false, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None };
 
     // Default Mode::Smart with Claude judge: uncalled speech MUST force Mode::Ask and judge=None,
     // and Order::Silence MUST require owner confirmation (`is_overheard`). Owner never approves (None).
@@ -718,7 +718,7 @@ async fn a_phone_that_ran_for_days_does_not_make_a_job_old() {
     assert_eq!(last_line(&last).0, "rests", "{last}");
     let card = seen.job_cards.last().expect("a card");
     assert!(card.question.contains("Bir daha yapayım mı"), "he is asked about the alarm that may be there, not whether he still wants it: {card:?}");
-    let yes = Wish { answer: Some((card.id(), true)), ..wish("old-up", words) };
+    let yes = Wish { answer: Some((card.id(), true, None)), ..wish("old-up", words) };
     let (last, _) = run_with_clock(&world, &yes, Mode::Smart, &scripts, &mut book, PhoneApp::default(), uptime).await;
     assert_eq!((last_line(&last).0, world.count("alarm: 14:00")), ("done", 1), "{last}");
 }
@@ -1000,5 +1000,78 @@ title Alarmlar
         all.iter().for_each(|one| println!("{one:?}\n"));
         println!("{} of {} right", all.iter().filter(|one| one.is_ok()).count(), all.len());
         assert!(all.iter().all(Result::is_ok));
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn chat_words_redirect_a_call_without_claiming_he_did_it() {
+    const PARTS: &[(&str, Reply)] = &[("Sepetimi aç", Reply::Lines(&["done \"Atladım.\""]))];
+    let world = World::new();
+    let mut book = Passing::default();
+    let scripts = Scripts::new(&["open \"Safari\" at \"https://www.ornek.fi/sepet\"", "tap \"Giriş Yap\"", "need login \"ornek.fi'ye giriş yap\""], PARTS, &[]);
+    let ask = wish("a1", "Sepetimi aç");
+    let (last, seen) = run_judged(&world, &ask, Mode::Smart, &scripts, &mut book, PhoneApp::default()).await;
+    assert_eq!(last_line(&last).0, "rests");
+    let about = seen.job_cards[0].id();
+    let later = Wish { answer: Some((about.clone(), true, Some("bir dakika".into()))), ..wish("a1", "Sepetimi aç") };
+    let (last, _) = run_judged(&world, &later, Mode::Smart, &scripts, &mut book, PhoneApp::default()).await;
+    assert_eq!(last_line(&last).0, "rests");
+    let change = Wish { answer: Some((about, true, Some("bunu atla".into()))), ..ask };
+    let (last, seen) = run_judged(&world, &change, Mode::Smart, &scripts, &mut book, PhoneApp::default()).await;
+    assert_eq!(last_line(&last), ("done", "Atladım."));
+    assert!(seen.job_cards.is_empty());
+    let job = jobs::find(&book, "a1").expect("the job");
+    assert!(job.words.ends_with("\nbunu atla"));
+    assert!(scripts.asks().iter().any(|(_, kind)| kind == "part:Sepetimi aç"));
+}
+
+/// "Bitti" on the card means nothing else, also where there is nobody who could weigh his words.
+#[tokio::test(start_paused = true)]
+async fn chat_a_plain_word_on_a_call_needs_nobody_who_listens() {
+    let world = World::new();
+    let mut book = Passing::default();
+    let scripts = Scripts::new(&["open \"Safari\" at \"https://www.ornek.fi/sepet\"", "tap \"Giriş Yap\"", "need login \"ornek.fi'ye giriş yap\""], &[], &[]);
+    let (_, seen) = run_judged(&world, &wish("a1", "Sepetimi aç"), Mode::Smart, &scripts, &mut book, PhoneApp::default()).await;
+    let about = seen.job_cards[0].id();
+    for (words, waits) in [("bir dakika", true), ("Bitti", false)] {
+        let wish = Wish { answer: Some((about.clone(), false, Some(words.into()))), ..wish("a1", "Sepetimi aç") };
+        let (tell, mut told) = mpsc::unbounded_channel();
+        let (_to, mut incoming) = mpsc::unbounded_channel();
+        let mut nobody = || None::<ScriptOrJudge>;
+        let shelf = Shelf { jobs: &mut book, lasting: Lasting::Kept, planning: Planning { plans: None, task: None }, habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None };
+        let start = Instant::now();
+        carry_out(&wish, Mode::Smart, &apps(), Minds::alone(&mut nobody), shelf, Line { incoming: &mut incoming, outgoing: &tell }, &|| start.elapsed()).await;
+        told.close();
+        let job = jobs::find(&book, "a1").expect("the job");
+        assert_eq!(job.gate(1).is_some(), waits, "{words}: {job:?}");
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn chat_a_yes_in_another_chat_does_not_answer_a_resting_card() {
+    let now = freefall::clock::now();
+    let card = Asked { question: "Göndereyim mi?".into(), place: "WhatsApp".into(), content: "Deneme".into(), yes: "Gönder".into(), vault: None };
+    let mut book = Passing::default();
+    let job = Job::of_one("a1", MSG_ALI, false, job::Gate::answer(card, now), &[], now);
+    jobs::save(&mut book, job).expect("a resting job");
+    let other = Wish { chat: Some("new"), ..wish("b2", "evet") };
+    let scripts = Scripts::new(&["answer \"Peki.\""], &[], &[]);
+    let (last, _) = run(&World::new(), &other, Mode::Ask, &scripts, &mut book, PhoneApp::default()).await;
+    assert_eq!(last_line(&last), ("answer", "Peki."));
+    assert!(jobs::find(&book, "a1").and_then(|job| job.gate(1)).is_some());
+}
+
+/// "Devam et" is about what was left, unless the chat in which he says it has an answer that may go on. Everything else there is a request of its own.
+#[tokio::test(start_paused = true)]
+async fn chat_go_on_takes_up_what_was_left() {
+    const PARTS: &[(&str, Reply)] = &[("Zeynep için not yaz", Reply::Lines(NOTE_LINES))];
+    let told = || vec![("Hava nasıl".to_owned(), "Yağmurlu.".to_owned())];
+    for (said, before, goes_on) in [("devam et", Vec::new(), true), (NOTE, told(), true), ("devam et", told(), false), ("evet", Vec::new(), false)] {
+        let mut book = Passing::default();
+        jobs::save(&mut book, Job::broken("a1", NOTE, "Notlar", "", Default::default(), Vec::new(), freefall::clock::now())).expect("a job that broke off");
+        let scripts = Scripts::new(&["answer \"Peki.\""], PARTS, &[]);
+        let other = Wish { chat: Some("new"), before, ..wish("b2", said) };
+        let (last, _) = run(&World::new(), &other, Mode::Smart, &scripts, &mut book, PhoneApp::default()).await;
+        assert_eq!(last_line(&last), if goes_on { ("done", "Notu yazdım.") } else { ("answer", "Peki.") }, "{said}");
     }
 }
