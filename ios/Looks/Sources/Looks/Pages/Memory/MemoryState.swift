@@ -59,6 +59,8 @@ public struct MemoryEntry: Identifiable, Hashable, Sendable {
     let reason: String
     /// Nil for what can only be forgotten.
     public let isLocked: Bool?
+    /// The sentence and its reason as the search reads them. Made once: every letter that is typed asks all entries.
+    let searched: String
 
     public init(id: String, kind: MemoryKind, text: String, reason: String, isLocked: Bool?) {
         self.id = id
@@ -66,6 +68,7 @@ public struct MemoryEntry: Identifiable, Hashable, Sendable {
         self.text = text
         self.reason = reason
         self.isLocked = isLocked
+        searched = Finding.plain("\(text) \(reason)")
     }
 
     /// Something that was learned by doing it. The Mac tells what is different every time as "…", with an ending where it has one.
@@ -136,10 +139,7 @@ public struct MemoryState: Equatable, Sendable {
     var found: [MemoryEntry] {
         let words = Finding.words(of: search)
         guard !words.isEmpty else { return entries }
-        return entries.filter { entry in
-            let text = Finding.plain("\(entry.text) \(entry.reason)")
-            return words.allSatisfy(text.contains)
-        }
+        return entries.filter { entry in words.allSatisfy(entry.searched.contains) }
     }
 
     /// Only the kinds that have something in them.

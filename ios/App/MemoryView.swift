@@ -189,7 +189,7 @@ private struct ForgettingPage: View {
 
 private extension Memory {
     func state(isMacThere: Bool, places: [SavedPlace], search: String) -> MemoryState {
-        MemoryState(isMacThere: isMacThere, isAlone: Assistant.shared.alone.isOn, entries: rows.map(\.entry), places: places, search: search)
+        MemoryState(isMacThere: isMacThere, isAlone: Assistant.shared.alone.isOn, entries: entries, places: places, search: search)
     }
 
     /// For a list: what is locked is asked about first.
@@ -207,7 +207,7 @@ private extension Memory {
     func row(_ id: Remembered.ID) -> Remembered? { rows.first { $0.id == id } }
 }
 
-private extension Remembered {
+extension Remembered {
     var entry: MemoryEntry {
         kind == .habit ? .habit(id: id, pattern: text, reason: reason) : MemoryEntry(id: id, kind: kind.shown, text: text, reason: reason, isLocked: isLocked)
     }
