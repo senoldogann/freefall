@@ -461,7 +461,7 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "tapped %lld time"
+                  "value" : "tapped once"
                 }
               },
               "other" : {
@@ -489,7 +489,7 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "typed %lld time"
+                  "value" : "typed once"
                 }
               },
               "other" : {
@@ -5793,7 +5793,7 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "searched the internet %lld time"
+                  "value" : "searched the internet once"
                 }
               },
               "other" : {

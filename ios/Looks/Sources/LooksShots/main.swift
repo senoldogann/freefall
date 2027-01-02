@@ -47,17 +47,22 @@ if arguments.first == "story" {
     let album = try Language.$rehearsed.withValue(language) {
         var album = Album()
         let samples = ChatSamples.story
-        let sampleLooks: [Look] = [.altimeter, .ceramic]
-        for (place, picture) in samples.flatMap(\.pictures).enumerated() {
-            let previewTaste = Taste(look: sampleLooks[place % sampleLooks.count].id, family: nil, size: .system)
-            let phone = Phone(.large) { samples[0].screen.wearing(previewTaste) }.environment(\.frozenTime, Samples.time)
-            ChatPictures.keep(try camera.photograph(phone, size: Model.large.size, scale: 1, isDark: place.isMultiple(of: 2)), for: picture)
-        }
         try withChatTextSize(16) {
-            for sample in samples {
-                for scheme in [ColorScheme.light, .dark] {
+            for scheme in [ColorScheme.light, .dark] {
+                let isDark = scheme == .dark
+                let library = try Dictionary(uniqueKeysWithValues: LibraryPages.Kind.allCases.map { kind -> (LibraryPages.Kind, CGImage) in
+                    let image = try camera.photograph(Phone(.large) { LibraryPages.screen(kind) }, size: Model.large.size, scale: 2, isDark: isDark)
+                    album.add(image, folder.appending(path: "library-\(kind.rawValue)-\(scheme).png"))
+                    return (kind, image)
+                })
+                for picture in samples.flatMap(\.pictures) {
+                    if let kind = LibraryPages.Kind.matching(picture), let image = library[kind] {
+                        ChatPictures.keep(image, for: picture)
+                    }
+                }
+                for sample in samples {
                     let view = Phone(.large) { sample.screen.wearing(taste) }.environment(\.frozenTime, Samples.time).dynamicTypeSize(.large)
-                    album.add(try camera.photograph(view, size: Model.large.size, scale: 2, isDark: scheme == .dark), folder.appending(path: "\(sample.name)-\(scheme).png"))
+                    album.add(try camera.photograph(view, size: Model.large.size, scale: 2, isDark: isDark), folder.appending(path: "\(sample.name)-\(scheme).png"))
                 }
             }
         }

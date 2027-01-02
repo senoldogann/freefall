@@ -15,18 +15,25 @@ func photographChats(wearing looks: [Look], in folder: URL, language: Language) 
         let album = try Language.$rehearsed.withValue(language) {
             var album = Album()
             let samples = ChatSamples.all
-            // what the agent looks at is a phone, so another look stands for it
-            for (place, picture) in samples.flatMap(\.pictures).enumerated() {
-                let sample = samples[place % min(samples.count, 3)]
-                let screen = Phone(.large) { sample.screen.wearing(Taste(look: Look.altimeter.id, family: nil, size: .system)) }
-                ChatPictures.keep(try camera.photograph(screen.environment(\.frozenTime, Samples.time), size: Model.large.size, scale: 1, isDark: place.isMultiple(of: 2)), for: picture)
-            }
             for scheme in look.scheme.map({ [$0] }) ?? [.light, .dark] {
+                let isDark = scheme == .dark
+                let library = try Dictionary(uniqueKeysWithValues: LibraryPages.Kind.allCases.map { kind in
+                    (kind, try camera.photograph(Phone(.large) { LibraryPages.screen(kind) }, size: Model.large.size, scale: 2, isDark: isDark))
+                })
+                for (place, picture) in samples.flatMap(\.pictures).enumerated() {
+                    if let kind = LibraryPages.Kind.matching(picture), let image = library[kind] {
+                        ChatPictures.keep(image, for: picture)
+                    } else {
+                        let sample = samples[place % min(samples.count, 3)]
+                        let screen = Phone(.large) { sample.screen.wearing(Taste(look: Look.altimeter.id, family: nil, size: .system)) }
+                        ChatPictures.keep(try camera.photograph(screen.environment(\.frozenTime, Samples.time), size: Model.large.size, scale: 1, isDark: place.isMultiple(of: 2)), for: picture)
+                    }
+                }
                 for (size, setting, model, ending) in [(13.0, DynamicTypeSize.large, Model.large, "13"), (16, .large, .large, "16"), (16, .accessibility5, .usual, "largest")] {
                     let row = try withChatTextSize(size) {
                         try samples.map { sample in
                             let view = Phone(model) { sample.screen.wearing(taste) }.environment(\.frozenTime, Samples.time).dynamicTypeSize(setting)
-                            let image = try camera.photograph(view, size: model.size, scale: 2, isDark: scheme == .dark)
+                            let image = try camera.photograph(view, size: model.size, scale: 2, isDark: isDark)
                             album.add(image, folder.appending(path: "\(sample.name)-\(scheme)-\(ending).png"))
                             return image
                         }
