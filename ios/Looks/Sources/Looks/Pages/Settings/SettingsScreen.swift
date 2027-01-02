@@ -31,6 +31,7 @@ public struct SettingsScreen: View {
             }
             PageGroup(missing.isEmpty ? localized("Başlatma ve izinler") : localized("Başlatma")) {
                 LinkRow(RowLabel(localized("Düğmelerle başlat")).sign(.button), to: SettingsPlace.buttons)
+                LinkRow(RowLabel(localized("Kamera kaydı")).sign(.camera).value(localized("Kilitte de çalışır")), to: SettingsPlace.record)
                 if missing.isEmpty { LinkRow(RowLabel(localized("İzinler")).sign(.key).value(state.permissions.summary), to: SettingsPlace.permissions) }
             }
             PageGroup(localized("Zamanı gelince")) {

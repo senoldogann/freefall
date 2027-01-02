@@ -11,7 +11,7 @@ use crate::ax::{Act, AxError, Element, ObjectRef, Translator};
 use crate::brain::{Brain, BrainError};
 use crate::core::action::Direction;
 use crate::core::catalog::App;
-use crate::core::command::{Command, Place};
+use crate::core::command::{Command, HackOp, Place};
 use crate::core::conceal::Concealed;
 use crate::core::layout::Installed;
 use crate::core::screen::{HOME_SCREEN, Screen};
@@ -91,6 +91,13 @@ pub trait Device: Sized {
     /// A small JPEG of the screen.
     fn picture(&mut self) -> impl Future<Output = Result<Vec<u8>, PhoneError>>;
     fn perform(&mut self, command: &Command) -> impl Future<Output = Result<bool, PhoneError>>;
+    /// Low-level developer services reached over the tunnel without touching the screen.
+    fn hack(&mut self, op: &HackOp) -> impl Future<Output = Result<String, PhoneError>> {
+        async {
+            let _ = op;
+            Err(PhoneError::OutOfReach)
+        }
+    }
     fn home_screen(&mut self) -> impl Future<Output = Result<(plist::Value, Vec<Installed>), PhoneError>>;
     fn arrange(&mut self, layout: plist::Value) -> impl Future<Output = Result<(), PhoneError>>;
 }
@@ -198,6 +205,10 @@ impl Device for Phone {
     async fn perform(&mut self, command: &Command) -> Result<bool, PhoneError> {
         self.be_there().await;
         self.perform(command).await
+    }
+
+    async fn hack(&mut self, op: &HackOp) -> Result<String, PhoneError> {
+        self.route.hack(op).await
     }
 
     async fn home_screen(&mut self) -> Result<(plist::Value, Vec<Installed>), PhoneError> {

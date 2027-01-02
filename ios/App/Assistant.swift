@@ -616,6 +616,21 @@ final class Assistant {
         }
     }
 
+    #if DEBUG
+    /// Asks the phone what the private interfaces allow, and tells every line as it is found.
+    func tellProbe() {
+        let pairing = link.pairingID
+        Task.detached(priority: .userInitiated) {
+            PrivateProbe.run { line in
+                Task { @MainActor in
+                    guard Assistant.shared.link.pairingID == pairing else { return }
+                    Assistant.shared.link.send(.note("probe: \(line)"))
+                }
+            }
+        }
+    }
+    #endif
+
     private func work(_ id: Int, _ op: String, from origin: UUID) {
         Task {
             guard link.serves(origin) else { return }

@@ -9,6 +9,7 @@
 mod appearance;
 pub mod apps;
 mod clipboard;
+mod hack;
 mod hands;
 mod icons;
 mod level;
@@ -32,7 +33,8 @@ use crate::ax::AxError;
 use crate::core::action::{self, Action};
 use crate::core::catalog::{App, Catalog};
 use crate::core::english;
-use crate::core::command::{Command, Place};
+use crate::core::command::{Command, HackOp, Place};
+use crate::core::conceal;
 use crate::core::fact::{self, Name};
 use crate::core::guard::Risk;
 use crate::core::habit::{self, Fixed, Habit, Said};
@@ -43,9 +45,9 @@ use crate::ports::Device;
 use crate::store::{Layouts, StoreError};
 
 /// In the order in which the model reads about them.
-const ALL: [&Ability; 17] = [
+const ALL: [&Ability; 18] = [
     &switches::SWITCH, &pages::PAGE, &switches::NOTIFICATIONS, &apps::CLOSE, &places::SHOW, &power::LOCK, &screenshot::SCREENSHOT, &sound::SOUND, &light::LIGHT, &media::MEDIA, &appearance::DARK, &appearance::TEXT, &appearance::DISPLAY, &clipboard::COPY, &icons::ICONS, &apps::UNINSTALL,
-    &power::POWER,
+    &power::POWER, &hack::HACK,
 ];
 
 pub struct Ability {
@@ -129,6 +131,8 @@ pub enum Work {
     Switch(String, bool),
     /// Whether this app may send notifications.
     Notifications(String, bool),
+    /// A low-level developer service call over the tunnel.
+    Hack(HackOp),
 }
 
 impl Work {
@@ -200,6 +204,14 @@ pub async fn carry_out<D: Device>(work: &Work, phone: &mut D, tools: &mut Tools<
         Work::Page(name) => pages::show(name, phone, tools.catalog).await.map(|()| Told::AsWritten),
         Work::Switch(name, is_on) => switches::turn(name, *is_on, phone).await.map(|()| Told::AsWritten),
         Work::Notifications(app, is_on) => switches::let_notify(app, *is_on, phone, tools.catalog).await.map(|()| Told::AsWritten),
+        Work::Hack(op) => {
+            let out = phone.hack(op).await?;
+            let safe = match op {
+                HackOp::ClipboardRead | HackOp::Syslog | HackOp::WebEval(..) | HackOp::Ls(..) => conceal::without_numbers(&out, false),
+                _ => out,
+            };
+            Ok(Told::Model(safe))
+        }
     }
 }
 

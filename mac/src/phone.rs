@@ -3,6 +3,7 @@
 mod apps;
 mod camera;
 mod command;
+mod force;
 mod home;
 mod keys;
 mod lock;
@@ -115,7 +116,7 @@ struct Coming {
 }
 
 pub struct Phone {
-    route: Route,
+    pub(crate) route: Route,
     /// Shared with whoever looks which app is in front, for as long as that takes.
     eyes: Arc<Session>,
     /// Keeps iOS from building trees for the eyes.

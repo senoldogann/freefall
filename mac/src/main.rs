@@ -91,6 +91,152 @@ enum Command {
         #[arg(required = true)]
         tasks: Vec<String>,
     },
+    /// Low-level iOS developer services over the tunnel
+    #[command(subcommand)]
+    Hack(HackCommand),
+}
+
+#[derive(Subcommand)]
+enum HackCommand {
+    /// Puts the iPhone to sleep instantly at the system level
+    Sleep {
+        #[arg(long)]
+        phone: String,
+    },
+    /// Injects fake GPS coordinates into CoreLocation
+    Gps {
+        #[arg(long)]
+        phone: String,
+        lat: f64,
+        long: f64,
+    },
+    /// Clears the fake GPS injection, returning to real hardware location
+    ClearGps {
+        #[arg(long)]
+        phone: String,
+    },
+    /// Reads the battery diagnostic state (GasGauge)
+    Battery {
+        #[arg(long)]
+        phone: String,
+    },
+    /// Reads the active Wi-Fi diagnostic state (SSID, BSSID, RSSI)
+    Wifi {
+        #[arg(long)]
+        phone: String,
+    },
+    /// Tails a single real-time line from the iPhone's system log
+    Syslog {
+        #[arg(long)]
+        phone: String,
+    },
+    /// Reads the general pasteboard, or writes text to it with --set
+    Clipboard {
+        #[arg(long)]
+        phone: String,
+        /// Text to write onto the pasteboard; omit to read what is there
+        #[arg(long)]
+        set: Option<String>,
+    },
+    /// Captures a PNG screenshot of the primary display
+    Screenshot {
+        #[arg(long)]
+        phone: String,
+        /// Write the PNG to this path instead of printing its size
+        #[arg(long)]
+        out: Option<String>,
+    },
+    /// Rotates the device 90 degrees
+    Rotate {
+        #[arg(long)]
+        phone: String,
+        /// Rotate clockwise (default is counter-clockwise)
+        #[arg(long)]
+        right: bool,
+    },
+    /// Sniffs one live network packet (interface + owning process)
+    Sniff {
+        #[arg(long)]
+        phone: String,
+    },
+    /// Lists the processes running on the phone
+    Ps {
+        #[arg(long)]
+        phone: String,
+    },
+    /// Kills the process with this pid
+    Kill {
+        #[arg(long)]
+        phone: String,
+        pid: u64,
+    },
+    /// Launches the app with this bundle id and prints its new pid
+    Launch {
+        #[arg(long)]
+        phone: String,
+        bundle_id: String,
+    },
+    /// Lists a directory on the phone's filesystem
+    Ls {
+        #[arg(long)]
+        phone: String,
+        path: String,
+    },
+    /// Reads the phone's hardware information dictionary
+    Hardware {
+        #[arg(long)]
+        phone: String,
+    },
+    /// Triggers a sysdiagnose capture (dry run unless --full drains the archive)
+    Sysdiagnose {
+        #[arg(long)]
+        phone: String,
+        /// Actually collect the full archive instead of a dry run
+        #[arg(long)]
+        full: bool,
+        /// Write the archive to this path when --full is set
+        #[arg(long)]
+        out: Option<String>,
+    },
+    /// Reads the phone's network information dictionary
+    NetInfo {
+        #[arg(long)]
+        phone: String,
+    },
+    /// Resolves a pid to its executable name
+    Execname {
+        #[arg(long)]
+        phone: String,
+        pid: u32,
+    },
+    /// Sends one raw GDB-R command to the debugserver and prints its response
+    Debug {
+        #[arg(long)]
+        phone: String,
+        /// The GDB-R command name (e.g. qSupported, memory read)
+        name: String,
+        /// Hex-encoded argument parts
+        #[arg(long, num_args = 0..)]
+        argv: Vec<String>,
+    },
+    /// Lists WebKit inspector targets (apps and their inspectable pages)
+    WebTargets {
+        #[arg(long)]
+        phone: String,
+    },
+    /// Evaluates JavaScript in a WebKit page and prints the CDP result
+    WebEval {
+        #[arg(long)]
+        phone: String,
+        /// The target app identifier (from web-targets)
+        #[arg(long)]
+        app_id: String,
+        /// The page identifier (from web-targets)
+        #[arg(long)]
+        page_id: i64,
+        /// The JavaScript expression to evaluate
+        js: String,
+    },
 }
 
 #[derive(Clone, Copy, clap::ValueEnum)]
@@ -142,6 +288,123 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             let mut passcode = String::new();
             std::io::stdin().read_line(&mut passcode)?;
             return Ok(store::keep_passcode(&phone, passcode.trim_end_matches(['\r', '\n']))?);
+        }
+        Command::Hack(sub) => {
+            let phone_udid = match &sub {
+                HackCommand::Sleep { phone } | HackCommand::Gps { phone, .. } | HackCommand::ClearGps { phone } | HackCommand::Battery { phone } | HackCommand::Wifi { phone } | HackCommand::Syslog { phone } | HackCommand::Clipboard { phone, .. } | HackCommand::Screenshot { phone, .. } | HackCommand::Rotate { phone, .. } | HackCommand::Sniff { phone } | HackCommand::Ps { phone } | HackCommand::Kill { phone, .. } | HackCommand::Launch { phone, .. } | HackCommand::Ls { phone, .. } | HackCommand::Hardware { phone } | HackCommand::Sysdiagnose { phone, .. } | HackCommand::NetInfo { phone } | HackCommand::Execname { phone, .. } | HackCommand::Debug { phone, .. } | HackCommand::WebTargets { phone } | HackCommand::WebEval { phone, .. } => phone,
+            };
+            let mut way = Way::new(phone_udid, store::anywhere(phone_udid)?);
+            let route = way.open().await?;
+            match sub {
+                HackCommand::Sleep { .. } => {
+                    route.force_sleep().await?;
+                    println!("Phone is sleeping.");
+                }
+                HackCommand::Gps { lat, long, .. } => {
+                    route.force_set_gps(lat, long).await?;
+                    println!("GPS injected: lat={lat}, long={long}");
+                }
+                HackCommand::ClearGps { .. } => {
+                    route.force_clear_gps().await?;
+                    println!("GPS injection cleared.");
+                }
+                HackCommand::Battery { .. } => {
+                    let diag = route.force_gas_gauge().await?;
+                    println!("{diag:#?}");
+                }
+                HackCommand::Wifi { .. } => {
+                    let diag = route.force_wifi_diag().await?;
+                    println!("{diag:#?}");
+                }
+                HackCommand::Syslog { .. } => {
+                    let line = route.force_syslog_line().await?;
+                    println!("{line}");
+                }
+                HackCommand::Clipboard { set, .. } => match set {
+                    Some(text) => {
+                        route.force_clipboard_write(&text).await?;
+                        println!("Pasteboard set.");
+                    }
+                    None => {
+                        let text = route.force_clipboard_read().await?;
+                        println!("{}", text.unwrap_or_else(|| "(empty)".into()));
+                    }
+                },
+                HackCommand::Screenshot { out, .. } => {
+                    let png = route.force_screenshot().await?;
+                    match out {
+                        Some(path) => {
+                            std::fs::write(&path, &png)?;
+                            println!("Wrote {} bytes to {path}", png.len());
+                        }
+                        None => println!("Screenshot: {} bytes (PNG)", png.len()),
+                    }
+                }
+                HackCommand::Rotate { right, .. } => {
+                    route.force_rotate(right).await?;
+                    println!("Rotated {}", if right { "clockwise" } else { "counter-clockwise" });
+                }
+                HackCommand::Sniff { .. } => {
+                    let packet = route.force_network_packet().await?;
+                    println!("{packet}");
+                }
+                HackCommand::Ps { .. } => {
+                    let procs = route.force_running_processes().await?;
+                    for line in &procs {
+                        println!("{line}");
+                    }
+                    println!("— {} processes", procs.len());
+                }
+                HackCommand::Kill { pid, .. } => {
+                    route.force_kill_app(pid).await?;
+                    println!("Killed pid {pid}");
+                }
+                HackCommand::Launch { bundle_id, .. } => {
+                    let pid = route.force_launch_app(&bundle_id).await?;
+                    println!("Launched {bundle_id} as pid {pid}");
+                }
+                HackCommand::Ls { path, .. } => {
+                    let entries = route.force_directory_listing(&path).await?;
+                    for entry in &entries {
+                        println!("{entry}");
+                    }
+                }
+                HackCommand::Hardware { .. } => {
+                    let info = route.force_hardware_information().await?;
+                    println!("{info:#?}");
+                }
+                HackCommand::Sysdiagnose { full, out, .. } => {
+                    let out_path = out.as_deref().map(std::path::Path::new);
+                    let (name, length) = route.force_sysdiagnose(!full, out_path).await?;
+                    println!("sysdiagnose ({}): {name}, {length} bytes", if full { "full" } else { "dry run" });
+                }
+                HackCommand::NetInfo { .. } => {
+                    let info = route.force_network_information().await?;
+                    println!("{info:#?}");
+                }
+                HackCommand::Execname { pid, .. } => {
+                    let name = route.force_execname_for_pid(pid).await?;
+                    println!("{pid} = {name}");
+                }
+                HackCommand::Debug { name, argv, .. } => match route.force_debug_command(&name, &argv).await? {
+                    Some(resp) => println!("{resp}"),
+                    None => println!("(no response)"),
+                },
+                HackCommand::WebTargets { .. } => {
+                    let targets = route.force_webinspect_targets().await?;
+                    if targets.is_empty() {
+                        println!("(no inspectable WebKit targets)");
+                    }
+                    for line in &targets {
+                        println!("{line}");
+                    }
+                }
+                HackCommand::WebEval { app_id, page_id, js, .. } => {
+                    let result = route.force_webinspect_eval(&app_id, page_id, &js).await?;
+                    println!("{result}");
+                }
+            }
+            return Ok(());
         }
         Command::Run { phone, only, trace, tasks } => {
             // the home screen and Freefall itself are always fine

@@ -38,6 +38,7 @@ struct SettingsView: View {
                 case .trust: TrustPage(assistant: assistant)
                 case .vault: VaultPage(assistant: assistant)
                 case .buttons: ButtonsPage()
+                case .record: RecordPage()
                 case .permissions: PermissionsPage(phone: phone)
                 case .alarms: AlarmsPage(phone: phone)
                 case .plans:

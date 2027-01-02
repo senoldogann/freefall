@@ -84,6 +84,57 @@ pub enum Command {
     Uninstall(String),
 }
 
+/// Low-level iOS developer services reached over the tunnel without touching the screen.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub enum HackOp {
+    /// Puts the phone to sleep.
+    Sleep,
+    /// Injects fake GPS coordinates.
+    Gps(f64, f64),
+    /// Removes the fake GPS injection.
+    ClearGps,
+    /// The location scenarios the phone can play.
+    Scenarios,
+    /// The battery gauge.
+    Battery,
+    /// The Wi-Fi diagnostic dictionary.
+    Wifi,
+    /// One live line from the system log.
+    Syslog,
+    /// Reads what is on the clipboard.
+    ClipboardRead,
+    /// Puts a text on the clipboard.
+    ClipboardWrite(String),
+    /// Takes a full-resolution PNG of the screen, reported by its size.
+    Screenshot,
+    /// Rotates the screen; clockwise when true.
+    Rotate(bool),
+    /// Sniffs one live network packet.
+    Sniff,
+    /// The processes running now.
+    Ps,
+    /// Kills the process with this pid.
+    Kill(u64),
+    /// Launches the app with this bundle id.
+    Launch(String),
+    /// Lists a directory on the phone's filesystem.
+    Ls(String),
+    /// The hardware information dictionary.
+    Hardware,
+    /// A sysdiagnose capture; the full archive when true, a dry run otherwise.
+    Sysdiagnose(bool),
+    /// The network information dictionary.
+    NetInfo,
+    /// Resolves a pid to its executable name.
+    Execname(u32),
+    /// One raw GDB-R command to the debugserver, with its argument parts.
+    Debug(String, Vec<String>),
+    /// The WebKit inspector targets.
+    WebTargets,
+    /// Evaluates JavaScript in a WebKit page.
+    WebEval(String, i64, String),
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
