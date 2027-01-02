@@ -134,13 +134,39 @@ impl Drop for Ahead {
     }
 }
 
+/// Only an ordinary lookup may take a search begun while the owner was speaking.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Purpose {
+    Owner,
+    Think,
+    Search,
+}
+
+#[derive(Debug)]
+pub enum Failure {
+    Spent(String),
+    Other(String),
+}
+
+impl Failure {
+    pub fn new(error: &BrainError, why: String) -> Self {
+        match error {
+            #[cfg(feature = "direct")]
+            BrainError::Spent(_) | BrainError::NotKept => Self::Spent(why),
+            BrainError::Costs(_) => Self::Spent(why),
+            _ => Self::Other(why),
+        }
+    }
+}
+
 /// A question on its way to somebody who looks it up.
 pub struct Question {
+    pub purpose: Purpose,
     pub text: String,
     /// Takes the opening of a long answer while the rest of it is written (`opening`). Whoever has nothing before the end drops it.
     pub opening: oneshot::Sender<String>,
     pub writing: watch::Sender<String>,
-    pub reply: oneshot::Sender<Result<Found, String>>,
+    pub reply: oneshot::Sender<Result<Found, Failure>>,
 }
 
 pub type Web = mpsc::UnboundedSender<Question>;
@@ -159,6 +185,19 @@ impl Searcher {
 
     pub(crate) fn with(waiting: Brain, thinker: Thinker) -> Self {
         Self { thinker, waiting }
+    }
+
+    /// A helper thinks without tools. Its searches go through the same searcher and purse as the owner's.
+    pub fn answer(&mut self, purpose: Purpose, text: String, opening: oneshot::Sender<String>, writing: watch::Sender<String>) -> impl Future<Output = Result<Found, BrainError>> + Send + use<> {
+        if purpose != Purpose::Think {
+            return futures_util::future::Either::Left(self.look_up_aloud(text, opening, writing));
+        }
+        let thinker = self.thinker.clone();
+        futures_util::future::Either::Right(async move {
+            let mut mind = Brain::start(&thinker, crate::agent::HELPER);
+            mind.ask(&text, None).await?;
+            Ok(Found { text: mind.whole().await?, sources: Vec::new() })
+        })
     }
 
     /// The answer, in words for the owner.

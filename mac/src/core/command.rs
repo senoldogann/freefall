@@ -84,6 +84,16 @@ pub enum Command {
     Uninstall(String),
 }
 
+impl Command {
+    /// Whether it changes what is in front, keeps a picture of it, or moves everything on it. All others the phone is told whatever is there.
+    pub fn takes_the_screen(&self) -> bool {
+        match self {
+            Self::Press(_) | Self::Look(..) | Self::Copy(_) => false,
+            Self::Show(_) | Self::Lock | Self::Screenshot | Self::Text(_) | Self::Restart | Self::PowerOff | Self::Uninstall(_) => true,
+        }
+    }
+}
+
 /// Low-level iOS developer services reached over the tunnel without touching the screen.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum HackOp {

@@ -11,6 +11,8 @@ struct RequestBehind: Equatable {
     var steps: Int
     /// What it asks. He is shown that as soon as he wants nothing else.
     var inquiry: Inquiry?
+    /// The job that it has become, or with which it goes on. A job of the Mac goes on by itself and never stands here.
+    var job: Job?
     /// Whether a Mac may have it already, and whether it has done anything for it.
     var wasSent: Bool
     var wasTaken: Bool
@@ -18,6 +20,8 @@ struct RequestBehind: Equatable {
     let wasSpoken: Bool
 
     var id: String { errand.id.uuidString }
+    /// Under this one it stands in its chat.
+    var number: String { job?.id ?? id }
 
     /// What came over the line about it, as far as it changes what he would read.
     mutating func hear(_ message: FromMac) {
@@ -39,8 +43,11 @@ struct InLine: Equatable {
     /// He may have more to say before anybody begins with it.
     var errand: Errand
     let wasSpoken: Bool
+    /// The job whose card he has answered with it.
+    let job: Job?
 
     var id: String { errand.id.uuidString }
+    var number: String { job?.id ?? id }
 }
 
 /// In which chat something belongs that was said without one on the screen.
@@ -62,4 +69,7 @@ extension Inquiry {
         if ["Devam", "Continue"].contains(yes) { return nil }
         return Agreement.isPlain(words, key: yes) ? true : nil
     }
+
+    /// Whether his words can hardly be about anything but a question. "Dur" can.
+    func isAnswered(by words: String) -> Bool { isAgreement(words) == true || Agreement.isRefusal(words) }
 }

@@ -186,13 +186,18 @@ extern "C" fn tell(line: *const c_char, context: *mut c_void) {
     drop(told.send(line.to_string_lossy().into_owned()));
 }
 
-fn hear(line: &Value) -> bool {
-    let line = CString::new(line.to_string()).expect("no zero");
-    // SAFETY: it lives until this returns.
-    unsafe { freefall_here_hear(line.as_ptr()) }
+fn id_of(request: &str) -> String {
+    serde_json::from_str::<Value>(request).expect("json")["id"].as_str().expect("an id").to_owned()
 }
 
-/// Asks the page correction with no request in flight.
+/// Says something to the request with this id.
+fn hear(id: &str, line: &Value) -> bool {
+    let (id, line) = (CString::new(id).expect("no zero"), CString::new(line.to_string()).expect("no zero"));
+    // SAFETY: both live until this returns.
+    unsafe { freefall_here_hear(id.as_ptr(), line.as_ptr()) }
+}
+
+/// What he asks on the page.
 fn correct(correction: &Value) -> Option<Value> {
     let (told, lines) = channel::<String>();
     let (correction, told) = (CString::new(correction.to_string()).expect("no zero"), Box::leak(Box::new(told)));
@@ -212,7 +217,7 @@ fn is_last(line: &Value) -> bool {
 /// Drives one request through the C calls. Every bridge call is answered as a phone with an empty page would.
 fn run_at(request: &str, _port: u16) -> Vec<Value> {
     let (told, lines) = channel::<String>();
-    let (request, told) = (CString::new(request).expect("no zero"), Box::leak(Box::new(told)));
+    let (id, request, told) = (id_of(request), CString::new(request).expect("no zero"), Box::leak(Box::new(told)));
     // SAFETY: the sender is never freed.
     assert!(unsafe { freefall_here_begin(request.as_ptr(), tell, std::ptr::from_ref(told).cast_mut().cast()) }, "the request begins");
     let mut seen = Vec::new();
@@ -226,7 +231,7 @@ fn run_at(request: &str, _port: u16) -> Vec<Value> {
                 Some("open") => json!({ "kind": "pid", "pid": 1 }),
                 _ => json!({ "kind": "ok" }),
             };
-            let _ = hear(&json!({ "type": "bridge_result", "id": line["id"], "reply": reply }));
+            let _ = hear(&id, &json!({ "type": "bridge_result", "id": line["id"], "reply": reply }));
         }
         let last = is_last(&line);
         seen.push(line);
@@ -419,7 +424,7 @@ fn a_page_correction_is_done_without_a_request_running() {
     let server = Server::new(Vec::new());
     assert!(open(&folder) && keep_key());
     let old = json!({ "type": "memory", "correction": { "do": "forget", "id": "fact:1" } });
-    assert!(!hear(&old), "nothing hears the mid-request line while no request runs");
+    assert!(!hear("keep", &old), "nothing hears the mid-request line while no request runs");
     let memory_line = correct(&old["correction"]).expect("the page correction is done without a request");
     assert_eq!(memory_line["type"], "memory");
     let words = memory_line["forgotten"]["words"].as_array().cloned().unwrap_or_default();

@@ -234,7 +234,7 @@ struct FromMac: Decodable {
     }
 
     enum Kind: String, Decodable {
-        case hello, ready, pong, known, working, missed, heard, picture, writing, look, ask, expired, leaving, order, done, opening, answer, failed, rests, report, plans, memory, brains, notices, job, bell, introduction, visitor, recounts, recounted
+        case hello, ready, pong, known, working, missed, heard, helpers, note, picture, writing, look, ask, expired, leaving, order, done, opening, answer, failed, rests, report, plans, memory, brains, notices, job, bell, introduction, visitor, recounts, recounted
         #if DEBUG
         case rehearse
         #endif
@@ -248,6 +248,10 @@ struct FromMac: Decodable {
     let name: String?
     /// So many of his words were heard.
     let count: Int?
+    /// Who looks something up for a request, and what one of them lets another one know.
+    let helpers: [Helper]?
+    let from: String?
+    let to: String?
     /// The errand this is about. The agent in the app does only one and does not say so (`Here`).
     var task: String?
     let nonce: String?
@@ -288,6 +292,16 @@ struct FromMac: Decodable {
     /// What to do in a test, as a link to this app.
     let link: String?
 
+    struct Helper: Decodable, Equatable {
+        enum State: String, Decodable { case waiting, running, done, failed }
+
+        let name: String
+        /// What it is at, or how its result begins.
+        let line: String
+        let state: State
+        let seconds: Int
+    }
+
     var inquiry: Inquiry? {
         guard let question, let place, let content, let yes else { return nil }
         var inquiry = Inquiry(question: question, place: place, content: content, yes: yes, no: Inquiry.goBack)
@@ -296,7 +310,7 @@ struct FromMac: Decodable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case type, text, doing, name, count, task, nonce, proof, request, plans, notices, question, place, content, yes, vault, about, id, moments, order, rows, names, forgotten, used, providers, job, address, record, link
+        case type, text, doing, name, count, helpers, from, to, task, nonce, proof, request, plans, notices, question, place, content, yes, vault, about, id, moments, order, rows, names, forgotten, used, providers, job, address, record, link
         case jpeg = "jpeg_b64"
         case hasWorked = "has_worked"
         case isLeftBehind = "is_left_behind"

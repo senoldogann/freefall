@@ -160,7 +160,7 @@ struct VaultTests {
         #expect(assistant.vaultRequest == VaultRequest(question: "Mercan girişini yapayım mı?", place: "Mercan", parts: "parola", request: "Mercan'a gir"))
         try await work(hands, model)
         try await wait(for: "an end") { !assistant.phase.isBusy }
-        try await wait(for: "the end of the agent") { here.request == nil }
+        try await wait(for: "the end of the agent") { !here.isBusy }
         #expect(vault.take("parola", of: "Mercan", for: "any") == nil && !assistant.chats.all.contains { assistant.chats.book(of: $0.id).entries.contains { "\($0)".contains("Uydurma") } }, "a chat has names only")
     }
 

@@ -14,6 +14,7 @@ use crate::core::ledger::State;
 use crate::core::order::{self, Order};
 use crate::core::prompt;
 use crate::core::public;
+use crate::core::screen::Screen;
 use crate::core::words::fold;
 use crate::jobs::Book;
 use crate::ports::{Device, Mind};
@@ -59,6 +60,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         }
         let Some(app) = self.catalog.name(WEATHER).filter(|_| self.phone.is_in_reach()).map(str::to_owned) else { return Err(Stop::Refused(why)) };
         // whoever thinks without a search of the internet
+        self.have_screen(&Action::Open { app: app.clone(), link: None }, &Screen::default()).await?;
         let line = match place {
             Some(place) => {
                 self.find(&app, place).await?;
@@ -169,7 +171,15 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 }
             }
         }
-        let (id, order, prior) = if leaves_nothing { (format!("{:016x}", rand::random::<u64>()), order, None) } else { self.task.book.intend_order(&order, now())?.or_else(refuse)? };
+        let (id, order, prior) = if leaves_nothing {
+            (format!("{:016x}", rand::random::<u64>()), order, None)
+        } else {
+            let intended = self.task.book.intend_order(&order, now())?;
+            if intended.is_err() {
+                self.not_elsewhere()?;
+            }
+            intended.or_else(refuse)?
+        };
         match deliver(&hands, &mut self.task.book, &id, &order, prior).await? {
             Some(Ok(text)) => {
                 self.told.push(text.clone());

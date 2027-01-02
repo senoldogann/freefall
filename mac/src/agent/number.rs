@@ -24,6 +24,7 @@ pub(super) fn sends_on(action: &Action) -> Vec<&str> {
         Action::Schedule { task, .. } => vec![task],
         Action::Order(_, words) => words.iter().map(String::as_str).collect(),
         Action::Web(question) => vec![question],
+        Action::Help(name, task) => vec![name, task],
         Action::Deed(deed) => match &deed.work {
             Work::Tell(Command::Copy(text)) => vec![text],
             _ => Vec::new(),

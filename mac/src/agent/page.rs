@@ -117,8 +117,13 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             };
             match screen {
                 Ok(looked) => {
+                    self.is_taken = false;
                     self.task.numbers.note(&looked.screen.numbers);
                     return Ok(looked);
+                }
+                Err(AxError::Taken) => {
+                    self.is_taken = true;
+                    return Ok(found(Screen::default()));
                 }
                 // an app that is just starting has nothing to show yet
                 Err(AxError::Refused { .. }) if start.elapsed() < ARRIVAL => tokio::time::sleep(Duration::from_millis(30)).await,

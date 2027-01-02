@@ -30,6 +30,9 @@ pub enum AxError {
     Io(#[from] std::io::Error),
     #[error("the app bridge: {0}")]
     Bridge(String),
+    /// What is in front is nothing for this one (`here::turns`).
+    #[error("another request has the screen")]
+    Taken,
 }
 
 /// Something that answers accessibility requests. Many may be under way at once.

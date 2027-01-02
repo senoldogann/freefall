@@ -9,6 +9,7 @@ use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::net::Ipv4Addr;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use base64::Engine as _;
 use hmac::{Hmac, Mac};
@@ -30,6 +31,7 @@ use crate::core::job::Job;
 use crate::core::schedule::{self, Edge, Owed, Plan, Said, When};
 use crate::core::settings::Settings;
 use crate::core::usage::Diary;
+use crate::here::desk::{Desk, Trace};
 use crate::seal::{Broken, Seal};
 use crate::way::Anywhere;
 
@@ -236,6 +238,8 @@ pub struct Plans {
     place: Shelf<Vec<Plan>>,
     /// Both, as `all` hands them out.
     all: Vec<Plan>,
+    /// Where others plan at the same time.
+    desk: Option<Arc<Desk>>,
 }
 
 const PLACE_PLANS: &str = "place_plans";
@@ -244,7 +248,7 @@ impl Plans {
     /// Where nobody keeps any. Whoever writes one down all the same gets an error.
     pub fn none() -> Self {
         let nowhere = || Shelf { path: PathBuf::new(), seal: None, content: Vec::new() };
-        Self { clock: nowhere(), place: nowhere(), all: Vec::new() }
+        Self { clock: nowhere(), place: nowhere(), all: Vec::new(), desk: None }
     }
 
     pub fn load(seal: &Seal) -> Result<Self, StoreError> {
@@ -255,7 +259,12 @@ impl Plans {
         let clock = Shelf::<Vec<Plan>>::unseal(folder, "plans", seal)?;
         let place = Shelf::<Vec<Plan>>::sealed(folder, PLACE_PLANS, seal)?;
         let all = clock.content.iter().chain(&place.content).cloned().collect();
-        Ok(Self { clock, place, all })
+        Ok(Self { clock, place, all, desk: None })
+    }
+
+    /// For one of several requests. Each change takes a turn at the desk and is made to the plans as they are then, so call none of them in a turn.
+    pub fn beside_others(self, desk: &Arc<Desk>) -> Self {
+        Self { desk: Some(desk.clone()), ..self }
     }
 
     /// Whether anybody keeps them here.
@@ -280,25 +289,42 @@ impl Plans {
         Ok(())
     }
 
+    fn change(&mut self, change: impl FnOnce(&[Plan]) -> Vec<Plan>) -> Result<(), StoreError> {
+        let desk = self.desk.clone();
+        let _turn = desk.as_ref().map(|desk| desk.turn());
+        if desk.is_some() {
+            for shelf in [&mut self.clock, &mut self.place] {
+                *shelf = Shelf::open(shelf.path.clone(), shelf.seal.clone())?;
+            }
+            self.all = self.clock.content.iter().chain(&self.place.content).cloned().collect();
+        }
+        self.replace(change(&self.all))
+    }
+
     pub fn add(&mut self, when: When, task: &str, words: &str, now: DateTime) -> Result<(), StoreError> {
-        self.replace(schedule::add(self.all(), when, task, words, now))
+        self.change(|plans| schedule::add(plans, when, task, words, now))
     }
 
     /// He has arrived at this place or left it, as the app on his phone says.
     pub fn reach(&mut self, place: &str, edge: Edge, at: DateTime) -> Result<(), StoreError> {
-        self.replace(schedule::reached(self.all(), place, edge, at))
+        self.change(|plans| schedule::reached(plans, place, edge, at))
     }
 
     /// Call before a plan is carried out: what is not on the disk would be done again after a crash.
     pub fn begin(&mut self, id: u32, now: DateTime) -> Result<(), StoreError> {
-        self.replace(schedule::begun(self.all(), id, now))
+        self.change(|plans| schedule::begun(plans, id, now))
     }
 
-    /// Returns whether there was such a plan.
+    /// The plan that has this number here. Returns whether it was still there.
     pub fn remove(&mut self, id: u32) -> Result<bool, StoreError> {
-        let kept: Vec<Plan> = self.all().iter().filter(|plan| plan.id != id).cloned().collect();
-        let was_there = kept.len() < self.all().len();
-        self.replace(kept)?;
+        let Some(meant) = self.all.iter().find(|plan| plan.id == id).cloned() else { return Ok(false) };
+        // a number is given again when the plan that had it is over, and the other one nobody wants away
+        let is_it = |plan: &Plan| (plan.id, &plan.when, &plan.task, &plan.words) == (meant.id, &meant.when, &meant.task, &meant.words);
+        let mut was_there = false;
+        self.change(|plans| {
+            was_there = plans.iter().any(is_it);
+            plans.iter().filter(|plan| !is_it(plan)).cloned().collect()
+        })?;
         Ok(was_there)
     }
 }
@@ -344,10 +370,29 @@ impl Debts {
     }
 }
 
+/// Makes of these jobs what they are to be, or nothing if they stay as they are. It is also told what other requests have done for good since this one is open.
+pub type Change<'a> = dyn FnMut(&[Job], &[Trace]) -> Option<Vec<Job>> + 'a;
+
 /// Where jobs are kept. What it has taken is there after a crash.
+///
+/// Inside the app of the phone several requests write there at once (`here::desk`). Everywhere else one does, and then the last three say so by themselves.
 pub trait Keep {
     fn all(&self) -> &[Job];
     fn replace(&mut self, jobs: Vec<Job>) -> Result<(), StoreError>;
+    /// Changes the jobs as they are just now, and nobody else writes meanwhile.
+    fn change(&mut self, change: &mut Change<'_>) -> Result<(), StoreError> {
+        change(self.all(), &[]).map_or(Ok(()), |jobs| self.replace(jobs))
+    }
+    /// From now on this request alone is at the job with this number. False: another one is.
+    fn takes_up(&mut self, _id: &str) -> bool {
+        true
+    }
+    fn is_anothers(&self, _id: &str) -> bool {
+        false
+    }
+    fn beside(&self) -> Vec<Trace> {
+        Vec::new()
+    }
 }
 
 /// What is not finished, on the disk.
@@ -1173,6 +1218,26 @@ pub(crate) mod tests {
         assert_eq!(Plans::load_from(&folder.0, &seal()).expect("opened again").all()[1].reached, Some(later));
         assert!(plans.remove(1001).expect("written"));
         assert_eq!(Plans::load_from(&folder.0, &seal()).expect("opened again").all().len(), 1);
+    }
+
+    /// Each of them has read the plans before the other one changed something.
+    #[test]
+    fn what_several_requests_plan_at_once_is_all_there() {
+        let (folder, desk) = (Folder::new(), Arc::new(Desk::default()));
+        let load = || Plans::load_from(&folder.0, &seal()).expect("opened").beside_others(&desk);
+        let add = |plans: &mut Plans, when: &str, task: &str| plans.add(schedule::parse(when).expect("valid"), task, "", DateTime::default()).expect("written");
+        let tasks = || load().all().iter().map(|plan| format!("{} {}", plan.id, plan.task)).collect::<Vec<_>>();
+        let (mut one, mut two) = (load(), load());
+        add(&mut one, "daily 08:00", "kedi");
+        add(&mut two, "daily 09:00", "köpek");
+        add(&mut one, "arrive home", "balık");
+        assert_eq!(tasks(), ["1 kedi", "2 köpek", "1001 balık"]);
+        // whoever wants the second one away does not mean the one that has its number by then
+        let mut late = load();
+        assert!(one.remove(2).expect("written"));
+        add(&mut one, "daily 10:00", "kuş");
+        assert!(!late.remove(2).expect("read"));
+        assert_eq!(tasks(), ["1 kedi", "2 kuş", "1001 balık"]);
     }
 
     #[test]

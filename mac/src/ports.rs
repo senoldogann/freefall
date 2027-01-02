@@ -15,6 +15,7 @@ use crate::core::command::{Command, HackOp, Place};
 use crate::core::conceal::Concealed;
 use crate::core::layout::Installed;
 use crate::core::screen::{HOME_SCREEN, Screen};
+use crate::here::turns::{Front, Turn};
 use crate::phone::{Phone, PhoneError, Spot, Typing};
 use crate::watch::{Looked, Pages, Wait};
 
@@ -27,6 +28,11 @@ pub trait Device: Sized {
 
     /// Whether anything can be seen or pressed. If not, only our own app hears what is to be done (`crate::afar`).
     fn is_in_reach(&self) -> bool;
+    /// Returns once the screen is this request's alone, and whether what it has seen there is still in front. Only inside the app of the phone several are done at once
+    /// (`here::turns`); everywhere else nobody has to be waited for. `waits` is called if somebody has to.
+    fn have_screen(&mut self, _turn: Turn, _waits: &(dyn Fn() + Sync)) -> impl Future<Output = Result<Front, PhoneError>> {
+        async { Ok(Front::AsSeen) }
+    }
     fn eyes(&self) -> &Self::Eyes;
     fn reopen_eyes(&mut self) -> impl Future<Output = Result<(), PhoneError>>;
     fn conceal(&self, elements: Vec<Element>, may_show_codes: bool) -> Concealed;

@@ -52,7 +52,7 @@ impl Reach<'_> {
 /// Whether this line needs nothing but the app and this Mac. Another app is opened by ours, and to look is to read what the lines before
 /// came to.
 pub fn works_without_screen(action: &Action) -> bool {
-    copied(action).is_some() || matches!(action, Action::Open { .. } | Action::Find { .. } | Action::Order(..) | Action::Web(_) | Action::Schedule { .. } | Action::Unschedule(_) | Action::Look | Action::Answer(_) | Action::Done(_) | Action::Fail(_))
+    copied(action).is_some() || matches!(action, Action::Open { .. } | Action::Find { .. } | Action::Order(..) | Action::Web(_) | Action::Help(..) | Action::Schedule { .. } | Action::Unschedule(_) | Action::Look | Action::Answer(_) | Action::Done(_) | Action::Fail(_))
 }
 
 /// The same of all lines of a known way. One that nobody understands may need anything.

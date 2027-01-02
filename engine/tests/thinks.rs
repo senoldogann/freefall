@@ -241,16 +241,21 @@ extern "C" fn tell(line: *const c_char, context: *mut c_void) {
     drop(told.send(line.to_string_lossy().into_owned()));
 }
 
-fn hear(line: &Value) {
-    let line = CString::new(line.to_string()).expect("no zero");
-    // SAFETY: it lives until this returns.
-    unsafe { freefall_here_hear(line.as_ptr()) };
+fn id_of(request: &str) -> String {
+    serde_json::from_str::<Value>(request).expect("json")["id"].as_str().expect("an id").to_owned()
+}
+
+/// Says something to the request with this id.
+fn hear(id: &str, line: &Value) {
+    let (id, line) = (CString::new(id).expect("no zero"), CString::new(line.to_string()).expect("no zero"));
+    // SAFETY: both live until this returns.
+    unsafe { freefall_here_hear(id.as_ptr(), line.as_ptr()) };
 }
 
 /// All lines up to the last one, or nothing if it was not begun. The phone shows an empty page and does what it is told.
 fn done(request: &str) -> Option<Vec<Value>> {
     let (told, lines) = channel::<String>();
-    let (request, told) = (CString::new(request).expect("no zero"), Box::leak(Box::new(told)));
+    let (id, request, told) = (id_of(request), CString::new(request).expect("no zero"), Box::leak(Box::new(told)));
     // SAFETY: the sender is never freed.
     if !unsafe { freefall_here_begin(request.as_ptr(), tell, std::ptr::from_ref(told).cast_mut().cast()) } {
         return None;
@@ -267,7 +272,7 @@ fn done(request: &str) -> Option<Vec<Value>> {
                     Some("read_front") => json!({ "kind": "screen", "screen": Screen::default(), "secrets": [], "is_still": true }),
                     _ => json!({ "kind": "ok" }),
                 };
-                hear(&json!({ "type": "bridge_result", "id": line["id"], "reply": reply }));
+                hear(&id, &json!({ "type": "bridge_result", "id": line["id"], "reply": reply }));
             }
             _ => {}
         }
@@ -291,11 +296,11 @@ fn asks_him(request: &str, id: &str) -> bool {
         match line["type"].as_str() {
             Some("ask") => {
                 is_he_asked = true;
-                hear(&json!({ "type": "stop", "id": id }));
+                hear(id, &json!({ "type": "stop", "id": id }));
             }
             Some("bridge") => {
                 let reply = if line["op"]["op"] == "is_locked" { json!({ "kind": "bool", "value": false }) } else { json!({ "kind": "screen", "screen": Screen::default(), "secrets": [], "is_still": true }) };
-                hear(&json!({ "type": "bridge_result", "id": line["id"], "reply": reply }));
+                hear(id, &json!({ "type": "bridge_result", "id": line["id"], "reply": reply }));
             }
             Some("done" | "answer" | "failed") => break,
             _ => {}
@@ -403,7 +408,7 @@ fn whoever_is_ended_in_the_middle_of_an_answer_finds_the_most_it_can_cost() {
     }
     // 8,000 tokens of answer alone are 8 cents
     assert!(spent(&port) > 80_000_000, "{}", spent(&port));
-    hear(&json!({ "type": "stop", "id": "a1" }));
+    hear("a1", &json!({ "type": "stop", "id": "a1" }));
     assert_eq!(working.join().expect("it ends"), said("failed", "Durdurdum."));
 }
 
@@ -848,11 +853,11 @@ fn search_respects_automatic_model_refusal_and_request_limit() {
         assert_eq!(server.count(), 1, "no search request went out");
     }
 
-    // Request limit leaves room for the first thought, but not for holding a search afterwards.
+    // Request limit leaves room for the first thought, but not for holding a search afterwards: 13 to 15 cents do, and it grows with what the model is told (2027-01-02).
     let folder = folder();
     let server = Server::new(|_| other_says("web \"=\"", &json!({ "cost": 0.002 })));
     assert!(open(&folder) && keep("openrouter", KEY));
-    let tight = json!({ "provider": "openrouter", "model": "deepseek/deepseek-v4.1-flash", "request_cents": 12, "day_cents": 500, "rehearsed_port": server.port });
+    let tight = json!({ "provider": "openrouter", "model": "deepseek/deepseek-v4.1-flash", "request_cents": 14, "day_cents": 500, "rehearsed_port": server.port });
     let (kind, text) = last(done(&request("limit", "Sonraki maç ne zaman", tight)));
     assert_eq!(kind, "failed");
     assert!(text.contains("düşünme sınırına"), "{text}");

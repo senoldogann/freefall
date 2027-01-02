@@ -2,6 +2,43 @@ import Contacts
 import Looks
 import Reflex
 
+/// What the recognizer took his requests for. Several may be under way, and a name belongs to the one in which he said it.
+struct Heard {
+    struct Said: Equatable {
+        /// Another one for each, so that an answer that comes late is not taken for the next one.
+        fileprivate(set) var number = 0
+        /// The likeliest first.
+        fileprivate(set) var readings: [String] = []
+        /// The number under which an agent is at it, if one is.
+        fileprivate(set) var request: String?
+    }
+
+    private var count = 0
+    /// What he has just said.
+    private var last = Said()
+    private var underWay: [String: Said] = [:]
+
+    private mutating func counted(_ readings: [String]) -> Said {
+        count += 1
+        return Said(number: count, readings: readings)
+    }
+
+    mutating func hear(_ readings: [String]) { last = counted(readings) }
+
+    mutating func goesOn(as request: String, after words: String?, isWanted: (String) -> Bool) {
+        underWay = underWay.filter { isWanted($0.key) }
+        var said = words.map { counted([$0]) } ?? last
+        said.request = request
+        underWay[request] = said
+    }
+
+    /// Nil, and one of which nobody here has heard: what he has just said.
+    func said(for request: String?) -> Said { request.flatMap { underWay[$0] } ?? last }
+
+    /// Whether he has neither stopped it nor, where no agent is at it, said something else since.
+    func isStill(_ said: Said, isWanted: (String) -> Bool) -> Bool { said.request.map(isWanted) ?? (said.number == last.number) }
+}
+
 /// Finds out whom the owner means by a name. The list of his contacts stays on this phone; the Mac hears the one name he means.
 @MainActor
 final class KnownPeople {
@@ -16,10 +53,11 @@ final class KnownPeople {
         case noNumber, noCountry
     }
 
-    /// What the recognizer took the last request for, the likeliest first.
-    private var readings: [String] = []
-    /// Counts the requests, so that an answer that comes late is not taken for the next one.
-    private var request = 0
+    private var heard = Heard()
+    /// For which request something is done right now. Nil: for what he has just said, or for something planned.
+    var request: () -> String? = { nil }
+    /// Whether it is still to be done.
+    var isWanted: (String) -> Bool = { _ in true }
     /// Whether the owner waits for what is being done, and can be asked.
     var isOwnerThere = true
     /// Asks the owner something, until then. Nil: he did not answer.
@@ -30,7 +68,7 @@ final class KnownPeople {
     /// For all questions about one name together. The Mac waits a little longer (`WHO_PATIENCE` in `mac/src/agent/errand.rs`).
     private static let timeToAnswer = Duration.seconds(40)
     /// Who was taken from memory last. If he says the same again right away, it was the wrong one.
-    private var last: (key: String?, request: Int, at: ContinuousClock.Instant)?
+    private var taken: (key: String?, said: Int, at: ContinuousClock.Instant)?
     private static let rightAway = Duration.seconds(60)
 
     /// Whom he meant by what was heard, once he has said yes.
@@ -51,41 +89,41 @@ final class KnownPeople {
     nonisolated static var isAllowed: Bool { [.authorized, .limited].contains(CNContactStore.authorizationStatus(for: .contacts)) }
 
     /// Call with every new request, and with nothing when the owner has stopped it.
-    func hear(_ readings: [String]) {
-        self.readings = readings
-        request += 1
-    }
+    func hear(_ readings: [String]) { heard.hear(readings) }
+
+    /// An agent is at it from now on, under this number, whatever he says next. Without `words` it is what he has just said, and with them one that has waited.
+    func goesOn(as request: String, after words: String? = nil) { heard.goesOn(as: request, after: words, isWanted: isWanted) }
 
     func meet(_ name: String) async throws -> Person {
-        let (request, until) = (request, ContinuousClock.now + Self.timeToAnswer)
-        let person = try await find(name, for: request, until: until)
+        let asked = heard.said(for: request()), until = ContinuousClock.now + Self.timeToAnswer
+        let person = try await find(name, for: asked, until: until)
         // iOS may have asked for the contacts meanwhile, for as long as he liked
-        try isStillAsked(request, until: until)
+        try isStillAsked(asked, until: until)
         return person
     }
 
     /// He may have stopped the request while he was asked, or taken too long.
-    private func isStillAsked(_ request: Int, until: ContinuousClock.Instant) throws {
-        guard request == self.request, .now < until else { throw Failure.unanswered }
+    private func isStillAsked(_ asked: Heard.Said, until: ContinuousClock.Instant) throws {
+        guard heard.isStill(asked, isWanted: isWanted), .now < until else { throw Failure.unanswered }
     }
 
     /// Asked only where nobody can be taken for certain.
-    private func find(_ name: String, for asked: Int, until: ContinuousClock.Instant) async throws -> Person {
-        let (isOwnerThere, readings) = (isOwnerThere, readings)
+    private func find(_ name: String, for asked: Heard.Said, until: ContinuousClock.Instant) async throws -> Person {
+        let (isOwnerThere, readings) = (isOwnerThere, asked.readings)
         guard (try? await CNContactStore().requestAccess(for: .contacts)) == true else { throw Failure.notAllowed }
         // where iOS shows a part of the contacts only, somebody else of that name may be missing
         let isWhole = CNContactStore.authorizationStatus(for: .contacts) == .authorized
         let key = PersonFinder.key(name, in: readings)
         // the next part of the same job asks for him again, and that is not the owner's word
-        let isSaidAgain = last.map { $0.key == key && $0.request != request && .now - $0.at < Self.rightAway } ?? false
-        last = nil
+        let isSaidAgain = taken.map { $0.key == key && $0.said != asked.number && .now - $0.at < Self.rightAway } ?? false
+        taken = nil
         let everybody = try await Self.everybody()
         onNote("looks for a name among \(everybody.count) contacts, all of them: \(isWhole)")
         let (likely, areMore): ([Person], Bool)
         switch PersonFinder(people: everybody, known: isSaidAgain ? [:] : load() ?? [:]).find(name, in: readings) {
         case let .one(person) where isWhole: return person
         case let .remembered(person):
-            last = (key, request, .now)
+            taken = (key, asked.number, .now)
             return person
         case let .one(person): (likely, areMore) = ([person], false)
         case let .ask(people, more): (likely, areMore) = (people, more)
@@ -119,7 +157,7 @@ final class KnownPeople {
         let left = load().map(forgotten.leaving)
         if left == nil || left != known || left?.isEmpty == true {
             known = left ?? [:]
-            last = nil
+            taken = nil
             write()
         }
         // Whom a misheard name meant is looked up in the contacts, without holding anything up. Only the
@@ -132,7 +170,7 @@ final class KnownPeople {
             let kept = known.filter { left[$0.key] != $0.value }.merging(forgotten.leaving(judged, called: names)) { _, new in new }
             guard kept != known else { return }
             self.known = kept
-            last = nil
+            taken = nil
             write()
         }
     }

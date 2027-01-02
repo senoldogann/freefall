@@ -19,7 +19,8 @@ use crate::core::proof;
 use crate::core::screen::{Role, Screen, lines, reads_much_the_same, reads_the_same_but_for_numbers};
 use crate::core::words::fold;
 use crate::handover::{Reply, Verdict};
-use crate::language::both;
+use crate::here::desk::Trace;
+use crate::language::{Both, both};
 use crate::store::{Keep, StoreError};
 
 /// So many of those that are over are kept. An app asks again within seconds, or when somebody opens it the next time.
@@ -28,6 +29,8 @@ const MOST_ENDED: usize = 20;
 /// So many hours the same words may be the same request once more.
 pub const ASKED_AGAIN_WITHIN: i64 = 1;
 
+pub const ALREADY: Both = both("Bunu zaten yapıyorum.", "I'm already on it.");
+
 /// The last step of a job that must not happen twice and may have happened.
 pub fn may_have_done(job: &Job) -> Option<&Entry> {
     job.ledger.iter().rfind(|entry| entry.step.is_final && (entry.is_open() || entry.state == ledger::State::Confirmed))
@@ -35,19 +38,24 @@ pub fn may_have_done(job: &Job) -> Option<&Entry> {
 
 /// Puts a job back after something happened to it. Of plain requests only the last one is worth keeping.
 pub fn save(jobs: &mut dyn Keep, job: Job) -> Result<(), StoreError> {
+    jobs.change(&mut |all, _| with(all, &job))
+}
+
+/// These jobs with this one as it is now. `None`: it is there just so.
+fn with(all: &[Job], job: &Job) -> Option<Vec<Job>> {
     let is_plain = |job: &Job| job.parts.is_empty() && job.end.is_none();
     // what a request that broke off may have done for good is known only from it, and he may ask for the same again
     let may_be_asked_again = |other: &Job| may_have_done(other).is_some() && other.since >= job.since.saturating_sub(ASKED_AGAIN_WITHIN.hours());
-    let is_kept = |other: &&Job| other.id == job.id || !(is_plain(other) && is_plain(&job)) || may_be_asked_again(other);
-    let mut all: Vec<Job> = jobs.all().iter().filter(is_kept).cloned().collect();
+    let is_kept = |other: &&Job| other.id == job.id || !(is_plain(other) && is_plain(job)) || may_be_asked_again(other);
+    let mut all: Vec<Job> = all.iter().filter(is_kept).cloned().collect();
     match all.iter_mut().find(|other| other.id == job.id) {
-        Some(place) if *place == job => return Ok(()),
-        Some(place) => *place = job,
-        None => all.push(job),
+        Some(place) if place == job => return None,
+        Some(place) => place.clone_from(job),
+        None => all.push(job.clone()),
     }
     let mut surplus = all.iter().filter(|job| job.end.is_some()).count().saturating_sub(MOST_ENDED);
     all.retain(|job| job.end.is_none() || surplus == 0 || { surplus -= 1; false });
-    jobs.replace(all)
+    Some(all)
 }
 
 /// Keeps nothing of a request but how it ended.
@@ -57,11 +65,7 @@ pub fn end(jobs: &mut dyn Keep, id: &str, text: &str, has_worked: bool) -> Resul
 }
 
 pub fn remove(jobs: &mut dyn Keep, id: &str) -> Result<(), StoreError> {
-    if jobs.all().iter().all(|job| job.id != id) {
-        return Ok(());
-    }
-    let left = jobs.all().iter().filter(|job| job.id != id).cloned().collect();
-    jobs.replace(left)
+    jobs.change(&mut |all, _| all.iter().any(|job| job.id == id).then(|| all.iter().filter(|job| job.id != id).cloned().collect()))
 }
 
 pub fn find<'a>(jobs: &'a dyn Keep, id: &str) -> Option<&'a Job> {
@@ -142,8 +146,8 @@ pub fn made_of(jobs: &dyn Keep, id: &str, words: &str, is_planned: bool, outcome
     match outcome {
         Outcome::Parts(parts) => Some(Job::new(id, words, is_planned, parts.clone(), now)),
         Outcome::Needs(gate) => {
-            let ledger = find(jobs, id).map(|job| job.ledger.as_slice()).unwrap_or_default();
-            Some(Job::of_one(id, words, is_planned, gate.clone(), ledger, now))
+            let (ledger, beside) = find(jobs, id).map(|job| (job.ledger.as_slice(), job.beside.clone())).unwrap_or_default();
+            Some(Job { beside, ..Job::of_one(id, words, is_planned, gate.clone(), ledger, now) })
         }
         _ => None,
     }
@@ -254,14 +258,40 @@ pub struct Book<'a> {
     has_agreed: bool,
     /// That step is what was pressed when the line broke.
     is_again: bool,
+    /// He goes on with a talk.
+    is_in_talk: bool,
+    /// What another request has done of what was to be written down last.
+    elsewhere: Option<Entry>,
 }
 
 /// Number, original order, and any state that number already had before this delivery.
 type IntendedOrder = (String, Order, Option<ledger::State>);
 
+/// The same for any step that is written down. An order that another request has given meanwhile is that one under its number, and our app does it once.
+type Written = (String, Option<Order>, Option<ledger::State>);
+
+/// Whoever thinks reads it where a step is not taken because of `Book::done_elsewhere`.
+const ELSEWHERE: &str = "the owner has asked for the same in another chat, and it is done there or about to be. Do not do it again";
+
+/// What may have happened of what other requests of the same words have written down. An order that both have given under one number holds up neither of them: else nobody would do the rest.
+fn of_these_words<'a>(beside: &'a [Trace], words: &str, own: &[Entry]) -> impl DoubleEndedIterator<Item = &'a Entry> {
+    beside.iter().filter(move |trace| trace.entry.state != ledger::State::Absent && job::is_asked_in(&trace.words, words) && own.iter().all(|entry| entry.key != trace.entry.key)).map(|trace| &trace.entry)
+}
+
+/// The same order as another request has given it meanwhile, under a number that this one has not told our app yet.
+fn of_this_order<'a>(beside: &'a [Trace], order: &Order, told: &[String], id: &str) -> Option<&'a Trace> {
+    let is_like = |trace: &&Trace| trace.entry.step.order.as_ref().is_some_and(|theirs| theirs.is_like(order));
+    beside.iter().filter(|trace| trace.job != id && trace.entry.state != ledger::State::Absent && !told.contains(&trace.entry.key)).find(is_like)
+}
+
 impl<'a> Book<'a> {
     pub fn new(jobs: &'a mut dyn Keep, id: &'a str, words: &'a str, part: Option<usize>) -> Self {
-        Self { jobs, id, words, part, is_shut: false, here: None, is_for_another: false, at_hand: None, listed_on: None, told: Vec::new(), held_back: None, before: Vec::new(), has_agreed: false, is_again: false }
+        Self { jobs, id, words, part, is_shut: false, here: None, is_for_another: false, at_hand: None, listed_on: None, told: Vec::new(), held_back: None, before: Vec::new(), has_agreed: false, is_again: false, is_in_talk: false, elsewhere: None }
+    }
+
+    /// For what he says in a talk that goes on. "Evet, gönder" means something else in another one, so there the same words count only together with the same step.
+    pub fn in_talk(self) -> Self {
+        Self { is_in_talk: true, ..self }
     }
 
     /// For somebody who only looks.
@@ -417,6 +447,15 @@ impl<'a> Book<'a> {
         }
     }
 
+    /// Another request of the same words that is done at the same time has done this for good, or is about to. Whichever of them comes second does not do it again, and this is what he hears of it.
+    pub fn done_elsewhere(&self) -> Option<String> {
+        let (beside, own) = (self.jobs.beside(), self.job().map(|job| job.ledger.as_slice()).unwrap_or_default());
+        // in a talk nobody can tell before the step is there
+        let of_these = if self.is_in_talk { None } else { of_these_words(&beside, self.words, own).next_back() };
+        let title = self.elsewhere.as_ref().or(of_these)?.title();
+        Some(say!("Aynısını başka bir sohbette de istedin. Orada yaptım ya da yapıyorum, burada bir daha yapmadım: {title}.", "You asked for the same in another chat. I did it there, or I'm doing it now, so I didn't do it again here: {title}."))
+    }
+
     /// Why nothing that cannot be undone may be done just now.
     pub fn doubt(&self) -> Option<String> {
         self.job().and_then(|job| ledger::doubt(&job.ledger, self.part))
@@ -470,7 +509,7 @@ impl<'a> Book<'a> {
                 }
                 let step = Step { part: self.part, kind: "order".into(), app: "Freefall".into(), about: String::new(), content: order.title(), is_final: true, order: Some(order.clone()) };
                 match self.write(step, None, before, now)? {
-                    Ok((key, prior)) => (key, order.clone(), prior),
+                    Ok((key, theirs, prior)) => (key, theirs.unwrap_or_else(|| order.clone()), prior),
                     Err(why) => return Ok(Err(why)),
                 }
             }
@@ -502,7 +541,7 @@ impl<'a> Book<'a> {
         Ok(())
     }
 
-    fn write(&mut self, step: Step, screen: Option<&Screen>, before: usize, now: DateTime) -> Result<Result<(String, Option<ledger::State>), String>, StoreError> {
+    fn write(&mut self, step: Step, screen: Option<&Screen>, before: usize, now: DateTime) -> Result<Result<Written, String>, StoreError> {
         self.at_hand = None;
         if self.is_shut {
             return Ok(Err("only look, change nothing".into()));
@@ -523,10 +562,23 @@ impl<'a> Book<'a> {
         let state = if step.is_final { ledger::State::Intended } else { ledger::State::Pressed };
         let entry = Entry { key: key.clone(), step, state, at: now, was_there, listed_on: self.listed_on.clone().unwrap_or_default(), after: Vec::new() };
         self.before = screen.map(|screen| proof::new_words(screen, &[])).unwrap_or_default();
-        self.at_hand = Some(key.clone());
         let prior = job.ledger.iter().find(|entry| entry.key == key).map(|entry| entry.state);
-        save(self.jobs, job.intended(entry))?;
-        Ok(Ok((key, prior)))
+        let (id, words, told, is_in_talk) = (self.id, self.words, &self.told, self.is_in_talk);
+        let (mut written, mut elsewhere) = (Err(ELSEWHERE.to_owned()), None);
+        // looked at and written in one go, or two requests that come to it at the same time would both find nothing
+        self.jobs.change(&mut |all, beside| {
+            elsewhere = of_these_words(beside, words, &job.ledger).rfind(|theirs| entry.step.is_final && (!is_in_talk || theirs.step.is_like(&entry.step))).cloned();
+            let (entry, prior) = match entry.step.order.as_ref().and_then(|order| of_this_order(beside, order, told, id)).map(|trace| &trace.entry) {
+                Some(theirs) => (Entry { key: theirs.key.clone(), step: Step { part: entry.step.part, ..theirs.step.clone() }, ..entry.clone() }, Some(theirs.state)),
+                None if elsewhere.is_some() => return None,
+                None => (entry.clone(), prior),
+            };
+            written = Ok((entry.key.clone(), entry.step.order.clone(), prior));
+            with(all, &job.intended(entry))
+        })?;
+        self.at_hand = written.as_ref().ok().map(|(key, ..)| key.clone());
+        self.elsewhere = elsewhere.filter(|_| written.is_err());
+        Ok(written)
     }
 
     /// What the app writes after the last press of a part is kept for whoever looks for the proof. It proves nothing by itself: a page that asks
@@ -808,8 +860,7 @@ impl Runner {
     /// page even if this Mac stops in the middle of it.
     pub fn make_way(&mut self, jobs: &mut dyn Keep) -> Result<(), StoreError> {
         self.waiting = self.waiting.take().map(|call| Call { is_left: true, ..call });
-        let left: Vec<Job> = jobs.all().iter().map(Job::left).collect();
-        if left == jobs.all() { Ok(()) } else { jobs.replace(left) }
+        jobs.change(&mut |all, _| Some(all.iter().map(Job::left).collect()).filter(|left: &Vec<Job>| left != all))
     }
 
     /// The owner has just got something else that he wanted, and looks at it.
@@ -900,7 +951,7 @@ impl Runner {
         // done a second time it would be there twice; what broke off long ago goes on only by `take_up`
         if same(jobs, said).any(|job| job.broke.is_none() || !job.is_old(now)) {
             self.wake();
-            return Ok(Some(both("Bunu zaten yapıyorum.", "I'm already on it.").now()));
+            return Ok(Some(ALREADY.now()));
         }
         // a question of a job is open, and that is no answer to it
         if (job::goes_on(said) || same(jobs, said).next().is_some()) && self.waiting.as_ref().is_some_and(|call| call.part.is_some()) {

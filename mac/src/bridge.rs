@@ -10,6 +10,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
 use tokio::sync::{mpsc, oneshot};
+use tracing::warn;
 
 use crate::ax::{self, Act, AxError, Element, ObjectRef, Param, Request, Response, Skeleton, Translator, Untold};
 use crate::core::action::Direction;
@@ -17,6 +18,7 @@ use crate::core::command::{Command, Place};
 use crate::core::conceal::{self, Concealed};
 use crate::core::layout::Installed;
 use crate::core::screen::{Item, Screen, has_reached};
+use crate::here::turns::{Front, Seat, Turn};
 use crate::phone::{PhoneError, Spot};
 use crate::ports::Device;
 use crate::watch::{self, Looked, Pages, Until, Wait};
@@ -124,7 +126,27 @@ pub enum BridgeOp {
     SpareReader,
 }
 
+/// How much of the screen an operation takes, which several requests share inside the app of the phone (`here::turns`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Takes {
+    Nothing,
+    /// To look what is in front, or to clear away after oneself, takes it from nobody. While another request has it that is not done, and nobody waits for it.
+    AGlance,
+    TheScreen,
+}
+
 impl BridgeOp {
+    pub fn takes(&self) -> Takes {
+        match self {
+            // the phone answers these whatever is in front
+            Self::IsLocked | Self::Apps | Self::HomeScreen | Self::LookBehind | Self::SpareReader => Takes::Nothing,
+            Self::Perform { command } if !command.takes_the_screen() => Takes::Nothing,
+            Self::ReadFront { .. } | Self::ReopenEyes | Self::LetGo => Takes::AGlance,
+            Self::Act { .. } | Self::ReadPanel { .. } | Self::AxAsk { .. } | Self::ReadOn { .. } | Self::Open { .. } | Self::GoTo { .. } | Self::BringBack | Self::Touch { .. } | Self::Drag { .. }
+            | Self::TypeText { .. } | Self::Fill { .. } | Self::TypeHidden { .. } | Self::TypeNumbers { .. } | Self::PressReturn | Self::Picture | Self::Perform { .. } | Self::Arrange { .. } => Takes::TheScreen,
+        }
+    }
+
     /// For the diary, without what it is about.
     pub fn name(&self) -> &'static str {
         match self {
@@ -218,6 +240,8 @@ impl Pump {
 pub struct BridgeSender {
     next_id: Arc<AtomicU64>,
     tx: mpsc::UnboundedSender<BridgeCall>,
+    /// The place of this request at the screen, where several are done at once.
+    seat: Option<Seat>,
 }
 
 impl BridgeSender {
@@ -226,10 +250,42 @@ impl BridgeSender {
     pub fn new() -> (Self, Pump) {
         let (tx, calls) = mpsc::unbounded_channel();
         let first = SystemTime::now().duration_since(UNIX_EPOCH).map_or(1, |since| u64::try_from(since.as_micros()).unwrap_or(1));
-        (Self { next_id: Arc::new(AtomicU64::new(first)), tx }, Pump { calls, open: HashMap::new() })
+        (Self { next_id: Arc::new(AtomicU64::new(first)), tx, seat: None }, Pump { calls, open: HashMap::new() })
     }
 
+    /// The same for one of several requests.
+    pub fn seated(seat: Seat) -> (Self, Pump) {
+        let (sender, pump) = Self::new();
+        (Self { seat: Some(seat), ..sender }, pump)
+    }
+
+    /// Nothing of a request reaches the page of another one, whoever forgets to ask for the screen before.
     pub async fn call(&self, op: BridgeOp) -> Result<BridgeReply, PhoneError> {
+        let Some(seat) = &self.seat else { return self.send(op).await };
+        // the phone is gone with the app, whoever has its screen now
+        if seat.is_over() {
+            return Err(PhoneError::OutOfReach);
+        }
+        match op.takes() {
+            Takes::Nothing => self.send(op).await,
+            Takes::AGlance => {
+                let round = seat.glances().ok_or(AxError::Taken)?;
+                let reply = self.send(op).await;
+                // another request may have opened something before this was read
+                if seat.is_still(round) { reply } else { Err(AxError::Taken.into()) }
+            }
+            Takes::TheScreen if seat.has_screen() => self.send(op).await,
+            Takes::TheScreen => {
+                warn!(op = op.name(), "not sent, because this request does not have the screen");
+                match op {
+                    BridgeOp::Act { request, .. } | BridgeOp::AxAsk { request, .. } => Ok(BridgeReply::AxRefused { req_kind: request.kind, error: 0 }),
+                    _ => Err(PhoneError::NotInFront),
+                }
+            }
+        }
+    }
+
+    async fn send(&self, op: BridgeOp) -> Result<BridgeReply, PhoneError> {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
         let (reply_tx, reply_rx) = oneshot::channel();
         self.tx.send(BridgeCall { id, op, reply: reply_tx }).map_err(|_| PhoneError::OutOfReach)?;
@@ -248,6 +304,7 @@ fn decode_ax<T>(reply: Result<BridgeReply, PhoneError>, on: impl FnOnce(BridgeRe
     match reply {
         Ok(BridgeReply::AxRefused { req_kind, error }) => Err(AxError::Refused { kind: req_kind, error }),
         Ok(BridgeReply::AxTimeout { req_kind }) => Err(AxError::Timeout(req_kind)),
+        Err(PhoneError::Ax(AxError::Taken)) => Err(AxError::Taken),
         Ok(BridgeReply::AxClosed) | Err(_) => Err(AxError::Closed),
         Ok(BridgeReply::Error { text }) => Err(AxError::Bridge(text)),
         Ok(other) => on(other).ok_or(AxError::Closed),
@@ -346,8 +403,19 @@ impl Device for BridgeDevice {
         &self.eyes
     }
 
+    async fn have_screen(&mut self, turn: Turn, waits: &(dyn Fn() + Sync)) -> Result<Front, PhoneError> {
+        match &self.sender.seat {
+            Some(seat) => seat.take(turn, waits).await.ok_or(PhoneError::OutOfReach),
+            None => Ok(Front::AsSeen),
+        }
+    }
+
     async fn reopen_eyes(&mut self) -> Result<(), PhoneError> {
-        done(self.sender.call(BridgeOp::ReopenEyes).await, ax_bridge)
+        match done(self.sender.call(BridgeOp::ReopenEyes).await, ax_bridge) {
+            // whoever has the screen sees to that himself
+            Err(PhoneError::Ax(AxError::Taken)) => Ok(()),
+            reopened => reopened,
+        }
     }
 
     async fn apps(&mut self) -> Result<Vec<crate::core::catalog::App>, PhoneError> {
@@ -538,6 +606,43 @@ mod tests {
         pump.answer(late, BridgeReply::Bool { value: true });
         pump.answer(id, BridgeReply::Bool { value: false });
         assert!(matches!(asked.await, Ok(Ok(BridgeReply::Bool { value: false }))));
+    }
+
+    /// Whoever forgets to ask for the screen does nothing on the page of another request, and sees nothing of it.
+    #[tokio::test(start_paused = true)]
+    async fn nothing_reaches_the_phone_that_needs_a_screen_which_another_request_has() {
+        use crate::here::turns::Turns;
+        let turns = Turns::new(Box::new(|| Duration::ZERO));
+        let ((other, leaves), (seat, _leaves)) = (Seat::new(&turns, "other"), Seat::new(&turns, "mine"));
+        assert!(other.takes_if_free());
+        let (sender, mut pump) = BridgeSender::seated(seat.clone());
+        let press = || BridgeOp::Open { bundle_id: "com.apple.mobilenotes".into(), link: None };
+        let look = || BridgeOp::ReadFront { skeleton: Skeleton::default(), asks_for_code: false, until: Until::Now };
+        assert!(matches!(sender.call(press()).await, Err(PhoneError::NotInFront)) && matches!(sender.call(look()).await, Err(PhoneError::Ax(AxError::Taken))));
+        // what needs no screen is asked all the same, and comes first
+        let (asked, (number, op)) = tokio::join!(async { tokio::time::timeout(Duration::from_secs(1), sender.call(BridgeOp::IsLocked)).await.is_err() }, pump.next());
+        assert!(asked && op == BridgeOp::IsLocked);
+        pump.answer(number, BridgeReply::Ok);
+        // free, it may look, but what it reads counts only if nobody has got the screen meanwhile
+        drop(leaves);
+        for is_taken in [false, true] {
+            let (reply, ()) = tokio::join!(sender.call(look()), async {
+                let (number, _) = pump.next().await;
+                let (third, _leaves) = Seat::new(&turns, "third");
+                assert!(!is_taken || third.takes_if_free());
+                pump.answer(number, BridgeReply::Ok);
+            });
+            assert_eq!(matches!(reply, Err(PhoneError::Ax(AxError::Taken))), is_taken);
+        }
+        assert!(seat.takes_if_free());
+        let (reply, ()) = tokio::join!(sender.call(press()), async {
+            let (number, _) = pump.next().await;
+            pump.answer(number, BridgeReply::Pid { pid: 42 });
+        });
+        assert!(matches!(reply, Ok(BridgeReply::Pid { pid: 42 })));
+        // and with its app the phone is gone
+        seat.gives_up();
+        assert!(matches!(sender.call(BridgeOp::IsLocked).await, Err(PhoneError::OutOfReach)));
     }
 
     #[tokio::test]

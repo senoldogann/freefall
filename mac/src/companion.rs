@@ -192,6 +192,8 @@ pub enum ToApp {
     /// The next so many things that he has said to the request have reached whoever is at it. Words that are never counted were said too late, and the app asks for
     /// them anew.
     Heard { count: usize },
+    Helpers { helpers: Vec<crate::agent::Helper> },
+    Note { from: String, to: String, text: String },
     Picture { jpeg_b64: String, name: String },
     Working { text: String, doing: Doing },
     /// The owner has to look at the phone, which he may not have in his hand: said out loud as well.
@@ -621,7 +623,7 @@ impl Companion {
             };
             let send = async {
                 while let Some(line) = queue.recv().await {
-                    if !shows_chats && matches!(line.message, ToApp::Writing { .. } | ToApp::Missed | ToApp::Heard { .. } | ToApp::Picture { .. }) {
+                    if !shows_chats && matches!(line.message, ToApp::Writing { .. } | ToApp::Missed | ToApp::Heard { .. } | ToApp::Helpers { .. } | ToApp::Note { .. } | ToApp::Picture { .. }) {
                         continue;
                     }
                     let Ok(json) = serde_json::to_vec(&line) else { continue };
@@ -902,9 +904,11 @@ mod tests {
             connected.send(ToApp::Missed);
             connected.send(ToApp::Heard { count: 2 });
             connected.sayer()("a1", ToApp::Picture { jpeg_b64: "AA==".into(), name: "Test".into() });
+            connected.send_about("a1", ToApp::Helpers { helpers: vec![] });
+            connected.send_about("a1", ToApp::Note { from: "A".into(), to: "*".into(), text: "Tax".into() });
             if says.contains("shows_chats") {
                 assert!(connected.shows_chats);
-                for expected in [r#"{"type":"writing","text":"Deneme","task":"a1"}"#, r#"{"type":"missed"}"#, r#"{"type":"heard","count":2}"#, r#"{"type":"picture","jpeg_b64":"AA==","name":"Test","task":"a1"}"#] {
+                for expected in [r#"{"type":"writing","text":"Deneme","task":"a1"}"#, r#"{"type":"missed"}"#, r#"{"type":"heard","count":2}"#, r#"{"type":"picture","jpeg_b64":"AA==","name":"Test","task":"a1"}"#, r#"{"type":"helpers","helpers":[],"task":"a1"}"#, r#"{"type":"note","from":"A","to":"*","text":"Tax","task":"a1"}"#] {
                     assert_eq!(app.next_line().await.expect("a line").as_deref(), Some(expected));
                 }
             }

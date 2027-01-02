@@ -9,8 +9,8 @@
 typedef void (*freefall_here_tell)(const char *line, void *context);
 
 /// Opens the book in `folder` with the 32 bytes of `key`, copies the key, and answers whether the book could be opened. Call once
-/// before the first `freefall_here_begin`. A running request holds the book until its last line: a call meanwhile answers false and
-/// leaves that book as it is. Between requests a call opens the book again from `folder`. A book that cannot be read stays on disk
+/// before the first `freefall_here_begin`. Requests that are being done have the book until the last line of the last one: a call meanwhile
+/// answers false and leaves that book as it is. After that a call opens the book again from `folder`. A book that cannot be read stays on disk
 /// untouched; until one opens, every request uses no lasting book. A null pointer, a key that is not 32 bytes, or a folder that is
 /// no UTF-8 answers false. The key never goes into a request, a log line, an error text or a panic message.
 bool freefall_here_open(const char *folder, const uint8_t *key, size_t key_length);
@@ -43,28 +43,41 @@ bool freefall_here_trouble(freefall_here_tell tell, void *context);
 /// that, or the book is not open. It returns at once.
 int64_t freefall_here_spent(void);
 
-/// Has the agent do one request inside this app (`Request` in src/lib.rs, as JSON). False: nothing was begun, and `tell` is never called.
-/// Otherwise lines come until one of the type done, answer, failed or rests, which is the last one; `context` is needed until then. After "rests" a job waits
-/// for the owner with the card of the last line of the type job, and nothing runs: a request with the id of the job and `answer` ({"about":"...","is_given":true}) goes on.
+/// Has the agent do a request inside this app (`Request` in src/lib.rs, as JSON). Up to three are done at once, told apart by their `id`. False: nothing was begun, and `tell` is never
+/// called, for instance because three are under way, or one with this id.
+/// Otherwise lines come until one of the type done, answer, failed or rests, which is the last one; `context` is needed until then. Each request has a thread and a `context` of its own, and no
+/// line of another one ever comes there. After "rests" a job waits
+/// for the owner with the card of the last line of the type job, and nothing of it runs: a request with the id of the job and `answer` ({"about":"...","is_given":true}) goes on.
+/// Of several requests one has the screen at a time. Who has to wait for it says so with {"type":"working","text":"Telefonu bekliyorum","doing":"waiting"}, and says again what it is at once
+/// it goes on. What the lines of the type bridge ask for is done in the order in which they come, whichever request they are from: one chain of hands for all. Their numbers tell them
+/// apart within one request only. An order of the same `id` may come from two requests at once: it is done once, and both hear what came of it.
 /// What `op` of the lines of the type bridge says is for the tunnel, but not {"op":"fill",...}: that names a part of the vault, and the app sends the tunnel
 /// {"op":"type_hidden","field":...,"text":"..."} instead, once he has agreed.
 bool freefall_here_begin(const char *request, freefall_here_tell tell, void *context);
 
-/// Has whoever thinks name the moments of a request that is over, for its picture (`Recount` in src/lib.rs, as JSON). False: nobody is asked, because a request is being
-/// done or nobody can be, and `tell` is never called. Otherwise it is called exactly once, from another thread, and `context` is needed until then:
-/// {"type":"recounted","id":"...","moments":[{"at":4.6,"what":"...","more":""}]}. `moments` is empty where nothing came of it. The next request ends it.
+/// Has whoever thinks name the moments of a request that is over, for its picture (`Recount` in src/lib.rs, as JSON). Requests that are being done do not mind. False: nobody can be
+/// asked, and `tell` is never called. Otherwise it is called exactly once, from another thread, and `context` is needed until then:
+/// {"type":"recounted","id":"...","moments":[{"at":4.6,"what":"...","more":""}]}. `moments` is empty where nothing came of it. The next one ends it, and so does the next request that is begun.
 bool freefall_here_recount(const char *request, freefall_here_tell tell, void *context);
 
 /// The owner speaks or asks for something else: a recount that is under way ends, and tells its one line with no moments.
 void freefall_here_recount_stop(void);
 
 /// What can be done while he still speaks (`Hearing` in src/lib.rs, as JSON). It returns at once, and only decides: `tell` is called exactly once before that, with
-/// {"is_known":false,"opens":null,"op":{"op":"read_front",...}}. `op` is for the tunnel, or null. False: it was not understood, and nothing was told.
+/// {"is_known":false,"opens":null,"op":{"op":"read_front",...}}. `op` is for the tunnel, or null. As long as a request has the screen, `opens` and `op` are null; with requests that only
+/// think or search it is as without any. An `op` that opens something goes to the hands at once, before anything that a request asks of them after this has returned. False: it was not
+/// understood, and nothing was told.
 bool freefall_here_ahead(const char *hearing, freefall_here_tell tell, void *context);
 
-/// The job that waits for the owner in the open book, for an app that iOS has ended meanwhile. `local_time` is what the clock of the phone shows, "2026-12-29T14:00:00".
-/// True: `tell` was called exactly once before this returns, with a line of the type job that has a card. False: nothing waits, or a request is being done.
+/// The jobs that wait for the owner in the open book, for an app that iOS has ended meanwhile. `local_time` is what the clock of the phone shows, "2026-12-29T14:00:00".
+/// True: `tell` was called once for each of them before this returns, for what he asked first at the beginning, with a line of the type job that has a card. One that a request is at does not wait.
+/// False: none waits.
 bool freefall_here_waiting(const char *local_time, const char *language, freefall_here_tell tell, void *context);
+
+/// He does not want this job any more, which waits for him (`freefall_here_waiting`). True: it is out of the book, but what it may have done for good stays known there, and `tell` was called exactly
+/// once before this returns, with a line of the type failed that says what was done. False: no such job waits, or the disk refuses, and nothing was told. A request that is at it gets a stop instead
+/// (`freefall_here_hear`). It takes no place among the three and waits for nobody.
+bool freefall_here_give_up(const char *job, const char *language, freefall_here_tell tell, void *context);
 
 /// What a Mac says about what it has learned: `line` as it came, and the answer for that Mac as it goes back. Two kinds. {"type":"along",...} is a piece of it. It is kept in
 /// memory until the last one is there, and then joined with the files in the folder of `freefall_here_open`, sealed like the book. {"type":"let_go"}: he wants
@@ -73,7 +86,7 @@ bool freefall_here_waiting(const char *local_time, const char *language, freefal
 /// sent goes into a log line.
 bool freefall_here_learned(const char *line, freefall_here_tell tell, void *context);
 
-/// What the owner asked on the memory page, done while no request runs. `correction` is a `Correction` as JSON ({"do":"forget","id":"fact:12"}), as in
+/// What the owner asked on the memory page, also while requests are being done; what they know already they know until they end. `correction` is a `Correction` as JSON ({"do":"forget","id":"fact:12"}), as in
 /// `FromApp::Memory`. True: `tell` was called exactly once before this returns, with the new page and what was forgotten. False: it was no such correction, the book is
 /// not open, or the disk refused; nothing was told. It writes to the disk, so call it from a thread where nobody waits, and one correction after the other.
 bool freefall_here_correct(const char *correction, const char *language, freefall_here_tell tell, void *context);
@@ -88,12 +101,12 @@ bool freefall_here_correct(const char *correction, const char *language, freefal
 bool freefall_here_plans(const char *local_time, const char *language, freefall_here_tell tell, void *context);
 
 /// He has arrived at a place for which something is planned, or left it: {"place":"home","edge":"arrive","at":"2026-12-29T17:30:00"}, `edge` "arrive" or "leave", `at` what the clock showed then. From
-/// then on such a plan is in `due` of `freefall_here_plans` like one of a time. Such plans have no `slots` there but {"watch":{"place":"home","edge":"arrive"}}. False: a request is being done, the
-/// book is not open or the disk refuses: say it again later. Saying it twice does nothing twice.
+/// then on such a plan is in `due` of `freefall_here_plans` like one of a time. Such plans have no `slots` there but {"watch":{"place":"home","edge":"arrive"}}. False: the book is not open or the disk
+/// refuses: say it again later. Saying it twice does nothing twice.
 bool freefall_here_reached(const char *arrival);
 
-/// Takes a plan away. False: a request is being done, or the disk refuses, and it is still there.
+/// Takes a plan away. False: the disk refuses, and it is still there.
 bool freefall_here_unplan(uint32_t plan);
 
-/// What the app has to say to the request that is being done, as JSON (`FromApp`). False: nobody listens any more, or it was not understood.
-bool freefall_here_hear(const char *line);
+/// What the app has to say to the request with this id, as JSON (`FromApp`). No other one hears it. False: that one is not being done any more, or it was not understood.
+bool freefall_here_hear(const char *request, const char *line);

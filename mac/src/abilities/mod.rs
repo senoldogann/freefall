@@ -144,6 +144,15 @@ impl Work {
         }
     }
 
+    /// Whether it needs the screen, which several requests may share (`here::turns`).
+    pub fn takes_the_screen(&self) -> bool {
+        match self {
+            Self::Tell(command) => command.takes_the_screen(),
+            Self::Hack(_) => false,
+            Self::Close(_) | Self::Uninstall(_) | Self::Icons(_) | Self::Page(_) | Self::Switch(..) | Self::Notifications(..) => true,
+        }
+    }
+
     /// Something else is on the screen afterwards, or may be if nothing came of it.
     pub fn moves_the_screen(&self) -> bool {
         matches!(self, Self::Tell(Command::Show(_)) | Self::Close(_) | Self::Icons(_) | Self::Page(_) | Self::Switch(..) | Self::Notifications(..))

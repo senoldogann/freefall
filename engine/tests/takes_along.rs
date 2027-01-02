@@ -169,8 +169,8 @@ fn a_request_that_is_being_done_does_not_keep_it_away() {
     assert!(unsafe { freefall_here_begin(request.as_ptr(), pass_on, std::ptr::from_ref(told).cast_mut().cast()) });
     assert_eq!(sent(&self::lines(400)), "kept");
     let stop = CString::new(r#"{"type":"stop","id":"a1"}"#).expect("no zero");
-    // SAFETY: it lives until this returns.
-    assert!(unsafe { freefall_here_hear(stop.as_ptr()) }, "it was still being done");
+    // SAFETY: both live until this returns.
+    assert!(unsafe { freefall_here_hear(c"a1".as_ptr(), stop.as_ptr()) }, "it was still being done");
     loop {
         let line: Value = serde_json::from_str(&lines.recv_timeout(Duration::from_secs(30)).expect("a last line")).expect("json");
         if matches!(line["type"].as_str(), Some("done" | "answer" | "failed")) {
@@ -178,8 +178,8 @@ fn a_request_that_is_being_done_does_not_keep_it_away() {
         }
         if line["type"] == "bridge" {
             let reply = CString::new(json!({ "type": "bridge_result", "id": line["id"], "reply": { "kind": "error", "text": "no phone here" } }).to_string()).expect("no zero");
-            // SAFETY: it lives until this returns.
-            unsafe { freefall_here_hear(reply.as_ptr()) };
+            // SAFETY: both live until this returns.
+            unsafe { freefall_here_hear(c"a1".as_ptr(), reply.as_ptr()) };
         }
     }
 }

@@ -14,9 +14,9 @@ use crate::companion::{Before, Companion};
 use crate::consent::{self, Judge};
 use crate::core::atlas::Told;
 use crate::core::catalog::Catalog;
-use crate::core::prompt;
+use crate::core::prompt::{self, View};
 use crate::core::public;
-use crate::core::screen::Screen;
+use crate::core::screen::{self, Screen};
 use crate::core::words::fold;
 use crate::language::Language;
 use crate::web::{Ahead, Searcher};
@@ -214,7 +214,9 @@ impl Service {
         let (maps, told) = screen.as_ref().map(|screen| agent::maps(&words, catalog, self.keeper.maps.now(), &self.talk.told, screen)).unwrap_or_default();
         self.talk.told.extend(told);
         let doubt = prompt::doubt(self.talk.is_called, self.talk.by_phrase);
-        let message = agent::first_message(&words, is_following, catalog, &self.plans, &facts, &(self.talk.said_before() + doubt), &maps, screen.as_ref());
+        let shown = screen.as_ref().map(screen::render);
+        let view = shown.as_deref().map_or(View::Nothing, View::Screen);
+        let message = agent::first_message(&words, is_following, catalog, &self.plans, &facts, &(self.talk.said_before() + doubt), &maps, view);
         // the same is chosen again when it is counted whether it helped
         let way = self.way_like(&words, catalog).filter(|_| screen.is_some() && self.talk.is_called).map(|way| prompt::way(&way.pattern, &way.lines)).unwrap_or_default();
         // what others say in the room is not searched for. If he means something out of the talk before, the thought writes a question of its own, and

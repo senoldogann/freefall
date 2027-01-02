@@ -57,6 +57,10 @@ pub struct Job {
     pub end: Option<End>,
     /// It began as a plain request and broke off.
     pub broke: Option<Broke>,
+    /// The other requests in the app of the phone that were being done when this one did something for good (`here::desk`). One of them that is asked for again after iOS has ended the app still
+    /// has to know of it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub beside: Vec<String>,
 }
 
 /// What whoever goes on with a plain request that broke off has to know. A plain request keeps nothing of itself: Claude's conversation is gone
@@ -417,6 +421,12 @@ pub fn goes_on(said: &str) -> bool {
     }
 }
 
+/// Whether all that he `said` about a job begins with these words.
+pub fn is_asked_in(said: &str, words: &str) -> bool {
+    let words = fold(words);
+    said.match_indices('\n').map(|(end, _)| &said[..end]).chain([said]).any(|said| fold(said) == words)
+}
+
 impl Need {
     /// Any other word means his hand.
     pub fn read(word: &str) -> Self {
@@ -534,12 +544,13 @@ pub const ITS_OWN_WAY: &str = "An app names the things of a list in its own way:
 
 impl Job {
     pub fn new(id: &str, words: &str, is_planned: bool, parts: Vec<Part>, now: DateTime) -> Self {
-        Self { id: id.to_owned(), words: words.to_owned(), since: now, is_planned, parts, values: BTreeMap::new(), ledger: Vec::new(), end: None, broke: None }.tidy()
+        Self { id: id.to_owned(), words: words.to_owned(), since: now, is_planned, parts, values: BTreeMap::new(), ledger: Vec::new(), end: None, broke: None, beside: Vec::new() }.tidy()
     }
 
-    /// Nothing is left of it but how it ended.
+    /// Nothing is left of it but how it ended, and what it did for good if another request has to know that.
     pub fn ended(&self, text: &str, has_worked: bool) -> Self {
-        Self { parts: Vec::new(), values: BTreeMap::new(), ledger: Vec::new(), end: Some(End { text: text.to_owned(), has_worked }), broke: None, ..self.clone() }
+        let ledger = self.ledger.iter().filter(|entry| entry.step.is_final && !self.beside.is_empty()).cloned().collect();
+        Self { parts: Vec::new(), values: BTreeMap::new(), ledger, end: Some(End { text: text.to_owned(), has_worked }), broke: None, ..self.clone() }
     }
 
     /// A plain request that only the owner can go on with, and what it has done until then.
@@ -593,6 +604,12 @@ impl Job {
             State::Parked { gate } => Some(gate),
             _ => None,
         }
+    }
+
+    /// How long a page at which he has something to do is still worth keeping in front.
+    pub fn holds(&self, now: DateTime) -> Option<std::time::Duration> {
+        let until = self.parts.iter().filter_map(|part| self.gate(part.number)).filter(|gate| gate.holds(now)).map(|gate| gate.since.saturating_add(HOLD.minutes())).max()?;
+        Some(now.duration_until(until).unsigned_abs())
     }
 
     /// The part that waits for the owner with this card.
@@ -915,8 +932,7 @@ impl Job {
 
     /// Whether these are the words with which he asked for it. What he has said more since then does not make another request of it.
     pub fn was_asked(&self, words: &str) -> bool {
-        let words = fold(words);
-        self.words.match_indices('\n').map(|(end, _)| &self.words[..end]).chain([self.words.as_str()]).any(|said| fold(said) == words)
+        is_asked_in(&self.words, words)
     }
 
     /// He has said something more about it.

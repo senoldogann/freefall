@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -17,7 +18,7 @@ use freefall::ports::Mind;
 use freefall::say;
 use freefall::seal::Seal;
 use freefall::store::Spent;
-use freefall::web::{Question, Searcher, Web};
+use freefall::web::{Failure, Question, Searcher, Web};
 use tokio::runtime::Runtime;
 use tokio::sync::mpsc;
 use tracing::{info, warn};
@@ -272,12 +273,19 @@ struct Talk {
     at: Duration,
 }
 
-/// Whoever thought about the last request, with everything he has seen for it.
+/// Whoever thought about the request that ended last, with everything he has seen for it. He waits for the next words in that chat alone. Whoever needs `KEY` as well takes that after this one.
 static TALK: Mutex<Option<Talk>> = Mutex::new(None);
 
-/// Nobody is to know any more what was talked about.
+/// How often everything that was talked about was to be forgotten. It changes only while `TALK` is held.
+static FORGOTTEN: AtomicU64 = AtomicU64::new(0);
+
+/// Nobody is to know any more what was talked about, also none of those who still think about a request.
 pub fn forget_talk() {
-    let talk = locked(&TALK).take();
+    let talk = {
+        let mut talk = locked(&TALK);
+        FORGOTTEN.fetch_add(1, Ordering::SeqCst);
+        talk.take()
+    };
     // the line to the provider wants to be closed where it was opened
     let _runtime = runtime().map(tokio::runtime::Runtime::enter);
     drop(talk);
@@ -291,6 +299,8 @@ pub struct Thinkers {
     whose: Whose,
     /// Something that he had added was in this talk, so no way is learned from it.
     pub has_attachment: bool,
+    /// What `FORGOTTEN` said when he began with this request.
+    forgotten: u64,
 }
 
 impl Thinkers {
@@ -310,25 +320,34 @@ impl Thinkers {
                 Thinker::Metered(Endpoint { base, key: Some(key), model, effort: Some(choice.effort.unwrap_or(Effort::Low)) }, purse.clone(), provider)
             }
         };
-        Some(Self { choice: choice.clone(), purse, thinker, whose, has_attachment: false })
+        Some(Self { choice: choice.clone(), purse, thinker, whose, has_attachment: false, forgotten: FORGOTTEN.load(Ordering::SeqCst) })
     }
 
-    /// Whoever thought about the last request, if it was just now and the owner has chosen nobody else since. He has the whole limit of a request again.
+    /// Whoever thought about the last request in this chat, if it was just now and the owner has chosen nobody else since. He has the whole limit of a request again. One who waits in another chat
+    /// goes on waiting there.
     pub fn who_heard(choice: &Choice, chat: Option<&str>, now: Duration) -> Option<(Watched, Self)> {
         // the line to the provider wants to be closed where it was opened
         let _runtime = runtime().map(tokio::runtime::Runtime::enter);
-        let Talk { chat: previous, mind, thinkers, at } = locked(&TALK).take()?;
-        let is_his = locked(&KEY).as_ref() == Some(&thinkers.whose);
-        if previous.as_deref() != chat || thinkers.choice != *choice || !is_his || now.saturating_sub(at) >= MEMORY {
+        let is_late = |talk: &Talk| now.saturating_sub(talk.at) >= MEMORY;
+        let talk = locked(&TALK).take_if(|talk| talk.chat.as_deref() == chat || is_late(talk))?;
+        let is_his = locked(&KEY).as_ref() == Some(&talk.thinkers.whose);
+        if talk.chat.as_deref() != chat || talk.thinkers.choice != *choice || !is_his || is_late(&talk) {
             return None;
         }
-        thinkers.purse.renew();
-        Some((mind, thinkers))
+        talk.thinkers.purse.renew();
+        Some((talk.mind, talk.thinkers))
     }
 
-    /// He may go on about what was just done.
+    /// He may go on about what was just done. Nobody is kept who knows something that was to be forgotten meanwhile.
     pub fn listen_on(self, mind: Watched, chat: Option<String>, now: Duration) {
-        *locked(&TALK) = Some(Talk { chat, mind, thinkers: self, at: now });
+        // as above, for this one or for the one whose place he takes
+        let _runtime = runtime().map(tokio::runtime::Runtime::enter);
+        let talk = Talk { chat, mind, thinkers: self, at: now };
+        let over = {
+            let mut kept = locked(&TALK);
+            if talk.thinkers.forgotten == FORGOTTEN.load(Ordering::SeqCst) { kept.replace(talk) } else { Some(talk) }
+        };
+        drop(over);
     }
 
     /// Looks at the pictures that he has added, once.
@@ -372,10 +391,12 @@ impl Thinkers {
         let (web, mut questions) = mpsc::unbounded_channel::<Question>();
         let language = Language::now();
         tokio::spawn(language.during(async move {
-            while let Some(Question { text, opening, writing, mut reply }) = questions.recv().await {
-                let (answer, whose) = (searcher.look_up_aloud(text, opening, writing), whose.clone());
+            while let Some(Question { purpose, text, opening, writing, mut reply }) = questions.recv().await {
+                if reply.is_closed() { continue }
+                let (answer, whose) = (searcher.answer(purpose, text, opening, writing), whose.clone());
                 tokio::spawn(language.during(async move {
                     let found = tokio::select! {
+                        biased;
                         // what is told so late would be taken for news of a later question
                         () = reply.closed() => return,
                         found = answer => found,
@@ -383,7 +404,7 @@ impl Thinkers {
                     if let Some(why) = found.as_ref().map_or_else(told, |_| Some(None)) {
                         remember(&whose, why);
                     }
-                    drop(reply.send(found.map_err(|error| search_failed(whose.0, &error))));
+                    drop(reply.send(found.map_err(|error| Failure::new(&error, search_failed(whose.0, &error)))));
                 }));
             }
         }));
@@ -413,6 +434,19 @@ mod tests {
     use super::*;
 
     const KEY: &str = "invented-key-of-somebody";
+
+    #[tokio::test]
+    async fn neither_helper_thoughts_nor_searches_can_spend_outside_the_request() {
+        use freefall::web::Purpose;
+        use tokio::sync::{oneshot, watch};
+        let purse = Purse::new(Limits { request: 0, day: DOLLAR }, 0);
+        let endpoint = Endpoint { base: "http://127.0.0.1:1/v1".into(), key: None, model: "test".into(), effort: None };
+        let mut searcher = Searcher::new(&Thinker::Metered(endpoint, purse, Provider::OpenAi)).expect("searcher");
+        for purpose in [Purpose::Think, Purpose::Search] {
+            let error = searcher.answer(purpose, "rooms".into(), oneshot::channel().0, watch::Sender::new(String::new())).await.expect_err("empty purse");
+            assert!(matches!(Failure::new(&error, String::new()), Failure::Spent(_)), "{error}");
+        }
+    }
 
     /// Answers one caller with this and tells what he sent.
     fn server(status: &'static str, body: Value) -> (u16, std::thread::JoinHandle<String>) {

@@ -100,6 +100,8 @@ pub enum Action {
     Order(String, Vec<String>),
     /// A question that is looked up on the internet, without the phone.
     Web(String),
+    /// A name and an independent question for the internet.
+    Help(String, String),
     /// Something the phone does at once when it is told.
     Deed(Deed),
     /// One part of a job, as it was written. `job::read` makes sense of all of them together.
@@ -223,6 +225,17 @@ pub fn parse(line: &str) -> Result<Action, Unreadable> {
             Action::Set(aim, quoted(after).map(|(value, _)| value).or_else(bare).ok_or_else(unreadable)?)
         }
         "enter" => Action::Enter,
+        "help" => {
+            let (name, rest) = argument(rest).ok_or_else(unreadable)?;
+            let (task, rest) = argument(rest).ok_or_else(unreadable)?;
+            let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+            if !rest.trim().is_empty() || !(1..=3).contains(&name.split_whitespace().count()) || !name.chars().all(|c| c.is_alphanumeric() || " -'".contains(c)) || task.trim().is_empty() {
+                return Err(unreadable());
+            }
+            Action::Help(name, task)
+        }
+        // one in twenty is written without the quotes, and to ask again costs a thought (2027-01-02)
+        "web" if rest == super::prompt::AS_HE_SAID => Action::Web(rest.to_owned()),
         "web" => Action::Web(last_quoted(rest).ok_or_else(unreadable)?),
         "scroll" if rest == "top" => Action::Top,
         "scroll" => Action::Scroll(direction(rest).ok_or_else(unreadable)?),
@@ -339,6 +352,13 @@ pub fn last_quoted(text: &str) -> Option<String> {
     Some(format!("{words}\"{more}"))
 }
 
+/// A helper line accepts no intervening words.
+pub(crate) fn argument(text: &str) -> Option<(String, &str)> {
+    let text = text.trim_start();
+    if !text.starts_with('"') { return None }
+    quoted(text)
+}
+
 /// The first quoted text and what follows it. A quote inside it is written \".
 pub fn quoted(text: &str) -> Option<(String, &str)> {
     let start = text.find('"')? + 1;
@@ -405,6 +425,7 @@ mod tests {
             ("type 3 \"Yarınki \"Toplantı\" iptal, \\\"Yemek\\\" \"kaldı\"\"", Action::Type(Aim::Number(3), "Yarınki \"Toplantı\" iptal, \"Yemek\" \"kaldı\"".into())),
             ("schedule \"daily 08:00\" \"Ali'ye \"günaydın\" yaz\"", Action::Schedule { when: "daily 08:00".into(), task: "Ali'ye \"günaydın\" yaz".into() }),
             ("web \"\"Dune\" filmi kaçta\"", Action::Web("\"Dune\" filmi kaçta".into())),
+            ("web =", Action::Web("=".into())),
             ("done \"Saat\" ", Action::Done("Saat".into())),
             ("set \"Wi-Fi\" 0", Action::Set(name("Wi-Fi"), "0".into())),
             ("set 7 \"0\"", Action::Set(Aim::Number(7), "0".into())),
@@ -474,6 +495,14 @@ mod tests {
         // not yet, a short one, one that is over, and other lines
         for written in ["answer \"Faturan 84,30 €, son gün", "answer \"Faturan 84,30 €.\"", "answer \"Kısa.\\n\\n## Uzun\"", "answer \"Kısa.\\n\\n## Uzun\"\n", "type 3 \"Bir.\\n\\nİki", "\\n\\n"] {
             assert_eq!(opening(written), None, "{written}");
+        }
+    }
+
+    #[test]
+    fn help_takes_only_a_short_name_and_a_question() {
+        assert_eq!(parse(r#"help "New York City" "rooms""#), Ok(Action::Help("New York City".into(), "rooms".into())));
+        for line in [r#"help "*" "rooms""#, r#"help "A B C D" "rooms""#, r#"help "A" """#, r#"help "A" tap "Send""#, r#"help "A" "rooms" done"#] {
+            assert!(parse(line).is_err(), "{line}");
         }
     }
 

@@ -14,6 +14,7 @@ use freefall::core::conceal;
 use freefall::core::layout::Installed;
 use freefall::core::order::Order;
 use freefall::core::screen::Screen;
+use freefall::here::turns::Turns;
 use freefall::phone::{PhoneError, Spot};
 use freefall::ports::Device;
 use scene::Scene;
@@ -64,6 +65,11 @@ fn day(from_now: i64) -> String {
 /// The day on which a shop delivers what is ordered now, "4 Ocak". A day that is over nobody puts into a calendar, and the real Claude did not (2026-12-31).
 pub fn delivery() -> String {
     day(4).rsplit_once(' ').map(|(day, _)| day.to_owned()).unwrap_or_default()
+}
+
+/// The turns at the screen of a phone on which nothing else is done.
+pub fn alone() -> Arc<Turns> {
+    Turns::new(Box::new(|| Duration::ZERO))
 }
 
 /// A folder that is not there, and that nobody else uses.

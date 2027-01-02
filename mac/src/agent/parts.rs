@@ -112,7 +112,16 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             (_, Some(opened)) => format!("{opened}: {control}"),
             (_, None) => control.to_owned(),
         };
-        self.task.book.intend(risk, &self.now, page, &content, now())?.or_else(refuse)
+        let intended = self.task.book.intend(risk, &self.now, page, &content, now())?;
+        if intended.is_err() {
+            self.not_elsewhere()?;
+        }
+        intended.or_else(refuse)
+    }
+
+    /// Ends this where the same is done in another chat. Nobody has to think about what to do then.
+    pub(super) fn not_elsewhere(&self) -> Result<(), Stop> {
+        self.task.book.done_elsewhere().map_or(Ok(()), |text| Err(Stop::Ended(Box::new(Outcome::Failed(text)))))
     }
 
     /// What the phone said about the press.

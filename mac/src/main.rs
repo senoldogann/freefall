@@ -427,7 +427,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let start = Instant::now();
         let notify = |event: Event| match event {
             Event::Shown { screen } if trace => println!("{}", screen.lines().map(|line| format!("  | {line}\n")).collect::<String>()),
-            Event::Shown { .. } | Event::Starting { .. } | Event::Writing { .. } | Event::Heard { .. } | Event::Picture { .. } => {}
+            Event::Shown { .. } | Event::Starting { .. } | Event::Writing { .. } | Event::Heard { .. } | Event::Helpers { .. } | Event::Note { .. } | Event::Picture { .. } => {}
             Event::Look { .. } => println!("    the owner has to look at the phone"),
             Event::Thought { ms } => println!("  thought {ms:.0} ms"),
             Event::Opening { text } => println!("  said before the end: {text}"),

@@ -173,7 +173,7 @@ pub async fn carry_out<D: Device, M: Mind>(asked: &Asked, gone: impl Future<Outp
             Event::Starting { what, doing } => ToApp::Working { text: what, doing },
             Event::Look { place } => ToApp::Look { text: say!("Telefona bakar mısın? {place} için yüzün gerekiyor.", "Could you look at the phone? {place} needs your face.") },
             // of the rest nothing is logged and nothing said early
-            Event::Writing { .. } | Event::Heard { .. } | Event::Picture { .. } | Event::Thought { .. } | Event::Step { .. } | Event::Shown { .. } | Event::Opening { .. } => return,
+            Event::Writing { .. } | Event::Heard { .. } | Event::Helpers { .. } | Event::Note { .. } | Event::Picture { .. } | Event::Thought { .. } | Event::Step { .. } | Event::Shown { .. } | Event::Opening { .. } => return,
         };
         let _ = steps.send(message);
     };
@@ -260,7 +260,7 @@ pub async fn carry_out<D: Device, M: Mind>(asked: &Asked, gone: impl Future<Outp
                 Some(Question { text, reply, .. }) = lookups.recv() => {
                     if let Some(searcher) = &mut searcher {
                         let answer = searcher.look_up(text);
-                        tokio::spawn(async move { reply.send(answer.await.map_err(|error| error.to_string())) });
+                        tokio::spawn(async move { reply.send(answer.await.map_err(|error| crate::web::Failure::new(&error, error.to_string()))) });
                     }
                 }
             }
