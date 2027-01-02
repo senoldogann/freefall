@@ -1332,7 +1332,7 @@ final class Assistant {
         let now = ContinuousClock.now
         // a television goes on and on. Whoever thinks says what that was
         if let followUpBegan, now - followUpBegan > Self.longestWithoutCall { return true }
-        return Ending(isEmpty: isListeningOn || heard.isEmpty, isClear: isClear, sinceWord: now - lastNews, sinceVoice: now - ear.lastVoice, isQuiet: ear.level < Ear.voice, patience: patience).isOver
+        return ear.isOver(isEmpty: isListeningOn || heard.isEmpty, isClear: isClear, since: lastNews, patience: patience, at: now)
     }
 
     private func sayThatHeMaySpeak() {
