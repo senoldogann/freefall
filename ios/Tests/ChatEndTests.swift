@@ -83,12 +83,14 @@ struct ChatEndTests {
         let stage = try Stage(.manyEntries)
         defer { stage.close() }
         _ = try await stage.left()
-        // his finger draws it far back
+        // his finger draws it far back. On a busy machine it takes a while until the page knows that there is one
         let scroll = try stage.scroll, hand = scroll.delegate
         hand?.scrollViewWillBeginDragging?(scroll)
-        for _ in 0..<20 {
+        try await Task.sleep(for: .milliseconds(500))
+        let end = scroll.contentOffset.y
+        for _ in 0..<200 where scroll.contentOffset.y > end - 3_000 {
             scroll.contentOffset.y -= 300
-            try await Task.sleep(for: .milliseconds(20))
+            try await Task.sleep(for: .milliseconds(50))
         }
         hand?.scrollViewDidEndDragging?(scroll, willDecelerate: false)
         #expect(try await stage.left() < -500, "he reads there, and nothing moves him")

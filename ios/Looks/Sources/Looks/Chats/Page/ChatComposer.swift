@@ -94,16 +94,17 @@ struct ChatComposer: View {
         .environment(\.chatScale, min(max(scale, 0.9), 1.5))
     }
 
-    /// Both beside each other leave no room for how much is thought, and large letters none for the other chip. No `ViewThatFits`: it builds all it could show anew
+    /// Both beside each other leave no room for the sign and for how much is thought, and larger letters none for the other chip. No `ViewThatFits`: it builds all it could show anew
     /// whenever the page is measured, and every second of the title measures it.
     private var chips: some View {
-        let row = scale > 1.25 ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 0)) : AnyLayout(HStackLayout(spacing: 6))
+        let hasBoth = composer.fullTrust != nil, isTall = scale > (hasBoth ? 1.05 : 1.25)
+        let row = isTall ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 0)) : AnyLayout(HStackLayout(spacing: 6))
         return row {
             if let end = composer.fullTrust { TrustChip(end: end, finish: actions.endFullTrust).layoutPriority(1) }
-            ThinkerChip(thinker: composer.thinker, hasEffort: composer.fullTrust == nil && scale <= 1.25, choose: actions.chooseThinker)
+            ThinkerChip(thinker: composer.thinker, hasEffort: !hasBoth && !isTall, hasSign: !hasBoth || isTall, choose: actions.chooseThinker)
         }
         // below each other they have room for a second line
-        .lineLimit(scale > 1.25 ? 2 : 1)
+        .lineLimit(isTall ? 2 : 1)
     }
 
     private func key(_ glyph: Glyph, _ name: String, action: @escaping () -> Void) -> some View {
@@ -217,13 +218,14 @@ private struct AddMenu: View {
 private struct ThinkerChip: View {
     let thinker: ComposerState.Thinker
     let hasEffort: Bool
+    let hasSign: Bool
     let choose: () -> Void
 
     var body: some View {
         Button(action: choose) {
             HStack(spacing: 6) {
-                Sign(.brain).foregroundStyle(.signalText)
-                Text(thinker.name).fontWeight(.semibold)
+                if hasSign { Sign(.brain).foregroundStyle(.signalText) }
+                Text(thinker.name).fontWeight(.semibold).minimumScaleFactor(0.85)
                 if hasEffort, let effort = thinker.effort { Text(effort).foregroundStyle(.soft) }
                 Sign(.unfold).imageScale(.small).foregroundStyle(.soft)
             }

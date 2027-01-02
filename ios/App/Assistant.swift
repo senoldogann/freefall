@@ -2915,17 +2915,24 @@ extension Assistant {
     /// Shows a question that nobody asked, to see what it looks like.
     func rehearseInquiry() {
         guard !phase.isBusy else { return }
+        let request = UUID().uuidString
         heard = "Ali'ye geliyorum yaz"
+        talkedIn = UUID()
+        chats.begin(request, said: heard, pictures: [], in: talkedIn, at: .now)
         hearing = Task {
             // a Live Activity can only begin once the app is really in front
             try? await Task.sleep(for: .seconds(1))
             show(.working, "WhatsApp açılıyor")
             mouth.holdBreath()
             try? await Task.sleep(for: .seconds(4))
-            inquire(Inquiry(question: "Göndereyim mi?", place: "Ali, WhatsApp", content: "Yarın akşam yedide sizde oluruz, gelirken bir şey getirelim mi?", yes: "Gönder", no: localized("Vazgeç")))
+            let question = Inquiry(question: "Göndereyim mi?", place: "Ali, WhatsApp", content: "Yarın akşam yedide sizde oluruz, gelirken bir şey getirelim mi?", yes: "Gönder", no: localized("Vazgeç"))
+            askedBy = request
+            chats.asked(request, question)
+            inquire(question)
             // long enough to be asked once more
             try? await Task.sleep(for: .seconds(35))
             stop()
+            if let chat = chats.chat(of: request) { chats.remove(chat) }
         }
     }
 
