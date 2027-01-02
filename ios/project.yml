@@ -49,9 +49,12 @@ targets:
           UIColorName: LaunchGround
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
         UIBackgroundModes: [audio, location]
+        # so that recordings are visible in the Files app and can be written while locked
+        UIFileSharingEnabled: true
+        LSSupportsOpeningDocumentsInPlace: true
         NSSupportsLiveActivities: true
-        NSMicrophoneUsageDescription: Ne yapmasını istediğini duymak için. Ses telefonda yazıya çevrilir, kaydedilmez. Yazısı Mac'ine ve gerekirse seçtiğin yapay zekâya gider.
-        NSCameraUsageDescription: &camera Fotoğraf çekip isteğine ekleyebilmen ve Kamera Denetimi düğmesiyle beni çağırabilmen için. Eklediğin fotoğraf seçtiğin yapay zekâya gider.
+        NSMicrophoneUsageDescription: Ne yapmasını istediğini duymak için. Ses telefonda yazıya çevrilir; Kamera kaydı sayfasında söylediğin ses videoyla birlikte dosyaya yazılır. Yazısı Mac'ine ve gerekirse seçtiğin yapay zekâya gider.
+        NSCameraUsageDescription: &camera Fotoğraf çekip isteğine ekleyebilmen, Kamera Denetimi düğmesiyle beni çağırabilmen ve Kamera kaydı sayfasında video yazabilmen için. Eklediğin fotoğraf seçtiğin yapay zekâya gider.
         NSSpeechRecognitionUsageDescription: Söylediğini telefonda yazıya çevirmek için.
         NSAlarmKitUsageDescription: "\"Yarın yediye alarm kur\" dediğinde alarmı hemen kurmak için."
         NSCalendarsFullAccessUsageDescription: Randevularını hemen eklemek ve sorduğunda okumak için. Okunanlar Mac'ine ve gerekirse seçtiğin yapay zekâya gider.

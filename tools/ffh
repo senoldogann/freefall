@@ -1,0 +1,6 @@
+#!/bin/zsh
+# One-liner for the iPhone developer services: `ffh <op> [args]` runs `freefall hack <op> --phone $FREEFALL_PHONE`.
+# Stops the running service for the duration of the command and restarts it on exit (via env.sh trap).
+source ${0:A:h}/env.sh
+stop_service
+$FREEFALL hack "$@" --phone $FREEFALL_PHONE

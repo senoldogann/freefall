@@ -4321,54 +4321,6 @@
         }
       }
     },
-    "Kayıtlı yerlerin" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Your saved places"
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kayıtlı yerlerin"
-          }
-        }
-      }
-    },
-    "Nerede oldukları yalnızca bu telefonda kalır." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Where they are stays on this phone only."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nerede oldukları yalnızca bu telefonda kalır."
-          }
-        }
-      }
-    },
-    "Tam yetki vermediysen geri alınamayan her adımı sana sorarım; onları kendi başına tartabilen yalnızca Claude." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unless you gave full trust, I ask you before every step that can't be undone. Only Claude can weigh those by itself."
-          }
-        },
-        "tr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tam yetki vermediysen geri alınamayan her adımı sana sorarım; onları kendi başına tartabilen yalnızca Claude."
-          }
-        }
-      }
-    },
     "Geri alınamayan ya da başkasını ilgilendiren her adımda sorarım." : {
       "localizations" : {
         "en" : {
@@ -5297,6 +5249,22 @@
         }
       }
     },
+    "Kamera kaydı" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Camera recording"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kamera kaydı"
+          }
+        }
+      }
+    },
     "Kapalı" : {
       "localizations" : {
         "en" : {
@@ -5517,6 +5485,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kaydın adı"
+          }
+        }
+      }
+    },
+    "Kayıtlı yerlerin" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your saved places"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kayıtlı yerlerin"
           }
         }
       }
@@ -5789,6 +5773,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kilitliyken konuşarak değişmez, yalnızca buradan değişir."
+          }
+        }
+      }
+    },
+    "Kilitte de çalışır" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Works while locked"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kilitte de çalışır"
           }
         }
       }
@@ -6989,6 +6989,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ne zaman sorarım?"
+          }
+        }
+      }
+    },
+    "Nerede oldukları yalnızca bu telefonda kalır." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Where they are stays on this phone only."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nerede oldukları yalnızca bu telefonda kalır."
           }
         }
       }
@@ -8781,6 +8797,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tam yetki açık"
+          }
+        }
+      }
+    },
+    "Tam yetki vermediysen geri alınamayan her adımı sana sorarım; onları kendi başına tartabilen yalnızca Claude." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unless you gave full trust, I ask you before every step that can't be undone. Only Claude can weigh those by itself."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tam yetki vermediysen geri alınamayan her adımı sana sorarım; onları kendi başına tartabilen yalnızca Claude."
           }
         }
       }
