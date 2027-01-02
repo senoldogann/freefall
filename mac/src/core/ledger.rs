@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 
 use super::guard::Risk;
 use super::order::Order;
+use super::words::fold;
 
 /// The kind of a step nobody can tell more about than that something was pressed.
 pub const PRESSING: &str = "pressing";
@@ -31,6 +32,12 @@ pub struct Step {
 }
 
 impl Step {
+    /// Whether this does the same for the same person or page, whatever is written there. Where nobody is named it is the same thing only if it says so.
+    pub fn is_like(&self, other: &Self) -> bool {
+        let is_same = |one: &str, other: &str| fold(one) == fold(other);
+        self.kind == other.kind && self.app == other.app && is_same(&self.about, &other.about) && (!self.about.is_empty() || is_same(&self.content, &other.content))
+    }
+
     /// For the owner, "Ali, WhatsApp".
     pub fn place(&self) -> String {
         [self.about.as_str(), self.app.as_str()].into_iter().filter(|name| !name.is_empty()).collect::<Vec<_>>().join(", ")

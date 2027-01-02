@@ -79,18 +79,13 @@ final class Vault {
         let parts: [Part]
     }
 
-    /// What he has agreed to in this request, by the names of entries and parts. What was taken is not here any more.
-    private struct Opened {
-        let request: String
-        var values: [String: [String: String]]
-    }
-
     private(set) var entries: [Entry] = []
     /// Whether he has shown his face for the pages.
     private(set) var isOpen = false
     /// For the log. No name of an entry is in it.
     @ObservationIgnored var onNote: (String) -> Void = { _ in }
-    @ObservationIgnored private var opened: Opened?
+    /// What he has agreed to in each request, by the names of entries and parts. What was taken is not here any more.
+    @ObservationIgnored private var opened: [String: [String: [String: String]]] = [:]
     @ObservationIgnored private var leftAt: ContinuousClock.Instant?
     @ObservationIgnored private let shelf: VaultShelf
 
@@ -121,19 +116,21 @@ final class Vault {
 
     /// Opens an entry for this request once he has shown his face. False: he changed his mind.
     func open(_ name: String, for request: String) async throws -> Bool {
-        if opened?.request != request { close() }
         guard let entry = entries.first(where: { $0.name == name }), let values = try await values(of: entry, why: localized("\(name) kaydını bu istekte kullanmak için")) else { return false }
-        opened = Opened(request: request, values: (opened?.values ?? [:]).merging([name: values]) { $1 })
+        opened[request, default: [:]][name] = values
         return true
     }
 
     /// What is in this part, once. Nil: he has not agreed to it for this request, or it was taken already.
     func take(_ part: String, of entry: String, for request: String) -> String? {
-        opened?.request == request ? opened?.values[entry]?.removeValue(forKey: part) : nil
+        opened[request]?[entry]?.removeValue(forKey: part)
     }
 
-    /// The request is over, or the phone was locked.
-    func close() { opened = nil }
+    /// The phone was locked.
+    func close() { opened = [:] }
+
+    /// The request is over.
+    func close(after request: String) { opened[request] = nil }
 
     // MARK: for the pages
 

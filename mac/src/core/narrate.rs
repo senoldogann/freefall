@@ -21,7 +21,7 @@ pub enum Doing {
 
 pub fn doing(action: &Action) -> Doing {
     match action {
-        Action::Web(_) => Doing::Searching,
+        Action::Web(_) | Action::Help(..) => Doing::Searching,
         Action::Open { .. } | Action::Find { .. } | Action::Home | Action::Back => Doing::Opening,
         Action::Tap(_) | Action::Hold(_) | Action::Set(..) | Action::Enter | Action::Touch(..) => Doing::Pressing,
         Action::Type(..) | Action::Fill(..) => Doing::Writing,
@@ -51,7 +51,7 @@ pub fn narrate(action: &Action, seen: &Screen) -> String {
         Action::Fill(aim, ..) => with(aim, &say!("kasadan yazılıyor", "filling in from the vault"), &say!("Kasadan yazılıyor", "Filling in from the vault")),
         Action::Set(aim, value) => with(aim, &say!("{value} yapılıyor", "setting to {value}"), &say!("Ayarlanıyor", "Setting")),
         Action::Enter => say!("Onaylanıyor", "Confirming"),
-        Action::Web(_) => say!("İnternete bakılıyor", "Looking on the internet"),
+        Action::Web(_) | Action::Help(..) => say!("İnternete bakılıyor", "Looking on the internet"),
         Action::Scroll(Direction::Down) => say!("Aşağıya bakılıyor", "Looking further down"),
         Action::Scroll(Direction::Up) | Action::Top => say!("Yukarıya bakılıyor", "Looking further up"),
         Action::ReadOn(..) | Action::PictureOn(_) => say!("Sayfa okunuyor", "Reading the page"),

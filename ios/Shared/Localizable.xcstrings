@@ -577,6 +577,22 @@
         }
       }
     },
+    "Bir iş cevabını bekliyor. Önce onu yanıtla ya da durdur." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Something is waiting for your answer. Answer or stop it first."
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bir iş cevabını bekliyor. Önce onu yanıtla ya da durdur."
+          }
+        }
+      }
+    },
     "Bir iş sürüyor. Bitince açabilirsin." : {
       "localizations" : {
         "en" : {
@@ -989,6 +1005,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Hayır dedin"
+          }
+        }
+      }
+    },
+    "herkese" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "everyone"
+          }
+        },
+        "tr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "herkese"
           }
         }
       }

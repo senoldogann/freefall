@@ -191,6 +191,26 @@ struct ChatsTests {
         #expect(chats.all[0].line == "Bu da oldu." && chats.all[0].hasWorked == true && chats.before(in: chat).map(\.answer) == ["Yapıldı.", "Bu da oldu."])
     }
 
+    @Test("who looks something up stands there until the next request, and his notes stay")
+    func helpers() async throws {
+        let chats = try open(), chat = UUID()
+        func told(_ line: String) throws -> [FromMac.Helper] { try #require(JSONDecoder().decode(FromMac.self, from: Data(line.utf8)).helpers) }
+        chats.begin("1", said: "üç şehirde otel bak", pictures: [], in: chat, at: start)
+        chats.helpers("1", try told(#"{"type":"helpers","helpers":[{"name":"Roma","line":"İnternette arıyor","state":"running","seconds":3},{"name":"Floransa","line":"","state":"waiting","seconds":0}]}"#))
+        let book = chats.book(of: chat), first = book.helpers
+        guard first.count == 2, case let .running(since) = first[0].state else { Issue.record("\(first)"); return }
+        #expect(first[1].state == .waiting && abs(since.timeIntervalSinceNow + 3) < 1)
+        chats.helpers("1", try told(#"{"type":"helpers","helpers":[{"name":"Roma","line":"Üç otel buldu","state":"done","seconds":8},{"name":"Floransa","line":"Düşünüyor","state":"running","seconds":1}]}"#))
+        #expect(book.helpers.map(\.id) == first.map(\.id) && book.helpers[0].state == .done(seconds: 8))
+        chats.note("1", from: "Roma", to: "*", "Şehir vergisi fiyatta yok.")
+        chats.ended("1", "Roma en uygunu.", hasWorked: true)
+        #expect(book.helpers.count == 2)
+        await chats.write()
+        chats.begin("2", said: "onu takvime yaz", pictures: [], in: chat, at: start)
+        #expect(chats.book(of: chat).helpers.isEmpty)
+        #expect(try open().book(of: chat).entries.contains { if case .note("Roma", "herkese", "Şehir vergisi fiyatta yok.") = $0.kind { true } else { false } })
+    }
+
     @Test("the list from before there were chats is taken over once")
     func takenOver() throws {
         let old = Turn(id: UUID(), request: "eski deneme", result: "Yapıldı.", hasWorked: true, date: start)

@@ -908,7 +908,7 @@ async fn his_words_are_looked_up_as_they_are_only_if_they_are_the_whole_question
         }))
         .await;
         for (case, (line, ms)) in part.iter().zip(answers) {
-            let is_bare = [prompt::AS_HE_SAID, case.said].iter().any(|words| line == format!("web \"{words}\""));
+            let is_bare = [prompt::AS_HE_SAID, case.said].iter().any(|words| matches!(action::parse(&line), Ok(Action::Web(asked)) if asked == *words));
             let is_right = match case.names {
                 None => is_bare || line.starts_with("answer "),
                 Some(name) => !is_bare && line.contains(name),

@@ -132,10 +132,15 @@ extern "C" fn tell(line: *const c_char, context: *mut c_void) {
     drop(told.send(line.to_string_lossy().into_owned()));
 }
 
-fn hear(line: &Value) {
-    let line = CString::new(line.to_string()).expect("no zero");
-    // SAFETY: it lives until this returns.
-    unsafe { freefall_here_hear(line.as_ptr()) };
+fn id_of(request: &str) -> String {
+    serde_json::from_str::<Value>(request).expect("json")["id"].as_str().expect("an id").to_owned()
+}
+
+/// Says something to the request with this id.
+fn hear(id: &str, line: &Value) {
+    let (id, line) = (CString::new(id).expect("no zero"), CString::new(line.to_string()).expect("no zero"));
+    // SAFETY: both live until this returns.
+    unsafe { freefall_here_hear(id.as_ptr(), line.as_ptr()) };
 }
 
 fn begin(request: &str, told: Sender<String>) -> bool {
@@ -160,9 +165,9 @@ fn run(request: &str, mut on: impl FnMut(&Value)) -> Vec<Value> {
                     Some("open") => json!({ "kind": "pid", "pid": 1 }),
                     _ => json!({ "kind": "ok" }),
                 };
-                hear(&json!({ "type": "bridge_result", "id": line["id"], "reply": reply }));
+                hear(&id_of(request), &json!({ "type": "bridge_result", "id": line["id"], "reply": reply }));
             }
-            Some("order") => hear(&json!({ "type": "did", "id": line["id"], "is_done": true, "text": "Eklendi." })),
+            Some("order") => hear(&id_of(request), &json!({ "type": "did", "id": line["id"], "is_done": true, "text": "Eklendi." })),
             _ => {}
         }
         seen.push(line);
@@ -253,7 +258,7 @@ fn what_cannot_be_read_is_told_and_nothing_is_done() {
     });
     let seen = run(&request("a2", "Bunu takvime ekle", slow.port, json!({ "pictures": ["/9gB"], "text": "" })), |line| {
         if line["type"] == "working" {
-            hear(&json!({ "type": "stop", "id": "a2" }));
+            hear("a2", &json!({ "type": "stop", "id": "a2" }));
         }
     });
     assert_eq!((seen.len(), &seen[1]["text"]), (2, &json!("Durdurdum.")), "{seen:?}");

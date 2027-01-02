@@ -595,7 +595,7 @@ async fn examine_here(thinker: &Thinker, case: &Case) -> After {
             let wish = Wish { id: &id, words: said, is_called: true, by_phrase: false, seen: None, before: before.clone(), chat: None, is_following, answer: answer.take(), attachment: None };
             let work = async {
                 let outgoing = tell;
-                here::carry_out(&wish, Mode::Smart, &catalog, minds, Shelf { jobs: &mut book, lasting: Lasting::Kept, planning: Planning::default(), habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await.last
+                here::carry_out(&wish, Mode::Smart, &catalog, minds, Shelf { jobs: &mut book, lasting: Lasting::Kept, planning: Planning::default(), habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing, turns: &phone::alone() }, &clock).await.last
             };
             let app = async {
                 let (mut phone, mut card) = (world.phone(&Fate::new(&[])), None);
@@ -637,7 +637,7 @@ async fn examine_here(thinker: &Thinker, case: &Case) -> After {
                         (Some(gate), _) if gate.need.is_by_hand() => Outcome::Needs(gate),
                         (_, Some(card)) => {
                             asked.push(card.id().replace('\n', " / "));
-                            answer = Some((card.id(), case.says_yes));
+                            answer = Some((card.id(), case.says_yes, None));
                             continue;
                         }
                         (_, None) => Outcome::Failed("it rests without a card".into()),

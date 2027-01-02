@@ -66,6 +66,7 @@ enum Trouble {
     StopWhenTold,
     AddWhenTold,
     AddWhileTyping,
+    AddWhileWaiting,
     /// From then on nothing is done, and every answer is ax_closed.
     Closed(usize),
     /// This one is done, and its answer is ax_closed as all after it.
@@ -154,6 +155,9 @@ async fn attend(world: &World, mut from: mpsc::UnboundedReceiver<ToApp>, to: mps
                 }
                 seen.asked.push(inquiry);
             }
+            Some("helpers") if trouble == Trouble::AddWhileWaiting && seen.lines.iter().filter(|line| line["type"] == "helpers").count() == 1 => {
+                sent(&to, &json!({"type":"say", "id":"a1", "text":"vazgeçtim"}));
+            }
             Some("opening") if trouble == Trouble::AddWhenTold => sent(&to, &json!({"type":"say", "id":"a1", "text":"kısalt"})),
             Some("opening") if trouble == Trouble::StopWhenTold => sent(&to, &json!({ "type": "stop", "id": "a1" })),
             Some("order") => sent(&to, &json!({ "type": "did", "id": line["id"], "is_done": true, "text": "Kuruldu." })),
@@ -209,7 +213,7 @@ async fn done_with<M: Mind>(world: &World, request: &Request<'_>, mind: &mut M, 
         let mut first = Some(mind);
         let mut maker = || first.take();
         let minds = Minds { web, ..Minds::alone(&mut maker) };
-        carry_out(&request.wish, request.mode, &apps(), minds, Shelf { jobs: book, lasting: request.lasting, planning: Planning::default(), habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing }, &clock).await.last
+        carry_out(&request.wish, request.mode, &apps(), minds, Shelf { jobs: book, lasting: request.lasting, planning: Planning::default(), habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing, turns: &phone::alone() }, &clock).await.last
     };
     let (last, seen) = tokio::join!(work, attend(world, from, to, request.owner, request.trouble, &slept));
     let last: Value = serde_json::from_str(&serde_json::to_string(&last).expect("written")).expect("read");
@@ -469,10 +473,21 @@ fn searching(opening: Option<&'static str>, end: Result<&'static str, &'static s
                 let _ = question.opening.send(text.to_owned());
             }
             tokio::time::sleep(Duration::from_secs(7)).await;
-            let _ = question.reply.send(end.map(|text| Found { text: text.to_owned(), sources: Vec::new() }).map_err(str::to_owned));
+            let _ = question.reply.send(end.map(|text| Found { text: text.to_owned(), sources: Vec::new() }).map_err(|why| freefall::web::Failure::Other(why.into())));
         }
     });
     web
+}
+
+#[tokio::test(start_paused = true)]
+async fn new_words_wake_the_agent_waiting_for_a_helper() {
+    let mut mind = Voice::new(&[r#"help "Roma" "otel""#, "wait"]);
+    mind.then(&[r#"fail "Durdum.""#]);
+    let start = Instant::now();
+    let request = Request { trouble: Trouble::AddWhileWaiting, ..said("Otelleri karşılaştır") };
+    let end = done_with(&World::new(), &request, &mut mind, &mut Passing::default(), Some(searching(None, Ok("found \"hotel\"")))).await;
+    assert!(end.is("failed", "Durdum") && mind.asked[1].contains("vazgeçtim"), "{end:?}");
+    assert!(start.elapsed() < Duration::from_secs(1));
 }
 
 #[tokio::test(start_paused = true)]

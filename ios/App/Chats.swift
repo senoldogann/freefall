@@ -26,8 +26,10 @@ struct ChatSummary: Identifiable, Codable, Equatable, Sendable {
 final class ChatBook {
     let id: ChatSummary.ID
     fileprivate(set) var entries: [ChatEntry]
-    /// The parts of a longer job, or whoever finds something out for it.
-    fileprivate(set) var helpers: [ChatHelper] = []
+    /// The parts of a longer job, and whoever finds something out for it.
+    var helpers: [ChatHelper] { parts + finders }
+    fileprivate var parts: [ChatHelper] = []
+    fileprivate var finders: [ChatHelper] = []
     /// What the owner has to decide right now.
     fileprivate(set) var question: Inquiry? { didSet { needsKey = false } }
     /// He has agreed in words, and that takes the key.
@@ -238,6 +240,8 @@ final class Chats {
         let shown = pictures.compactMap { keep($0, name: "", of: id) }
         let entry = ChatEntry(at: now, kind: .said(words, shown))
         book.entries.append(entry)
+        // those of the last request are over
+        (book.parts, book.finders) = ([], [])
         requests[request] = UnderWay(chat: id, began: now, said: entry.id)
         standing[id] = .working(.thinking, since: now)
         if let at = all.firstIndex(where: { $0.id == id }) {
@@ -350,11 +354,36 @@ final class Chats {
         return under.unheard.compactMap { if case let .said(words, _) = $0.kind { words } else { nil } }.joined(separator: "\n")
     }
 
+    /// Who looks something up for this request, and what each of them is at.
+    func helpers(_ request: String, _ helpers: [FromMac.Helper]) {
+        guard let chat = requests[request]?.chat else { return }
+        let book = book(of: chat), before = book.finders
+        book.finders = helpers.enumerated().map { at, helper in
+            let old = before.indices.contains(at) ? before[at] : nil
+            let state: ChatHelper.State = switch (helper.state, old?.state) {
+            case (.waiting, _): .waiting
+            // the clock on the page runs by itself, and is not put right with every word about it
+            case let (.running, .running(since)): .running(since: since)
+            case (.running, _): .running(since: .now.addingTimeInterval(-Double(helper.seconds)))
+            case (.done, _): .done(seconds: helper.seconds)
+            case (.failed, _): .failed
+            }
+            return ChatHelper(id: old?.id ?? UUID(), name: helper.name, line: helper.line, state: state)
+        }
+    }
+
+    /// What one of them lets another one know, or all.
+    func note(_ request: String, from: String, to: String, _ text: String) {
+        guard let chat = requests[request]?.chat else { return }
+        book(of: chat).entries.append(ChatEntry(at: .now, kind: .note(from: from, to: to == "*" ? localized("herkese") : to, text: text)))
+        change(chat)
+    }
+
     /// How far the parts of a longer job are.
     func parts(_ request: String, _ steps: [JobStep]) {
         guard let chat = requests[request]?.chat, steps.count > 1 else { return }
-        let book = book(of: chat), before = book.helpers
-        book.helpers = steps.enumerated().map { at, step in
+        let book = book(of: chat), before = book.parts
+        book.parts = steps.enumerated().map { at, step in
             let old = before.indices.contains(at) ? before[at] : nil
             let state: ChatHelper.State = switch (step.state, old?.state) {
             case (.waiting, _), (.parked, _): .waiting

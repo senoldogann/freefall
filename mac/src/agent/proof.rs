@@ -13,8 +13,10 @@ use crate::core::guard;
 use crate::core::job::{ITS_OWN_WAY, Job};
 use crate::core::ledger::State;
 use crate::core::links;
+use crate::core::narrate::Doing;
 use crate::core::proof::{self, Search};
 use crate::core::screen::{Item, Role, Screen};
+use crate::here::turns::Turn;
 use crate::ports::{Device, Mind};
 
 /// What shows that something was done.
@@ -164,6 +166,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
     }
 
     async fn look_for(&mut self, proof: &Proof) -> Result<bool, Stop> {
+        self.take_screen(Turn::Now, Event::Starting { what: say!("Kontrol ediliyor", "Checking"), doing: Doing::Reading }).await?;
         self.phone.let_go();
         // a page that was only left open shows what it showed before, whether that was kept or not
         self.phone.go_to(HOME_SCREEN, None).await?;

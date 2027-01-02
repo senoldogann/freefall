@@ -386,6 +386,17 @@ mod tests {
         assert_eq!((disk.last(), one.used(), other.used()), (Some((day(28), 1400)), 1100, 0));
     }
 
+    /// The worst that can happen: all three have looked at what is left before any of them takes something.
+    #[test]
+    fn of_three_that_ask_at_the_same_moment_not_all_go_through() {
+        let till = Till::new(Date::ZERO, 600, Passing(Date::ZERO));
+        let purses = [0; 3].map(|_| Purse::of(LIMITS, &till));
+        let wanted = purses.each_ref().map(|purse| purse.left(&purse.book()).0.min(500));
+        assert_eq!(wanted, [500; 3], "each of them fits alone");
+        assert_eq!(wanted.map(|sum| till.take(sum, LIMITS.day).is_ok()), [true, false, false]);
+        assert_eq!(till.used(), 1100);
+    }
+
     #[test]
     fn what_cannot_be_written_is_not_spent() {
         let disk = Disk::new(day(28));

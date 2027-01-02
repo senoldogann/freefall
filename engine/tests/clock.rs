@@ -30,10 +30,11 @@ extern "C" fn tell(line: *const c_char, context: *mut c_void) {
     let _ = told.send(line.to_string_lossy().into_owned());
 }
 
-fn hear(line: &Value) -> bool {
-    let line = CString::new(line.to_string()).expect("no zero");
-    // SAFETY: it lives until this returns.
-    unsafe { freefall_here_hear(line.as_ptr()) }
+/// Says something to the request with this id.
+fn hear(id: &str, line: &Value) -> bool {
+    let (id, line) = (CString::new(id).expect("no zero"), CString::new(line.to_string()).expect("no zero"));
+    // SAFETY: both live until this returns.
+    unsafe { freefall_here_hear(id.as_ptr(), line.as_ptr()) }
 }
 
 #[test]
@@ -59,7 +60,7 @@ fn the_clock_of_the_phone_is_taken_as_the_time_now() {
         }
         if line["type"] == "bridge" {
             let reply = json!({ "type": "bridge_result", "id": line["id"], "reply": { "kind": "error", "text": "closed" } });
-            let _ = hear(&reply);
+            let _ = hear("a1", &reply);
         }
     };
     assert_eq!(last["type"].as_str(), Some("failed"), "{last}");

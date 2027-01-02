@@ -190,10 +190,15 @@ extern "C" fn tell(line: *const c_char, context: *mut c_void) {
     drop(told.send(line.to_string_lossy().into_owned()));
 }
 
-fn hear(line: &Value) -> bool {
-    let line = CString::new(line.to_string()).expect("no zero");
-    // SAFETY: it lives until this returns.
-    unsafe { freefall_here_hear(line.as_ptr()) }
+fn id_of(request: &str) -> String {
+    serde_json::from_str::<Value>(request).expect("json")["id"].as_str().expect("an id").to_owned()
+}
+
+/// Says something to the request with this id.
+fn hear(id: &str, line: &Value) -> bool {
+    let (id, line) = (CString::new(id).expect("no zero"), CString::new(line.to_string()).expect("no zero"));
+    // SAFETY: both live until this returns.
+    unsafe { freefall_here_hear(id.as_ptr(), line.as_ptr()) }
 }
 
 /// The job that waits for him, or nothing.
@@ -214,7 +219,7 @@ fn is_last(line: &Value) -> bool {
 /// phone with an empty page would, and `on_line` may answer a job's question.
 fn run(request: &str, mut on_line: impl FnMut(&Value)) -> Vec<Value> {
     let (told, lines) = channel::<String>();
-    let (request, told) = (CString::new(request).expect("no zero"), Box::leak(Box::new(told)));
+    let (id, request, told) = (id_of(request), CString::new(request).expect("no zero"), Box::leak(Box::new(told)));
     // SAFETY: the sender is never freed.
     assert!(unsafe { freefall_here_begin(request.as_ptr(), tell, std::ptr::from_ref(told).cast_mut().cast()) }, "the request begins");
     let mut seen = Vec::new();
@@ -229,7 +234,7 @@ fn run(request: &str, mut on_line: impl FnMut(&Value)) -> Vec<Value> {
                 Some("open") => json!({ "kind": "pid", "pid": 1 }),
                 _ => json!({ "kind": "ok" }),
             };
-            let _ = hear(&json!({ "type": "bridge_result", "id": line["id"], "reply": reply }));
+            let _ = hear(&id, &json!({ "type": "bridge_result", "id": line["id"], "reply": reply }));
         }
         let last = is_last(&line);
         seen.push(line);
@@ -326,7 +331,7 @@ fn a_stop_while_a_part_runs_says_stopped_not_failed() {
         }
         assert!(asked.lock().expect("the list").len() >= 3, "the second part was asked");
         std::thread::sleep(Duration::from_millis(100));
-        assert!(hear(&json!({ "type": "stop", "id": "stopped" })));
+        assert!(hear("stopped", &json!({ "type": "stop", "id": "stopped" })));
     });
     let seen = run(&request("stopped", server.port), |_| {});
     stopper.join().expect("the stop was sent");
@@ -518,13 +523,13 @@ fn a_plan_that_nobody_said_yes_to_is_not_there_after_the_app_was_ended() {
     let server = Server::new(vec![plans(), says("fail \"Peki.\""), plans()]);
     assert!(open(&folder) && keep_key());
     let mut questions = Vec::new();
-    let mut decide = |line: &Value, is_yes: bool| {
+    let mut decide = |id: &str, line: &Value, is_yes: bool| {
         if line["type"] != "ask" {
             return;
         }
         let inquiry: Inquiry = serde_json::from_value(line.clone()).expect("a question");
         questions.push(inquiry.question.clone());
-        assert!(hear(&json!({ "type": "consent", "about": inquiry.id(), "is_given": is_yes })));
+        assert!(hear(id, &json!({ "type": "consent", "about": inquiry.id(), "is_given": is_yes })));
     };
     run(&request_for("a1", PLANNED, server.port), |line| {
         // what is on the disk while the question is open is all that a new app has
@@ -534,11 +539,11 @@ fn a_plan_that_nobody_said_yes_to_is_not_there_after_the_app_was_ended() {
                 std::fs::copy(file.path(), left.join(file.file_name())).expect("copied");
             }
         }
-        decide(line, false);
+        decide("a1", line, false);
     });
     assert!(open(&left));
     assert_eq!((waiting(), planned(&left)), (Value::Null, Vec::new()));
-    assert_eq!(only_last(&run(&request_for("a2", PLANNED, server.port), |line| decide(line, true)))["type"], "done");
+    assert_eq!(only_last(&run(&request_for("a2", PLANNED, server.port), |line| decide("a2", line, true)))["type"], "done");
     assert_eq!((planned(&left), questions), (vec![TASK.to_owned()], vec!["Planlayayım mı?".to_owned(); 2]));
     for folder in [folder, left] {
         let _ = std::fs::remove_dir_all(&folder);

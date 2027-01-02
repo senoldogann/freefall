@@ -9,7 +9,7 @@ use crate::core::order::Order;
 use crate::core::action::with_people;
 use crate::core::{guard, links};
 use crate::ports::{Device, Mind};
-use crate::web::{Found, Question};
+use crate::web::{Failure, Found, Purpose, Question};
 
 impl<D: Device, M: Mind> Agent<'_, D, M> {
     /// Has somebody look it up. What he says counts like something that was read. If it is all that the owner hears, with nothing in the `lines` after it, its
@@ -19,7 +19,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         let (reply, answer) = oneshot::channel();
         let (tell, opening) = oneshot::channel();
         let (writing, mut written) = watch::channel(String::new());
-        let _ = web.send(Question { text: question.to_owned(), opening: tell, writing, reply });
+        let _ = web.send(Question { purpose: Purpose::Owner, text: question.to_owned(), opening: tell, writing, reply });
         let notify = self.notify;
         let early = async {
             let Some(lines) = lines else { return };
@@ -62,8 +62,8 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
                 self.sources.extend(sources);
                 Ok(Next::Said { text, is_question: true })
             }
-            Ok(Err(why)) if self.task.book.is_here() => Ok(Next::End(Outcome::Failed(why))),
-            Ok(Err(why)) => refuse(format!("nobody could look that up ({why})")),
+            Ok(Err(Failure::Other(why) | Failure::Spent(why))) if self.task.book.is_here() => Ok(Next::End(Outcome::Failed(why))),
+            Ok(Err(Failure::Other(why) | Failure::Spent(why))) => refuse(format!("nobody could look that up ({why})")),
             _ => refuse("nobody could look that up"),
         }
     }

@@ -4,7 +4,7 @@ import Network
 import Synchronization
 
 /// Stands in for whoever thinks, on this device only: gives one answer after the other, each after the same while, in the way of OpenAI's streamed
-/// chat completions. After the last one it answers with that again.
+/// chat completions. After the last one it answers with that again. For several requests at once it can choose by what it is asked.
 final class RehearsedModel: Sendable {
     private let listener: NWListener
     private let asked = Mutex<[String]>([])
@@ -14,7 +14,16 @@ final class RehearsedModel: Sendable {
     /// What it was told the last time.
     var heard: String { asked.withLock { $0.last ?? "" } }
 
-    init(says answers: [String], after time: Duration) throws {
+    convenience init(says answers: [String], after time: Duration) throws {
+        try self.init(after: time) { turn, _ in answers[min(turn, answers.count - 1)] }
+    }
+
+    convenience init(after time: Duration, answer: @escaping @Sendable (Int, String) -> String) throws {
+        try self.init(after: { _ in time }, answer: answer)
+    }
+
+    /// `time` is told what it is asked, and `answer` also how often it was asked before.
+    init(after time: @escaping @Sendable (String) -> Duration, answer: @escaping @Sendable (Int, String) -> String) throws {
         listener = try NWListener(using: .tcp, on: .any)
         listener.newConnectionHandler = { [weak self] connection in
             // nobody but this device
@@ -27,8 +36,8 @@ final class RehearsedModel: Sendable {
                     return asked.count - 1
                 }
                 Task {
-                    try? await Task.sleep(for: time)
-                    connection.send(content: Self.response(answers[min(turn, answers.count - 1)]), completion: .contentProcessed { _ in connection.cancel() })
+                    try? await Task.sleep(for: time(question))
+                    connection.send(content: Self.response(answer(turn, question)), completion: .contentProcessed { _ in connection.cancel() })
                 }
             }
         }

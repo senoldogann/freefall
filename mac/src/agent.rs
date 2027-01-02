@@ -6,6 +6,9 @@ mod deeds;
 mod early;
 mod errand;
 mod fill;
+mod helpers;
+pub(crate) use helpers::HELPER;
+pub use helpers::{Helper, State as HelperState};
 mod locate;
 mod lookup;
 mod map;
@@ -17,10 +20,11 @@ mod press;
 mod proof;
 mod tick;
 mod travel;
+mod turn;
 mod write;
 
 use std::collections::HashSet;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 use crate::language::{Both, Language, both};
 
@@ -349,6 +353,8 @@ pub enum Event {
     Writing { text: String },
     /// Whoever thinks is told now what the owner has said meanwhile: so many times, without having been asked.
     Heard { count: usize },
+    Helpers { helpers: Vec<Helper> },
+    Note { from: String, to: String, text: String },
     Picture { jpeg: Vec<u8>, name: String },
 }
 
@@ -380,6 +386,8 @@ enum Trace {
     Missing,
     /// Nothing: the owner was asked and said no.
     Unwanted,
+    /// Nothing: another request has had the screen since.
+    Elsewhere,
 }
 
 enum Stop {
@@ -445,7 +453,7 @@ enum Next {
 /// The app and agent share one select loop. Even a question queued while the judge was busy
 /// must see a correction before it is put to the owner.
 #[derive(Default)]
-pub(crate) struct Additions(Mutex<Words>);
+pub(crate) struct Additions(Mutex<Words>, tokio::sync::Notify);
 
 #[derive(Default)]
 struct Words {
@@ -465,6 +473,7 @@ impl Additions {
         words.all.push('\n');
         words.all.push_str(&text);
         words.waiting.push(text);
+        self.1.notify_one();
     }
 
     pub(crate) fn say(&self, text: String) {
@@ -480,6 +489,10 @@ impl Additions {
 
     pub(crate) fn pending(&self) -> bool { !self.words().waiting.is_empty() }
 
+    async fn listen(&self) {
+        while !self.pending() { self.1.notified().await }
+    }
+
     pub(crate) fn is_empty(&self) -> bool { self.words().all.is_empty() }
 
     pub(crate) fn into_text(self) -> String { self.0.into_inner().unwrap_or_else(PoisonError::into_inner).all }
@@ -494,10 +507,14 @@ pub struct Agent<'a, D, M> {
     sources: Vec<Source>,
     task: Task<'a, M>,
     owner: String,
+    helpers: Arc<helpers::Helpers>,
+    warned: bool,
     additions: Option<&'a Additions>,
     record: Record,
     /// The latest reading of the screen.
     now: Screen,
+    /// It could not be read, because another request has the screen.
+    is_taken: bool,
     /// What iOS has laid over the app since then, and nobody has left yet.
     panel: Option<Place>,
     /// The screen changed since the model saw it or since its result was checked.
@@ -650,11 +667,10 @@ pub fn maps(request: &str, catalog: &Catalog, atlas: &Atlas, told: &Told, screen
 
 /// What the model is told first. Without a screen nobody can enter the phone, and then its apps do not matter either.
 #[allow(clippy::too_many_arguments)]
-pub fn first_message(request: &str, is_following: bool, catalog: &Catalog, plans: &Plans, facts: &[String], before: &str, maps: &str, screen: Option<&Screen>) -> String {
-    let (shown, now) = (screen.map(screen::render), prompt::clock(now(), crate::clock::ahead_of_utc()));
-    let view = shown.as_deref().map_or(View::Nothing, View::Screen);
+pub fn first_message(request: &str, is_following: bool, catalog: &Catalog, plans: &Plans, facts: &[String], before: &str, maps: &str, view: View<'_>) -> String {
+    let now = prompt::clock(now(), crate::clock::ahead_of_utc());
     let around = prompt::Surroundings { now: &now, plans: plans.all(), facts, before, maps, view };
-    let (apps, links) = if shown.is_some() { (catalog.names(), catalog.links()) } else { (Vec::new(), Vec::new()) };
+    let (apps, links) = if matches!(view, View::Nothing) { (Vec::new(), Vec::new()) } else { (catalog.names(), catalog.links()) };
     if is_following { prompt::following(request, &around) } else { prompt::opening(request, Language::now().name(), &apps, &links, &around) }
 }
 
@@ -692,32 +708,45 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         // where the phone is now does not matter to a known way that begins by going somewhere else, or needs no page at all
         let goes_elsewhere = task.known.first().is_some_and(|line| matches!(action::parse(line), Ok(Action::Open { .. } | Action::Find { .. } | Action::Deed(_))));
         let now = match start {
-            Start::Asked(screen) => screen,
-            Start::Blank | Start::Seen(_) if goes_elsewhere || !phone.is_in_reach() => Screen::default(),
-            Start::Seen(screen) => screen,
+            Start::Asked(screen) => Ok(screen),
+            Start::Blank | Start::Seen(_) if goes_elsewhere || !phone.is_in_reach() => Ok(Screen::default()),
+            Start::Seen(screen) => Ok(screen),
             Start::Blank => match read(phone, task.words, &Screen::default()).await {
                 Err(AxError::Closed | AxError::Timeout(_)) => {
                     phone.reopen_eyes().await?;
-                    read(phone, task.words, &Screen::default()).await?
+                    read(phone, task.words, &Screen::default()).await
                 }
-                screen => screen?,
+                screen => screen,
             },
         };
+        // whoever thinks begins without a page then, and nobody waits for that
+        let is_taken = matches!(now, Err(AxError::Taken));
+        let now = if is_taken { Screen::default() } else { now? };
         task.numbers.note(&now.numbers);
         // he looks at what he names, so nobody is asked where it is; unless he has added something, which he speaks of then
         if !is_asked && task.is_called && !task.before.contains(prompt::ATTACHMENT) && task.known.is_empty() && task.request == task.words {
             task.known = abilities::at_hand(task.words, &now).unwrap_or_default();
         }
         let mut agent = Self::new(phone, catalog, task, now, notify);
-        agent.additions = additions;
-        agent.solve(brain, is_asked).await
+        (agent.additions, agent.is_taken) = (additions, is_taken);
+        let Some(web) = agent.task.web.clone() else { return agent.solve(brain, is_asked).await };
+        let helpers = agent.helpers.clone();
+        let mut stopped = agent.task.stopped.clone();
+        let work = agent.solve(brain, is_asked);
+        tokio::pin!(work);
+        tokio::select! {
+            biased;
+            _ = stopped.wait_for(|stop| *stop) => work.await,
+            result = &mut work => result,
+            () = helpers.run(web, notify) => unreachable!(),
+        }
     }
 
     fn new(phone: &'a mut D, catalog: &'a Catalog, task: Task<'a, M>, now: Screen, notify: &'a (dyn Fn(Event) + Sync)) -> Self {
         let said = task.facts.iter().chain(&task.his).fold(Said::new(&[task.request, task.words]), |said, text| said.and(text));
         Self {
-            owner: task.words.to_owned(), additions: None,
-            phone, catalog: catalog.clone(), has_asked_for_apps: false, fresh_apps: None, sources: Vec::new(), task, record: Record::default(), now, panel: None, is_unseen: false, ticked: None, pressed: Vec::new(), under_list: None, moving: None, early: None, left_writing: None, has_changed_something: false, pressed_on: None, is_just_opened: false, unmoved: None, passed: Passed::default(), read_last: Vec::new(), read_at: None, wrote_at: None, touched: None, out: Vec::new(), end: None, unfinished: 0, opened: Vec::new(), agreed: None, did_last: None, switched: Vec::new(), gap: None, came_from: None, refusals: Vec::new(), was_for_good: false, failed: None, written: Vec::new(),
+            owner: task.words.to_owned(), helpers: Arc::default(), warned: false, additions: None,
+            phone, catalog: catalog.clone(), has_asked_for_apps: false, fresh_apps: None, sources: Vec::new(), task, record: Record::default(), now, is_taken: false, panel: None, is_unseen: false, ticked: None, pressed: Vec::new(), under_list: None, moving: None, early: None, left_writing: None, has_changed_something: false, pressed_on: None, is_just_opened: false, unmoved: None, passed: Passed::default(), read_last: Vec::new(), read_at: None, wrote_at: None, touched: None, out: Vec::new(), end: None, unfinished: 0, opened: Vec::new(), agreed: None, did_last: None, switched: Vec::new(), gap: None, came_from: None, refusals: Vec::new(), was_for_good: false, failed: None, written: Vec::new(),
             trail: Vec::new(), way: Vec::new(), was_harmless: false, denials: 0, calls: MOST_CALLS, parts: Vec::new(), misfits: 0, told: Vec::new(), shown: Vec::new(), people: Vec::new(), strangers: Vec::new(), searches: Vec::new(), said, steps: Vec::new(), notify,
         }
     }
@@ -807,9 +836,8 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         }
         let mut message = None;
         if !is_asked || has_habit {
-            let maps = self.new_maps(self.task.request);
-            let screen = self.phone.is_in_reach().then_some(&self.now);
-            message = Some(first_message(self.task.request, self.task.is_following, &self.catalog, self.task.plans, &self.task.facts, &self.task.before, &maps, screen) + &before + &self.task.way);
+            let (shown, maps) = (screen::render(&self.now), self.new_maps(self.task.request));
+            message = Some(first_message(self.task.request, self.task.is_following, &self.catalog, self.task.plans, &self.task.facts, &self.task.before, &maps, self.view(&shown)) + &before + &self.task.way);
         }
         let mut pictures: Vec<Vec<u8>> = Vec::new();
         let (mut done, mut in_vain) = (HashSet::new(), 0);
@@ -819,6 +847,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         loop {
             thoughts += 1;
             if let Some(mut message) = message.take() {
+                self.helpers.tell(&mut message, &mut self.sources);
                 self.hear(&mut message)?;
                 self.pressed.clear();
                 match std::mem::take(&mut pictures).as_slice() {
@@ -866,13 +895,22 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                 walk.results.push(NO_STEP.into());
             }
             let (shown, maps) = (screen::render(&self.now), self.new_maps(""));
-            let view = if self.phone.is_in_reach() { View::Screen(&shown) } else { View::Nothing };
+            let view = self.view(&shown);
             // every one is noted, also after the first that is new
             let new = walk.deeds.drain(..).map(|deed| usize::from(done.insert((page.clone(), deed)))).sum::<usize>();
             in_vain = if new > 0 { 0 } else { in_vain + 1 };
             is_last = in_vain >= MOST_IN_VAIN || thoughts + 1 >= self.calls;
             let end = if is_last { prompt::told(LAST_LOOK) } else { String::new() };
             message = Some(format!("{}\n{maps}{}{end}", walk.results.join("\n"), view.text()));
+        }
+    }
+
+    /// What whoever thinks sees, if that is what the page says.
+    fn view<'s>(&self, shown: &'s str) -> View<'s> {
+        match self.is_taken {
+            _ if !self.phone.is_in_reach() => View::Nothing,
+            true => View::Taken,
+            false => View::Screen(shown),
         }
     }
 
@@ -922,9 +960,10 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         let (mut written, mut is_told) = (lines.written(), false);
         // a page was read that nobody has seen, and the lines went on to another one
         let mut is_gathering = false;
+        let mut assignments = 0;
         loop {
             // nothing of an answer is said before it, if it is not taken then
-            let may_tell = !is_gathering && self.parts.is_empty() && !self.is_unseen && self.denials < MOST_DENIALS && self.task.book.missing().is_none();
+            let may_tell = !self.helpers.pending() && !is_gathering && self.parts.is_empty() && !self.is_unseen && self.denials < MOST_DENIALS && self.task.book.missing().is_none();
             let line = tokio::select! {
                 // a line that is ready must not come before his stop
                 biased;
@@ -940,7 +979,9 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                     return Ok(walk);
                 }
                 // the app has told everything there is to tell
-                if !said.is_empty() && self.task.book.missing().is_none() {
+                if self.helpers.pending() && assignments > 0 && !self.has_words() {
+                    if self.wait_for_helpers().await.is_err() { walk.end = Some(Outcome::Stopped); }
+                } else if !said.is_empty() && !self.helpers.pending() && self.task.book.missing().is_none() {
                     let text = said.join(" ");
                     self.sources.drain(..first_page);
                     walk.end = Some(if is_question { Outcome::Answer(text) } else { Outcome::Done(text) });
@@ -961,15 +1002,15 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                     "not ended yet, because this was no action line and nothing came of it: {}\nIf a step was meant by it, write that step alone on its line. Everything that was ok before is done and must not be repeated. If nothing is missing, write only done.",
                     explained.join("\n")
                 )),
+                Ok(Action::Help(..)) if assignments == helpers::MOST => refuse("only three helpers can be asked in one answer"),
                 Ok(action) if is_gathering && !gathers(&action) => refuse("this was not done, because you had not seen yet what was read before it"),
                 Ok(action) => {
+                    assignments += usize::from(matches!(action, Action::Help(..)));
                     (self.notify)(Event::Starting { what: narrate(&action, &seen), doing: doing(&action) });
                     named = by_name(&line, &action, &seen);
                     is_deed = !matches!(action, Action::Look | Action::Picture | Action::Wait | Action::Expect(_));
-                    // what is looked up now is all that he hears, if nothing comes after it
-                    let is_alone = said.is_empty() && self.parts.is_empty() && self.task.book.missing().is_none();
                     // on the heap: a step holds all that any step may need, and in the tests a job of several parts came within 100 KB of the 2 MB that a thread has
-                    Box::pin(self.take(action, &seen, &mut lines, is_alone)).await
+                    Box::pin(self.take(action, &seen, &mut lines, &said)).await
                 }
                 // whoever does otherwise than what is remembered sometimes explains that first; his way follows all the same
                 Err(Unreadable::Talk(words)) if walk.results.is_empty() => {
@@ -1071,7 +1112,7 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
                         walk.rest = rest.as_slice().to_vec();
                     }
                     lines.close()?;
-                    walk.does_not_fit = self.denials == denials && self.phone.is_in_reach();
+                    walk.does_not_fit = self.denials == denials && self.phone.is_in_reach() && trace != Trace::Elsewhere;
                     return Ok(walk);
                 }
                 Err(Stop::Broken(error)) => return Err(error),
@@ -1089,13 +1130,35 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         }
     }
 
-    /// `lines` are those after this one. `is_alone`: nothing before it is told to him together with what comes of it.
-    async fn take(&mut self, action: Action, seen: &Screen, lines: &mut Lines<'_, M>, is_alone: bool) -> Result<Next, Stop> {
+    async fn wait_for_helpers(&mut self) -> Result<Next, Stop> {
+        let owner = async {
+            match self.additions {
+                Some(additions) => additions.listen().await,
+                None => std::future::pending().await,
+            }
+        };
+        tokio::select! {
+            biased;
+            _ = self.task.stopped.wait_for(|stop| *stop) => return Err(Stop::Ended(Box::new(Outcome::Stopped))),
+            () = owner => {}
+            () = self.helpers.wait() => {}
+        }
+        Ok(Next::Show { picture: false })
+    }
+
+    /// `lines` are those after this one. `said`: what our app has told before it, and nobody has read yet.
+    async fn take(&mut self, action: Action, seen: &Screen, lines: &mut Lines<'_, M>, said: &[String]) -> Result<Next, Stop> {
+        // what is looked up now is all that he hears, if nothing comes after it
+        let is_alone = !self.helpers.pending() && said.is_empty() && self.parts.is_empty() && self.task.book.missing().is_none();
         let wrote_at = self.wrote_at.take();
+        if action == Action::Wait && self.helpers.pending() && self.parts.is_empty() {
+            self.phone.let_go();
+            return self.wait_for_helpers().await;
+        }
         if !self.phone.is_in_reach() && !afar::works_without_screen(&action) {
             return refuse("nobody can enter the phone now, so this line does not work");
         }
-        let is_way_out = matches!(action, Action::Open { .. } | Action::Find { .. } | Action::Deed(_) | Action::Home | Action::Fail(_) | Action::Done(_) | Action::Answer(_));
+        let is_way_out = matches!(action, Action::Help(..) | Action::Open { .. } | Action::Find { .. } | Action::Deed(_) | Action::Home | Action::Fail(_) | Action::Done(_) | Action::Answer(_));
         if !is_way_out {
             self.let_it_come().await?;
         }
@@ -1117,12 +1180,20 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
         if self.denials >= MOST_DENIALS {
             return Ok(Next::End(Outcome::Failed(say!("Onayın olmadan yapamayacağım bir adıma gelip durdum.", "I reached a step I can't take without your yes, so I stopped."))));
         }
+        // behind a question a look only reads the answer
+        if action != Action::Look || said.is_empty() {
+            self.have_screen(&action, seen).await?;
+        }
         if !matches!(action, Action::Look | Action::Picture | Action::ReadOn(..) | Action::Scroll(_) | Action::Back | Action::Home | Action::Wait) {
             self.heard_first()?;
         }
         self.task.book.sees(&self.now)?;
         if let Some(next) = self.job_line(&action).await? {
             return Ok(next);
+        }
+        if matches!(action, Action::Done(_) | Action::Answer(_) | Action::AnswerValue(_)) && self.helpers.pending() && !self.warned {
+            self.warned = true;
+            return refuse("helpers have not reported yet. Write wait, or repeat to finish without them");
         }
         let action = self.with_people(action).await?;
         let touches = matches!(action, Action::Tap(_) | Action::Hold(_) | Action::Type(..) | Action::Fill(..) | Action::Set(..) | Action::Enter | Action::Touch(..));
@@ -1152,6 +1223,13 @@ impl<'a, D: Device, M: Mind> Agent<'a, D, M> {
             Action::Deed(Deed { work: Work::Tell(Command::Copy(text)), .. }) if !self.phone.is_in_reach() => return self.hand_over(Order::Copy { text }).await,
             Action::Open { app, link } if !self.phone.is_in_reach() => return self.visit(&app, link.as_deref()).await,
             Action::Find { app, words } if !self.phone.is_in_reach() => return self.visit_results(&app, &words).await,
+            Action::Help(name, task) => {
+                if self.task.web.is_none() || self.task.book.is_for_another() || !self.task.limits.may_change {
+                    return refuse("nobody can search the internet now");
+                }
+                self.helpers.assign(name, task).or_else(refuse)?;
+                self.warned = false;
+            }
             Action::Web(question) if question == prompt::AS_HE_SAID => {
                 let question = if self.task.request == self.task.words { self.owner.clone() } else { self.task.request.to_owned() };
                 return self.look_up(&question, is_alone.then_some(lines)).await;
@@ -1293,7 +1371,7 @@ fn not_here(action: &Action, has_web: bool, has_plans: bool) -> Option<Both> {
     match action {
         Action::Schedule { .. } | Action::Unschedule(_) if !has_plans => Some(both("Mac olmadan planlarına ulaşamıyorum, planlarına dokunmadım. Mac'i açınca isteğini tekrar söyle.", "I can't reach your plans right now, so I didn't touch them. Try again in a moment.")),
         Action::Deed(Deed { work: Work::Icons(_), .. }) => Some(both("Ana ekranın eski hâlini Mac olmadan saklayamıyorum, düzenlemedim. Mac'i açınca isteğini tekrar söyle.", "I can't keep how your Home Screen was, so I didn't rearrange it. I can only do that together with a Mac.")),
-        Action::Web(_) if !has_web => Some(both("İnternet arama aracım Mac olmadan yok, isteğini tamamlayamadım. Safari'de aramamı istersen söyle.", "I can't search the internet with the AI you chose, so I couldn't finish. I can search in Safari if you like.")),
+        Action::Web(_) | Action::Help(..) if !has_web => Some(both("İnternet arama aracım Mac olmadan yok, isteğini tamamlayamadım. Safari'de aramamı istersen söyle.", "I can't search the internet with the AI you chose, so I couldn't finish. I can search in Safari if you like.")),
         _ => None,
     }
 }

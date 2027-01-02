@@ -34,7 +34,7 @@ use crate::language::{Both, both};
 use crate::phone::{Phone, PhoneError, Unlocking};
 use crate::ports::Device;
 use crate::store;
-use crate::web::Question;
+use crate::web::{Failure, Purpose, Question};
 
 /// "Hayır, o değil" is about something that happened no longer ago than this.
 const REGRET: Duration = Duration::from_secs(90);
@@ -401,19 +401,25 @@ impl Service {
                             if let Some(app) = app { tell(app, ToApp::Order { id, order }) }
                         }
                     },
-                    Some(Question { text, opening, writing, reply }) = lookups.recv() => {
-                        let begun = ahead.take();
+                    Some(Question { purpose, text, opening, writing, mut reply }) = lookups.recv() => {
+                        if reply.is_closed() { continue }
+                        let begun = if purpose == Purpose::Owner { ahead.take() } else { None };
                         let is_taken = begun.as_ref().is_some_and(|ahead| ahead.started.elapsed() < STILL_TRUE && fold(&text) == fold(&ahead.words));
                         if let Some(ahead) = &begun {
                             info!(is_taken, ms = ahead.started.elapsed().as_millis(), "searched ahead");
                         }
-                        if let Some(ahead) = begun.filter(|_| is_taken) {
-                            // what was refused as private is not asked again word for word; the thought can still write a question of its own
-                            tokio::spawn(async move { reply.send(ahead.answer(opening, writing).await.map_err(|error| error.to_string())) });
-                        } else if let Some(searcher) = &mut self.talk.searcher {
-                            let answer = searcher.look_up_aloud(text, opening, writing);
-                            tokio::spawn(async move { reply.send(answer.await.map_err(|error| error.to_string())) });
-                        }
+                        let Some(searcher) = &mut self.talk.searcher else { continue };
+                        let answer = match begun.filter(|_| is_taken) {
+                            Some(ahead) => futures_util::future::Either::Left(ahead.answer(opening, writing)),
+                            None => futures_util::future::Either::Right(searcher.answer(purpose, text, opening, writing)),
+                        };
+                        tokio::spawn(async move {
+                            tokio::select! {
+                                biased;
+                                () = reply.closed() => {}
+                                found = answer => drop(reply.send(found.map_err(|error| Failure::new(&error, error.to_string())))),
+                            }
+                        });
                     },
                 }
             }

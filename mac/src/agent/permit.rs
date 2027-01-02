@@ -142,11 +142,12 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
         if risk.is_some() {
             self.heard_first()?;
         }
-        // a second press after a lost answer must not pass for the "really?" of iOS
-        if risk.is_some_and(|risk| !risk.may_be_repeated())
-            && let Some(why) = self.task.book.doubt()
-        {
-            return refuse(why);
+        if risk.is_some_and(|risk| !risk.may_be_repeated()) {
+            self.not_elsewhere()?;
+            // a second press after a lost answer must not pass for the "really?" of iOS
+            if let Some(why) = self.task.book.doubt() {
+                return refuse(why);
+            }
         }
         // for the next press alone, whatever that is
         let agreed = self.agreed.take();
