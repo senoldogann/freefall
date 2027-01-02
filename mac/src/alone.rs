@@ -403,7 +403,7 @@ pub async fn perform<D: Device>(phone: &mut D, op: BridgeOp, last_app: &str) -> 
             Err(e) => BridgeReply::Error { text: e.to_string() },
         },
         // these need the phone itself, or our app and its vault
-        BridgeOp::Fill { .. } | BridgeOp::Picture | BridgeOp::IsLocked | BridgeOp::Apps | BridgeOp::LookBehind | BridgeOp::SpareReader => BridgeReply::Error { text: "not here".into() },
+        BridgeOp::Fill { .. } | BridgeOp::Hack { .. } | BridgeOp::Picture | BridgeOp::IsLocked | BridgeOp::Apps | BridgeOp::LookBehind | BridgeOp::SpareReader => BridgeReply::Error { text: "not here".into() },
     }
 }
 

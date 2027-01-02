@@ -148,7 +148,7 @@ impl Work {
     pub fn takes_the_screen(&self) -> bool {
         match self {
             Self::Tell(command) => command.takes_the_screen(),
-            Self::Hack(_) => false,
+            Self::Hack(op) => op.takes_the_screen(),
             Self::Close(_) | Self::Uninstall(_) | Self::Icons(_) | Self::Page(_) | Self::Switch(..) | Self::Notifications(..) => true,
         }
     }

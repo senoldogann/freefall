@@ -394,3 +394,18 @@ What others cannot do: whole exams, purchases under conditions, long books, long
       the exam, the application and the shopping plan that had failed were right, three of three: 40 points, and the form in 124 instead of 219 s with each of its four days in one line. What had kept the calendar
       back was the keyboard: what lay under it was told once it was gone, and looked like a list of the page. And to open somebody's post no longer asks whether it may be sent ("gönderi" is not "gönder").
       Open: these on the phone; an order with a payment, whose card wants his yes; mobile data.
+
+## 14 Chats, and several agents at once
+
+His word of 2027-01-02 (`docs/superpowers/specs/2027-01-02-chats-design.md`). When this was written none of it had been on the phone.
+
+- [~] C1 A question is answered in his own words, and words go into a request that is under way without ending it (#408). Words agree to nothing: a step that asks goes ahead only with its key, or his face for the vault. Consent with the real judge, 2027-01-02: 67 of 67, no step taken
+      for words. Open: on the phone.
+- [~] C2 Every request has a chat of its own, with its steps, the pictures of what the agent has looked at, and the answer as it is written; something new ends nothing (#409). Simulator, iOS 27.2, 2027-01-02: 200 chats there again after the app was ended, and an answer of 1,700 letters while it
+      runs in with 3 late frames of 573. With long answers among short ones it opened on an empty page until #411 (`ios/Tests/ChatEndTests.swift`). Open: on the phone, where a debug build tells the log of
+      the Mac how the frames of each real answer came ("frames of an answer").
+- [~] C3 Up to three requests at once, inside the app (#410) and with the Mac at home. One has the screen, the others think, search or have the app do something. Tests break every moment of two jobs beside each other, and nothing is done twice. A single request takes as long as before, 17.0 and
+      17.1 ms on the simulated phone without a model. Proof: three requests done beside each other on the phone (`freefall rehearse "new:…"` for each). Open: that, and the same over mobile data with a Mac,
+      which does one after the other there.
+- [~] C4 Where two or three things have to be looked up each by itself, the agent gives each to a helper; they leave each other notes, and only the agent of the chat does anything (#410). Sixteen requests to the real model, 2027-01-02: six to be compared got helpers and ten plain questions got none.
+      Proof: three places compared by three helpers on the phone, and one appointment written by the agent of the chat. Open: that.

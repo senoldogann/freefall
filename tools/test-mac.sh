@@ -8,6 +8,8 @@ trap - EXIT INT TERM
 part=mac; [[ $1 == (mac|engine) ]] && { part=$1; shift }
 # without what only a debugger reads, which was three quarters of 14 GB
 export CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_TARGET_DIR=$CACHE/target-bench NODE_PATH=${NODE_PATH:-$(npm root -g 2>/dev/null)}
+# the programs are started below and not by cargo, which would give them this (`mac/.cargo/config.toml`)
+export RUST_MIN_STACK=16777216
 export PATH="${$(rustup which cargo --toolchain stable):h}:$PATH"
 cd $ROOT/$part || exit 1
 

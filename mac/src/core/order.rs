@@ -107,6 +107,20 @@ impl Order {
         }
     }
 
+    /// The same between two requests. Each may want something of its own for that time, so every sign of what it says counts as well, but for capitals. An alarm without a name is about nothing but its time.
+    pub fn is_same(&self, other: &Self) -> bool {
+        // capitals of i differ between Turkish and English
+        let plain = |text: &str| text.trim().to_lowercase().replace('\u{307}', "").replace('ı', "i");
+        let is_same = |one: &str, two: &str| plain(one) == plain(two);
+        self.is_like(other)
+            && match (self, other) {
+                (Self::Alarm { text, .. }, Self::Alarm { text: said, .. }) => text.trim().is_empty() || said.trim().is_empty() || is_same(text, said),
+                (Self::Remind { text, .. }, Self::Remind { text: said, .. }) => is_same(text, said),
+                (Self::Event { text, end, .. }, Self::Event { text: said, end: until, .. }) => end == until && is_same(text, said),
+                _ => true,
+            }
+    }
+
     /// For the owner.
     pub fn title(&self) -> String {
         match self {
@@ -315,6 +329,30 @@ mod tests {
         assert!(is_like("remind", &["süt"], &["Süt!"]) && !is_like("remind", &["süt"], &["ekmek"]) && !is_like("alarm", &["2026-12-25 07:00"], &["2026-12-25 07:30"]) && !is_like("timer", &["600"], &["60"]));
         for (name, words) in [("near", vec![]), ("alarm", vec![]), ("alarm", vec!["2026-12-24 07:00"]), ("alarm", vec!["yarın"]), ("timer", vec!["0"]), ("remind", vec!["", "daily 08:00"]), ("event", vec!["Dişçi"]), ("event", vec!["Dişçi", "15:00"]), ("silence", vec!["okul"]), ("silence", vec![])] {
             assert!(sent(name, &words).is_err(), "{name} {words:?}");
+        }
+    }
+
+    /// Each chat may want something of its own for that time, and it may be one sign that tells them apart.
+    #[test]
+    fn two_requests_want_the_same_only_if_nothing_tells_it_apart() {
+        let at = DateTime::constant(2026, 12, 25, 9, 0, 0, 0);
+        let remind = |text: &str| Order::Remind { text: text.into(), at: Some(at), days: Vec::new() };
+        let alarm = |text: &str| Order::Alarm { at, days: Vec::new(), text: text.into() };
+        let event = |text: &str, hours: Option<i64>| Order::Event { text: text.into(), at, end: hours.map(|hours| at.saturating_add(jiff::Span::new().hours(hours))), days: Vec::new() };
+        for (one, two) in [
+            (remind("C++ çalış"), remind("C# çalış")),
+            (remind("🎂"), remind("🎁")),
+            (remind("🎂"), remind("Süt al")),
+            (remind("Kırık"), remind("Kırk")),
+            (event("Toplantı", Some(1)), event("Toplantı", Some(2))),
+            (event("Toplantı", None), event("Toplantı", Some(1))),
+            (event("", Some(1)), event("Toplantı", Some(1))),
+            (alarm("Uyan"), alarm("İlaç")),
+        ] {
+            assert!(!one.is_same(&two) && !two.is_same(&one), "{one:?} {two:?}");
+        }
+        for (one, two) in [(remind("ILIK SÜT İÇ"), remind(" ılık süt iç ")), (event("TOPLANTI", Some(1)), event("Toplantı", Some(1))), (alarm(""), alarm("Uyan")), (alarm("UYAN"), alarm("uyan"))] {
+            assert!(one.is_same(&two) && two.is_same(&one), "{one:?} {two:?}");
         }
     }
 }

@@ -13,9 +13,10 @@ use freefall::consent::{Inquiry, Judge};
 use freefall::core::atlas::Atlas;
 use freefall::core::catalog::{App, Catalog};
 use freefall::core::guard::Mode;
-use freefall::core::ledger::State;
+use freefall::core::job::Job;
+use freefall::core::ledger::{Entry, State, Step};
 use freefall::here::{Line, Minds, Planning, Shelf, Wish, carry_out as here_carry_out};
-use freefall::jobs::Lasting;
+use freefall::jobs::{self, Lasting};
 use freefall::ports::{Device, Mind};
 use freefall::seal::Seal;
 use freefall::store::{Jobs, Keep, Passing};
@@ -122,7 +123,7 @@ async fn run_here_request<M: Mind>(
         Mode::Smart,
         &here_catalog(),
         Minds { mind: &mut maker, judge: judge.as_mut(), listener: None, web: None, vault: &[], heard: None },
-        Shelf { jobs: book, lasting: Lasting::Kept, planning: Planning::default(), habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None },
+        Shelf { jobs: book, lasting: Lasting::Kept, planning: Planning::default(), layouts: None, habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None },
         Line { incoming: &mut incoming, outgoing: &tell, turns: &phone::alone() },
         &clock,
     )
@@ -151,14 +152,14 @@ async fn what_was_sent_before_the_thinking_failed_is_not_sent_again() {
 
     let mind1 = FailsOnSecondTurn { first: SEND_AND_LOOK, turns: 0, at: 0 };
     let judge1 = Judge::new(FailsOnSecondTurn { first: &["asked"], turns: 0, at: 0 });
-    let wish1 = Wish { id: "a1", words: SENDING, is_called: true, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None };
+    let wish1 = Wish { id: "a1", words: SENDING, is_called: true, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None, waited: Duration::ZERO };
     let (last1, cards1) = run_here_request(&world, &wish1, mind1, Some(judge1), &mut book, orders.clone(), None).await;
     assert!(matches!(last1, ToApp::Failed { .. }), "first turn should fail after press: {last1:?}");
     assert_eq!(world.count(SENT), 1, "message was sent on first attempt");
 
     let mind2 = Voice::new(SEND_AND_DONE);
     let judge2 = Judge::new(Voice::new(&["asked"]));
-    let wish2 = Wish { id: "b2", words: SENDING, is_called: true, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None };
+    let wish2 = Wish { id: "b2", words: SENDING, is_called: true, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None, waited: Duration::ZERO };
     let (last2, cards2) = run_here_request(&world, &wish2, mind2, Some(judge2), &mut book, orders.clone(), None).await;
     let _ = std::fs::remove_dir_all(&folder);
     assert!(
@@ -182,35 +183,46 @@ async fn another_request_does_not_make_the_book_forget_what_may_have_been_sent()
     let world = World::new();
     let orders = Arc::new(Mutex::new(Vec::new()));
 
-    let mut open = freefall::core::job::Job::new("a1", SENDING, false, Vec::new(), jiff::Zoned::now().datetime());
-    open.ledger.push(freefall::core::ledger::Entry {
-        key: "k1".into(),
-        step: freefall::core::ledger::Step {
-            part: None, kind: "sending".into(), app: "net.whatsapp.WhatsApp".into(), about: "Ali".into(),
-            content: "Geliyorum".into(), is_final: true, order: None,
-        },
-        state: State::Pressed,
-        at: jiff::Zoned::now().datetime(),
-        was_there: false,
-        listed_on: String::new(),
-        after: Vec::new(),
-    });
-    book.replace(vec![open]).expect("there");
+    book.replace(vec![may_have_sent("a1", SENDING)]).expect("there");
 
     let alarm_mind = Voice::new(&["alarm \"06:41\""]);
-    let wish_b = Wish { id: "b2", words: "Sabah yediye alarm kur", is_called: true, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None };
+    let wish_b = Wish { id: "b2", words: "Sabah yediye alarm kur", is_called: true, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None, waited: Duration::ZERO };
     let _ = run_here_request(&world, &wish_b, alarm_mind, None, &mut book, orders.clone(), None).await;
 
     let mind3 = Voice::new(SEND_AND_DONE);
     let judge3 = Judge::new(Voice::new(&["asked"]));
-    let wish3 = Wish { id: "c3", words: SENDING, is_called: true, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None };
+    let wish3 = Wish { id: "c3", words: SENDING, is_called: true, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None, waited: Duration::ZERO };
     let (last3, cards3) = run_here_request(&world, &wish3, mind3, Some(judge3), &mut book, orders.clone(), None).await;
+    // a whole sentence says by itself what it is about, also in the middle of a talk
+    let wish4 = Wish { id: "d4", before: vec![("Ali'ye ne yazayım".into(), "Geliyorum yazayım mı?".into())], ..wish3 };
+    let (_, cards4) = run_here_request(&world, &wish4, Voice::new(SEND_AND_DONE), Some(Judge::new(Voice::new(&["asked"]))), &mut book, orders.clone(), None).await;
     let _ = std::fs::remove_dir_all(&folder);
+    assert!(cards4.iter().any(|card| card.yes == "Yine de yap") && world.count(SENT) == 0, "{cards4:?}");
     assert!(
         cards3.iter().any(|c| c.yes == "Yine de yap") && world.count(SENT) == 0,
         "intervening plain alarm evicted crashed open job 'a1', so repeat 'c3' ran with ZERO ASK_AGAIN! sent_again={}, cards3={cards3:?}, last3={last3:?}",
         world.count(SENT)
     );
+}
+
+/// What is left of a plain request in the book if iOS has ended the app after the press.
+fn may_have_sent(id: &str, words: &str) -> Job {
+    let (step, at) = (Step { part: None, kind: "sending".into(), app: "net.whatsapp.WhatsApp".into(), about: "Ali".into(), content: "Geliyorum".into(), is_final: true, order: None }, jiff::Zoned::now().datetime());
+    let entry = Entry { key: "k1".into(), step, state: State::Pressed, at, was_there: false, listed_on: String::new(), after: Vec::new() };
+    Job { ledger: vec![entry], ..Job::new(id, words, false, Vec::new(), at) }
+}
+
+/// Said once more in its own chat it may be the same. In another one his yes is about something else, and he is not asked there about what he does not see.
+#[tokio::test(start_paused = true)]
+async fn what_a_yes_may_have_done_is_asked_about_in_its_own_chat_only() {
+    let (world, mut book) = (World::new(), Passing::default());
+    jobs::save(&mut book, Job { is_in_talk: true, chat: Some("a".into()), ..may_have_sent("a1", "Evet") }).expect("kept");
+    for (chat, is_asked) in [("b", false), ("a", true)] {
+        let before = vec![("Yarın hava nasıl".to_owned(), "Yağmurlu. Şemsiyeyi anımsatayım mı?".to_owned())];
+        let wish = Wish { id: chat, words: "Evet", is_called: true, by_phrase: false, seen: None, before, chat: Some(chat), is_following: false, answer: None, attachment: None, waited: Duration::ZERO };
+        let (_, cards) = run_here_request(&world, &wish, Voice::new(&["answer \"Peki.\""]), None, &mut book, Arc::default(), None).await;
+        assert_eq!(cards.iter().any(|card| card.yes == "Yine de yap"), is_asked, "in {chat}: {cards:?}");
+    }
 }
 
 /// Inside the app (`here::carry_out`), if `BridgeOp::AxAsk` presses "Şimdi Öde" and returns `BridgeReply::Error`,
@@ -235,7 +247,7 @@ title Tamam
     let mut mind = Voice::new(&["open \"Saat\"", "tap \"Şimdi Öde\""]);
     mind.then(&["tap \"Şimdi Öde\""]);
     mind.then(&["done \"Ödedim.\""]);
-    let wish = Wish { id: "a1", words: "Faturayı öde", is_called: true, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None };
+    let wish = Wish { id: "a1", words: "Faturayı öde", is_called: true, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None, waited: Duration::ZERO };
     let (last, cards) = run_here_request(&world, &wish, mind, None, &mut book, orders, Some("odendi")).await;
     assert_eq!(
         world.count("odendi"),

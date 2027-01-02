@@ -91,7 +91,7 @@ struct Request<'a> {
 }
 
 fn said(words: &str) -> Request<'_> {
-    Request { wish: Wish { id: "a1", words, is_called: true, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None }, mode: Mode::Smart, lasting: Lasting::Kept, trouble: Trouble::Nothing }
+    Request { wish: Wish { id: "a1", words, is_called: true, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None, waited: Duration::ZERO }, mode: Mode::Smart, lasting: Lasting::Kept, trouble: Trouble::Nothing }
 }
 
 async fn done<M: Mind>(world: &World, request: &Request<'_>, mind: &mut M, book: &mut dyn Keep) -> End {
@@ -104,7 +104,7 @@ async fn done<M: Mind>(world: &World, request: &Request<'_>, mind: &mut M, book:
         let mut first = Some(mind);
         let mut maker = || first.take();
         let minds = Minds::alone(&mut maker);
-        carry_out(&request.wish, request.mode, &apps(), minds, Shelf { jobs: book, lasting: request.lasting, planning: Planning::default(), habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing, turns: &phone::alone() }, &clock).await.last
+        carry_out(&request.wish, request.mode, &apps(), minds, Shelf { jobs: book, lasting: request.lasting, planning: Planning::default(), layouts: None, habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing, turns: &phone::alone() }, &clock).await.last
     };
     let (last, seen) = tokio::join!(work, attend(world, from, to, request.trouble));
     let last: Value = serde_json::from_str(&serde_json::to_string(&last).expect("written")).expect("read");

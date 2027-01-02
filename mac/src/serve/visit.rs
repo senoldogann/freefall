@@ -23,7 +23,7 @@ impl Service {
         let is_waiting_for_him = self.runner.open_call(&self.jobs).is_some();
         Ok(Circumstances {
             is_on: store::agents_are_on()?,
-            is_busy: !self.put_off.is_empty() || is_waiting_for_him || self.has_work(true) || self.needs_the_phone(),
+            is_busy: !self.put_off.is_empty() || is_waiting_for_him || self.has_work(true) || self.needs_the_phone() || !self.beside.is_empty(),
             is_locked: true,
             is_about_memory: self.keeper.command(&call.asked.text, now().date()).is_some(),
             on_screen: &[],
@@ -66,7 +66,7 @@ impl Service {
         brain.keep_allowance(self.talk.current.allowance());
         let (say, orders) = (app.sayer(), app.orders());
         let desk = Desk { catalog, layouts: &mut self.layouts, jobs: &mut self.jobs, atlas: self.keeper.maps.now(), searcher: self.talk.searcher.as_mut() };
-        let line = Line { incoming: &mut app.incoming, say: &say, orders, put_off: &mut self.put_off };
+        let line = Line { incoming: app.incoming.of_one(), say: &say, orders, put_off: &mut self.put_off };
         let (id, outcome) = programs::carry_out(&call.asked, call.tell.closed(), phone, &mut brain, desk, line).await?;
         self.talk.current.keep_allowance(brain.allowance());
         let came = match outcome {

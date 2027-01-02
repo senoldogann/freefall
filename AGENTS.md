@@ -87,6 +87,7 @@ passed on the phone.
 - What the battery gave since the last time: `tools/power.sh "what was going on"`. It stops the service for some seconds.
 - Try sentences on mobile data: `tools/outside.sh "..."`, then the owner switches the Wi-Fi off and opens Freefall.
 - What only the phone can tell about pressing, writing and waiting: `tools/hands.sh`, one table in two to three minutes.
+- Several requests at once: `freefall rehearse "new:<sentence>"` says it in a chat of its own, also while something else is under way.
 - Try sentences on the phone: `tools/tour.sh "..."`. Try single steps without Claude: `tools/script.sh < lines`.
 - Apple's documentation as text: `python3 -I tools/appledoc.py alarmkit/alarmmanager`.
 

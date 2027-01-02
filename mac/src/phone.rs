@@ -33,7 +33,7 @@ use keys::{Tools, open_tools};
 use reader::{Guard, end_reader, open_eyes};
 
 pub use keys::{Keyboard, Typing, key};
-pub use lock::Unlocking;
+pub use lock::{Unlocking, is_locked};
 pub use news::{FRONT_CHANGED, LOCK_CHANGED, News};
 
 pub type Stream = Box<dyn ReadWrite>;

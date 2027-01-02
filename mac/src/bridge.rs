@@ -14,7 +14,7 @@ use tracing::warn;
 
 use crate::ax::{self, Act, AxError, Element, ObjectRef, Param, Request, Response, Skeleton, Translator, Untold};
 use crate::core::action::Direction;
-use crate::core::command::{Command, Place};
+use crate::core::command::{Command, HackOp, Place};
 use crate::core::conceal::{self, Concealed};
 use crate::core::layout::Installed;
 use crate::core::screen::{Item, Screen, has_reached};
@@ -118,6 +118,8 @@ pub enum BridgeOp {
     PressReturn,
     Picture,
     Perform { command: Command },
+    /// Only for a request beside another one on a Mac, which has its phone do it. The app is never asked this.
+    Hack { deed: HackOp },
     HomeScreen,
     Arrange { layout_xml: String },
     IsLocked,
@@ -141,9 +143,10 @@ impl BridgeOp {
             // the phone answers these whatever is in front
             Self::IsLocked | Self::Apps | Self::HomeScreen | Self::LookBehind | Self::SpareReader => Takes::Nothing,
             Self::Perform { command } if !command.takes_the_screen() => Takes::Nothing,
+            Self::Hack { deed } if !deed.takes_the_screen() => Takes::Nothing,
             Self::ReadFront { .. } | Self::ReopenEyes | Self::LetGo => Takes::AGlance,
             Self::Act { .. } | Self::ReadPanel { .. } | Self::AxAsk { .. } | Self::ReadOn { .. } | Self::Open { .. } | Self::GoTo { .. } | Self::BringBack | Self::Touch { .. } | Self::Drag { .. }
-            | Self::TypeText { .. } | Self::Fill { .. } | Self::TypeHidden { .. } | Self::TypeNumbers { .. } | Self::PressReturn | Self::Picture | Self::Perform { .. } | Self::Arrange { .. } => Takes::TheScreen,
+            | Self::TypeText { .. } | Self::Fill { .. } | Self::TypeHidden { .. } | Self::TypeNumbers { .. } | Self::PressReturn | Self::Picture | Self::Perform { .. } | Self::Hack { .. } | Self::Arrange { .. } => Takes::TheScreen,
         }
     }
 
@@ -186,6 +189,8 @@ pub enum BridgeReply {
     Picture { image_b64: String },
     HomeScreen { layout_xml: String, installed: Vec<Installed> },
     Apps { apps: Vec<crate::core::catalog::App> },
+    /// What came of a `BridgeOp::Hack`.
+    Told { text: String },
     NotTyped,
     AxRefused { req_kind: i64, error: i64 },
     AxClosed,
@@ -356,12 +361,19 @@ pub struct BridgeDevice {
     sender: BridgeSender,
     eyes: BridgeEyes,
     secrets: Arc<Mutex<HashSet<ObjectRef>>>,
+    /// What is asked is done by the service of a Mac, which can do more than an app.
+    is_of_a_mac: bool,
 }
 
 impl BridgeDevice {
     pub fn new(sender: BridgeSender) -> Self {
         let eyes = BridgeEyes { sender: sender.clone() };
-        Self { sender, eyes, secrets: Arc::default() }
+        Self { sender, eyes, secrets: Arc::default(), is_of_a_mac: false }
+    }
+
+    /// For a request beside another one on a Mac (`serve::beside`).
+    pub fn of_a_mac(sender: BridgeSender) -> Self {
+        Self { is_of_a_mac: true, ..Self::new(sender) }
     }
 
     fn record_secrets(&self, secrets: Vec<ObjectRef>) {
@@ -572,6 +584,16 @@ impl Device for BridgeDevice {
         })
     }
 
+    async fn hack(&mut self, op: &HackOp) -> Result<String, PhoneError> {
+        if !self.is_of_a_mac {
+            return Err(PhoneError::OutOfReach);
+        }
+        decode(self.sender.call(BridgeOp::Hack { deed: op.clone() }).await, PhoneError::Keyboard, |reply| match reply {
+            BridgeReply::Told { text } => Some(text),
+            _ => None,
+        })
+    }
+
     async fn home_screen(&mut self) -> Result<(plist::Value, Vec<Installed>), PhoneError> {
         decode(self.sender.call(BridgeOp::HomeScreen).await, PhoneError::Keyboard, |reply| match reply {
             BridgeReply::HomeScreen { layout_xml, installed } => Some(plist::from_bytes(layout_xml.as_bytes()).map_err(|e| PhoneError::Keyboard(e.to_string())).map(|value| (value, installed))),
@@ -643,6 +665,24 @@ mod tests {
         // and with its app the phone is gone
         seat.gives_up();
         assert!(matches!(sender.call(BridgeOp::IsLocked).await, Err(PhoneError::OutOfReach)));
+    }
+
+    /// On a Mac a request beside reaches them like any other. Where the phone is only to be had through its app nobody is asked for them.
+    #[tokio::test(start_paused = true)]
+    async fn what_only_a_mac_can_do_is_asked_of_no_app() {
+        let turns = crate::here::turns::Turns::new(Box::new(|| Duration::ZERO));
+        let (seat, _leaves) = Seat::new(&turns, "mine");
+        let (sender, mut pump) = BridgeSender::seated(seat);
+        assert!(matches!(BridgeDevice::new(sender.clone()).hack(&HackOp::Battery).await, Err(PhoneError::OutOfReach)));
+        let mut device = BridgeDevice::of_a_mac(sender);
+        let (told, ()) = tokio::join!(device.hack(&HackOp::Battery), async {
+            let (number, op) = pump.next().await;
+            assert_eq!(op, BridgeOp::Hack { deed: HackOp::Battery });
+            pump.answer(number, BridgeReply::Told { text: "80".into() });
+        });
+        assert_eq!(told.expect("told"), "80");
+        // what brings up something else needs the screen
+        assert!(BridgeOp::Hack { deed: HackOp::Launch("com.apple.Maps".into()) }.takes() == Takes::TheScreen && BridgeOp::Hack { deed: HackOp::Battery }.takes() == Takes::Nothing);
     }
 
     #[tokio::test]

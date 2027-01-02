@@ -193,10 +193,12 @@ struct Ask {
     habit: Lines,
     /// What he has said before it in that chat, and what he has heard.
     before: &'static [(&'static str, &'static str)],
+    /// It has stood in the line of the app for so long before it begins.
+    waited: Duration,
 }
 
 fn ask(id: &'static str, words: &'static str, says: &'static [Lines]) -> Ask {
-    Ask { id, words, says, parts: &[], thinks: seconds(3), agrees: Some((true, seconds(2))), begins: Duration::ZERO, comes: None, breaks: false, seen: None, answer: None, wants_it_again: false, habit: &[], before: &[] }
+    Ask { id, words, says, parts: &[], thinks: seconds(3), agrees: Some((true, seconds(2))), begins: Duration::ZERO, comes: None, breaks: false, seen: None, answer: None, wants_it_again: false, habit: &[], before: &[], waited: Duration::ZERO }
 }
 
 /// What the app has seen of a request, and when.
@@ -299,13 +301,13 @@ impl Ask {
         let seen = self.seen.clone().map(|(reply, age)| Seen { reply, age });
         let answer = self.answer.clone().map(|(card, is_given)| (card, is_given, None));
         let before = self.before.iter().map(|(words, answer)| ((*words).to_owned(), (*answer).to_owned())).collect();
-        let wish = Wish { id: self.id, words: self.words, is_called: true, by_phrase: false, seen, before, chat: None, is_following: false, answer, attachment: None };
+        let wish = Wish { id: self.id, words: self.words, is_called: true, by_phrase: false, seen, before, chat: (!self.before.is_empty()).then_some(self.id), is_following: false, answer, attachment: None, waited: self.waited };
         let work = async {
             let outgoing = tell;
             let mut book = stage.desk.page(self.id).expect("it is open");
             let mut maker = || Some(Thinks { ask: self.clone(), turn: 0, said: &[], lines: [].iter(), asked: asked.clone() });
             let minds = Minds { web: Some(searching()), ..Minds::alone(&mut maker) };
-            let shelf = Shelf { jobs: &mut book, lasting: Lasting::Kept, planning: Planning::default(), habits: &habits, facts: &[], ways: &[], atlas: &atlas, memory: None };
+            let shelf = Shelf { jobs: &mut book, lasting: Lasting::Kept, planning: Planning::default(), layouts: None, habits: &habits, facts: &[], ways: &[], atlas: &atlas, memory: None };
             let carried = carry_out(&wish, Mode::Smart, &catalog, minds, shelf, Line { incoming: &mut incoming, outgoing: &outgoing, turns: &stage.turns }, &clock);
             // as the thread of a request in the app
             let carried = AssertUnwindSafe(carried).catch_unwind().await.ok();
@@ -648,15 +650,17 @@ async fn a_page_that_waits_for_a_payment_is_kept_for_him() {
     const PAYMENT: &[Lines] = &[&["open \"Safari\" at \"https://www.ornek.fi/sepet\"", "need payment \"Öde\""]];
     const LOGIN: &[Lines] = &[&["open \"Safari\" at \"https://www.ornek.fi/sepet\"", "need login \"Giriş yap\""]];
     let waits = Ask { begins: seconds(1), ..writes() };
+    // a place has become free, and what the app begins then he has said before he was at that page
+    let was_in_line = Ask { begins: seconds(60), waited: seconds(59), ..ask("look", "Sabahki alarmıma bir bak", &[&["open \"Saat\"", "tap \"06:41\"", "done \"Yedide.\""]]) };
     for (need, kept) in [(PAYMENT, 180_u64), (LOGIN, 0)] {
         let stage = at_the_clock();
-        let ends = stage.all(&[pays(need), waits.clone()]).await;
-        assert!(ends[0].kind == "rests" && ends[1].is("done", "Yazdım."), "{ends:#?}");
+        let ends = stage.all(&[pays(need), waits.clone(), was_in_line.clone()]).await;
+        assert!(ends[0].kind == "rests" && ends[1].is("done", "Yazdım.") && ends[2].is("done", "Yedide."), "{ends:#?}");
         let got_it = ends[1].told("opening").into_iter().next_back().expect("it was opened");
         // the time of the card is that of the clock on the wall, which stands still in a test
         let after = got_it.saturating_sub(ends[0].over).as_secs();
         assert!((kept.saturating_sub(8)..kept + 2).contains(&after), "{after} s");
-        assert_eq!(stage.order(), ["pay", "write"]);
+        assert_eq!(stage.order(), ["pay", "write", "look"]);
     }
 }
 
@@ -760,6 +764,29 @@ async fn what_was_done_in_another_chat_he_is_asked_about_and_his_yes_counts() {
         assert!(ends[1].is(kind, text), "{:#?}", ends[1]);
         assert_eq!(stage.world.count(SENT), 1 + usize::from(wants_it_again));
     }
+}
+
+/// He agrees to something in one chat while what he has agreed to in another one is done and still looked at there. The same yes says nothing about that, and he is not asked about it here.
+#[tokio::test(start_paused = true)]
+async fn a_yes_in_a_talk_asks_nothing_about_another_one() {
+    const YES: &str = "Evet, böyle gönder";
+    const TO_AYSE: &[Lines] = &[&["open \"WhatsApp\"", "tap \"Ayşe\"", "type \"Mesaj\" \"Geliyorum\"", "tap \"Gönder\"", "expect \"Geliyorum\"", "done \"Yazdım.\""]];
+    let ali = || Ask { words: YES, before: &[("Ali'ye geliyorum yaz", "Ali'ye \"Geliyorum\" yazayım mı?")], ..writes_and_thinks() };
+    let at = at_the_clock().all(&[ali()]).await[0].over.saturating_sub(seconds(1));
+    let stage = at_the_clock();
+    let ayse = Ask { begins: at, before: &[("Ayşe'ye geliyorum yaz", "Ayşe'ye \"Geliyorum\" yazayım mı?")], ..ask("ayse", YES, TO_AYSE) };
+    let ends = stage.all(&[ali(), ayse]).await;
+    assert!(ends[1].questions() == ["Göndereyim mi?"] && ends.iter().all(|end| end.is("done", "Yazdım.")), "{ends:#?}");
+    assert_eq!((stage.world.count(SENT), stage.world.count("mesaj: Ayşe: Geliyorum")), (1, 1));
+}
+
+/// A whole sentence says by itself what it is about, also in a chat in which something else was said before. It is done already, so he is asked as everywhere.
+#[tokio::test(start_paused = true)]
+async fn the_same_sentence_is_asked_about_in_a_talk_as_well() {
+    let at = at_the_clock().all(&[writes_and_thinks()]).await[0].over.saturating_sub(seconds(1));
+    let stage = at_the_clock();
+    let ends = stage.all(&[writes_and_thinks(), Ask { begins: at, before: &[("Hava nasıl", "Yağmurlu.")], ..writes() }]).await;
+    assert_eq!((ends[1].questions()[0], stage.world.count(SENT)), ("Bunu daha önce yapmış olabilirim. Yine de yapayım mı?", 1), "{ends:#?}");
 }
 
 fn sets(id: &'static str, words: &'static str) -> Ask {

@@ -4,7 +4,7 @@
 //! know the same key.
 
 use std::net::Ipv4Addr;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use base64::Engine as _;
@@ -81,6 +81,9 @@ pub enum FromApp {
         shows_steps: bool,
         #[serde(default)]
         shows_chats: bool,
+        /// Whether it keeps each job with its request, also one that it has not heard of before. Only then several are done at once for it. The first app with chats does not.
+        #[serde(default)]
+        keeps_jobs: bool,
         #[serde(default, deserialize_with = "secure_version")]
         secure_version: Option<u8>,
     },
@@ -119,7 +122,12 @@ pub enum FromApp {
         is_called: bool,
         #[serde(default)]
         by_phrase: bool,
+        /// He said it so long before this was sent, because it stood in the line of the app.
+        #[serde(default)]
+        waited_ms: u64,
     },
+    /// The jobs of this Mac that the app has before it, once on each line after it has heard `ToApp::AtOnce`. It hears of each how far it is, or how it ended.
+    Keeps { jobs: Vec<String> },
     /// The owner's answer to `ToApp::Ask` or to what a job needs. `about` is the `Inquiry::id` of what he had before him: one that has expired
     /// must not answer the next.
     /// `id`: the request that has asked. Two of them may ask the same in the same words. An app from before does not say which it was.
@@ -184,6 +192,8 @@ pub enum ToApp {
     Ready,
     /// This Mac answers `FromApp::Recount`. Sent after `Ready` to an app that says it draws the steps.
     Recounts,
+    /// So many requests are done at once on this line. Sent after `Ready` to an app that keeps jobs, which sends no second `FromApp::Task` while one is under way before it has heard this.
+    AtOnce { count: usize },
     /// The answer to it: what holds of what was written, which may be nothing.
     Recounted { id: String, moments: Vec<recount::Moment> },
     Pong,
@@ -230,7 +240,8 @@ pub enum ToApp {
     Failed { text: String },
     /// What came of something planned, which the app did not ask for itself.
     Report { request: String, text: String, has_worked: bool },
-    /// The job at hand, whenever something about it changes. `None` once there is none any more.
+    /// The job at hand, whenever something about it changes. `None` once there is none any more. For an app that keeps jobs each has lines of its own, which go with its number as the task, and comes to an
+    /// end like a request: `Done` or `Failed` with that number.
     Job { job: Option<JobLine> },
     /// Everything that is planned, whenever that changes.
     Plans { plans: Vec<PlanLine> },
@@ -321,8 +332,45 @@ impl ToApp {
     }
 }
 
+/// Takes what the app says and hands back what is for the service. The rest is for a request beside the one at hand (`serve::beside`), which hears it at once, whatever the service is at.
+pub type Sorts = Arc<dyn Fn(FromApp) -> Option<FromApp> + Send + Sync>;
+
+/// What the app has said and the service has not looked at yet.
+pub struct Incoming {
+    line: mpsc::UnboundedReceiver<FromApp>,
+    sorts: Sorts,
+}
+
+impl Incoming {
+    /// The next of it. A request may have been begun beside after this came in, and then that one has to hear it, above all his stop.
+    pub async fn recv(&mut self) -> Option<FromApp> {
+        loop {
+            let message = self.line.recv().await?;
+            // a receipt all of them have heard already
+            let message = if matches!(message, FromApp::Did { .. }) { Some(message) } else { (self.sorts)(message) };
+            if message.is_some() {
+                return message;
+            }
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.line.is_empty()
+    }
+
+    #[cfg(test)]
+    pub fn len(&self) -> usize {
+        self.line.len()
+    }
+
+    /// For whoever is there alone: nothing is begun beside it.
+    pub fn of_one(&mut self) -> &mut mpsc::UnboundedReceiver<FromApp> {
+        &mut self.line
+    }
+}
+
 pub struct Companion {
-    pub incoming: mpsc::UnboundedReceiver<FromApp>,
+    pub incoming: Incoming,
     outgoing: mpsc::UnboundedSender<Line>,
     /// The orders this app carries out, by their kinds.
     orders: Vec<String>,
@@ -332,6 +380,7 @@ pub struct Companion {
     pub takes_along: bool,
     pub shows_visitors: bool,
     pub shows_chats: bool,
+    pub keeps_jobs: bool,
     /// Known to nobody but the two that share the key, and to nobody who only passed on what they said to each other.
     seal: [u8; 32],
 }
@@ -478,6 +527,7 @@ struct Greeting {
     shows_visitors: bool,
     shows_steps: bool,
     shows_chats: bool,
+    keeps_jobs: bool,
     seal: [u8; 32],
     records: Option<Mutex<Records>>,
 }
@@ -512,33 +562,33 @@ async fn write_payload(writer: &mut (impl AsyncWrite + Unpin), mut json: Vec<u8>
 }
 
 impl Companion {
-    pub(crate) async fn connect(phone: &Phone, pairing: &Pairing) -> Result<Self, Missing> {
-        Self::meet(phone.knock(PORT).await.ok_or(Missing::Absent)?, pairing.key(), &ENTERED, &pairing.0).await
+    pub(crate) async fn connect(phone: &Phone, pairing: &Pairing, sorts: Sorts) -> Result<Self, Missing> {
+        Self::meet(phone.knock(PORT).await.ok_or(Missing::Absent)?, pairing.key(), &ENTERED, &pairing.0, sorts).await
     }
 
     /// The same where the app called.
-    pub(crate) async fn answer(line: TcpStream, pairing: &Pairing) -> Result<Self, Missing> {
-        Self::answer_with_floor(line, pairing.key(), &pairing.0).await
+    pub(crate) async fn answer(line: TcpStream, pairing: &Pairing, sorts: Sorts) -> Result<Self, Missing> {
+        Self::answer_with_floor(line, pairing.key(), &pairing.0, sorts).await
     }
 
-    async fn answer_with_floor(line: TcpStream, key: &[u8], floor: &impl VersionFloor) -> Result<Self, Missing> {
+    async fn answer_with_floor(line: TcpStream, key: &[u8], floor: &impl VersionFloor, sorts: Sorts) -> Result<Self, Missing> {
         let _admission = GREETING_SLOTS.try_acquire().map_err(|_| Missing::Absent)?;
         // without this the phone waits a moment before every line; with it everything works, only not as fast
         let _ = line.set_nodelay(true);
         let _ = SockRef::from(&line).set_tcp_keepalive(&KNOCKS);
-        Self::meet(Box::new(line), key, &CALLED, floor).await
+        Self::meet(Box::new(line), key, &CALLED, floor, sorts).await
     }
 
-    async fn meet(stream: Box<dyn ReadWrite>, key: &[u8], sides: &Sides, floor: &impl VersionFloor) -> Result<Self, Missing> {
+    async fn meet(stream: Box<dyn ReadWrite>, key: &[u8], sides: &Sides, floor: &impl VersionFloor, sorts: Sorts) -> Result<Self, Missing> {
         let (reader, mut writer) = tokio::io::split(stream);
         let mut reader = BufReader::new(reader);
         let greeting = tokio::time::timeout(TIME_TO_GREET, Self::greet(&mut reader, &mut writer, key, sides, floor)).await.map_err(|_| Missing::Absent)??;
-        Ok(Self::over(reader, writer, greeting))
+        Ok(Self::over(reader, writer, greeting, sorts))
     }
 
     async fn greet(reader: &mut (impl AsyncBufRead + Unpin), writer: &mut (impl AsyncWrite + Unpin), key: &[u8], sides: &Sides, floor: &impl VersionFloor) -> Result<Greeting, Missing> {
         let hello = newline(reader, LONGEST_GREETING).await.ok_or(Missing::Absent)?;
-        let FromApp::Hello { nonce, is_paired, orders, has_introduction, takes_along, shows_visitors, shows_steps, shows_chats, secure_version } = serde_json::from_slice(&hello).map_err(|_| Missing::Stranger)? else {
+        let FromApp::Hello { nonce, is_paired, orders, has_introduction, takes_along, shows_visitors, shows_steps, shows_chats, keeps_jobs, secure_version } = serde_json::from_slice(&hello).map_err(|_| Missing::Stranger)? else {
             return Err(Missing::Stranger)
         };
         let secure = if secure_version.is_some() {
@@ -585,12 +635,13 @@ impl Companion {
         let ready = serde_json::to_vec(&ToApp::Ready).map_err(|_| Missing::HungUp)?;
         write_payload(writer, ready, records.as_ref()).await.ok_or(Missing::HungUp)?;
         let orders = if orders.is_empty() { FIRST_ORDERS.map(str::to_owned).to_vec() } else { orders };
-        Ok(Greeting { orders, has_introduction, takes_along: takes_along && records.is_some(), shows_visitors, shows_steps, shows_chats, seal, records })
+        Ok(Greeting { orders, has_introduction, takes_along: takes_along && records.is_some(), shows_visitors, shows_steps, shows_chats, keeps_jobs, seal, records })
     }
 
-    fn over(mut reader: impl AsyncBufRead + Unpin + Send + 'static, mut writer: impl AsyncWrite + Unpin + Send + 'static, greeting: Greeting) -> Self {
-        let Greeting { orders, has_introduction, takes_along, shows_visitors, shows_steps, shows_chats, seal, records } = greeting;
-        let (heard, incoming) = mpsc::unbounded_channel();
+    fn over(mut reader: impl AsyncBufRead + Unpin + Send + 'static, mut writer: impl AsyncWrite + Unpin + Send + 'static, greeting: Greeting, sorts: Sorts) -> Self {
+        let Greeting { orders, has_introduction, takes_along, shows_visitors, shows_steps, shows_chats, keeps_jobs, seal, records } = greeting;
+        let (heard, line) = mpsc::unbounded_channel();
+        let incoming = Incoming { line, sorts: sorts.clone() };
         let (outgoing, mut queue) = mpsc::unbounded_channel::<Line>();
         // whoever only listens does not keep the connection open
         let answers = outgoing.downgrade();
@@ -610,7 +661,7 @@ impl Companion {
                         }
                         Ok(FromApp::Hello { .. } | FromApp::Proof { .. }) => return false,
                         Ok(message) => {
-                            if heard.send(message).is_err() {
+                            if sorts(message).is_some_and(|message| heard.send(message).is_err()) {
                                 return true;
                             }
                         }
@@ -645,7 +696,7 @@ impl Companion {
             }
             // Drop both halves even if the stream would not finish a shutdown.
         });
-        let companion = Self { incoming, outgoing, orders, has_introduction, takes_along, shows_visitors, shows_chats, seal };
+        let companion = Self { incoming, outgoing, orders, has_introduction, takes_along, shows_visitors, shows_chats, keeps_jobs, seal };
         if shows_steps {
             companion.send(ToApp::Recounts);
         }
@@ -666,7 +717,7 @@ impl Companion {
 
     /// Whether the line is known to have ended. One that died without a word is found out later.
     pub fn is_gone(&self) -> bool {
-        self.incoming.is_closed()
+        self.incoming.line.is_closed()
     }
 
     /// Whether the app on the phone is new enough for this.
@@ -680,6 +731,12 @@ impl Companion {
         move |task, message| {
             let _ = outgoing.send(Line { message, task: Some(task.to_owned()) });
         }
+    }
+
+    /// The same for whoever is there longer than this line. It does not keep the line open, and returns false once that is known to have ended.
+    pub fn sayer_as_long_as_it_lasts(&self) -> impl Fn(&str, ToApp) -> bool + Send + use<> {
+        let outgoing = self.outgoing.downgrade();
+        move |task, message| outgoing.upgrade().is_some_and(|outgoing| outgoing.send(Line { message, task: Some(task.to_owned()) }).is_ok())
     }
 
     /// The kinds of orders this app carries out.
@@ -755,8 +812,25 @@ fn is_proof(key: &[u8], who: &str, nonce: &str, proof: &str) -> bool {
 impl Companion {
     /// An app at the other end of a line in memory, which has greeted already.
     pub(crate) fn for_a_test(stream: tokio::io::DuplexStream) -> Self {
+        Self::over_memory(stream, Greeting { orders: Vec::new(), has_introduction: false, takes_along: true, shows_visitors: false, shows_steps: false, shows_chats: false, keeps_jobs: false, seal: [0; 32], records: None }, Arc::new(Some))
+    }
+
+    /// The same with one that shows chats, and keeps a job with each of them or not.
+    pub(crate) fn with_chats_for_a_test(stream: tokio::io::DuplexStream, keeps_jobs: bool, sorts: Sorts) -> Self {
+        let orders = FIRST_ORDERS.map(str::to_owned).to_vec();
+        Self::over_memory(stream, Greeting { orders, has_introduction: false, takes_along: true, shows_visitors: false, shows_steps: false, shows_chats: true, keeps_jobs, seal: [0; 32], records: None }, sorts)
+    }
+
+    fn over_memory(stream: tokio::io::DuplexStream, greeting: Greeting, sorts: Sorts) -> Self {
         let (reader, writer) = tokio::io::split(stream);
-        Self::over(BufReader::new(reader), writer, Greeting { orders: Vec::new(), has_introduction: false, takes_along: true, shows_visitors: false, shows_steps: false, shows_chats: false, seal: [0; 32], records: None })
+        Self::over(BufReader::new(reader), writer, greeting, sorts)
+    }
+}
+
+#[cfg(test)]
+impl Pairing {
+    pub(crate) fn for_a_test() -> Self {
+        Self(PositiveFloor::new([7; 32], StoredFloor))
     }
 }
 
@@ -797,7 +871,7 @@ mod tests {
     async fn a_line_that_has_ended_is_known_before_anything_is_sent_on_it() {
         let (own, theirs) = tokio::io::duplex(64);
         let (reader, writer) = tokio::io::split(own);
-        let mut app = Companion::over(BufReader::new(reader), writer, Greeting { orders: Vec::new(), has_introduction: false, takes_along: false, shows_visitors: false, shows_steps: false, shows_chats: false, seal: [0; 32], records: None });
+        let mut app = Companion::over(BufReader::new(reader), writer, Greeting { orders: Vec::new(), has_introduction: false, takes_along: false, shows_visitors: false, shows_steps: false, shows_chats: false, keeps_jobs: false, seal: [0; 32], records: None }, Arc::new(Some));
         assert!(!app.is_gone());
         drop(theirs);
         assert!(app.incoming.recv().await.is_none());
@@ -827,9 +901,11 @@ mod tests {
     #[test]
     fn both_sides_speak_the_same_lines() {
         let read = |line: &str| serde_json::from_str::<FromApp>(line).ok();
-        assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç"}"#), Some(FromApp::Task { chat: None, before: Vec::new(), id: "a1".into(), text: "saat kaç".into(), is_called: true, by_phrase: false }), "an app from before");
-        assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç","is_called":false}"#), Some(FromApp::Task { chat: None, before: Vec::new(), id: "a1".into(), text: "saat kaç".into(), is_called: false, by_phrase: false }));
-        assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç","by_phrase":true}"#), Some(FromApp::Task { chat: None, before: Vec::new(), id: "a1".into(), text: "saat kaç".into(), is_called: true, by_phrase: true }));
+        assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç"}"#), Some(FromApp::Task { chat: None, before: Vec::new(), id: "a1".into(), text: "saat kaç".into(), is_called: true, by_phrase: false, waited_ms: 0 }), "an app from before");
+        assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç","is_called":false}"#), Some(FromApp::Task { chat: None, before: Vec::new(), id: "a1".into(), text: "saat kaç".into(), is_called: false, by_phrase: false, waited_ms: 0 }));
+        assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç","by_phrase":true}"#), Some(FromApp::Task { chat: None, before: Vec::new(), id: "a1".into(), text: "saat kaç".into(), is_called: true, by_phrase: true, waited_ms: 0 }));
+        assert!(matches!(read(r#"{"type":"task","id":"a1","text":"saat kaç","waited_ms":4200}"#), Some(FromApp::Task { waited_ms: 4200, .. })));
+        assert_eq!(read(r#"{"type":"keeps","jobs":["a1"]}"#), Some(FromApp::Keeps { jobs: vec!["a1".into()] }));
         assert_eq!(read(r#"{"type":"hearing","text":"saat"}"#), Some(FromApp::Hearing { text: "saat".into(), by_phrase: false, is_called: true }), "an app from before");
         assert_eq!(read(r#"{"type":"consent","about":"Göndereyim mi?\nAli, WhatsApp\nGeliyorum","is_given":true}"#), Some(FromApp::Consent { words: None, id: None, about: "Göndereyim mi?\nAli, WhatsApp\nGeliyorum".into(), is_given: true }));
         assert_eq!(read(r#"{"type":"consent","about":"Göndereyim mi?","words":"önce göster","id":"a1"}"#), Some(FromApp::Consent { words: Some("önce göster".into()), id: Some("a1".into()), about: "Göndereyim mi?".into(), is_given: false }));
@@ -857,6 +933,7 @@ mod tests {
         assert_eq!(write(None).as_deref(), Some(r#"{"type":"answer","text":"27.2"}"#));
         assert_eq!(serde_json::to_string(&ToApp::Leaving { is_left_behind: true }).ok().as_deref(), Some(r#"{"type":"leaving","is_left_behind":true}"#));
         assert_eq!(serde_json::to_string(&ToApp::LetGo).ok().as_deref(), Some(r#"{"type":"let_go"}"#));
+        assert_eq!(serde_json::to_string(&ToApp::AtOnce { count: 3 }).ok().as_deref(), Some(r#"{"type":"at_once","count":3}"#));
         assert_eq!(read(&crate::along::has_let_go(true)), Some(FromApp::HasLetGo { is_done: true }));
         assert_eq!(serde_json::to_string(&ToApp::Leaving { is_left_behind: false }).ok().as_deref(), Some(r#"{"type":"leaving"}"#));
         assert_eq!(serde_json::to_string(&ToApp::Expired { about: "Göndereyim mi?\nAli, WhatsApp\nGeliyorum".into() }).ok().as_deref(), Some(r#"{"type":"expired","about":"Göndereyim mi?\nAli, WhatsApp\nGeliyorum"}"#));
@@ -885,7 +962,7 @@ mod tests {
     /// An app from before says nothing of the steps, and is told nothing of them.
     #[tokio::test]
     async fn only_an_app_that_draws_the_steps_hears_that_this_mac_names_them() {
-        for (says, hears) in [("", None), (",\"shows_steps\":true", Some(r#"{"type":"recounts"}"#)), (",\"shows_chats\":true", None)] {
+        for (says, hears) in [("", None), (",\"shows_steps\":true", Some(r#"{"type":"recounts"}"#)), (",\"shows_chats\":true", None), (",\"shows_chats\":true,\"keeps_jobs\":true", None)] {
             let key = [7; 32];
             let (mac, app) = tokio::io::duplex(8192);
             let peer = async {
@@ -898,7 +975,7 @@ mod tests {
                 app
             };
             let floor = MemoryFloor::default();
-            let (connected, mut app) = tokio::join!(Companion::meet(Box::new(mac), &key, &ENTERED, &floor), peer);
+            let (connected, mut app) = tokio::join!(Companion::meet(Box::new(mac), &key, &ENTERED, &floor, Arc::new(Some)), peer);
             let connected = connected.expect("our app");
             connected.send_about("a1", ToApp::Writing { text: "Deneme".into() });
             connected.send(ToApp::Missed);
@@ -906,6 +983,7 @@ mod tests {
             connected.sayer()("a1", ToApp::Picture { jpeg_b64: "AA==".into(), name: "Test".into() });
             connected.send_about("a1", ToApp::Helpers { helpers: vec![] });
             connected.send_about("a1", ToApp::Note { from: "A".into(), to: "*".into(), text: "Tax".into() });
+            assert_eq!(connected.keeps_jobs, says.contains("keeps_jobs"));
             if says.contains("shows_chats") {
                 assert!(connected.shows_chats);
                 for expected in [r#"{"type":"writing","text":"Deneme","task":"a1"}"#, r#"{"type":"missed"}"#, r#"{"type":"heard","count":2}"#, r#"{"type":"picture","jpeg_b64":"AA==","name":"Test","task":"a1"}"#, r#"{"type":"helpers","helpers":[],"task":"a1"}"#, r#"{"type":"note","from":"A","to":"*","text":"Tax","task":"a1"}"#] {
@@ -932,7 +1010,7 @@ mod tests {
         let key = [7; 32];
         let bell = tokio::net::TcpListener::bind("127.0.0.1:0").await.expect("bound");
         let at = bell.local_addr().expect("bound");
-        let mac = async { Companion::answer_with_floor(bell.accept().await.expect("called").0, &key, &MemoryFloor::default()).await };
+        let mac = async { Companion::answer_with_floor(bell.accept().await.expect("called").0, &key, &MemoryFloor::default(), Arc::new(Some)).await };
         let (app, mut lines) = tokio::join!(mac, call(at, &key));
         assert_eq!(lines.next_line().await.expect("a line").as_deref(), Some(r#"{"type":"ready"}"#));
         let app = app.expect("our app");
@@ -962,7 +1040,7 @@ mod tests {
             other.write_all(format!("{{\"type\":\"proof\",\"proof\":\"{passed_on}\"}}\n").as_bytes()).await.expect("said");
             other
         };
-        let mac = async { Companion::answer_with_floor(bell.accept().await.expect("called").0, &key, &MemoryFloor::default()).await };
+        let mac = async { Companion::answer_with_floor(bell.accept().await.expect("called").0, &key, &MemoryFloor::default(), Arc::new(Some)).await };
         let (app, mut other) = tokio::join!(mac, relayed);
         assert_eq!(app.err(), Some(Missing::Stranger));
         // and the line is closed on this side in both directions, so writing on fails
@@ -1044,7 +1122,7 @@ mod tests {
             app.read_until(b'\n', &mut line).await.expect("legacy Ready");
             assert_eq!(line, b"{\"type\":\"ready\"}\n");
         };
-        let (result, ()) = tokio::join!(Companion::meet(Box::new(mac), key, sides, floor), peer);
+        let (result, ()) = tokio::join!(Companion::meet(Box::new(mac), key, sides, floor, Arc::new(Some)), peer);
         assert_eq!(result.map(|_| ()), expected);
     }
 
@@ -1064,7 +1142,7 @@ mod tests {
                 // the other door still works with the same already-pinned pairing.
                 for (door, context, channel) in [(sides, context, channel), (other, other.channel.name(), other.channel)] {
                     let (mac, app) = tokio::io::duplex(8192);
-                    let (connected, (_peer, _records)) = tokio::join!(Companion::meet(Box::new(mac), &key, door, &floor), secure_peer(app, &key, context, channel));
+                    let (connected, (_peer, _records)) = tokio::join!(Companion::meet(Box::new(mac), &key, door, &floor, Arc::new(Some)), secure_peer(app, &key, context, channel));
                     let mut connected = connected.expect("protected connection");
                     assert_eq!(floor.requires(&key), Ok(true));
                     assert_eq!(connected.incoming.recv().await, Some(FromApp::Listening));
@@ -1150,7 +1228,7 @@ mod tests {
                 for sides in [&CALLED, &ENTERED] {
                     let (mac, app) = tokio::io::duplex(8192);
                     let (connected, (_peer, _records)) = tokio::join!(
-                        Companion::meet(Box::new(mac), &key, sides, &floor),
+                        Companion::meet(Box::new(mac), &key, sides, &floor, Arc::new(Some)),
                         secure_peer(app, &key, sides.channel.name(), sides.channel)
                     );
                     let mut connected = connected.expect("protected connection");
@@ -1175,7 +1253,7 @@ mod tests {
                 let key = [7; 32];
                 let (mac, app) = tokio::io::duplex(8192);
                 let (connected, (mut peer, _records)) = tokio::join!(
-                    Companion::meet(Box::new(mac), &key, &CALLED, &floor),
+                    Companion::meet(Box::new(mac), &key, &CALLED, &floor, Arc::new(Some)),
                     secure_peer_to_proof(app, &key, "called", Channel::Called, valid_proof)
                 );
                 assert_eq!(connected.err(), Some(if valid_proof { Missing::FloorUnavailable } else { Missing::Stranger }));
@@ -1192,7 +1270,7 @@ mod tests {
         for version in ["", ",\"secure_version\":1"] {
             let (mac, mut app) = tokio::io::duplex(8192);
             app.write_all(format!("{{\"type\":\"hello\",\"nonce\":\"03030303030303030303030303030303\",\"is_paired\":false{version}}}\n").as_bytes()).await.expect("hello");
-            let result = Companion::meet(Box::new(mac), &[7; 32], &ENTERED, &floor).await;
+            let result = Companion::meet(Box::new(mac), &[7; 32], &ENTERED, &floor, Arc::new(Some)).await;
             assert_eq!(result.err(), Some(Missing::FloorUnavailable));
             assert!(app.read_u8().await.is_err(), "no handshake reply");
         }
@@ -1206,7 +1284,7 @@ mod tests {
                 let key = [7; 32];
                 let (mac, app) = tokio::io::duplex(8192);
                 let floor = MemoryFloor::default();
-                let (connected, (mut peer, mut records)) = tokio::join!(Companion::meet(Box::new(mac), &key, sides, &floor), secure_peer(app, &key, name, channel));
+                let (connected, (mut peer, mut records)) = tokio::join!(Companion::meet(Box::new(mac), &key, sides, &floor, Arc::new(Some)), secure_peer(app, &key, name, channel));
                 let mut connected = connected.expect("mutual greeting");
                 assert_eq!(connected.incoming.recv().await, Some(FromApp::Listening));
                 assert_eq!(connected.orders, ["fixture"]);
@@ -1243,7 +1321,7 @@ mod tests {
             let key = [7; 32];
             let (mac, app) = tokio::io::duplex(8192);
             let floor = MemoryFloor::default();
-            let (connected, (mut peer, mut records)) = tokio::join!(Companion::meet(Box::new(mac), &key, &CALLED, &floor), secure_peer(app, &key, "called", Channel::Called));
+            let (connected, (mut peer, mut records)) = tokio::join!(Companion::meet(Box::new(mac), &key, &CALLED, &floor, Arc::new(Some)), secure_peer(app, &key, "called", Channel::Called));
             let mut connected = connected.expect("mutual greeting");
             assert_eq!(connected.incoming.recv().await, Some(FromApp::Listening));
             let mut frames = records.seal(br#"{"type":"future_fixture"}"#).expect("unknown application type");
@@ -1262,7 +1340,7 @@ mod tests {
             let key = [7; 32];
             let (mac, app) = tokio::io::duplex(8192);
             let floor = MemoryFloor::default();
-            let (connected, (mut peer, mut records)) = tokio::join!(Companion::meet(Box::new(mac), &key, &CALLED, &floor), secure_peer(app, &key, "called", Channel::Called));
+            let (connected, (mut peer, mut records)) = tokio::join!(Companion::meet(Box::new(mac), &key, &CALLED, &floor, Arc::new(Some)), secure_peer(app, &key, "called", Channel::Called));
             let mut connected = connected.expect("mutual greeting");
             assert_eq!(connected.incoming.recv().await, Some(FromApp::Listening));
             let mut record = records.seal(br#"{"type":"listening"}"#).expect("test record");
@@ -1292,7 +1370,7 @@ mod tests {
         ] {
             let (mac, mut app) = tokio::io::duplex(8192);
             app.write_all(line.as_bytes()).await.expect("greeting");
-            let result = tokio::time::timeout(Duration::from_millis(100), Companion::meet(Box::new(mac), &[7; 32], &ENTERED, &MemoryFloor::default())).await.expect("immediate rejection");
+            let result = tokio::time::timeout(Duration::from_millis(100), Companion::meet(Box::new(mac), &[7; 32], &ENTERED, &MemoryFloor::default(), Arc::new(Some))).await.expect("immediate rejection");
             assert!(result.is_err());
             assert!(app.read_u8().await.is_err(), "rejected before responding");
         }

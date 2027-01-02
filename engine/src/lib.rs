@@ -94,6 +94,9 @@ struct Request {
     /// He answers the card of a job that rests; `id` and `words` are those of the job then.
     answer: Option<Given>,
     attachment: Option<Attachment>,
+    /// He said it longer ago than now, because it stood in the line of the app.
+    #[serde(default)]
+    waited_ms: u64,
 }
 
 /// What he has added in the typing field. It goes to whoever thinks and nowhere else: not to the disk and not into the log.
@@ -868,14 +871,14 @@ fn begin(request: Request, listener: Listener) -> bool {
                 let started = held.started.as_ref().map(|(_, started)| started);
                 let words = started.map_or(words.as_str(), |started| &started.words);
                 let planning = Planning { plans: held.plans.as_mut(), task: started.map(|started| started.task.as_str()) };
-                let wish = Wish { id: &request.id, chat: request.chat.as_deref(), words, is_called: request.is_called, by_phrase: request.by_phrase, seen: seen(request.seen, request.seen_ms), before: request.before.into_iter().map(|before| (before.words, before.answer)).collect(), is_following, answer: request.answer.map(|given| (given.about, given.is_given, given.words)), attachment: attachment.as_deref() };
+                let wish = Wish { id: &request.id, chat: request.chat.as_deref(), words, is_called: request.is_called, by_phrase: request.by_phrase, seen: seen(request.seen, request.seen_ms), before: request.before.into_iter().map(|before| (before.words, before.answer)).collect(), is_following, answer: request.answer.map(|given| (given.about, given.is_given, given.words)), attachment: attachment.as_deref(), waited: Duration::from_millis(request.waited_ms) };
                 let mut app_book = place.as_ref().filter(|_| page.is_some()).map(|(folder, seal)| AppBook { folder: folder.clone(), seal: seal.clone(), chat: request.chat.clone(), forgotten: None });
                 let mut passing = Passing::default();
                 let memory = app_book.as_mut().map(|book| book as &mut dyn Remembering);
                 let shelf = match &mut page {
-                    Some(page) => Shelf { jobs: page, lasting: Lasting::Kept, planning, habits: &habits, facts: &facts, ways: &ways, atlas: &atlas, memory },
+                    Some(page) => Shelf { jobs: page, lasting: Lasting::Kept, planning, layouts: None, habits: &habits, facts: &facts, ways: &ways, atlas: &atlas, memory },
                     // what is not in a book that lasts is not planned either
-                    None => Shelf { jobs: &mut passing, lasting: Lasting::Lost, planning: Planning::default(), habits: &habits, facts: &facts, ways: &ways, atlas: &atlas, memory },
+                    None => Shelf { jobs: &mut passing, lasting: Lasting::Lost, planning: Planning::default(), layouts: None, habits: &habits, facts: &facts, ways: &ways, atlas: &atlas, memory },
                 };
                 // the first mind was made before we answered true; each part after it gets a fresh one, out of the same purse and the same till
                 let another = || match &request.rehearsed_model {

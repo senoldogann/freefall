@@ -62,7 +62,7 @@ fn apps() -> Catalog {
 }
 
 fn wish<'a>(id: &'a str, words: &'a str) -> Wish<'a> {
-    Wish { id, words, is_called: true, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None }
+    Wish { id, words, is_called: true, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None, waited: Duration::ZERO }
 }
 
 /// A mind that answers from a script: the plan, each part by what that part is about, and what a look at the proof says.
@@ -244,7 +244,7 @@ async fn run(world: &World, wish: &Wish<'_>, scripts: &Scripts, book: &mut dyn K
     let app_future = attend(world, from, to, app, start, kill);
     let work = async {
         let outgoing = tell;
-        carry_out(wish, Mode::Smart, &apps(), minds, Shelf { jobs: book, lasting, planning: Planning::default(), habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing, turns: &phone::alone() }, &clock).await.last
+        carry_out(wish, Mode::Smart, &apps(), minds, Shelf { jobs: book, lasting, planning: Planning::default(), layouts: None, habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing, turns: &phone::alone() }, &clock).await.last
     };
     let (last, seen) = {
         tokio::pin!(work);

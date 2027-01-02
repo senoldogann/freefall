@@ -170,6 +170,10 @@ impl Crew for Owner {
         self.has_word
     }
 
+    fn has_stopped(&self, _job: &str) -> bool {
+        false
+    }
+
     async fn lead_to(&mut self, _gate: &Gate) -> Result<bool, Broken> {
         if self.is_locked {
             return Ok(false);

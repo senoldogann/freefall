@@ -4,6 +4,8 @@
 
 use std::time::Duration;
 
+use futures_util::future::BoxFuture;
+
 use crate::abilities::{Deed, Work};
 use crate::ax::{AxError, Element, ObjectRef, Request, Response, Translator};
 use crate::bridge::{BridgeDevice, Pump};
@@ -12,7 +14,7 @@ use crate::core::command::Command;
 use crate::core::conceal::Concealed;
 use crate::core::layout::Installed;
 use crate::language::{Both, both};
-use crate::phone::{Phone, PhoneError, Spot};
+use crate::phone::{self, Phone, PhoneError, Spot};
 use crate::ports::Device;
 
 /// What the owner is told about anything that needs the screen.
@@ -47,7 +49,21 @@ impl Reach<'_> {
             Self::Bridge(..) | Self::Afar => Ok(false),
         }
     }
+
+    /// The same for whoever has to know it while the phone is at something.
+    pub fn asks_lock(&self) -> AsksLock {
+        match self {
+            Self::Here(phone) => {
+                let route = phone.way().clone();
+                Box::new(move || Box::pin(phone::is_locked(route.clone())))
+            }
+            Self::Bridge(..) | Self::Afar => Box::new(|| Box::pin(std::future::ready(Ok(false)))),
+        }
+    }
 }
+
+/// Finds out whether the phone is locked, each time anew. It holds the way to the phone open, so nobody keeps it.
+pub type AsksLock = Box<dyn Fn() -> BoxFuture<'static, Result<bool, PhoneError>> + Send + Sync>;
 
 /// Whether this line needs nothing but the app and this Mac. Another app is opened by ours, and to look is to read what the lines before
 /// came to.

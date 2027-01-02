@@ -112,6 +112,9 @@ pub async fn arrange<D: Device>(wish: &Wish, phone: &mut D, tools: &mut Tools<'_
     let (told, installed) = phone.home_screen().await?;
     let now = read(&told)?;
     let ids = |names: &[String]| names.iter().filter_map(|name| now.find(name, &installed)).map(str::to_owned).collect::<Vec<_>>();
+    // another request may have changed it while this one waited for the screen
+    tools.layouts.look_again()?;
+    let before = tools.layouts.last().cloned();
     let (wanted, text) = match wish {
         Wish::Tell => return Ok(Told::Model(now.described(&installed))),
         Wish::Sort(folders) => {
@@ -122,7 +125,7 @@ pub async fn arrange<D: Device>(wish: &Wish, phone: &mut D, tools: &mut Tools<'_
         Wish::TakeOut(apps) => (now.taken_out(&ids(apps), &installed), say!("{} artık klasörde değil.", "Out of its folder: {}.", apps.join(", "))),
         Wish::TakeOff(apps) => (now.taken_off(&ids(apps)), say!("{} ana ekrandan kalktı, Uygulama Arşivi'nde duruyor.", "Off the Home Screen, but still in the App Library: {}.", apps.join(", "))),
         Wish::Back => {
-            let Some(before) = tools.layouts.last() else { return Err(Trouble::Refused("the home screen was not changed by you before; fail and say so".into())) };
+            let Some(before) = &before else { return Err(Trouble::Refused("the home screen was not changed by you before; fail and say so".into())) };
             (read(&before.layout()?)?.restored(&now, &before.library, &installed), say!("Ana ekranın eski haline döndü.", "Your Home Screen is as it was."))
         }
     };
@@ -140,8 +143,8 @@ pub async fn arrange<D: Device>(wish: &Wish, phone: &mut D, tools: &mut Tools<'_
         phone.arrange(wanted.written(&library)).await?;
         wait_for(&wanted, &now, phone).await?;
     }
-    if *wish == Wish::Back {
-        tools.layouts.drop_last()?;
+    if let (Wish::Back, Some(before)) = (wish, &before) {
+        tools.layouts.take_out(before)?;
     }
     // he wants to see it
     phone.open(HOME_SCREEN, None).await?;

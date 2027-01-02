@@ -6,6 +6,7 @@
 //! waits for the first model to say it again (2026-12-27: 4.1 instead of 5.7 s in the median). A long answer takes that model two or three times as long, and comes
 //! as a whole. So it is asked for twice at once, for one sentence, too, and he hears that after 6 to 7 s instead of 14 to 19 (a Mac with much to do, 2026-12-31).
 
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use crate::core::prompt;
 
@@ -15,6 +16,7 @@ use tracing::{info, warn};
 
 use crate::brain::{Brain, BrainError, Thinker};
 use crate::clock;
+use crate::language::Language;
 
 /// What was found out.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -171,10 +173,33 @@ pub struct Question {
 
 pub type Web = mpsc::UnboundedSender<Question>;
 
-/// Somebody who waits for a question, because Claude Code needs half a second to start.
+/// Has him answer each question beside whatever else goes on. It ends with the last one who can ask.
+pub fn answering(mut searcher: Searcher) -> Web {
+    let (web, mut questions) = mpsc::unbounded_channel::<Question>();
+    let language = Language::now();
+    tokio::spawn(language.during(async move {
+        while let Some(Question { purpose, text, opening, writing, mut reply }) = questions.recv().await {
+            if reply.is_closed() {
+                continue;
+            }
+            let answer = searcher.answer(purpose, text, opening, writing);
+            tokio::spawn(language.during(async move {
+                tokio::select! {
+                    biased;
+                    () = reply.closed() => {}
+                    found = answer => drop(reply.send(found.map_err(|error| Failure::new(&error, error.to_string())))),
+                }
+            }));
+        }
+    }));
+    web
+}
+
+/// Somebody who waits for a question, because Claude Code needs half a second to start. For all copies it is the same one: whoever asks first gets him, and another one waits from then on.
+#[derive(Clone)]
 pub struct Searcher {
     thinker: Thinker,
-    waiting: Brain,
+    waiting: Arc<Mutex<Brain>>,
 }
 
 impl Searcher {
@@ -184,7 +209,7 @@ impl Searcher {
     }
 
     pub(crate) fn with(waiting: Brain, thinker: Thinker) -> Self {
-        Self { thinker, waiting }
+        Self { thinker, waiting: Arc::new(Mutex::new(waiting)) }
     }
 
     /// A helper thinks without tools. Its searches go through the same searcher and purse as the owner's.
@@ -207,10 +232,13 @@ impl Searcher {
 
     /// The same, and `opening` gets its first words before that if they are to be said early. Another one waits from now on, who knows nothing of this question.
     pub fn look_up_aloud(&mut self, question: String, opening: oneshot::Sender<String>, writing: watch::Sender<String>) -> impl Future<Output = Result<Found, BrainError>> + Send + use<> {
-        if !self.waiting.is_there() {
-            self.waiting = start(&self.thinker);
-        }
-        let searcher = std::mem::replace(&mut self.waiting, start(&self.thinker));
+        let searcher = {
+            let mut waiting = self.waiting.lock().unwrap_or_else(PoisonError::into_inner);
+            if !waiting.is_there() {
+                *waiting = start(&self.thinker);
+            }
+            std::mem::replace(&mut *waiting, start(&self.thinker))
+        };
         let thinker = self.thinker.clone();
         // he may have been started days ago, and takes that day for today unless he is told
         let question = format!("It is {} now.\n{question}", clock::now().strftime("%A %Y-%m-%d %H:%M"));

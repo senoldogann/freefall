@@ -32,8 +32,11 @@ pub struct Step {
 }
 
 impl Step {
-    /// Whether this does the same for the same person or page, whatever is written there. Where nobody is named it is the same thing only if it says so.
+    /// Whether this does the same for the same person or page, whatever is written there. Where nobody is named it is the same thing only if it says so. The title of an order leaves out its time.
     pub fn is_like(&self, other: &Self) -> bool {
+        if let (Some(one), Some(two)) = (&self.order, &other.order) {
+            return one.is_same(two);
+        }
         let is_same = |one: &str, other: &str| fold(one) == fold(other);
         self.kind == other.kind && self.app == other.app && is_same(&self.about, &other.about) && (!self.about.is_empty() || is_same(&self.content, &other.content))
     }

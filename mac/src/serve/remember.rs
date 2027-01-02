@@ -125,8 +125,9 @@ impl Service {
         let answer = async {
             loop {
                 match app.incoming.recv().await {
-                    Some(FromApp::Consent { about, is_given, words, .. }) if about == asked => return Ok(is_given && words.is_none()),
-                    Some(FromApp::Stop { .. }) | None => return Ok(false),
+                    Some(FromApp::Consent { about, is_given, words, id: other }) if about == asked && other.as_deref().is_none_or(|other| other == id) => return Ok(is_given && words.is_none()),
+                    None => return Ok(false),
+                    Some(FromApp::Stop { id: other }) if other == id => return Ok(false),
                     Some(FromApp::Settings { settings }) => self.change(settings)?,
                     Some(message) => put_aside(message, &mut self.put_off, &mut self.keeper.postponed, &mut self.brains.postponed, comes_next),
                 }

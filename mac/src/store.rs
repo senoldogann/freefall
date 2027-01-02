@@ -187,7 +187,11 @@ pub struct Choices(Shelf<Settings>);
 
 impl Choices {
     pub fn load() -> Result<Self, StoreError> {
-        let choices = Self(Shelf::load("settings.json")?);
+        Self::load_from(&folder())
+    }
+
+    pub(crate) fn load_from(folder: &Path) -> Result<Self, StoreError> {
+        let choices = Self(Shelf::open(folder.join("settings.json"), None)?);
         choices.now().language.becomes_usual();
         Ok(choices)
     }
@@ -220,7 +224,11 @@ pub struct Thoughts(Shelf<Kept>);
 
 impl Thoughts {
     pub fn load() -> Result<Self, StoreError> {
-        Shelf::load("brain.json").map(Self)
+        Self::load_from(&folder())
+    }
+
+    pub(crate) fn load_from(folder: &Path) -> Result<Self, StoreError> {
+        Shelf::open(folder.join("brain.json"), None).map(Self)
     }
 
     pub fn now(&self) -> &Kept {
@@ -293,12 +301,26 @@ impl Plans {
         let desk = self.desk.clone();
         let _turn = desk.as_ref().map(|desk| desk.turn());
         if desk.is_some() {
-            for shelf in [&mut self.clock, &mut self.place] {
-                *shelf = Shelf::open(shelf.path.clone(), shelf.seal.clone())?;
-            }
-            self.all = self.clock.content.iter().chain(&self.place.content).cloned().collect();
+            self.read_again()?;
         }
         self.replace(change(&self.all))
+    }
+
+    fn read_again(&mut self) -> Result<(), StoreError> {
+        for shelf in [&mut self.clock, &mut self.place] {
+            *shelf = Shelf::open(shelf.path.clone(), shelf.seal.clone())?;
+        }
+        self.all = self.clock.content.iter().chain(&self.place.content).cloned().collect();
+        Ok(())
+    }
+
+    /// For whoever keeps them in memory beside others. Returns whether somebody has planned anything since, or taken it back.
+    pub fn look_again(&mut self) -> Result<bool, StoreError> {
+        let Some(desk) = self.desk.clone() else { return Ok(false) };
+        let _turn = desk.turn();
+        let before = self.all.clone();
+        self.read_again()?;
+        Ok(self.all != before)
     }
 
     pub fn add(&mut self, when: When, task: &str, words: &str, now: DateTime) -> Result<(), StoreError> {
@@ -310,9 +332,19 @@ impl Plans {
         self.change(|plans| schedule::reached(plans, place, edge, at))
     }
 
-    /// Call before a plan is carried out: what is not on the disk would be done again after a crash.
-    pub fn begin(&mut self, id: u32, now: DateTime) -> Result<(), StoreError> {
-        self.change(|plans| schedule::begun(plans, id, now))
+    /// Call before a plan is carried out: what is not on the disk would be done again after a crash. `owes` writes its debt down, which comes before that (`Debts::owe`) and only if it is begun. False: it does
+    /// not stand there as it was any more, because he has taken it back or planned something else meanwhile, and nothing of it may be done.
+    pub fn begin(&mut self, plan: &Plan, now: DateTime, owes: impl FnOnce() -> Result<(), StoreError>) -> Result<bool, StoreError> {
+        let desk = self.desk.clone();
+        let _turn = desk.as_ref().map(|desk| desk.turn());
+        if desk.is_some() {
+            self.read_again()?;
+        }
+        if !self.all.contains(plan) {
+            return Ok(false);
+        }
+        owes()?;
+        self.replace(schedule::begun(&self.all, plan.id, now)).map(|()| true)
     }
 
     /// The plan that has this number here. Returns whether it was still there.
@@ -345,7 +377,7 @@ impl Debts {
         &self.0.content
     }
 
-    /// Call before `Plans::begin`: a debt that is not on the disk would be lost with the plan, and one written after
+    /// Call inside of `Plans::begin`, which writes the plan after it: a debt that is not on the disk would be lost with the plan, and one written after
     /// it could be lost alone. This way round, a plan that comes due again replaces its debt.
     pub fn owe(&mut self, plan: &Plan, now: DateTime) -> Result<(), StoreError> {
         self.0.replace(schedule::owed(self.all(), plan, now))
@@ -375,7 +407,7 @@ pub type Change<'a> = dyn FnMut(&[Job], &[Trace]) -> Option<Vec<Job>> + 'a;
 
 /// Where jobs are kept. What it has taken is there after a crash.
 ///
-/// Inside the app of the phone several requests write there at once (`here::desk`). Everywhere else one does, and then the last three say so by themselves.
+/// Where several requests write at once they do it at a desk (`here::desk`). Everywhere else one does, and then the last three say so by themselves.
 pub trait Keep {
     fn all(&self) -> &[Job];
     fn replace(&mut self, jobs: Vec<Job>) -> Result<(), StoreError>;
@@ -538,12 +570,16 @@ impl Before {
 const MOST_LAYOUTS: usize = 5;
 
 /// How the home screen was before it was changed, the latest last.
-pub struct Layouts(Shelf<Vec<Before>>);
+pub struct Layouts {
+    shelf: Shelf<Vec<Before>>,
+    /// Where others change it, too. Only one of them has the screen at a time, but each keeps what it has read.
+    desk: Option<Arc<Desk>>,
+}
 
 impl Layouts {
     /// The same as `Plans::none`.
     pub fn none() -> Self {
-        Self(Shelf { path: PathBuf::new(), seal: None, content: Vec::new() })
+        Self { shelf: Shelf { path: PathBuf::new(), seal: None, content: Vec::new() }, desk: None }
     }
 
     pub fn load(seal: &Seal) -> Result<Self, StoreError> {
@@ -551,21 +587,52 @@ impl Layouts {
     }
 
     pub fn load_from(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
-        Shelf::sealed(folder, "layouts", seal).map(Self)
+        Shelf::sealed(folder, "layouts", seal).map(|shelf| Self { shelf, desk: None })
+    }
+
+    /// As `Plans::beside_others`.
+    pub fn beside_others(self, desk: &Arc<Desk>) -> Self {
+        Self { desk: Some(desk.clone()), ..self }
     }
 
     pub fn last(&self) -> Option<&Before> {
-        self.0.content.last()
+        self.shelf.content.last()
     }
 
     pub fn keep(&mut self, before: Before) -> Result<(), StoreError> {
-        let surplus = (self.0.content.len() + 1).saturating_sub(MOST_LAYOUTS);
-        self.0.replace(self.0.content.iter().skip(surplus).cloned().chain([before]).collect())
+        self.change(|all| {
+            let surplus = (all.len() + 1).saturating_sub(MOST_LAYOUTS);
+            all.iter().skip(surplus).cloned().chain([before]).collect()
+        })
     }
 
-    pub fn drop_last(&mut self) -> Result<(), StoreError> {
-        let left = self.0.content.len().saturating_sub(1);
-        self.0.replace(self.0.content[..left].to_vec())
+    /// This one was put back, and no other.
+    pub fn take_out(&mut self, before: &Before) -> Result<(), StoreError> {
+        self.change(|all| {
+            let at = all.iter().rposition(|one| one == before);
+            all.iter().enumerate().filter(|(index, _)| Some(*index) != at).map(|(_, one)| one.clone()).collect()
+        })
+    }
+
+    fn change(&mut self, change: impl FnOnce(&[Before]) -> Vec<Before>) -> Result<(), StoreError> {
+        let desk = self.desk.clone();
+        let _turn = desk.as_ref().map(|desk| desk.turn());
+        if desk.is_some() {
+            self.read_again()?;
+        }
+        self.shelf.replace(change(&self.shelf.content))
+    }
+
+    fn read_again(&mut self) -> Result<(), StoreError> {
+        self.shelf = Shelf::open(self.shelf.path.clone(), self.shelf.seal.clone())?;
+        Ok(())
+    }
+
+    /// As `Plans::look_again`.
+    pub fn look_again(&mut self) -> Result<(), StoreError> {
+        let Some(desk) = self.desk.clone() else { return Ok(()) };
+        let _turn = desk.turn();
+        self.read_again()
     }
 }
 
@@ -574,7 +641,11 @@ pub struct Apps(Shelf<Vec<App>>);
 
 impl Apps {
     pub fn load(seal: &Seal) -> Result<Self, StoreError> {
-        Shelf::sealed(&folder(), "apps", seal).map(Self)
+        Self::load_from(&folder(), seal)
+    }
+
+    pub(crate) fn load_from(folder: &Path, seal: &Seal) -> Result<Self, StoreError> {
+        Shelf::sealed(folder, "apps", seal).map(Self)
     }
 
     pub fn all(&self) -> &[App] {
@@ -1238,6 +1309,48 @@ pub(crate) mod tests {
         add(&mut one, "daily 10:00", "kuş");
         assert!(!late.remove(2).expect("read"));
         assert_eq!(tasks(), ["1 kedi", "2 kuş", "1001 balık"]);
+        // and the service of a Mac, which has read them long ago, takes them in
+        assert!(two.look_again().expect("read") && !two.look_again().expect("read"));
+        assert_eq!(two.all(), load().all());
+    }
+
+    /// The service has read them and is at one that is due, while he takes the next one back in another chat. That number may have been given again by then.
+    #[test]
+    fn a_plan_that_he_has_taken_back_is_neither_begun_nor_owed() {
+        let (folder, desk) = (Folder::new(), Arc::new(Desk::default()));
+        let load = || Plans::load_from(&folder.0, &seal()).expect("opened").beside_others(&desk);
+        let add = |plans: &mut Plans, task: &str| plans.add(schedule::parse("daily 08:00").expect("valid"), task, "", DateTime::default()).expect("written");
+        let (mut service, mut debts, now) = (load(), Debts::at(&folder.0, &seal()).expect("none"), DateTime::default().saturating_add(jiff::Span::new().hours(8)));
+        add(&mut service, "kedi");
+        let due = service.all()[0].clone();
+        let mut beside = load();
+        assert!(beside.remove(due.id).expect("written"));
+        assert!(!service.begin(&due, now, || debts.owe(&due, now)).expect("read"));
+        add(&mut beside, "köpek");
+        assert!(!service.begin(&due, now, || debts.owe(&due, now)).expect("read") && debts.all().is_empty());
+        let next = service.all()[0].clone();
+        assert_eq!((next.id, next.task.as_str()), (due.id, "köpek"));
+        assert!(service.begin(&next, now, || debts.owe(&next, now)).expect("written") && debts.all().len() == 1);
+        assert_eq!(load().all()[0].since, now);
+    }
+
+    /// Only one of them has the screen at a time, but both have read how it was before.
+    #[test]
+    fn the_home_screen_can_be_put_back_whoever_has_changed_it() {
+        let (folder, desk) = (Folder::new(), Arc::new(Desk::default()));
+        let load = || Layouts::load_from(&folder.0, &seal()).expect("opened").beside_others(&desk);
+        let before = |library: &str| Before::new(&plist::Value::Array(Vec::new()), vec![library.to_owned()]).expect("a layout");
+        let (mut one, mut two) = (load(), load());
+        one.keep(before("first")).expect("written");
+        two.keep(before("second")).expect("written");
+        one.look_again().expect("read");
+        assert_eq!(one.last(), Some(&before("second")));
+        one.take_out(&before("second")).expect("written");
+        assert_eq!(load().last(), Some(&before("first")));
+        // whatever somebody else has kept since stays
+        two.keep(before("third")).expect("written");
+        one.take_out(&before("first")).expect("written");
+        assert_eq!(load().last(), Some(&before("third")));
     }
 
     #[test]

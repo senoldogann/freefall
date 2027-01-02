@@ -12,9 +12,10 @@ use tracing::{info, warn};
 
 use super::appointment::BEFORE_OWED;
 use super::asleep::{go_over, reach};
+use super::beside::{self, next_wanted};
 use super::heed::within;
 use super::talk::{Guess, is_thought_about};
-use super::work::{Begun, Wish};
+use super::work::Wish;
 use super::farewell::Farewell;
 use super::{now, BETWEEN_SEARCHES, SENTENCE, ServeError, Service, TICK, Wanted, may_repair, next, pause, repair, rest};
 use crate::afar::{GOES_ON_LATER, Reach};
@@ -156,7 +157,7 @@ async fn look_for(open: Option<&Route>, way: &mut Way, udid: &str, brought_back:
 impl Service {
     /// Serves the app that called until the phone can be entered directly, and returns that. `None`: the app hung up, or is not ours.
     pub(super) async fn attend_from_afar(&mut self, line: TcpStream, open: Option<&Route>, brought_back: &mut Option<Instant>) -> Result<Option<Phone>, ServeError> {
-        let app = match Companion::answer(line, &self.pairing).await {
+        let app = match Companion::answer(line, &self.pairing, self.beside.sorts()).await {
             Ok(app) => app,
             Err(missing) => {
                 info!(?missing, "app call admission ended");
@@ -189,7 +190,7 @@ impl Service {
     }
 
     /// `guess` is what whoever thinks was asked too early and may still be left of it in the end.
-    async fn listen_from_afar(
+    pub(super) async fn listen_from_afar(
         &mut self,
         app: Companion,
         open: Option<&Route>,
@@ -209,6 +210,13 @@ impl Service {
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut was_unknown = self.way.is_unknown();
         loop {
+            while let Some(over) = self.beside.ended.pop_front() {
+                self.sees_out(over, app.as_ref())?;
+            }
+            // it was to be begun while this Mac still had the phone. What was put off may be about it, and comes first
+            if asked.is_none() && self.put_off.is_empty() {
+                self.put_off.extend(self.beside.comes_up().map(FromApp::from));
+            }
             if self.wanted == Wanted::No {
                 // whoever did not hear it calls again, or is looked for
                 if self.take_leave(app.as_mut()).await? != Farewell::Wanted {
@@ -228,7 +236,7 @@ impl Service {
                 self.do_from_afar((&id, &text, is_called), guess.take(), can_go_on, &mut within_phone, &mut app).await?;
                 last_heard = Instant::now();
             }
-            let put_off = self.put_off.pop_front();
+            let put_off = self.next_put_off();
             let (is_ready, is_reading) = (within_phone.is_ready, within_phone.reading.is_some());
             // nobody wants anything: at home the Mac does better by itself, and outside only what the phone cannot do alone
             let has_reason = match within_phone.is_outside {
@@ -244,6 +252,15 @@ impl Service {
             let message = tokio::select! {
                 biased;
                 message = async { match put_off { Some(message) => Some(message), None => next(app.as_mut()).await } } => message,
+                // begun while this Mac had the phone. Whoever needs it no more comes to the end of what he is at
+                Some(over) = self.beside.overs.recv() => {
+                    self.sees_out(over, app.as_ref())?;
+                    continue;
+                }
+                Some(wanted) = next_wanted(&mut self.beside.postponed, &mut self.beside.wants) => {
+                    self.beside.hangs_up_on(&wanted.lane);
+                    continue;
+                }
                 (id, op) = pump.next() => {
                     if let Some(app) = &app {
                         app.send(ToApp::Bridge { id, op });
@@ -301,9 +318,11 @@ impl Service {
                             self.watch(reach.again(), &catalog, Some(line)).await?;
                         }
                         while let Some(plan) = schedule::due(self.plans.all(), now()).filter(|_| !self.choices.now().works_alone && !self.runner.is_undisturbed(&self.jobs, now())) {
-                            self.debts.owe(&plan, now())?;
-                            self.plans.begin(plan.id, now())?;
+                            let is_begun = self.plans.begin(&plan, now(), || self.debts.owe(&plan, now()))?;
                             self.show_plans(Some(line));
+                            if !is_begun {
+                                continue;
+                            }
                             self.keep_appointment_from_afar(&plan, reach.again(), &catalog, line).await?;
                             last_heard = Instant::now();
                         }
@@ -333,6 +352,15 @@ impl Service {
                 && asked.take_if(|asked| asked.id == *id).is_some()
             {
                 self.forget(guess.take());
+            }
+            // nor does anybody else know what he adds to it
+            if let FromApp::Say { id, text } = &message
+                && let Some(asked) = asked.as_mut().filter(|asked| asked.id == *id && !self.is_begun(id))
+            {
+                asked.text.push_str(&format!("\n{text}"));
+                self.beside.has_heard(id, 1);
+                self.forget(guess.take());
+                continue;
             }
             match self.listen(message, guess, app.as_ref()).await? {
                 Some(FromApp::BridgeResult { id, reply }) => within_phone.pump.answer(id, *reply),
@@ -394,7 +422,13 @@ impl Service {
                         app.send(ToApp::Known { text });
                     }
                 }
-                Some(FromApp::Task { id, text, is_called, by_phrase, chat, before }) => {
+                // after a break the app asks again for all that it has open, and one of them is done after the other
+                Some(message @ FromApp::Task { .. }) if asked.is_some() && self.beside.tells_them_apart() => {
+                    if let Some(next) = beside::Asked::of(&message) {
+                        self.beside.lines_up(next, false);
+                    }
+                }
+                Some(FromApp::Task { id, text, is_called, by_phrase, chat, before, .. }) => {
                     self.select_chat(chat, before, guess);
                     (self.talk.by_phrase, self.talk.is_called) = (by_phrase, is_called);
                     (hearing, listening) = (None, None);
@@ -427,7 +461,7 @@ impl Service {
             };
             match self.fulfil(wish, guess, reach, &catalog, app.as_mut()).await? {
                 Some(result) => {
-                    self.last = Some(Begun { id: id.to_owned(), result });
+                    self.remembers(id, result);
                     false
                 }
                 // it has become a job of several parts, which needs the screen

@@ -136,7 +136,7 @@ async fn run(world: &World, entries: &str, owner: Owner, lines: &[&'static [&'st
     lines[1..].iter().for_each(|more| voice.then(more));
     let (outgoing, from) = mpsc::unbounded_channel();
     let (to, mut incoming) = mpsc::unbounded_channel();
-    let wish = Wish { id: "a1", words: "mercan.example'daki siparişime, tuzak.example'a ve kargo.example'a bak", is_called: true, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None };
+    let wish = Wish { id: "a1", words: "mercan.example'daki siparişime, tuzak.example'a ve kargo.example'a bak", is_called: true, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None, waited: Duration::ZERO };
     let (start, atlas, mut book) = (tokio::time::Instant::now(), Atlas::default(), Passing::default());
     let clock = || start.elapsed();
     let work = async {
@@ -144,7 +144,7 @@ async fn run(world: &World, entries: &str, owner: Owner, lines: &[&'static [&'st
         let mut first = Some(&mut voice);
         let mut maker = || first.take();
         let minds = Minds { vault: &entries, ..Minds::alone(&mut maker) };
-        let shelf = Shelf { jobs: &mut book, lasting: Lasting::Kept, planning: Planning::default(), habits: &[], facts: &[], ways: &[], atlas: &atlas, memory: None };
+        let shelf = Shelf { jobs: &mut book, lasting: Lasting::Kept, planning: Planning::default(), layouts: None, habits: &[], facts: &[], ways: &[], atlas: &atlas, memory: None };
         carry_out(&wish, Mode::Full, &catalog, minds, shelf, Line { incoming: &mut incoming, outgoing: &outgoing, turns: &phone::alone() }, &clock).await.last
     };
     let (last, (cards, seen)) = tokio::join!(work, attend(world, from, to, owner));

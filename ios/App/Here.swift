@@ -90,6 +90,7 @@ final class Here {
         let chat: String?
         let before: [Before]
         let answer: Errand.Given?
+        let waited_ms: Int
         let vault: [Vault.Wire]
         let attachment: Attachment?
 
@@ -158,7 +159,7 @@ final class Here {
             local_time: WireSettings.local(.now), rehearsed_model: rehearsedModel,
             // a made-up model answers for nothing, and then no key is touched
             thinker: rehearsedModel == nil ? thinker() : nil,
-            plan: errand.plan, chat: errand.chat?.uuidString, before: errand.before, answer: errand.answer, vault: vault(), attachment: errand.attachment
+            plan: errand.plan, chat: errand.chat?.uuidString, before: errand.before, answer: errand.answer, waited_ms: errand.waited, vault: vault(), attachment: errand.attachment
         )
         guard let head = try? await wish.encoded(), head.hasSuffix("}") else { return .beyondIt }
         // all of it may have changed meanwhile

@@ -39,6 +39,8 @@ enum ToMac: Encodable {
     case settings(WireSettings)
     /// The task or job with this number.
     case stop(String)
+    /// The jobs of the Mac that this app has before it. One that has ended while nobody was on the line gets its end then.
+    case keeps([String])
     case unplan(Int)
     /// He has arrived at a place or left it, so many seconds ago.
     case reached(Watched, ago: UInt32)
@@ -57,7 +59,7 @@ enum ToMac: Encodable {
     case ping
 
     private enum Key: String, CodingKey {
-        case type, text, nonce, proof, id, settings, correction, wish, address, port, orders, words, answer, chat, before
+        case type, text, nonce, proof, id, settings, correction, wish, address, port, orders, words, answer, chat, before, jobs
         case showsVisitors = "shows_visitors"
         case secureVersion = "secure_version"
         case isPaired = "is_paired"
@@ -72,6 +74,8 @@ enum ToMac: Encodable {
         case said, told, steps
         case showsSteps = "shows_steps"
         case showsChats = "shows_chats"
+        case keepsJobs = "keeps_jobs"
+        case waited = "waited_ms"
         case priorUnknown = "prior_unknown"
     }
 
@@ -96,6 +100,8 @@ enum ToMac: Encodable {
             try fields.encode(true, forKey: .showsSteps)
             // one from before there were chats is sent neither pictures nor what is being written
             try fields.encode(true, forKey: .showsChats)
+            // one from before it knows a job only by its request, and would throw away what it is told of any other
+            try fields.encode(true, forKey: .keepsJobs)
             // the Mac may be newer than this app
             try fields.encode(WireOrder.kinds, forKey: .orders)
         case let .proof(proof):
@@ -128,6 +134,9 @@ enum ToMac: Encodable {
         case let .stop(id):
             try fields.encode("stop", forKey: .type)
             try fields.encode(id, forKey: .id)
+        case let .keeps(jobs):
+            try fields.encode("keeps", forKey: .type)
+            try fields.encode(jobs, forKey: .jobs)
         case let .unplan(id):
             try fields.encode("unplan", forKey: .type)
             try fields.encode(id, forKey: .id)
@@ -161,6 +170,7 @@ enum ToMac: Encodable {
             try fields.encode(errand.byPhrase, forKey: .byPhrase)
             try fields.encodeIfPresent(errand.chat?.uuidString, forKey: .chat)
             try fields.encode(errand.before, forKey: .before)
+            try fields.encode(errand.waited, forKey: .waited)
             try write("task", errand.text)
         case let .hearing(text, byPhrase, isCalled):
             try fields.encode(byPhrase, forKey: .byPhrase)
@@ -196,6 +206,10 @@ struct Errand: Equatable {
     let plan: KeptPlans.Time?
     let answer: Given?
     var attachment: Attachment?
+    private let said = ContinuousClock.now
+
+    /// So many milliseconds ago he said it. A page that is kept for him goes only for something that he has said since.
+    var waited: Int { Int((ContinuousClock.now - said) / .milliseconds(1)) }
 
     /// What he has just said.
     init(text: String, isCalled: Bool, byPhrase: Bool) {
@@ -235,6 +249,7 @@ struct FromMac: Decodable {
 
     enum Kind: String, Decodable {
         case hello, ready, pong, known, working, missed, heard, helpers, note, picture, writing, look, ask, expired, leaving, order, done, opening, answer, failed, rests, report, plans, memory, brains, notices, job, bell, introduction, visitor, recounts, recounted
+        case atOnce = "at_once"
         #if DEBUG
         case rehearse
         #endif
@@ -381,7 +396,13 @@ final class Link {
     private var unsaid: [ToMac] = []
 
     var isPaired: Bool { key != nil }
+    #if DEBUG
+    /// The Mac that a test plays. It is on the line, and hears what is sent.
+    var played: ((ToMac) -> Void)?
+    var isConnected: Bool { mac != nil || played != nil }
+    #else
     var isConnected: Bool { mac != nil }
+    #endif
     /// The Mac is on the line, but not in the phone.
     var isCall: Bool { mac != nil && mac === called }
 
@@ -449,6 +470,9 @@ final class Link {
 
     func send(_ message: ToMac) {
         if let mac { return mac.send(message) }
+        #if DEBUG
+        if let played { return played(message) }
+        #endif
         if case .note = message { unsaid = Array(unsaid.suffix(Self.mostUnsaid - 1)) + [message] }
     }
 

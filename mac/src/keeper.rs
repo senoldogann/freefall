@@ -83,7 +83,7 @@ impl Keeper {
         Self::at(&store::folder(), seal, thinker)
     }
 
-    fn at(folder: &Path, seal: &Seal, thinker: Thinker) -> Result<Self, StoreError> {
+    pub(crate) fn at(folder: &Path, seal: &Seal, thinker: Thinker) -> Result<Self, StoreError> {
         Ok(Self {
             facts: Facts::load_from(folder, seal)?,
             usage: Usage::at(folder, seal)?,
@@ -115,6 +115,11 @@ impl Keeper {
 
     pub fn names(&self, today: Date) -> Vec<fact::Name> {
         fact::names(&self.facts.now().facts, today)
+    }
+
+    /// All that is remembered.
+    pub fn facts(&self) -> &[Fact] {
+        &self.facts.now().facts
     }
 
     /// What he has told about whoever or whatever he speaks of.
@@ -163,6 +168,12 @@ impl Keeper {
         if is_about_memory {
             self.look_through(today);
         }
+    }
+
+    /// The requests of the conversation at hand.
+    #[cfg(test)]
+    pub(crate) fn said(&self) -> Vec<&str> {
+        self.talk.iter().map(|turn| turn.said.as_str()).collect()
     }
 
     fn look_through(&mut self, today: Date) {

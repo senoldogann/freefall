@@ -6,19 +6,21 @@ use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, watch};
 use tracing::{info, warn};
 
+use super::beside::{self, Asked};
 use super::known::{From, Known};
+use super::lending::{Giving, is_for_the_service};
 use super::question::{OpenQuestion, expired};
 use super::talk::{Guess, is_thought_about, judge};
 use super::{BROKE_OFF, ServeError, Service, next, now, shift};
 use crate::abilities;
-use crate::afar::{Afar, Reach};
+use crate::afar::{Afar, AsksLock, Reach};
 use crate::agent::{Additions, Agent, AgentError, Errand, Event, OrderReply, Outcome, Proof, Report, Start, Task};
 use crate::brain::{self, BrainError};
 use crate::bridge::{BridgeOp, Pump};
-use crate::companion::{Companion, FromApp, ToApp};
+use crate::companion::{self, Companion, FromApp, ToApp};
 use crate::consent::Consent;
 use crate::core::action;
-use crate::core::catalog::Catalog;
+use crate::core::catalog::{App, Catalog};
 use crate::core::guard::{Limits, Mode};
 use crate::core::habit::{self, Habit};
 use crate::core::job::Alone;
@@ -87,6 +89,14 @@ async fn asked(pump: &mut Option<&mut Pump>) -> (u64, BridgeOp) {
     match pump {
         Some(pump) => pump.next().await,
         None => std::future::pending().await,
+    }
+}
+
+/// Whether the app says this about the request or job with this number. What has none is about whatever is at hand.
+fn is_about(message: &FromApp, id: &str) -> bool {
+    match message {
+        FromApp::Say { id: about, .. } | FromApp::Stop { id: about } | FromApp::Consent { id: Some(about), .. } => about == id,
+        _ => true,
     }
 }
 
@@ -162,24 +172,33 @@ impl Service {
         if let Err(why) = self.open_up(reach).await? {
             return Ok(Ok(Report { outcome: Outcome::Failed(why.into()), way: Vec::new(), page: String::new(), thoughts: 0, is_out_of_date: false, gap: None, steps: Vec::new(), apps: None, sources: Vec::new() }));
         }
+        let asks_lock = reach.asks_lock();
         let result = match reach {
-            Reach::Here(phone) => self.have_it_done(wish, added, guess, page, way, *phone, None, catalog, app).await,
-            Reach::Bridge(device, pump) => self.have_it_done(wish, added, guess, page, way, *device, Some(pump), catalog, app).await,
-            Reach::Afar => self.have_it_done(wish, added, guess, page, way, &mut Afar, None, catalog, app).await,
+            Reach::Here(phone) => self.have_it_done(wish, added, guess, page, way, *phone, None, &asks_lock, catalog, app).await,
+            Reach::Bridge(device, pump) => self.have_it_done(wish, added, guess, page, way, *device, Some(pump), &asks_lock, catalog, app).await,
+            Reach::Afar => self.have_it_done(wish, added, guess, page, way, &mut Afar, None, &asks_lock, catalog, app).await,
         }?;
-        // an app installed since the catalog was told is known from the next request on
+        self.jobs.turns_away();
         if let Ok(report) = &result
             && let Some(apps) = &report.apps
         {
-            self.apps.replace(apps.clone())?;
-            self.catalog = Catalog::new(apps.clone());
-            self.keeper.meet(&self.catalog);
+            self.knows_apps(apps.clone())?;
         }
         Ok(result)
     }
 
+    /// An app installed since the catalog was told is known from the next request on.
+    pub(super) fn knows_apps(&mut self, apps: Vec<App>) -> Result<(), store::StoreError> {
+        self.apps.replace(apps.clone())?;
+        self.catalog = Catalog::new(apps);
+        self.keeper.meet(&self.catalog);
+        Ok(())
+    }
+
     #[allow(clippy::too_many_arguments)]
-    async fn have_it_done<D: Device>(&mut self, wish: &Wish<'_>, added: &Additions, guess: Option<Guess>, page: Option<&Screen>, way: Option<Habit>, phone: &mut D, mut pump: Option<&mut Pump>, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
+    async fn have_it_done<D: Device>(&mut self, wish: &Wish<'_>, added: &Additions, guess: Option<Guess>, page: Option<&Screen>, way: Option<Habit>, phone: &mut D, mut pump: Option<&mut Pump>, asks_lock: &AsksLock, catalog: &Catalog, mut app: Option<&mut Companion>) -> Result<Result<Report, AgentError>, ServeError> {
+        // of what is done beside it only what comes from now on counts for it
+        self.jobs.turns_to(wish.id);
         // plans have nothing to do with what was just talked about
         if !wish.is_talk() && self.talk.last_used.is_some() {
             self.talk.start_over();
@@ -297,7 +316,9 @@ impl Service {
         let hands = app.is_some().then_some(hands);
         let proof = wish.share.as_ref().and_then(|share| share.proof);
         let limits = Limits { may_change: proof.is_none(), apps: None };
+        let chat = self.talk.chat.clone();
         let book = match &wish.share {
+            None if wish.recent(&self.talk).is_some() => Book::new(&mut self.jobs, wish.id, wish.words, None).in_talk(chat.as_deref()),
             None => Book::new(&mut self.jobs, wish.id, wish.words, None),
             Some(Share { part, proof: None, .. }) => Book::new(&mut self.jobs, wish.id, wish.words, Some(*part)),
             Some(Share { part, proof: Some(_), .. }) => Book::shut(&mut self.jobs, wish.id, wish.words, *part),
@@ -314,6 +335,13 @@ impl Service {
             };
             tokio::pin!(work);
             loop {
+                // what he wants besides is begun as soon as there is room for it
+                while let Some(asked) = self.beside.comes_up_beside() {
+                    self.opened = None;
+                    let giving = Giving { keeper: &self.keeper, habits: &self.habits, choices: &self.choices, catalog, thinker: &self.talk.thinker, spare: &mut self.talk.spare, language: self.talk.language, searcher: self.talk.searcher.as_ref() };
+                    let (stock, thinking) = giving.to(&asked);
+                    self.beside.begin(asked, stock, thinking);
+                }
                 tokio::select! {
                     biased;
                     message = next(app.as_deref_mut()) => match message {
@@ -329,6 +357,14 @@ impl Service {
                         Some(FromApp::BridgeResult { id, reply }) => if let Some(pump) = &mut pump { pump.answer(id, *reply) },
                         // it asks once more after its line broke, and this is being done
                         Some(FromApp::Task { id, .. }) if wish.is_watched && id == wish.id => {}
+                        // one more request ends nothing where the app shows both, and from afar it comes after this one
+                        Some(message @ FromApp::Task { .. }) if self.beside.tells_them_apart() => match Asked::of(&message).filter(|asked| !self.beside.is_written_down(&asked.id)) {
+                            Some(asked) => {
+                                let is_for_the_service = is_for_the_service(&asked, &self.keeper, &self.beside);
+                                self.beside.lines_up(asked, is_for_the_service);
+                            }
+                            None => self.put_off.push_back(message),
+                        },
                         Some(FromApp::Did { id, receipt }) => {
                             if self.weather_order.take_if(|order| *order == id).is_some() {
                                 self.is_weather_refused = !receipt.is_done;
@@ -347,7 +383,11 @@ impl Service {
                                 tell(app, ToApp::Expired { about: open.inquiry.id() });
                             }
                         }
-                        Some(FromApp::Consent { about, is_given, words, id }) => if let Some(question) = open_question.take_if(|question| question.inquiry.id() == about && id.as_deref().is_none_or(|id| id == wish.id)) {
+                        // one that waits may be begun beside before this is over, and then with what he has added to it
+                        Some(FromApp::Say { id, text }) if self.beside.adds(&id, &text) => {}
+                        // a job that waits for him hears that when this is over
+                        Some(message @ (FromApp::Consent { id: Some(_), .. } | FromApp::Say { .. })) if !is_about(&message, wish.id) => self.put_off.push_back(message),
+                        Some(FromApp::Consent { about, is_given, words, .. }) => if let Some(question) = open_question.take_if(|question| question.inquiry.id() == about) {
                             match question.respond(is_given, words, added) {
                                 Ok(person) => self.approved.extend(person),
                                 Err(about) => if let Some(app) = app.as_ref().filter(|_| wish.share.is_none()) { tell(app, ToApp::Expired { about }) },
@@ -357,10 +397,15 @@ impl Service {
                         Some(FromApp::Memory { correction }) => self.keeper.postponed.push(correction),
                         Some(FromApp::Brain { wish }) => self.brains.postponed.push(wish),
                         // how the phone is reached from now on is heeded after this
-                        Some(message @ (FromApp::Local { .. } | FromApp::Place { .. } | FromApp::Reached { .. } | FromApp::HasLetGo { .. } | FromApp::Took(_))) => self.put_off.push_back(message),
+                        Some(message @ (FromApp::Local { .. } | FromApp::Place { .. } | FromApp::Reached { .. } | FromApp::HasLetGo { .. } | FromApp::Took(_) | FromApp::Keeps { .. })) => self.put_off.push_back(message),
                         Some(message) if shift::comes_next(&message) => {
+                            if let FromApp::Stop { id } = &message {
+                                self.beside.drops(id);
+                            }
+                            // where several are under way he says which of them is to end
+                            let is_about_another = self.beside.tells_them_apart() && !is_about(&message, wish.id);
                             // makes way as soon as the step at hand is over; a job goes on later, and planned work is finished first
-                            if shift::ends_the_work(&message) && (wish.is_watched || wish.share.is_some()) {
+                            if shift::ends_the_work(&message) && !is_about_another && (wish.is_watched || wish.share.is_some()) {
                                 open_question = None;
                                 let _ = stop.send(true);
                             }
@@ -370,6 +415,18 @@ impl Service {
                     },
                     Some(message) = news.recv() => if let Some(app) = &app { tell(app, message) },
                     outcome = &mut work => break outcome,
+                    Some(wanted) = self.beside.wants.recv() => match wanted.op {
+                        // out of reach of this Mac nobody does anything on the phone for it any more
+                        _ if !self.beside.goes_on_beside() => self.beside.hangs_up_on(&wanted.lane),
+                        // if he allows that it is opened for whatever he wants, as soon as this is over
+                        BridgeOp::IsLocked if !self.choices.now().opens_when_asked => self.beside.hears_of_the_lock(wanted, asks_lock),
+                        _ => self.beside.answers(&wanted, beside::known(&wanted.op, self.apps.all())),
+                    },
+                    Some(over) = self.beside.overs.recv() => self.beside.ended.push_back(over),
+                    // in a test he says the next thing while this is under way. Our app is not opened for it, because that would take the screen
+                    Some(words) = self.rehearsals.recv(), if app.is_some() && self.beside.goes_on_beside() => if let Some(app) = &app {
+                        app.send(ToApp::Rehearse { link: companion::rehearsal_link(self.pairing.key(), &words) });
+                    },
                     (id, op) = asked(&mut pump) => match &app {
                         Some(app) => app.send(ToApp::Bridge { id, op }),
                         None => if let Some(pump) = &mut pump { pump.hang_up() },
@@ -465,9 +522,11 @@ impl Service {
             }
             match &wish.share {
                 None if added.is_empty() => {
-                    self.draw_lesson(wish.request, pattern.as_deref(), report, phone.is_in_reach())?;
+                    let heard = self.talk.just_now().map(|(_, heard)| heard.to_owned());
+                    self.draw_lesson(wish.request, pattern.as_deref(), report, phone.is_in_reach(), heard.as_deref())?;
                     if wish.is_watched && wish.is_called && phone.is_in_reach() {
-                        self.keep_way(wish.words, told.as_ref(), report)?;
+                        let approved = self.approved.clone();
+                        self.keep_way(wish.words, told.as_ref(), report, &approved, heard.as_deref())?;
                     }
                 }
                 // whether that was right nobody knows before its proof was read
