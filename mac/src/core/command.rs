@@ -145,6 +145,17 @@ pub enum HackOp {
     WebEval(String, i64, String),
 }
 
+impl HackOp {
+    /// As `Command::takes_the_screen`. What nobody can tell beforehand takes it, too.
+    pub fn takes_the_screen(&self) -> bool {
+        match self {
+            Self::Sleep | Self::Rotate(_) | Self::Kill(_) | Self::Launch(_) | Self::Debug(..) | Self::WebEval(..) => true,
+            Self::Gps(..) | Self::ClearGps | Self::Scenarios | Self::Battery | Self::Wifi | Self::Syslog | Self::ClipboardRead | Self::ClipboardWrite(_) | Self::Screenshot | Self::Sniff | Self::Ps | Self::Ls(_)
+            | Self::Hardware | Self::Sysdiagnose(_) | Self::NetInfo | Self::Execname(_) | Self::WebTargets => false,
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

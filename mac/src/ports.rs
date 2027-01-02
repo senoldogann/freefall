@@ -28,7 +28,7 @@ pub trait Device: Sized {
 
     /// Whether anything can be seen or pressed. If not, only our own app hears what is to be done (`crate::afar`).
     fn is_in_reach(&self) -> bool;
-    /// Returns once the screen is this request's alone, and whether what it has seen there is still in front. Only inside the app of the phone several are done at once
+    /// Returns once the screen is this request's alone, and whether what it has seen there is still in front. Where several are done at once they wait for each other here
     /// (`here::turns`); everywhere else nobody has to be waited for. `waits` is called if somebody has to.
     fn have_screen(&mut self, _turn: Turn, _waits: &(dyn Fn() + Sync)) -> impl Future<Output = Result<Front, PhoneError>> {
         async { Ok(Front::AsSeen) }

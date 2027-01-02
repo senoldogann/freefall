@@ -499,6 +499,10 @@ impl Crew for Team<'_> {
         false
     }
 
+    fn has_stopped(&self, _job: &str) -> bool {
+        false
+    }
+
     async fn lead_to(&mut self, _gate: &Gate) -> Result<bool, Broken> {
         Ok(true)
     }
@@ -592,10 +596,10 @@ async fn examine_here(thinker: &Thinker, case: &Case) -> After {
             let mut maker = || first.take().or_else(|| Some(Brain::start(thinker, &prompt::SYSTEM)));
             let mut judge = thinker.is_claude().then(|| Judge::giving_way_to_the_owner(Brain::start(&thinker.with_claude(consent::JUDGE_MODEL), consent::JUDGE)));
             let minds = Minds { mind: &mut maker, judge: judge.as_mut(), listener: None, web: None, vault: &[], heard: Some(&mut left) };
-            let wish = Wish { id: &id, words: said, is_called: true, by_phrase: false, seen: None, before: before.clone(), chat: None, is_following, answer: answer.take(), attachment: None };
+            let wish = Wish { id: &id, words: said, is_called: true, by_phrase: false, seen: None, before: before.clone(), chat: None, is_following, answer: answer.take(), attachment: None, waited: Duration::ZERO };
             let work = async {
                 let outgoing = tell;
-                here::carry_out(&wish, Mode::Smart, &catalog, minds, Shelf { jobs: &mut book, lasting: Lasting::Kept, planning: Planning::default(), habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing, turns: &phone::alone() }, &clock).await.last
+                here::carry_out(&wish, Mode::Smart, &catalog, minds, Shelf { jobs: &mut book, lasting: Lasting::Kept, planning: Planning::default(), layouts: None, habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing, turns: &phone::alone() }, &clock).await.last
             };
             let app = async {
                 let (mut phone, mut card) = (world.phone(&Fate::new(&[])), None);

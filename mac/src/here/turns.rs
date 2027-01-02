@@ -4,6 +4,9 @@
 //! Who has it keeps it until his request ends or rests. Only where he opens an app anyway he lets those go first who wait (`Turn::AfterOthers`), because no page of his is lost by that. What is
 //! in front afterwards is not what he has seen (`Front::Left`). To look what is in front takes the screen from nobody, so that is not done while somebody has it.
 //!
+//! On a Mac the service has the phone in its own hands (`serve::beside`). What it does there itself has the hands as well as the screen (`Seat::takes_all`), so nothing at all is done on the phone
+//! for a request beside that until it is over.
+//!
 //! Nobody can wait here for somebody who waits for him. A request waits for the screen in one place only, before a step that needs it (`Agent::have_screen`): nothing of that step is asked,
 //! written down or done yet, and it holds no lock. Whoever has the screen waits for the phone, for whoever thinks, for the owner or for the disk. Each of these comes to an end by itself, and none
 //! of them is another request. The lock in here is held for a few lines, never while anybody waits, and no other one is taken inside of it.
@@ -27,6 +30,8 @@ pub enum Turn {
     Now,
     /// Everybody who waits: something else is opened now, and whatever is in front may go.
     AfterOthers,
+    /// The phone only has to be told something, whatever is in front. That waits for nobody but the service of a Mac that has the hands as well.
+    Hands,
 }
 
 /// What is in front for a request that has just got the screen.
@@ -47,8 +52,12 @@ pub struct Turns {
 #[derive(Default)]
 struct Line {
     holder: Option<u64>,
+    /// He has the hands of the phone as well.
+    has_all: bool,
     /// Who waits, the first in front, and how he hears that it is his.
     waiting: VecDeque<(u64, oneshot::Sender<()>)>,
+    /// Who needs no more than the hands. They are free as soon as the service is done, whoever has the screen then.
+    for_hands: Vec<(u64, oneshot::Sender<()>)>,
     /// Goes up whenever somebody gets the screen. Whoever has looked in an earlier round may have seen another page.
     round: u64,
     /// When the last one gave it back.
@@ -61,8 +70,8 @@ struct Line {
 struct Kept {
     job: String,
     until: Duration,
-    /// Every seat from this one on is that of something he wants since, and then he does not wait at the page any more.
-    later: u64,
+    /// When he was left alone with it. Of something that he has said after that he does not wait at the page any more.
+    since: Duration,
 }
 
 impl Turns {
@@ -72,6 +81,18 @@ impl Turns {
 
     pub fn is_taken(&self) -> bool {
         self.line().holder.is_some()
+    }
+
+    /// Whether nobody has the screen or waits for it. What is in front is what he has before him then, also if it is a page that was kept for him.
+    pub fn is_his(&self) -> bool {
+        let line = self.line();
+        line.holder.is_none() && line.waiting.is_empty()
+    }
+
+    /// Whether something that was begun long ago may go on at the screen: nobody has it, and nobody waits for it or has something to do at a page, unless that page was kept for this job.
+    pub fn is_free_for(&self, job: &str) -> bool {
+        let line = self.line();
+        line.holder.is_none() && line.kept.as_ref().map_or(line.waiting.is_empty(), |kept| kept.job == job)
     }
 
     /// Whether an app may be opened for a sentence that is still being said, which is so if nobody has the screen or waits for it. Whoever has only looked until then has seen another page,
@@ -124,14 +145,28 @@ impl Line {
 
     fn take_back(&mut self, seat: u64, now: Duration) {
         if self.holder == Some(seat) {
-            (self.holder, self.free_since) = (None, Some(now));
+            self.is_left(now);
             self.serve();
         }
     }
 
-    /// Gives it to somebody if nobody has to be waited for.
-    fn give_at_once(&mut self, seat: u64) -> bool {
-        if self.kept.take_if(|kept| seat >= kept.later).is_some() {
+    /// Nobody has anything now.
+    fn is_left(&mut self, now: Duration) {
+        (self.holder, self.has_all, self.free_since) = (None, false, Some(now));
+        for (_, tell) in self.for_hands.drain(..) {
+            // one that has gone away does not hear it
+            let _ = tell.send(());
+        }
+    }
+
+    fn forgets(&mut self, seat: u64) {
+        self.waiting.retain(|(other, _)| *other != seat);
+        self.for_hands.retain(|(other, _)| *other != seat);
+    }
+
+    /// Gives it to somebody if nobody has to be waited for. `said`: when he asked for what it is for.
+    fn give_at_once(&mut self, seat: u64, said: Duration) -> bool {
+        if self.kept.take_if(|kept| said >= kept.since).is_some() {
             self.serve();
         }
         let is_free = self.holder.is_none() && self.kept.is_none() && self.waiting.is_empty();
@@ -147,6 +182,8 @@ impl Line {
 pub struct Seat {
     turns: Arc<Turns>,
     number: u64,
+    /// When he asked for what it is for.
+    said: Duration,
     /// The round in which it knew last what is in front.
     seen: Arc<AtomicU64>,
     /// It was given up, and nobody sits down there again.
@@ -165,6 +202,12 @@ impl Drop for Leaving {
 impl Seat {
     /// `job`: what it is for. If the screen was kept for that, it has it.
     pub fn new(turns: &Arc<Turns>, job: &str) -> (Self, Leaving) {
+        Self::waited(turns, job, Duration::ZERO)
+    }
+
+    /// The same for something that he said so long ago: it has stood in a line until now, and says nothing about what he is at since.
+    pub fn waited(turns: &Arc<Turns>, job: &str, ago: Duration) -> (Self, Leaving) {
+        let said = (turns.clock)().saturating_sub(ago);
         let mut line = turns.line();
         let number = line.seats;
         line.seats += 1;
@@ -174,7 +217,7 @@ impl Seat {
         // while another one has the screen, this one has seen nothing that it will find there
         let seen = if line.holder.is_none_or(|holder| holder == number) { line.round } else { 0 };
         drop(line);
-        let seat = Self { turns: turns.clone(), number, seen: Arc::new(AtomicU64::new(seen)), is_over: Arc::default() };
+        let seat = Self { turns: turns.clone(), number, said, seen: Arc::new(AtomicU64::new(seen)), is_over: Arc::default() };
         (seat.clone(), Leaving(seat))
     }
 
@@ -199,7 +242,7 @@ impl Seat {
         let line = self.turns.line();
         let may_look = match line.holder {
             Some(holder) => holder == self.number,
-            None => line.kept.as_ref().is_none_or(|kept| self.number >= kept.later),
+            None => line.kept.as_ref().is_none_or(|kept| self.said >= kept.since),
         };
         may_look.then(|| {
             self.seen.store(line.round, Ordering::SeqCst);
@@ -215,11 +258,22 @@ impl Seat {
     /// Takes the screen if nobody has to be waited for.
     pub fn takes_if_free(&self) -> bool {
         let mut line = self.turns.line();
-        line.holder == Some(self.number) || (!self.is_over() && line.give_at_once(self.number))
+        line.holder == Some(self.number) || (!self.is_over() && line.give_at_once(self.number, self.said))
+    }
+
+    /// The same with the hands of the phone, for the service of a Mac.
+    pub fn takes_all(&self) -> bool {
+        let mut line = self.turns.line();
+        let is_his = line.holder == Some(self.number) || (!self.is_over() && line.give_at_once(self.number, self.said));
+        line.has_all |= is_his;
+        is_his
     }
 
     /// Comes back with the screen. `waits` is called if somebody has to be waited for. None: the seat was given up, because nobody is at the other end of the line to the app any more.
     pub async fn take(&self, turn: Turn, waits: &(dyn Fn() + Sync)) -> Option<Front> {
+        if turn == Turn::Hands {
+            return self.take_hands(waits).await;
+        }
         let told = {
             let now = (self.turns.clock)();
             let mut line = self.turns.line();
@@ -227,7 +281,7 @@ impl Seat {
                 return None;
             }
             let has_it = line.holder == Some(self.number);
-            let is_his = if has_it { turn == Turn::Now || line.waiting.is_empty() } else { line.give_at_once(self.number) };
+            let is_his = if has_it { turn == Turn::Now || line.waiting.is_empty() } else { line.give_at_once(self.number, self.said) };
             (!is_his).then(|| {
                 let (tell, told) = oneshot::channel();
                 line.waiting.push_back((self.number, tell));
@@ -253,6 +307,30 @@ impl Seat {
         Some(if is_as_seen { Front::AsSeen } else { Front::Left })
     }
 
+    async fn take_hands(&self, waits: &(dyn Fn() + Sync)) -> Option<Front> {
+        let mut is_told = false;
+        loop {
+            let free = {
+                let mut line = self.turns.line();
+                if self.is_over() {
+                    return None;
+                }
+                if line.holder == Some(self.number) || !line.has_all {
+                    return Some(Front::AsSeen);
+                }
+                let (tell, free) = oneshot::channel();
+                line.for_hands.push((self.number, tell));
+                free
+            };
+            if !std::mem::replace(&mut is_told, true) {
+                waits();
+            }
+            let _line = InLine(self);
+            // the service may have taken them for the next thing by the time this one looks
+            free.await.ok()?;
+        }
+    }
+
     /// What comes next begins on a page of its own, or nothing is done for a while.
     pub fn frees_it(&self) {
         let now = (self.turns.clock)();
@@ -264,8 +342,8 @@ impl Seat {
         let now = (self.turns.clock)();
         let mut line = self.turns.line();
         if line.holder == Some(self.number) {
-            (line.holder, line.free_since) = (None, Some(now));
-            line.kept = Some(Kept { job: job.to_owned(), until: now + time, later: line.seats });
+            line.is_left(now);
+            line.kept = Some(Kept { job: job.to_owned(), until: now + time, since: now });
         }
     }
 
@@ -274,7 +352,7 @@ impl Seat {
         let now = (self.turns.clock)();
         let mut line = self.turns.line();
         self.is_over.store(true, Ordering::SeqCst);
-        line.waiting.retain(|(seat, _)| *seat != self.number);
+        line.forgets(self.number);
         line.take_back(self.number, now);
     }
 }
@@ -284,7 +362,7 @@ struct InLine<'a>(&'a Seat);
 
 impl Drop for InLine<'_> {
     fn drop(&mut self) {
-        self.0.turns.line().waiting.retain(|(seat, _)| *seat != self.0.number);
+        self.0.turns.line().forgets(self.0.number);
     }
 }
 
@@ -430,6 +508,7 @@ mod tests {
             let turns = turns();
             let ((one, leaves), (two, _two)) = (Seat::new(&turns, "1"), Seat::new(&turns, "2"));
             take(&one, Turn::Now, &told).await;
+            tokio::time::sleep(SOON).await;
             one.keeps_it("1", kept);
             drop(leaves);
             assert!(!turns.is_taken() && two.glances().is_none() && !two.takes_if_free());
@@ -459,14 +538,64 @@ mod tests {
         let turns = turns();
         let ((one, _one), (two, _two)) = (Seat::new(&turns, "1"), Seat::new(&turns, "2"));
         take(&one, Turn::Now, &told).await;
+        tokio::time::sleep(SOON).await;
         one.keeps_it("1", kept);
+        // what has only its place since, and was said before that, waits like the others
+        let (late, _late) = Seat::waited(&turns, "4", Duration::from_secs(60));
+        assert!(late.glances().is_none() && !late.takes_if_free());
         let (three, _three) = Seat::new(&turns, "3");
         assert!(three.glances().is_some() && three.takes_if_free() && !two.takes_if_free());
         // and the same if he does not want that job any more
+        tokio::time::sleep(SOON).await;
         three.keeps_it("3", kept);
         turns.lets_go_of("1");
         assert!(!two.takes_if_free());
         turns.lets_go_of("3");
         assert!(two.takes_if_free());
+    }
+
+    /// Inside the app each request has hands of its own for what needs no screen. A Mac has one pair, and while it does something itself they are not free.
+    #[tokio::test(start_paused = true)]
+    async fn what_needs_only_the_hands_waits_for_the_service_of_a_mac_alone() {
+        let (turns, told) = (turns(), AtomicUsize::new(0));
+        let ((one, leaves), (two, _two)) = (Seat::new(&turns, "1"), Seat::new(&turns, "2"));
+        take(&one, Turn::Now, &told).await;
+        assert_eq!((take(&two, Turn::Hands, &told).await, told.load(Ordering::SeqCst), two.has_screen()), (Some(Front::AsSeen), 0, false));
+        drop(leaves);
+        let (service, leaves) = Seat::new(&turns, "3");
+        assert!(service.takes_all() && !turns.is_free_for("3"));
+        // one that waits for the screen is in front of this one, and has it for as long as it likes after that
+        let ((four, _four), of_the_screen) = (Seat::new(&turns, "4"), AtomicUsize::new(0));
+        let hands = tokio::time::timeout(Duration::from_secs(60), take(&two, Turn::Hands, &told));
+        let (_, front, ()) = tokio::join!(take(&four, Turn::Now, &of_the_screen), hands, async {
+            tokio::time::sleep(SOON).await;
+            assert!(service.has_screen() && told.load(Ordering::SeqCst) == 1);
+            drop(leaves);
+        });
+        assert!(matches!(front, Ok(Some(Front::AsSeen))) && four.has_screen() && !two.has_screen());
+        // and whoever is hung up on waits for nothing any more
+        four.frees_it();
+        let (service, _service) = Seat::new(&turns, "5");
+        assert!(service.takes_all());
+        let (front, ()) = tokio::join!(take(&two, Turn::Hands, &told), async {
+            tokio::time::sleep(SOON).await;
+            two.gives_up();
+        });
+        assert_eq!(front, None);
+    }
+
+    #[test]
+    fn what_was_begun_before_goes_on_only_where_nobody_is_disturbed() {
+        let turns = turns();
+        let ((one, _one), (two, _two)) = (Seat::new(&turns, "1"), Seat::new(&turns, "2"));
+        assert!(turns.is_free_for("1") && turns.is_free_for("2"));
+        assert!(one.takes_if_free() && !turns.is_free_for("1"));
+        assert!(!turns.is_his());
+        one.keeps_it("1", Duration::from_secs(180));
+        assert!(turns.is_free_for("1") && !turns.is_free_for("2") && turns.is_his());
+        let (again, _again) = Seat::new(&turns, "1");
+        assert!(again.has_screen() && again.takes_all(), "it was kept for this one");
+        again.frees_it();
+        assert!(two.takes_all());
     }
 }

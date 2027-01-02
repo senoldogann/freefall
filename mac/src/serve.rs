@@ -4,9 +4,13 @@ mod afar;
 mod ahead;
 mod appointment;
 mod asleep;
+#[cfg(test)]
+mod at_once;
+pub mod beside;
 mod farewell;
 mod heed;
 mod known;
+mod lending;
 mod membership;
 pub(crate) mod question;
 mod remember;
@@ -17,6 +21,7 @@ mod visit;
 mod work;
 
 use std::collections::VecDeque;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use jiff::Zoned;
@@ -32,6 +37,7 @@ use crate::aside::Behind;
 use crate::awake;
 use crate::bell::Bell;
 use crate::brain::{Brain, BrainError};
+use crate::bridge::Takes;
 use crate::brains::Brains;
 use crate::companion::{self, Companion, FromApp, Pairing, ToApp};
 use crate::consent::Judge;
@@ -45,6 +51,7 @@ use crate::core::schedule::{self};
 use crate::core::screen::Screen;
 use crate::core::settings::Settings;
 use crate::handover::Verdict;
+use crate::here::desk::{Desk, Page};
 use crate::here::speaking;
 use crate::jobs::{Runner, Trail};
 use crate::language::{Both, both};
@@ -56,6 +63,7 @@ use crate::store::{self, Apps, Choices, Debts, Habits, Jobs, Layouts, Plans, Sto
 use crate::way::{self, Kind, Route, Way};
 use ahead::Ahead;
 use asleep::reach;
+use beside::{Asked, Beside, next_wanted};
 use farewell::{Farewell, Joining};
 use heed::within;
 use known::Lesson;
@@ -99,7 +107,14 @@ pub enum ServeError {
 pub async fn serve(udid: &str) -> Result<(), ServeError> {
     let _awake = awake::stay_awake().map_err(ServeError::Awake)?;
     let seal = store::seal()?;
-    let jobs = Jobs::load(&seal)?;
+    // requests beside the one at hand write in the same book
+    let desk = Arc::new(Desk::default());
+    desk.turn().lay_out(Jobs::load(&seal)?);
+    let jobs = desk.page_of_the_service().expect("it was laid out just now");
+    let beside = Beside::new(&desk, (store::folder(), seal.clone()), beside::in_a_thread);
+    let mut left = shift::left_over(&jobs).into_iter();
+    let last = left.next();
+    left.for_each(|Begun { id, result }| beside.keeps(&id, result));
     let brains = Brains::load()?;
     let thinker = brains.thinker();
     let apps = Apps::load(&seal)?;
@@ -113,13 +128,13 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
         judge: judge(&thinker),
         brains,
         numbers: Numbers::default(),
-        plans: Plans::load(&seal)?,
+        plans: Plans::load(&seal)?.beside_others(&desk),
         debts: Debts::load(&seal)?,
         told_at: None,
-        layouts: Layouts::load(&seal)?,
+        layouts: Layouts::load(&seal)?.beside_others(&desk),
         is_passcode_wrong: false,
         is_paired: false,
-        last: shift::left_over(&jobs),
+        last,
         rehearsals,
         calls,
         habits: Habits::load(&seal)?,
@@ -138,6 +153,7 @@ pub async fn serve(udid: &str) -> Result<(), ServeError> {
         sign_ins: watch_sign_in(),
         looked_at_limit: Instant::now(),
         jobs,
+        beside,
         runner: Runner::default(),
         verdict: None,
         put_off: VecDeque::new(),
@@ -343,8 +359,10 @@ struct Service {
     sign_ins: SignIns,
     /// When it was looked last whether a plan that is used up is still the one that counts.
     looked_at_limit: Instant,
-    /// What takes several parts, and how far it is.
-    jobs: Jobs,
+    /// What takes several parts, and how far it is. What a request beside is at is not in it.
+    jobs: Page,
+    /// Requests that are done at the same time as the one at hand, and whose turn it is at the screen.
+    beside: Beside,
     runner: Runner,
     /// Whether the owner is done with what only he can do, as soon as whoever looks at the page has told.
     verdict: Option<oneshot::Receiver<Verdict>>,
@@ -434,7 +452,12 @@ impl Service {
         let mut ticks = tokio::time::interval(TICK);
         ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         loop {
-            if self.wanted == Wanted::No {
+            while let Some(over) = self.beside.ended.pop_front() {
+                self.sees_out(over, app.as_ref())?;
+                catalog = self.catalog.clone();
+            }
+            // what is under way is finished first
+            if self.wanted == Wanted::No && self.beside.is_empty() {
                 match self.take_leave(app.as_mut()).await? {
                     Farewell::Said => return Ok(End::SentAway),
                     Farewell::Unheard => {
@@ -447,16 +470,35 @@ impl Service {
                 continue;
             }
             if came.is_none() {
-                came = self.put_off.pop_front().map(Some);
+                came = self.next_put_off().or_else(|| self.beside.comes_up().map(FromApp::from)).map(Some);
             }
             let is_speaking = last_word.is_some_and(|last| last.elapsed() < SENTENCE);
+            let goes_on_with = if is_speaking { None } else { self.goes_on_with(app.is_some()).filter(|job| self.beside.is_free_for(job)) };
             let message = tokio::select! {
                 // what the owner says comes before the next part of a job, which is the last of these
                 biased;
                 () = phone.settle() => None,
+                // before he can ask for anything that rests on what it leaves
+                Some(over) = self.beside.overs.recv() => {
+                    self.beside.ended.push_back(over);
+                    continue;
+                }
                 message = async { match came.take() { Some(message) => message, None => next(app.as_mut()).await } } => Some(message),
+                Some(wanted) = next_wanted(&mut self.beside.postponed, &mut self.beside.wants) => {
+                    if wanted.op.takes() == Takes::TheScreen {
+                        // what was read or thought about until now is about another page
+                        ahead.finish().await;
+                        self.forget(guess.take());
+                    }
+                    self.lend_a_hand(wanted, &mut phone, &catalog, app.as_mut(), &mut came).await?;
+                    continue;
+                }
                 () = pause(&hearing) => {
                     let Some((words, since)) = hearing.take() else { continue };
+                    // it goes beside, where somebody else thinks about it
+                    if !self.beside.turns.is_his() {
+                        continue;
+                    }
                     if !self.choices.now().opens_when_asked && phone.is_locked().await? {
                         continue;
                     }
@@ -567,23 +609,26 @@ impl Service {
                     circumstances.is_busy |= is_speaking || hearing.is_some() || guess.is_some() || came.is_some();
                     if programs::admit(&call, circumstances) {
                         ahead.forget();
+                        let _at_hand = self.beside.sits_down("");
                         self.visit(call, &mut phone, &catalog, &mut app).await?;
                     }
                     continue;
                 }
                 _ = ticks.tick() => {
                     // this only saves time, so it may neither come between his words nor cost the connection
-                    if !is_speaking && hearing.is_none() && guess.is_none()
+                    if !is_speaking && hearing.is_none() && guess.is_none() && self.beside.turns.is_his()
                         && let Err(error) = phone.quieten(&mut self.way).await
                     {
                         warn!(%error, "the trees could not be stopped");
                     }
                     None
                 }
-                () = std::future::ready(()), if !is_speaking && self.has_work(app.is_some()) => {
+                job = std::future::ready(goes_on_with.unwrap_or_default()), if goes_on_with.is_some() => {
+                    let Some(at_hand) = self.beside.sits_down(&job) else { continue };
                     // whoever does the part takes the place of the Claude that was asked too early
                     self.forget(guess.take());
                     self.go_on(Reach::Here(&mut phone), &catalog, app.as_mut()).await?;
+                    self.leaves_the_screen(&at_hand, &job);
                     continue;
                 }
             };
@@ -600,7 +645,8 @@ impl Service {
                     app = None;
                     is_outside = false;
                 }
-                Some(Some(FromApp::StepAside)) => {
+                // while a request has the screen nothing is brought back, and the app says it again
+                Some(Some(FromApp::StepAside)) => if !self.beside.turns.is_taken() {
                     self.behind.bring_back(&mut phone).await;
                     ahead.forget();
                 }
@@ -608,7 +654,8 @@ impl Service {
                     // he may be about to say "vazgeç", so nothing goes on until he has said something
                     last_word = Some(Instant::now());
                     ahead.forget();
-                    if !phone.is_locked().await? {
+                    // what is in front may be a page of a request beside
+                    if self.beside.turns.is_his() && !phone.is_locked().await? {
                         ahead.look(|last| phone.look_ahead(last));
                     }
                 }
@@ -648,26 +695,37 @@ impl Service {
                         // he may only be telling what he is waiting for at his page
                         && !self.runner.is_undisturbed(&self.jobs, now())
                         && !phone.is_locked().await?
+                        && self.beside.turns.opens_early()
                     {
                         opened_early = Some(named.bundle_id.clone());
                         info!("opening early");
                         ahead.finish().await;
                         phone.open(&named.bundle_id, None).await?;
                         self.keeper.opened(&named.bundle_id);
-                    } else if opened_early.is_none() && speaking::has_use_for_page(lines) && !is_thought_about(&text, guess.as_ref()) && !phone.is_locked().await? {
+                    } else if opened_early.is_none() && self.beside.turns.is_his() && speaking::has_use_for_page(lines) && !is_thought_about(&text, guess.as_ref()) && !phone.is_locked().await? {
                         ahead.look(|last| phone.look_ahead(last));
                     }
                 }
-                Some(Some(FromApp::Task { id, text, is_called, by_phrase, chat, before })) => {
-                    self.select_chat(chat, before, &mut guess);
-                    (self.talk.by_phrase, self.talk.is_called) = (by_phrase, is_called);
+                Some(Some(message @ FromApp::Task { .. })) => {
+                    let Some(mut asked) = Asked::of(&message) else { continue };
                     if let Some(last_word) = last_word.take() {
                         info!(quiet_ms = last_word.elapsed().as_millis(), "sentence complete");
                     }
                     opened_early = None;
                     hearing = None;
-                    self.recall(&id);
-                    if !self.is_begun(&id) {
+                    self.recall(&asked.id);
+                    let is_begun = self.is_begun(&asked.id);
+                    let at_hand = if is_begun { None } else { self.takes_itself(&mut asked, &catalog) };
+                    if !is_begun && at_hand.is_none() {
+                        // somebody else thinks about it, and sees another page
+                        self.forget(guess.take());
+                        ahead.forget();
+                        continue;
+                    }
+                    let Asked { id, text, is_called, by_phrase, chat, before, .. } = asked;
+                    self.select_chat(chat, before, &mut guess);
+                    (self.talk.by_phrase, self.talk.is_called) = (by_phrase, is_called);
+                    if let Some(at_hand) = at_hand {
                         let page = ahead.page().await.cloned().map(|page| agent::shown(&phone, page, &text));
                         ahead.forget();
                         let wish = Wish { id: &id, is_watched: true, request: &text, words: &text, is_called, page: page.as_ref(), share: None };
@@ -676,8 +734,9 @@ impl Service {
                         catalog = self.catalog.clone();
                         self.keeper.worked(begun);
                         if let Some(result) = result {
-                            self.last = Some(Begun { id: id.clone(), result });
+                            self.remembers(&id, result);
                         }
+                        self.leaves_the_screen(&at_hand, &id);
                     }
                     self.tell_all(&id, app.as_ref())?;
                 }
@@ -708,8 +767,16 @@ impl Service {
                     if app.is_none() && !phone.eyes().is_open() {
                         phone.reopen_eyes().await?;
                     }
-                    self.watch(Reach::Here(&mut phone), &catalog, app.as_mut()).await?;
-                    self.lock_again(&mut phone, app.is_some()).await?;
+                    // at the page of a request beside nobody can see whether he is done with his
+                    if !self.beside.turns.is_taken() {
+                        self.watch(Reach::Here(&mut phone), &catalog, app.as_mut()).await?;
+                    }
+                    if self.beside.is_empty() {
+                        self.lock_again(&mut phone, app.is_some()).await?;
+                    } else if self.plans.look_again()? {
+                        // one of them has planned something, which may be due soon
+                        self.show_plans(app.as_ref());
+                    }
                     // the phone did it by itself, or he said no more: such a guess must not hold anything up, nor be taken for the same words later
                     if !is_speaking && hearing.is_none() {
                         self.forget(guess.take());
@@ -721,16 +788,20 @@ impl Service {
                     if !is_speaking && hearing.is_none() && guess.is_none() {
                         self.join_beside(app.as_ref())?;
                     }
-                    while let Some(plan) = schedule::due(self.plans.all(), now()).filter(|_| !self.choices.now().works_alone && (locked.is_some() || !self.runner.is_undisturbed(&self.jobs, now()))) {
-                        self.debts.owe(&plan, now())?;
-                        self.plans.begin(plan.id, now())?;
+                    while let Some(plan) = schedule::due(self.plans.all(), now()).filter(|_| self.beside.is_free_for("") && !self.choices.now().works_alone && (locked.is_some() || !self.runner.is_undisturbed(&self.jobs, now()))) {
+                        let Some(_at_hand) = self.beside.sits_down("") else { break };
+                        let is_begun = self.plans.begin(&plan, now(), || self.debts.owe(&plan, now()))?;
                         self.show_plans(app.as_ref());
+                        // a request beside has taken it back while another one was carried out
+                        if !is_begun {
+                            continue;
+                        }
                         let begun = Instant::now();
                         self.keep_appointment(&plan, &mut phone, &catalog, &mut app).await?;
                         self.keeper.worked(begun);
                     }
                     self.catch_up(&mut guess, app.as_ref())?;
-                    let is_needed = app.is_some() || is_speaking || guess.is_some() || self.opened.is_some() || self.has_work(false) || self.runner.is_watching(now());
+                    let is_needed = app.is_some() || !self.beside.is_empty() || is_speaking || guess.is_some() || self.opened.is_some() || self.has_work(false) || self.runner.is_watching(now());
                     if !is_needed && self.can_let_go(phone.way(), locked.map(|since| since.elapsed())) {
                         return Ok(End::AtRest);
                     }
@@ -754,7 +825,8 @@ impl Service {
     /// a sound is told over its line.
     async fn rehearse(&mut self, words: &str, app: Option<&Companion>, phone: &mut Phone) -> Result<(), ServeError> {
         let link = self.rehearsal(words);
-        match app.filter(|_| matches!(words, "silent" | "aloud")) {
+        // nor does it take the screen from a request beside
+        match app.filter(|_| matches!(words, "silent" | "aloud") || self.beside.turns.is_taken()) {
             Some(app) => app.send(ToApp::Rehearse { link }),
             None => drop(phone.open(OWN, Some(&link)).await?),
         }
@@ -764,7 +836,7 @@ impl Service {
     /// Whether the phone, which can do everything by itself, is to do so from now on. Over a cable the Mac is faster, and an app that cannot
     /// call would be left alone.
     fn may_hand_over(&self, route: &Route) -> bool {
-        route.kind == Kind::Anywhere && self.bell.place().is_some() && !self.is_called_in_vain && !self.needs_the_phone()
+        route.kind == Kind::Anywhere && self.bell.place().is_some() && !self.is_called_in_vain && !self.needs_the_phone() && self.beside.is_empty()
     }
 }
 

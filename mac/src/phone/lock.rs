@@ -2,13 +2,16 @@
 
 use std::time::{Duration, Instant};
 
-use idevice::lockdown::LockdownClient;
 use idevice::RsdService;
+use idevice::lockdown::LockdownClient;
+use idevice::rsd::RsdHandshake;
+use idevice::tcp::handle::AdapterHandle;
 use tracing::info;
 
 use super::command::close_later;
 use super::keys::key;
 use super::{Phone, PhoneError, from};
+use crate::way::Route;
 use crate::ax::{self, Act, Element, ObjectRef};
 
 /// For all steps from a dark screen to the keypad.
@@ -38,12 +41,21 @@ fn empty_keypad(elements: &[Element]) -> Option<[ObjectRef; 10]> {
     ('0'..='9').map(key).collect::<Option<Vec<ObjectRef>>>()?.try_into().ok()
 }
 
+async fn ask(tunnel: &mut AdapterHandle, services: &mut RsdHandshake) -> Result<bool, PhoneError> {
+    let mut settings = LockdownClient::connect_rsd(tunnel, services).await.map_err(from("lock state"))?;
+    let state = settings.get_value(Some("PasswordProtected"), None).await.map_err(from("lock state"))?;
+    Ok(state.as_boolean().unwrap_or(true))
+}
+
+/// As `Phone::ask_whether_locked`, for whoever has to know it while the phone is at something else: each question has a connection of its own.
+pub async fn is_locked(mut route: Route) -> Result<bool, PhoneError> {
+    ask(&mut route.tunnel, &mut route.services).await
+}
+
 impl Phone {
     /// Whether iOS wants the passcode before it lets anyone in.
     pub async fn ask_whether_locked(&mut self) -> Result<bool, PhoneError> {
-        let mut settings = LockdownClient::connect_rsd(&mut self.route.tunnel, &mut self.route.services).await.map_err(from("lock state"))?;
-        let state = settings.get_value(Some("PasswordProtected"), None).await.map_err(from("lock state"))?;
-        let is_locked = state.as_boolean().unwrap_or(true);
+        let is_locked = ask(&mut self.route.tunnel, &mut self.route.services).await?;
         self.lock = Some(is_locked);
         Ok(is_locked)
     }

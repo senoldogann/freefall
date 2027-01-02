@@ -64,9 +64,10 @@ Every request stands in a chat with all that was said, done, asked and told in i
 behind other apps goes on with the last chat for five minutes, then it begins a new one.
 
 - A new request ends nothing. What is under way goes on behind it, or the new one waits in the line (`ios/App/RequestBehind.swift`); what the phone does by itself is done at once beside it.
-- Inside the app up to three requests are done at once, each with a mind, a judge and a line of its own (`engine/src/lib.rs`). One of them has the screen (`mac/src/here/turns.rs`) and keeps it until it
-  is done, rests or opens another app; the others think, search or have the app do something meanwhile. All write into one book (`mac/src/here/desk.rs`), so that none of them does again what another one has
-  done. The Mac does one after the other so far, and the app keeps the line.
+- Up to three requests are done at once, each with a mind, a judge and a line of its own. One of them has the screen (`mac/src/here/turns.rs`) and keeps it until it is done, rests or opens another app; the
+  others think, search or have the app do something meanwhile. All write into one book (`mac/src/here/desk.rs`), so that none of them does again what another one has done. Inside the app that is
+  `engine/src/lib.rs`. On a Mac the first request goes the way a single one always went, and what comes while the screen is taken goes beside it (`mac/src/serve/beside.rs`). A Mac that reaches the phone only
+  through the app, on mobile data, does one after the other, and the app keeps the line.
 - A request may ask up to three helpers (`mac/src/agent/helpers.rs`): they only search the internet, for at most 90 s, and hand what they found to each other and to the one who asked.
 - A question is answered with its keys or in words. Words agree to nothing: the step is not taken, and the agent hears them and goes on. What is written into a request that is under way reaches
   the agent with its next look, and until then nothing is done that cannot be undone.

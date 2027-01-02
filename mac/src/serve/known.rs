@@ -78,8 +78,8 @@ impl Service {
         lesson::for_part(part, is_its_app, known).map(|((from, pattern), lines)| Known { from, pattern, lines })
     }
 
-    /// What follows from how something went that was done by this habit, or by nobody but whoever thought. `is_in_reach`: it was done on the screen.
-    pub(super) fn draw_lesson(&mut self, said: &str, pattern: Option<&str>, report: &Report, is_in_reach: bool) -> Result<(), StoreError> {
+    /// What follows from how something went that was done by this habit, or by nobody but whoever thought. `is_in_reach`: it was done on the screen. `heard`: what he had heard right before it.
+    pub(super) fn draw_lesson(&mut self, said: &str, pattern: Option<&str>, report: &Report, is_in_reach: bool, heard: Option<&str>) -> Result<(), StoreError> {
         let is_cut = pattern.is_some_and(|pattern| self.habits.all().iter().any(|habit| habit.pattern == pattern && habit.is_cut));
         if let Some(pattern) = pattern {
             self.habits.use_one(pattern, !report.is_out_of_date, now())?;
@@ -89,7 +89,7 @@ impl Service {
         // where nobody had to think there is none
         if is_new && is_in_reach && report.thoughts > 0 {
             let broken = pattern.and_then(|pattern| self.habits.all().iter().find(|habit| habit.pattern == pattern)).cloned();
-            if let Err(why) = self.teach(said, report, broken) {
+            if let Err(why) = self.teach(said, report, broken, heard) {
                 info!(why = why.kind(), "nothing learned");
             }
         }
@@ -97,9 +97,9 @@ impl Service {
     }
 
     /// Has a habit made of what just worked, while nobody waits for it. `broken` is the one that did not lead there any more.
-    fn teach(&self, said: &str, report: &Report, broken: Option<Habit>) -> Result<(), Nothing> {
+    fn teach(&self, said: &str, report: &Report, broken: Option<Habit>, heard: Option<&str>) -> Result<(), Nothing> {
         // what he only wants known is no work to do again
-        let elsewhere = self.talk.just_now().is_some_and(|(_, heard)| lesson::is_about(&report.way, heard, said));
+        let elsewhere = heard.is_some_and(|heard| lesson::is_about(&report.way, heard, said));
         let ready = teacher::ready(said, report, memory::is_telling(said), elsewhere)?;
         let (said, tell) = (said.to_owned(), self.lessons.0.clone());
         let (thinker, names, facts) = (self.talk.thinker.clone(), self.keeper.names(now().date()), self.keeper.about(&said, now().date()));
@@ -149,13 +149,13 @@ impl Service {
         precedent::most_like(self.keeper.ways.all(), said, catalog).filter(|_| !habit::is_correction(said)).cloned()
     }
 
-    /// Counts whether the way of another day has helped, and keeps this one if it was long.
-    pub(super) fn keep_way(&mut self, said: &str, told: Option<&Habit>, report: &Report) -> Result<(), StoreError> {
+    /// Counts whether the way of another day has helped, and keeps this one if it was long. `approved`: whom he has agreed to write to or call in it. `heard` as in `draw_lesson`.
+    pub(super) fn keep_way(&mut self, said: &str, told: Option<&Habit>, report: &Report, approved: &[String], heard: Option<&str>) -> Result<(), StoreError> {
         if let Some((told, has_helped)) = told.zip(teacher::has_helped(&report.outcome, report.thoughts)) {
             info!(has_helped, thoughts = report.thoughts, "a way was told");
             self.keeper.ways.use_one(&told.pattern, has_helped, now())?;
         }
-        match teacher::way_to_keep(said, report, &self.approved, self.talk.just_now().map(|(_, heard)| heard), &self.catalog) {
+        match teacher::way_to_keep(said, report, approved, heard, &self.catalog) {
             None => Ok(()),
             Some(Ok(lines)) => {
                 info!(lines = lines.len(), "a way is kept");

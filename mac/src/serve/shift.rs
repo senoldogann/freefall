@@ -26,10 +26,12 @@ use crate::core::order::Order;
 use crate::core::screen::Screen;
 use crate::core::words::fold;
 use crate::handover::{self, Reply, Verdict};
+use crate::here::STOPPED;
 use crate::jobs::{self, Broken, Crew};
+use crate::language::{Both, both};
 use crate::phone::{Phone, PhoneError};
 use crate::ports::Device;
-use crate::store::{Jobs, Keep, StoreError};
+use crate::store::{Keep, StoreError};
 
 /// Our app answers an order it knows at once, and one it has to carry out soon.
 const TIME_TO_REPEAT: Duration = Duration::from_secs(8);
@@ -37,21 +39,28 @@ const TIME_TO_REPEAT: Duration = Duration::from_secs(8);
 /// So much of a request is said when it is taken up again.
 const MOST_LETTERS: usize = 60;
 
+/// Of a job that broke off and is not spoken of any more (`Runner::take_up`).
+const HALF_DONE: Both = both("Yarım kaldı. Yeniden istersen kaldığım yerden sürdürürüm.", "This is only half done. Ask for it again and I'll go on where I left off.");
+
+const NO_TRACE: Both = both("Bu işin kaydı bende kalmamış, ne olduğunu bilmiyorum.", "I have no record of this any more, so I don't know what came of it.");
+
 pub fn fresh_id() -> String {
     format!("{:016x}", rand::random::<u64>())
 }
 
-/// What the app is told if it asks again for something this Mac was doing when it stopped, and that cannot be undone.
-pub fn left_over(jobs: &Jobs) -> Option<Begun> {
-    let job = jobs.all().iter().find(|job| job.parts.is_empty() && job.end.is_none())?;
-    let entry = job.ledger.iter().rfind(|entry| entry.is_open());
-    let text = entry.map_or_else(|| BROKE_OFF.into(), |entry| say!("Mac'in yarıda durdu. Bunu yapmış olabilirim, bir daha yapmadım: {}.", "Your Mac stopped halfway. I may have done this, so I didn't do it again: {}.", entry.title()));
-    Some(Begun { id: job.id.clone(), result: ToApp::Failed { text } })
+/// What the app is told if it asks again for something this Mac was doing when it stopped, and that cannot be undone. Several may have been under way.
+pub fn left_over(jobs: &dyn Keep) -> Vec<Begun> {
+    let told = |job: &Job| {
+        let entry = job.ledger.iter().rfind(|entry| entry.is_open());
+        let text = entry.map_or_else(|| BROKE_OFF.into(), |entry| say!("Mac'in yarıda durdu. Bunu yapmış olabilirim, bir daha yapmadım: {}.", "Your Mac stopped halfway. I may have done this, so I didn't do it again: {}.", entry.title()));
+        Begun { id: job.id.clone(), result: ToApp::Failed { text } }
+    };
+    jobs.all().iter().filter(|job| job.parts.is_empty() && job.end.is_none()).map(told).collect()
 }
 
 /// Whether this was his, for the memory and for the next request. What nobody called for was only if something came of it: whoever thinks
 /// says with an empty no that it was not said to him (`prompt::NOT_CALLED`), and he may be stopped before he can. After a phrase only that no counts.
-fn was_for_us(wish: &Wish<'_>, by_phrase: bool, result: &ToApp) -> bool {
+pub(super) fn was_for_us(wish: &Wish<'_>, by_phrase: bool, result: &ToApp) -> bool {
     let is_refused = by_phrase && matches!(result, ToApp::Failed { text } if text.is_empty());
     wish.is_watched && ((wish.is_called && !is_refused) || matches!(result, ToApp::Done { text } | ToApp::Answer { text } if !text.is_empty()))
 }
@@ -59,6 +68,11 @@ fn was_for_us(wish: &Wish<'_>, by_phrase: bool, result: &ToApp) -> bool {
 /// Whether this may have done what broke off before, in other words. A question that was answered has not, and nor has what did not work.
 fn may_have_done_it(wish: &Wish<'_>, report: Option<&Report>) -> bool {
     wish.is_watched && report.is_some_and(|report| matches!(report.outcome, Outcome::Done(_) | Outcome::Parts(_) | Outcome::Needs(_)))
+}
+
+/// "Devam et" after an answer may be about that answer. `has_heard`: there is one in this talk.
+pub(super) fn is_about_the_answer(said: &str, has_heard: bool) -> bool {
+    has_heard && job::goes_on(said) && !fold(said).contains(" yerden ")
 }
 
 /// Whether something the owner says while the service is busy counts afterwards as well. Everything else was about something
@@ -83,7 +97,9 @@ pub(super) fn put_aside(message: FromApp, put_off: &mut VecDeque<FromApp>, memor
     match message {
         FromApp::Memory { correction } => memory.push(correction),
         FromApp::Brain { wish } => brain.push(wish),
-        message if counts(&message) || matches!(message, FromApp::Local { .. } | FromApp::Place { .. } | FromApp::HasLetGo { .. } | FromApp::Took(_)) => put_off.push_back(message),
+        // it says itself which request or job it is about
+        message @ (FromApp::Say { .. } | FromApp::Consent { id: Some(_), .. }) => put_off.push_back(message),
+        message if counts(&message) || matches!(message, FromApp::Local { .. } | FromApp::Place { .. } | FromApp::HasLetGo { .. } | FromApp::Took(_) | FromApp::Keeps { .. }) => put_off.push_back(message),
         _ => {}
     }
 }
@@ -134,13 +150,15 @@ impl Service {
         self.runner.make_way(&mut self.jobs)?;
         self.approved.clear();
         let added = agent::Additions::default();
+        // once it is done he may not be speaking of that any more
+        let (is_in_talk, chat) = (wish.recent(&self.talk).is_some(), self.talk.chat.clone());
         let outcome = self.work(&wish, &added, guess, &mut reach, catalog, app).await?;
         let added = added.into_text();
         let words = if added.is_empty() { None } else { Some(format!("{}{added}", wish.words)) };
         let wish = Wish { words: words.as_deref().unwrap_or(wish.words), ..wish };
         let (way, approved) = (outcome.as_ref().map(|report| report.way.clone()).unwrap_or_default(), std::mem::take(&mut self.approved));
         if let Some((before, trail)) = self.broke.take() {
-            let job = jobs::broken_off(&self.jobs, wish.id, wish.words, &before, &trail, now());
+            let job = Job { is_in_talk, chat, ..jobs::broken_off(&self.jobs, wish.id, wish.words, &before, &trail, now()) };
             info!("the phone went away, and this goes on when it is back");
             self.runner.give_way(&mut self.jobs, now())?;
             jobs::save(&mut self.jobs, job)?;
@@ -152,7 +170,7 @@ impl Service {
         if may_have_done_it(&wish, outcome.as_ref().ok()) {
             self.runner.give_way(&mut self.jobs, now())?;
         }
-        let made = |report: &Report| jobs::made_of(&self.jobs, wish.id, wish.words, !wish.is_watched, &report.outcome, now());
+        let made = |report: &Report| jobs::made_of(&self.jobs, wish.id, wish.words, !wish.is_watched, &report.outcome, now()).map(|job| Job { is_in_talk, chat: chat.clone(), ..job });
         let Some(job) = outcome.as_ref().ok().and_then(made) else {
             self.runner.step_aside(now());
             // if it was stopped or whoever thinks was not there, nobody knows whether something that he has not called for was for us
@@ -173,16 +191,16 @@ impl Service {
         info!(parts = job.parts.len(), "a job");
         jobs::save(&mut self.jobs, job)?;
         self.last = None;
-        self.runner.wake();
+        self.runner.turns_to(wish.id);
         // the next request is not about its parts
         self.talk.start_over();
         Ok(None)
     }
 
-    /// "Devam et" after an answer may be about that answer, and what nobody called for about something in the room.
+    /// What nobody called for may be about something in the room.
     fn take_up(&mut self, wish: &Wish<'_>, is_afar: bool) -> Result<Option<String>, StoreError> {
-        let is_about_the_answer = job::goes_on(wish.words) && self.talk.just_now().is_some() && !fold(wish.words).contains(" yerden ");
-        if !wish.is_called || is_about_the_answer {
+        let is_something_else = |job: &Job| job.broke.is_some() && job.was_asked(wish.words) && job.is_of_another_talk(self.talk.chat.as_deref());
+        if !wish.is_called || is_about_the_answer(wish.words, self.talk.just_now().is_some()) || (wish.recent(&self.talk).is_some() && self.jobs.all().iter().any(is_something_else)) {
             return Ok(None);
         }
         let Some(words) = self.runner.take_up(&mut self.jobs, wish.words, now())? else { return Ok(None) };
@@ -229,7 +247,12 @@ impl Service {
     }
 
     pub(super) fn has_work(&self, is_heard: bool) -> bool {
-        !self.choices.now().works_alone && self.runner.has_work(&self.jobs, &self.last_app, is_heard, now())
+        self.goes_on_with(is_heard).is_some()
+    }
+
+    /// The number of the job for which there is something to do now.
+    pub(super) fn goes_on_with(&self, is_heard: bool) -> Option<String> {
+        self.runner.goes_on_with(&self.jobs, &self.last_app, is_heard, now()).filter(|_| !self.choices.now().works_alone)
     }
 
     /// Does the next part of a job.
@@ -247,7 +270,10 @@ impl Service {
         let Some(Unproven { job, part, said, pattern, report }) = self.unproven.take() else { return Ok(()) };
         let end = jobs::find(&self.jobs, &job).and_then(|job| job.part(part)).map(|part| (part.state.clone(), part.tries));
         match (end, pattern) {
-            (Some((State::Proven, _)), pattern) => self.draw_lesson(&said, pattern.as_deref(), &report, true),
+            (Some((State::Proven, _)), pattern) => {
+                let heard = self.talk.just_now().map(|(_, heard)| heard.to_owned());
+                self.draw_lesson(&said, pattern.as_deref(), &report, true, heard.as_deref())
+            }
             // its proof was not there, whatever the habit said
             (Some((State::Waiting | State::Failed { .. }, 1..)), Some(pattern)) => self.habits.use_one(&pattern, false, now()),
             _ => Ok(()),
@@ -295,7 +321,7 @@ impl Service {
     /// The app asks for something that is over: it has not heard how it ended, or has forgotten it.
     pub(super) fn recall(&mut self, id: &str) {
         if let Some(End { text, has_worked }) = jobs::find(&self.jobs, id).and_then(|job| job.end.clone()) {
-            self.last = Some(Begun { id: id.to_owned(), result: if has_worked { ToApp::Done { text } } else { ToApp::Failed { text } } });
+            self.last = Some(Begun { id: id.to_owned(), result: ending(text, has_worked) });
         }
     }
 
@@ -309,23 +335,88 @@ impl Service {
 
     /// Out of reach nothing goes on. He reads that where the steps stand; it is no result, and nobody says it aloud.
     pub(super) fn say_that_it_waits(&self, app: Option<&Companion>) {
-        if let Some(app) = app.filter(|_| self.is_afar)
-            && let Some(job) = self.jobs.all().iter().rfind(|job| !job.parts.is_empty() && !job.is_quiet())
-        {
+        let Some(app) = app.filter(|_| self.is_afar) else { return };
+        // an app from before shows one of them
+        let most = if self.beside.tells_them_apart() { usize::MAX } else { 1 };
+        for job in self.jobs.all().iter().rev().filter(|job| stands(job)).take(most) {
             app.send_about(&job.id, ToApp::Working { text: say!("Telefona ulaşınca kaldığım yerden devam ederim", "I'll go on where I left off once I reach the phone"), doing: Doing::Waiting });
         }
     }
 
     /// Shows the app what there is to do, also that there is nothing any more.
-    pub(super) fn show_job(&self, app: Option<&Companion>) {
+    pub(super) fn show_job(&mut self, app: Option<&Companion>) {
         // out of reach a job stands still, and the app says so by itself
         let Some(app) = app.filter(|_| !self.is_afar) else { return };
-        let job = match self.runner.open_call(&self.jobs) {
-            Some((job, card)) => Some(JobLine::of(job, Some(card))),
-            None => self.jobs.all().iter().rfind(|job| !job.parts.is_empty() && !job.is_quiet()).map(|job| JobLine::of(job, None)),
-        };
-        app.send(ToApp::Job { job });
+        let mut standing: Vec<Job> = self.jobs.all().iter().filter(|job| stands(job)).cloned().collect();
+        if !self.beside.tells_them_apart() {
+            let called = self.runner.open_call(&self.jobs).map(|(job, card)| (job.clone(), Some(card)));
+            return match called.or_else(|| Some((standing.pop()?, None))) {
+                Some((job, card)) => self.tell_job(app, &job, card),
+                None => app.send(ToApp::Job { job: None }),
+            };
+        }
+        for id in std::mem::take(&mut self.beside.shown).into_iter().filter(|id| standing.iter().all(|job| job.id != *id)) {
+            app.send_about(&id, self.end_of(&id, STOPPED));
+        }
+        for job in &standing {
+            self.tell_job(app, job, self.card_of(job));
+        }
+        if standing.is_empty() && !self.beside.shows_a_job() {
+            app.send(ToApp::Job { job: None });
+        }
     }
+
+    /// The app has these jobs before it, perhaps since before this Mac was started anew. Of each it hears how far that is, or how it ended.
+    pub(super) fn tell_of_jobs(&mut self, ids: &[String], app: Option<&Companion>) {
+        let Some(app) = app else { return };
+        // a request beside may just have left one of them
+        self.jobs.look_again();
+        for id in ids {
+            if self.beside.tells_again(id) {
+                continue;
+            }
+            match jobs::find(&self.jobs, id).filter(|job| stands(job)).cloned() {
+                Some(job) => self.tell_job(app, &job, self.card_of(&job)),
+                None => app.send_about(id, self.end_of(id, NO_TRACE)),
+            }
+        }
+    }
+
+    /// The card with which it stands before him. It may wait for him there before he is called for it, and until then nobody looks whether he is done.
+    fn card_of(&self, job: &Job) -> Option<Inquiry> {
+        match self.runner.open_call(&self.jobs) {
+            Some((open, card)) if open.id == job.id => Some(card),
+            _ => job.cards().next().map(|(_, gate)| job::on_his_word(&gate.card)),
+        }
+    }
+
+    /// How far a job is. An app that keeps several has each of them with its request, so the line says which one it is about.
+    fn tell_job(&mut self, app: &Companion, job: &Job, card: Option<Inquiry>) {
+        let line = ToApp::Job { job: Some(JobLine::of(job, card)) };
+        if !self.beside.tells_them_apart() {
+            return app.send(line);
+        }
+        self.beside.shown.insert(job.id.clone());
+        app.send_about(&job.id, line);
+    }
+
+    /// What has become of a job that does not stand there any more. That was told when it was over, but perhaps to nobody, and an app that has heard it does not listen. `gone`: if the book knows nothing of it.
+    fn end_of(&self, id: &str, gone: Both) -> ToApp {
+        match jobs::find(&self.jobs, id) {
+            Some(Job { end: Some(End { text, has_worked }), .. }) => ending(text.clone(), *has_worked),
+            Some(_) => ToApp::Failed { text: HALF_DONE.into() },
+            None => ToApp::Failed { text: gone.into() },
+        }
+    }
+}
+
+/// Whether he sees it as one that goes on or waits for him.
+fn stands(job: &Job) -> bool {
+    !job.parts.is_empty() && !job.is_quiet()
+}
+
+fn ending(text: String, has_worked: bool) -> ToApp {
+    if has_worked { ToApp::Done { text } } else { ToApp::Failed { text } }
 }
 
 struct Shift<'a> {
@@ -458,6 +549,10 @@ impl Crew for Shift<'_> {
         !self.service.put_off.is_empty() || self.app.as_ref().is_some_and(|app| !app.incoming.is_empty())
     }
 
+    fn has_stopped(&self, job: &str) -> bool {
+        self.service.put_off.contains(&FromApp::Stop { id: job.to_owned() })
+    }
+
     async fn lead_to(&mut self, gate: &Gate) -> Result<bool, Broken> {
         let app = gate.apps.first();
         match &mut self.reach {
@@ -506,8 +601,8 @@ impl Crew for Shift<'_> {
     }
 
     fn show(&mut self, job: &Job, card: Option<&Inquiry>) {
-        if let Some(app) = &self.app {
-            app.send(ToApp::Job { job: Some(JobLine::of(job, card.cloned())) });
+        if let Some(app) = self.app.as_deref() {
+            self.service.tell_job(app, job, card.cloned());
         }
     }
 
@@ -516,8 +611,7 @@ impl Crew for Shift<'_> {
         if !job.is_planned {
             self.service.talk.lately.heard(&job.words, text, Instant::now());
         }
-        let text = text.to_owned();
-        self.service.last = Some(Begun { id: job.id.clone(), result: if has_worked { ToApp::Done { text } } else { ToApp::Failed { text } } });
+        self.service.last = Some(Begun { id: job.id.clone(), result: ending(text.to_owned(), has_worked) });
         // an app that has not seen this one yet would not know what it is about
         self.show(job, None);
         self.service.tell_last(self.app.as_deref());
@@ -547,6 +641,21 @@ mod tests {
         assert!(matches!(put_off.pop_back(), Some(FromApp::HasLetGo { .. })), "or it would be waited for in vain");
         put_aside(FromApp::Local { ready: false, is_outside: false, apps: Vec::new() }, &mut put_off, &mut memory, &mut brain, comes_next);
         put_aside(FromApp::Place { address: std::net::Ipv4Addr::new(100, 64, 0, 42), port: None }, &mut put_off, &mut memory, &mut brain, comes_next);
+        assert_eq!(put_off.len(), 2);
+    }
+
+    /// He answers the card of one job while this Mac waits for a receipt of another one.
+    #[test]
+    fn what_is_about_another_request_is_heard_afterwards() {
+        let says = [
+            FromApp::Consent { about: "Göndereyim mi?".into(), is_given: true, words: None, id: Some("other".into()) },
+            FromApp::Say { id: "other".into(), text: "ama yarın".into() },
+        ];
+        let (mut put_off, mut memory, mut brain) = (VecDeque::new(), Vec::new(), Vec::new());
+        says.iter().for_each(|message| put_aside(message.clone(), &mut put_off, &mut memory, &mut brain, comes_next));
+        assert_eq!(put_off, says);
+        // an app from before says it of whatever is at hand, and that is over by then
+        put_aside(FromApp::Consent { about: "Göndereyim mi?".into(), is_given: true, words: None, id: None }, &mut put_off, &mut memory, &mut brain, comes_next);
         assert_eq!(put_off.len(), 2);
     }
 

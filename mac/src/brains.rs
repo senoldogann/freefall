@@ -89,7 +89,11 @@ pub struct Brains {
 impl Brains {
     pub fn load() -> Result<Self, StoreError> {
         let keys = Provider::ALL.into_iter().filter(|provider| provider.needs_key()).filter_map(|provider| Some((provider, store::brain_key(provider)?))).collect();
-        Ok(Self { kept: Thoughts::load()?, keys, models: BTreeMap::new(), busy: BTreeSet::new(), troubles: BTreeMap::new(), news: mpsc::unbounded_channel(), postponed: Vec::new() })
+        Ok(Self::with(Thoughts::load()?, keys))
+    }
+
+    pub(crate) fn with(kept: Thoughts, keys: BTreeMap<Provider, Secret>) -> Self {
+        Self { kept, keys, models: BTreeMap::new(), busy: BTreeSet::new(), troubles: BTreeMap::new(), news: mpsc::unbounded_channel(), postponed: Vec::new() }
     }
 
     /// Who thinks now.

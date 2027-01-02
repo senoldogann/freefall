@@ -31,6 +31,9 @@ pub const ASKED_AGAIN_WITHIN: i64 = 1;
 
 pub const ALREADY: Both = both("Bunu zaten yapıyorum.", "I'm already on it.");
 
+/// How a job ended with which he does not want to go on.
+pub const LEFT: Both = both("Peki, bıraktım.", "All right, I left it.");
+
 /// The last step of a job that must not happen twice and may have happened.
 pub fn may_have_done(job: &Job) -> Option<&Entry> {
     job.ledger.iter().rfind(|entry| entry.step.is_final && (entry.is_open() || entry.state == ledger::State::Confirmed))
@@ -76,7 +79,7 @@ pub fn find<'a>(jobs: &'a dyn Keep, id: &str) -> Option<&'a Job> {
 pub fn answer(jobs: &mut dyn Keep, id: &str, about: &str, is_yes: bool, now: DateTime) -> Result<bool, StoreError> {
     let Some(job) = find(jobs, id).cloned() else { return Ok(false) };
     if about == job.renewal().id() {
-        return if is_yes { save(jobs, job.renewed(now)) } else { remove(jobs, id) }.map(|()| true);
+        return if is_yes { save(jobs, job.renewed(now)) } else { end(jobs, id, LEFT.now(), false) }.map(|()| true);
     }
     let Some(number) = job.asked_in(about) else { return Ok(false) };
     let answered = job.answered(number, is_yes);
@@ -103,7 +106,7 @@ pub fn answer_in_words(jobs: &mut dyn Keep, id: &str, about: &str, words: &str, 
 /// He was asked whether he still wants it at all. Whatever is no plain no is something to go on with, and each step that asks will ask again.
 fn still_wanted(jobs: &mut dyn Keep, id: &str, words: &str, now: DateTime) -> Result<bool, StoreError> {
     if Need::Hand.answer(words) == Some(false) {
-        return remove(jobs, id).map(|()| true);
+        return end(jobs, id, LEFT.now(), false).map(|()| true);
     }
     let Some(job) = find(jobs, id) else { return Ok(false) };
     let job = job.renewed(now).with_words(words);
@@ -229,6 +232,14 @@ pub enum Lasting {
     Kept,
     /// Then nobody would know afterwards what was done, so nothing is done that must not happen twice.
     Lost,
+    /// It is not inside the app but on a Mac, where nothing is missing that the service has.
+    OnTheMac,
+}
+
+impl Lasting {
+    fn in_the_app(self) -> Option<Self> {
+        (self != Self::OnTheMac).then_some(self)
+    }
 }
 
 /// Where whoever does something on the phone writes down what cannot be undone, before he does it. A plain request has a
@@ -258,8 +269,9 @@ pub struct Book<'a> {
     has_agreed: bool,
     /// That step is what was pressed when the line broke.
     is_again: bool,
-    /// He goes on with a talk.
+    /// He goes on with a talk, in this chat.
     is_in_talk: bool,
+    chat: Option<&'a str>,
     /// What another request has done of what was to be written down last.
     elsewhere: Option<Entry>,
 }
@@ -280,18 +292,23 @@ fn of_these_words<'a>(beside: &'a [Trace], words: &str, own: &[Entry]) -> impl D
 
 /// The same order as another request has given it meanwhile, under a number that this one has not told our app yet.
 fn of_this_order<'a>(beside: &'a [Trace], order: &Order, told: &[String], id: &str) -> Option<&'a Trace> {
-    let is_like = |trace: &&Trace| trace.entry.step.order.as_ref().is_some_and(|theirs| theirs.is_like(order));
-    beside.iter().filter(|trace| trace.job != id && trace.entry.state != ledger::State::Absent && !told.contains(&trace.entry.key)).find(is_like)
+    let is_same = |trace: &&Trace| trace.entry.step.order.as_ref().is_some_and(|theirs| theirs.is_same(order));
+    beside.iter().filter(|trace| trace.job != id && trace.entry.state != ledger::State::Absent && !told.contains(&trace.entry.key)).find(is_same)
 }
 
 impl<'a> Book<'a> {
     pub fn new(jobs: &'a mut dyn Keep, id: &'a str, words: &'a str, part: Option<usize>) -> Self {
-        Self { jobs, id, words, part, is_shut: false, here: None, is_for_another: false, at_hand: None, listed_on: None, told: Vec::new(), held_back: None, before: Vec::new(), has_agreed: false, is_again: false, is_in_talk: false, elsewhere: None }
+        Self { jobs, id, words, part, is_shut: false, here: None, is_for_another: false, at_hand: None, listed_on: None, told: Vec::new(), held_back: None, before: Vec::new(), has_agreed: false, is_again: false, is_in_talk: false, chat: None, elsewhere: None }
     }
 
     /// For what he says in a talk that goes on. "Evet, gönder" means something else in another one, so there the same words count only together with the same step.
-    pub fn in_talk(self) -> Self {
-        Self { is_in_talk: true, ..self }
+    pub fn in_talk(self, chat: Option<&'a str>) -> Self {
+        Self { is_in_talk: true, chat, ..self }
+    }
+
+    /// The parts of a job come when nobody is at that talk any more, so it knows that by itself.
+    fn is_in_talk(&self) -> bool {
+        self.is_in_talk || self.job().is_some_and(|job| job.is_in_talk)
     }
 
     /// For somebody who only looks.
@@ -299,14 +316,14 @@ impl<'a> Book<'a> {
         Self { is_shut: true, ..Self::new(jobs, id, words, Some(part)) }
     }
 
-    /// For a request that is done inside the app of the phone.
+    /// For a request that is done by `here::carry_out`, inside the app of the phone or beside another one on a Mac.
     pub fn here(jobs: &'a mut dyn Keep, id: &'a str, words: &'a str, lasting: Lasting) -> Self {
-        Self { here: Some(lasting), ..Self::new(jobs, id, words, None) }
+        Self { here: lasting.in_the_app(), ..Self::new(jobs, id, words, None) }
     }
 
-    /// A part of a job that the crew in the app does, or the proof that looks at what it did.
+    /// A part of a job that the crew there does, or the proof that looks at what it did.
     pub fn here_of(jobs: &'a mut dyn Keep, id: &'a str, words: &'a str, part: usize, lasting: Lasting, is_shut: bool) -> Self {
-        Self { is_shut, here: Some(lasting), ..Self::new(jobs, id, words, Some(part)) }
+        Self { is_shut, here: lasting.in_the_app(), ..Self::new(jobs, id, words, Some(part)) }
     }
 
     /// For what another program asks for.
@@ -451,7 +468,7 @@ impl<'a> Book<'a> {
     pub fn done_elsewhere(&self) -> Option<String> {
         let (beside, own) = (self.jobs.beside(), self.job().map(|job| job.ledger.as_slice()).unwrap_or_default());
         // in a talk nobody can tell before the step is there
-        let of_these = if self.is_in_talk { None } else { of_these_words(&beside, self.words, own).next_back() };
+        let of_these = if self.is_in_talk() { None } else { of_these_words(&beside, self.words, own).next_back() };
         let title = self.elsewhere.as_ref().or(of_these)?.title();
         Some(say!("Aynısını başka bir sohbette de istedin. Orada yaptım ya da yapıyorum, burada bir daha yapmadım: {title}.", "You asked for the same in another chat. I did it there, or I'm doing it now, so I didn't do it again here: {title}."))
     }
@@ -546,7 +563,7 @@ impl<'a> Book<'a> {
         if self.is_shut {
             return Ok(Err("only look, change nothing".into()));
         }
-        let plain = || Job::new(self.id, self.words, false, Vec::new(), now);
+        let plain = || Job { is_in_talk: self.is_in_talk, chat: self.chat.map(str::to_owned), ..Job::new(self.id, self.words, false, Vec::new(), now) };
         let job = self.job().cloned().unwrap_or_else(plain);
         let has_agreed = std::mem::take(&mut self.has_agreed);
         let objection = if has_agreed { ledger::objection_after_a_yes } else { ledger::objection };
@@ -563,7 +580,7 @@ impl<'a> Book<'a> {
         let entry = Entry { key: key.clone(), step, state, at: now, was_there, listed_on: self.listed_on.clone().unwrap_or_default(), after: Vec::new() };
         self.before = screen.map(|screen| proof::new_words(screen, &[])).unwrap_or_default();
         let prior = job.ledger.iter().find(|entry| entry.key == key).map(|entry| entry.state);
-        let (id, words, told, is_in_talk) = (self.id, self.words, &self.told, self.is_in_talk);
+        let (id, words, told, is_in_talk) = (self.id, self.words, &self.told, self.is_in_talk());
         let (mut written, mut elsewhere) = (Err(ELSEWHERE.to_owned()), None);
         // looked at and written in one go, or two requests that come to it at the same time would both find nothing
         self.jobs.change(&mut |all, beside| {
@@ -666,6 +683,8 @@ pub trait Crew {
     fn lead_to(&mut self, gate: &Gate) -> impl Future<Output = Result<bool, Broken>>;
     /// Whether the owner has said or pressed something that nobody has looked at yet.
     fn has_word(&self) -> bool;
+    /// Whether his stop of this job is among that.
+    fn has_stopped(&self, job: &str) -> bool;
     /// What the screen shows, for whoever waits for the owner.
     fn look(&mut self) -> impl Future<Output = Option<Screen>>;
     /// Has somebody look whether this screen shows that the owner is done, while everything else goes on. A new question takes the place of the last.
@@ -712,6 +731,8 @@ struct Watch {
 pub struct Runner {
     /// The job it does, and nothing of the others in the book. `None`: whichever is at hand.
     only: Option<String>,
+    /// The one he has dealt with last, which goes on before those that he has asked for later.
+    first: Option<String>,
     waiting: Option<Call>,
     watch: Watch,
     /// How often in a row it could not go on, and until when it does not try again.
@@ -744,16 +765,23 @@ impl Runner {
         if self.pause.is_some_and(|(_, until)| now < until) {
             return None;
         }
+        let (first, others): (Vec<&Job>, Vec<&Job>) = jobs.all().iter().rev().partition(|job| self.first.as_ref() == Some(&job.id));
+        // as long as he is asked something he is asked nothing else, or two of them would take turns at that for ever. What needs nobody goes on
+        let mut is_asked = false;
         // what broke off goes on only while he can stop it: he may have done that while the line was gone
-        for job in jobs.all().iter().rev().filter(|job| self.only.as_ref().is_none_or(|only| *only == job.id)).filter(|job| !job.parts.is_empty() && (job.broke.is_none() || is_heard && !job.is_quiet())).map(Job::picked_up) {
+        for job in first.into_iter().chain(others).filter(|job| self.only.as_ref().is_none_or(|only| *only == job.id)).filter(|job| !job.parts.is_empty() && (job.broke.is_none() || is_heard && !job.is_quiet())).map(Job::picked_up) {
             let next = job.next(app, now);
             // the screen is his until he is done, or until there is something else to do in this job
             let has_page = |number: usize| job.gate(number).is_some_and(|gate| gate.need.is_by_hand());
             let is_his = |call: &Call| call.part.is_none_or(|number| next == Next::Owner(number) && !(call.is_left && has_page(number)));
-            if self.waiting.as_ref().is_some_and(|call| call.job == job.id && is_his(call)) {
-                return None;
+            if let Some(call) = self.waiting.as_ref().filter(|call| call.job == job.id && is_his(call)) {
+                if call.part.is_some_and(has_page) {
+                    return None;
+                }
+                is_asked = true;
+                continue;
             }
-            if next != Next::Later && (next != Next::Over || is_heard) {
+            if next != Next::Later && (next != Next::Over || is_heard) && (!is_asked || next == Next::Over || needs_nobody(&job, next, now)) {
                 return Some((job, next));
             }
         }
@@ -761,14 +789,28 @@ impl Runner {
     }
 
     pub fn has_work(&self, jobs: &dyn Keep, app: &str, is_heard: bool, now: DateTime) -> bool {
-        self.at_hand(jobs, app, is_heard, now).is_some()
+        self.goes_on_with(jobs, app, is_heard, now).is_some()
+    }
+
+    /// The number of the job for which `go_on` does something now.
+    pub fn goes_on_with(&self, jobs: &dyn Keep, app: &str, is_heard: bool, now: DateTime) -> Option<String> {
+        self.at_hand(jobs, app, is_heard, now).map(|(job, _)| job.id)
+    }
+
+    /// He has just asked for this job, or answered a card of it while he was called for another one: several of them can stand before him, each in a chat of its own.
+    pub fn turns_to(&mut self, id: &str) {
+        self.first = Some(id.to_owned());
+        self.wake();
     }
 
     /// Does one thing for the first job that can go on.
     pub async fn go_on(&mut self, crew: &mut impl Crew) -> Result<(), StoreError> {
         let (app, is_heard, now) = (crew.app(), crew.is_heard(), crew.now());
         let Some((job, next)) = self.at_hand(crew.jobs(), &app, is_heard, now) else { return Ok(()) };
-        (self.waiting, self.watch) = (None, Watch::default());
+        // what another job has asked him he may answer meanwhile. Once this one is over he is asked again
+        let may_stay = needs_nobody(&job, next, now) && self.open_gate(crew.jobs()).is_none();
+        self.waiting.take_if(|call| !may_stay || call.job == job.id);
+        self.watch = Watch::default();
         save(crew.jobs(), job.clone())?;
         let result = match next {
             Next::Over => {
@@ -816,6 +858,8 @@ impl Runner {
                 save(crew.jobs(), job.proven(number))?;
                 return Ok(());
             }
+            job = job.called_for(number);
+            save(crew.jobs(), job.clone())?;
         }
         // once: if he goes elsewhere by himself after that, he fetches what the page asks for
         let is_to_be_led = gate.need.is_by_hand() && !gate.was_led;
@@ -890,7 +934,7 @@ impl Runner {
             (Some(number), true) => save(jobs, job.answered(number, true).renewed(now)),
             (Some(number), false) => save(jobs, job.answered(number, false)),
             (None, true) => save(jobs, job.renewed(now)),
-            (None, false) => remove(jobs, &call.job),
+            (None, false) => end(jobs, &call.job, LEFT.now(), false),
         }
     }
 
@@ -1045,10 +1089,25 @@ impl Watch {
     }
 }
 
+/// Whether this takes no word of his. Before he is asked whether something is to be done again it is looked for once more.
+fn needs_nobody(job: &Job, next: Next, now: DateTime) -> bool {
+    !job.is_old(now)
+        && match next {
+            Next::Part(_) => true,
+            Next::Owner(number) => job.gate(number).is_some_and(|gate| gate.need == Need::Doubt && !gate.was_called),
+            Next::Later | Next::Over => false,
+        }
+}
+
 /// Whether what a part did can be seen. What could be read before it was done shows nothing.
 async fn is_done(crew: &mut impl Crew, job: &Job, number: usize) -> Result<bool, Broken> {
     let (there, gone) = job.proof(number);
-    if (there.is_empty() && gone.is_empty()) || !job.can_be_shown(number) { Ok(false) } else { crew.check(job, number).await }
+    if (there.is_empty() && gone.is_empty()) || !job.can_be_shown(number) { Ok(false) } else { is_seen(crew, job, number).await }
+}
+
+async fn is_seen(crew: &mut impl Crew, job: &Job, number: usize) -> Result<bool, Broken> {
+    unless_stopped(crew, job)?;
+    crew.check(job, number).await
 }
 
 /// One try at a part. If it breaks off, what was written down until then decides how it goes on.
@@ -1065,6 +1124,11 @@ async fn do_part(crew: &mut impl Crew, job: Job, number: usize) -> Result<(), Br
     end
 }
 
+/// His stop may have come in while this job was at something, and nobody has looked at it yet. It comes before anything more is asked or done for the job.
+fn unless_stopped(crew: &impl Crew, job: &Job) -> Result<(), Broken> {
+    if crew.has_stopped(&job.id) { Err(Broken::PutOff) } else { Ok(()) }
+}
+
 async fn try_part(crew: &mut impl Crew, mut job: Job, number: usize) -> Result<Job, Broken> {
     // our own app does a thing once, however often it is told
     let orders: Vec<(String, Order)> = job.open(number).into_iter().filter_map(|entry| Some((entry.key.clone(), entry.step.order.clone()?))).collect();
@@ -1072,6 +1136,7 @@ async fn try_part(crew: &mut impl Crew, mut job: Job, number: usize) -> Result<J
         return Err(Broken::NotNow);
     }
     for (key, order) in orders {
+        unless_stopped(crew, &job)?;
         job = match crew.repeat(&key, &order).await {
             Some(Ok(_)) => job.settled(&key, ledger::State::Confirmed),
             Some(Err(_)) => job.settled(&key, ledger::State::Absent),
@@ -1097,6 +1162,7 @@ async fn try_part(crew: &mut impl Crew, mut job: Job, number: usize) -> Result<J
 
 /// Has it done, from its beginning. What stands in the ledger is not done again.
 async fn again(crew: &mut impl Crew, job: Job, number: usize) -> Result<Job, Broken> {
+    unless_stopped(crew, &job)?;
     let job = job.begun(number);
     save(crew.jobs(), job.clone())?;
     crew.show(&job, None);
@@ -1135,10 +1201,10 @@ async fn conclude(crew: &mut impl Crew, job: Job, number: usize, end: Result<Str
     let may_have_worked = !open.is_empty() || (end.is_ok() && job.has_acted(number));
     // an app may be installed already: whoever finds it so and says so has only pressed his way there
     let is_so_already = end.is_ok() && job.has_only_pressed(number);
-    let is_seen = (may_have_worked || (end.is_ok() && missing.is_none())) && if is_so_already { crew.check(&job, number).await? } else { is_done(crew, &job, number).await? };
+    let was_seen = (may_have_worked || (end.is_ok() && missing.is_none())) && if is_so_already { is_seen(crew, &job, number).await? } else { is_done(crew, &job, number).await? };
     Ok(match (end, missing) {
-        (_, Some(name)) if is_seen => job.half_done(number, &name),
-        (_, None) if is_seen => job.proven(number),
+        (_, Some(name)) if was_seen => job.half_done(number, &name),
+        (_, None) if was_seen => job.proven(number),
         _ if may_have_worked => job.doubted(number, crew.now()),
         (Err(why), _) => job.failed(number, &why),
         (Ok(_), Some(name)) => job.failed(number, &say!("{name} bulunamadı", "{name} couldn't be found")),
@@ -1170,6 +1236,7 @@ mod receipt_tests {
             receipt.answer(true)
         }
         fn has_word(&self) -> bool { unreachable!() }
+        fn has_stopped(&self, _: &str) -> bool { false }
         async fn lead_to(&mut self, _: &Gate) -> Result<bool, Broken> { unreachable!() }
         async fn look(&mut self) -> Option<Screen> { unreachable!() }
         fn ask_whether_done(&mut self, _: &Job, _: &Gate, _: &Screen) { unreachable!() }
@@ -1190,6 +1257,186 @@ mod receipt_tests {
         assert!(matches!(try_part(&mut crew, before.clone(), 1).await, Err(Broken::Off)));
         assert_eq!(crew.asked, [key]);
         assert_eq!(find(&crew.disk, "fixture"), Some(&before));
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod several_tests {
+    use super::*;
+    use crate::companion::{JobLine, ToApp};
+    use crate::store::Passing;
+
+    /// Does every part at once, and remembers what was done and shown. Nothing of it can be seen afterwards.
+    #[derive(Default)]
+    struct Quick {
+        disk: Passing,
+        seen: Vec<String>,
+        looks: usize,
+        now: DateTime,
+        is_stopped: bool,
+    }
+
+    /// A job that has sent something, and nobody could see it there. Comes back with what its question is known by.
+    pub(crate) fn in_doubt(jobs: &mut dyn Keep, id: &str, now: DateTime) -> String {
+        let parts = job::read(&["part 1 \"Ali'ye geliyorum yaz\" in \"WhatsApp\" sends proof \"Geliyorum\"".to_owned()], &|_| true).expect("a part");
+        save(jobs, Job::new(id, "Ali'ye geliyorum yaz", false, parts, now)).expect("kept");
+        let screen = Screen { app: "WhatsApp".into(), ..Screen::default() };
+        Book::new(jobs, id, "Ali'ye geliyorum yaz", Some(1)).intend(Risk::Send, &screen, "Ali", "Geliyorum", now).expect("kept").expect("allowed");
+        let job = find(jobs, id).expect("it is there").doubted(1, now);
+        let about = job.gate(1).expect("a doubt").card.id();
+        save(jobs, job).expect("kept");
+        about
+    }
+
+    impl Crew for Quick {
+        fn jobs(&mut self) -> &mut dyn Keep { &mut self.disk }
+        fn now(&self) -> DateTime { self.now }
+        fn app(&self) -> String { String::new() }
+        fn is_heard(&self) -> bool { true }
+        async fn act(&mut self, job: &Job, _: usize) -> Result<Outcome, Broken> {
+            self.seen.push(format!("{} is done", job.id));
+            Ok(Outcome::Done("Oldu.".into()))
+        }
+        async fn check(&mut self, _: &Job, _: usize) -> Result<bool, Broken> {
+            self.looks += 1;
+            Ok(false)
+        }
+        /// He stops the job while our app is asked.
+        async fn repeat(&mut self, _: &str, order: &Order) -> Option<Result<String, String>> {
+            self.seen.push(format!("{} once more", order.title()));
+            self.is_stopped = true;
+            Some(Err("Olmadı.".into()))
+        }
+        fn has_word(&self) -> bool { self.is_stopped }
+        fn has_stopped(&self, _: &str) -> bool { self.is_stopped }
+        async fn lead_to(&mut self, _: &Gate) -> Result<bool, Broken> { Ok(false) }
+        async fn look(&mut self) -> Option<Screen> { None }
+        fn ask_whether_done(&mut self, _: &Job, _: &Gate, _: &Screen) {}
+        fn verdict(&mut self) -> Option<Verdict> { None }
+        fn show(&mut self, job: &Job, card: Option<&Inquiry>) {
+            if card.is_some() {
+                self.seen.push(format!("{} asks", job.id));
+            }
+        }
+        fn conclude(&mut self, job: &Job, _: &str, _: bool) { self.seen.push(format!("{} is over", job.id)) }
+    }
+
+    /// Each of them stands before him in a chat of its own, and he answers the one that he was asked before the other. The runner has called him for one at a time only.
+    #[tokio::test]
+    async fn he_may_answer_any_of_the_jobs_that_wait_for_him() {
+        let (mut crew, mut runner, now) = (Quick::default(), Runner::default(), DateTime::default());
+        let card = |id: &str| Inquiry { question: "Göndereyim mi?".into(), place: id.into(), content: "Geliyorum".into(), yes: "Gönder".into(), vault: None };
+        for id in ["one", "two"] {
+            save(&mut crew.disk, Job::of_one(id, id, false, Gate::answer(card(id), now), &[], now)).expect("kept");
+            runner.turns_to(id);
+            runner.go_on(&mut crew).await.expect("kept");
+        }
+        assert_eq!(crew.seen, ["one asks", "two asks"]);
+        assert!(!runner.has_work(&crew.disk, "", true, now));
+        assert!(!runner.belongs_to_open(&crew.disk, &card("one").id()) && answer(&mut crew.disk, "one", &card("one").id(), true, now).expect("kept"));
+        runner.turns_to("one");
+        while runner.has_work(&crew.disk, "", true, now) {
+            runner.go_on(&mut crew).await.expect("kept");
+        }
+        // and the other one is still there, and asks once more now that the first is over
+        assert_eq!(crew.seen[2..], ["one is done", "one is over", "two asks"]);
+        assert!(runner.belongs_to_open(&crew.disk, &card("two").id()));
+    }
+
+    fn in_parts(id: &str, lines: &[&str], now: DateTime) -> Job {
+        let lines: Vec<String> = lines.iter().map(|line| (*line).to_owned()).collect();
+        Job::new(id, id, false, job::read(&lines, &|_| true).expect("parts"), now)
+    }
+
+    /// Our app says that it has not done what it was told before the line broke, and would be told the next thing, and whoever thinks would begin the part anew. By then he has stopped it.
+    #[tokio::test]
+    async fn his_stop_comes_before_anything_more_of_that_job() {
+        let (mut crew, mut runner, now) = (Quick::default(), Runner::default(), DateTime::default());
+        save(&mut crew.disk, in_parts("list", &["part 1 \"sütü ve ekmeği ekle\" in \"Anımsatıcılar\""], now)).expect("kept");
+        for text in ["süt", "ekmek"] {
+            let order = Order::Remind { text: text.into(), at: None, days: Vec::new() };
+            Book::new(&mut crew.disk, "list", "list", Some(1)).intend_order(&order, now).expect("kept").expect("allowed");
+        }
+        runner.go_on(&mut crew).await.expect("kept");
+        assert_eq!(crew.seen, ["süt anımsatıcısı once more"]);
+        let states = find(&crew.disk, "list").expect("nobody has read the stop yet").ledger.iter().map(|entry| entry.state).collect::<Vec<_>>();
+        assert_eq!(states, [ledger::State::Absent, ledger::State::Intended], "the receipt is written down");
+        // it lies there already when a part begins
+        runner.go_on(&mut crew).await.expect("kept");
+        assert_eq!(crew.seen.len(), 1);
+        // nor does anybody look once more for what may have been done
+        let mut crew = Quick { is_stopped: true, now: now.saturating_add(11.seconds()), ..Quick::default() };
+        in_doubt(&mut crew.disk, "one", now);
+        runner.go_on(&mut crew).await.expect("kept");
+        assert!(crew.looks == 0 && crew.seen.is_empty());
+    }
+
+    /// An app that has not heard it asks again, and nothing with that number may be begun then.
+    #[tokio::test]
+    async fn a_job_that_he_has_declined_leaves_its_end() {
+        for answers in [
+            |runner: &mut Runner, crew: &mut Quick, _: &str| runner.answer(&mut crew.disk, false, crew.now).map(|()| true),
+            |_: &mut Runner, crew: &mut Quick, about: &str| answer(&mut crew.disk, "old", about, false, crew.now),
+            |_: &mut Runner, crew: &mut Quick, about: &str| answer_in_words(&mut crew.disk, "old", about, "hayır", None, crew.now),
+        ] {
+            let (mut crew, mut runner, long_ago) = (Quick::default(), Runner::default(), DateTime::default());
+            crew.now = long_ago.saturating_add(13.hours());
+            save(&mut crew.disk, in_parts("old", &["part 1 \"notu oku\" in \"Notlar\""], long_ago)).expect("kept");
+            runner.go_on(&mut crew).await.expect("kept");
+            assert_eq!(crew.seen, ["old asks"]);
+            let about = find(&crew.disk, "old").expect("it waits").renewal().id();
+            assert!(answers(&mut runner, &mut crew, &about).expect("kept"));
+            let end = find(&crew.disk, "old").and_then(|job| job.end.clone()).map(|end| (end.text, end.has_worked));
+            assert_eq!(end, Some(("Peki, bıraktım.".into(), false)));
+            assert!(!Runner::default().has_work(&crew.disk, "", true, crew.now));
+        }
+    }
+
+    /// He can answer it anywhere and at any time, perhaps tomorrow. At a page it is otherwise: that is lost as soon as somebody else has the screen.
+    #[tokio::test]
+    async fn a_question_of_one_job_holds_up_no_other() {
+        let now = DateTime::default();
+        let card = Inquiry { question: "Göndereyim mi?".into(), place: "Ali".into(), content: "Geliyorum".into(), yes: "Gönder".into(), vault: None };
+        let page = Gate::by_hand(Need::Payment, "Öde", "Safari", "com.apple.mobilesafari", &Screen::default(), now);
+        for (gate, seen) in [(Gate::answer(card.clone(), now), &["waits asks", "work is done", "work is done", "work is over", "waits asks"][..]), (page, &["waits asks"])] {
+            let (mut crew, mut runner) = (Quick::default(), Runner::default());
+            save(&mut crew.disk, in_parts("work", &["part 1 \"notu oku\" in \"Notlar\"", "part 2 \"saati oku\" in \"Saat\" after 1"], now)).expect("kept");
+            save(&mut crew.disk, Job::of_one("waits", "waits", false, gate, &[], now)).expect("kept");
+            runner.turns_to("waits");
+            for _ in 0..20 {
+                runner.go_on(&mut crew).await.expect("kept");
+                let is_open = runner.open_call(&crew.disk).is_some_and(|(job, _)| job.id == "waits");
+                assert!(is_open || crew.seen.last().is_some_and(|last| last == "work is over"), "{:?}", crew.seen);
+            }
+            assert_eq!(crew.seen, seen);
+        }
+        // what may have been done is looked for once more, and only then he is asked about that as well. Neither of the two is asked again and again
+        let (mut crew, mut runner) = (Quick { now: now.saturating_add(11.seconds()), ..Quick::default() }, Runner::default());
+        in_doubt(&mut crew.disk, "sends", now);
+        save(&mut crew.disk, Job::of_one("waits", "waits", false, Gate::answer(card, now), &[], now)).expect("kept");
+        runner.turns_to("waits");
+        for _ in 0..20 {
+            runner.go_on(&mut crew).await.expect("kept");
+        }
+        assert_eq!((crew.looks, &crew.seen[..]), (1, &["waits asks".to_owned(), "sends asks".into(), "waits asks".into()][..]));
+    }
+
+    /// The message may have arrived and the page only been slow. A yes before the second look would send it twice.
+    #[tokio::test]
+    async fn whether_to_do_it_again_he_is_asked_only_after_the_second_look() {
+        let (mut crew, mut runner) = (Quick::default(), Runner::default());
+        let about = in_doubt(&mut crew.disk, "one", crew.now);
+        // after the app of the phone was ended in between it asks for no more than whether to go on
+        let asks = |crew: &Quick| match &crate::here::waiting(crew.disk.all().iter(), crew.now)[..] {
+            [ToApp::Job { job: Some(JobLine { need: Some(card), .. }) }] => card.id() == about,
+            other => panic!("one card: {other:?}"),
+        };
+        assert!(find(&crew.disk, "one").is_some_and(|job| job.cards().next().is_none()) && !asks(&crew));
+        assert!(!answer(&mut crew.disk, "one", &about, true, crew.now).expect("kept"));
+        crew.now = crew.now.saturating_add(11.seconds());
+        runner.go_on(&mut crew).await.expect("kept");
+        assert!(crew.seen == ["one asks"] && asks(&crew));
+        assert!(answer(&mut crew.disk, "one", &about, true, crew.now).expect("kept"));
     }
 }
 

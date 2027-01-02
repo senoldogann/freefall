@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use freefall::ax::{AxError, Data, Element, ObjectRef, Param, Request, Response, Translator, traits};
 use freefall::core::catalog::{App, Catalog};
-use freefall::core::command::{Command, Place, TextSize};
+use freefall::core::command::{Command, HackOp, Place, TextSize};
 use freefall::core::conceal;
 use freefall::core::layout::Installed;
 use freefall::core::order::Order;
@@ -1493,6 +1493,11 @@ impl Device for SimulatedPhone {
         let mut png = std::io::Cursor::new(Vec::new());
         image::DynamicImage::new_rgb8(62, 134).write_to(&mut png, image::ImageFormat::Png).map_err(|_| PhoneError::Missing("camera"))?;
         Ok(png.into_inner())
+    }
+
+    /// Every one of them reads eighty.
+    async fn hack(&mut self, _op: &HackOp) -> Result<String, PhoneError> {
+        Ok("80".into())
     }
 
     async fn perform(&mut self, command: &Command) -> Result<bool, PhoneError> {

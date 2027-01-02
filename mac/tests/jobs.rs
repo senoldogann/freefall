@@ -625,6 +625,10 @@ impl Crew for Team<'_> {
         false
     }
 
+    fn has_stopped(&self, _job: &str) -> bool {
+        false
+    }
+
     async fn lead_to(&mut self, gate: &Gate) -> Result<bool, Broken> {
         let bundle_id = gate.apps.first().cloned().unwrap_or_default();
         freefall::ports::Device::open(&mut self.phone, &bundle_id, None).await.map(|_| true).map_err(|_| Broken::Off)
@@ -941,7 +945,7 @@ async fn yesterdays_job_asks_first_and_the_latest_request_goes_first() {
     runner.go_on(&mut team).await.expect("the disk works");
     let now = team.now();
     assert_eq!(runner.hear(&mut team.disk, "Hayır", now).expect("the disk works"), Some("Tamam."));
-    assert!(team.disk.all().is_empty() && !runner.has_work(&team.disk, "", true, now));
+    assert!(team.disk.all().iter().all(|job| job.end.is_some()) && !runner.has_work(&team.disk, "", true, now));
 }
 
 /// Words on that card go along with the job, and words on another one change nothing.
@@ -1286,6 +1290,7 @@ async fn a_card_by_hand_is_answered_when_its_content_has_changed() {
         page: Vec::new(),
         since: now,
         was_led: false,
+        was_called: false,
     };
     jobs::save(&mut team.disk, Job::of_one("a1", "Ali'ye yaz", false, gate, &[], now)).expect("the disk works");
     let mut runner = Runner::default();

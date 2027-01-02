@@ -387,7 +387,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn his_next_request_goes_first() {
-        let task = FromApp::Task { chat: None, before: Vec::new(), id: "a1".into(), text: "saat kaç".into(), is_called: true, by_phrase: false };
+        let task = FromApp::Task { chat: None, before: Vec::new(), id: "a1".into(), text: "saat kaç".into(), is_called: true, by_phrase: false, waited_ms: 0 };
         for message in [FromApp::Listening, FromApp::Hearing { text: "saat".into(), by_phrase: false, is_called: true }, task, FromApp::Answered { has_changed: false, words: String::new(), answer: String::new(), ago: 0 }] {
             assert!(ends(&message).await, "{message:?}");
         }
@@ -400,7 +400,7 @@ mod tests {
         assert!(recounter.is_free());
         recounter.heed(&FromApp::Listening);
         assert!(!recounter.is_free());
-        recounter.heed(&FromApp::Task { chat: None, before: Vec::new(), id: "a1".into(), text: "saat kaç".into(), is_called: true, by_phrase: false });
+        recounter.heed(&FromApp::Task { chat: None, before: Vec::new(), id: "a1".into(), text: "saat kaç".into(), is_called: true, by_phrase: false, waited_ms: 0 });
         assert!(recounter.is_free());
     }
 }

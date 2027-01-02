@@ -78,13 +78,13 @@ async fn cost(words: &str, plain: &'static [Lines], parts: &'static [(&'static s
     let (to, mut incoming) = mpsc::unbounded_channel::<FromApp>();
     let start = Instant::now();
     let (asked, catalog, atlas, clock) = (std::rc::Rc::<std::cell::Cell<usize>>::default(), apps(), Atlas::default(), || start.elapsed());
-    let wish = Wish { id: "a1", words, is_called: true, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None };
+    let wish = Wish { id: "a1", words, is_called: true, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None, waited: Duration::ZERO };
     let work = async {
         let outgoing = tell;
         let mut book = Passing::default();
         let mut maker = || Some(Thinks { plain, parts, turn: 0, said: &[], lines: [].iter(), asked: asked.clone() });
         let minds = Minds { web: Some(searching()), ..Minds::alone(&mut maker) };
-        let shelf = Shelf { jobs: &mut book, lasting: Lasting::Kept, planning: Planning::default(), habits: &[], facts: &[], ways: &[], atlas: &atlas, memory: None };
+        let shelf = Shelf { jobs: &mut book, lasting: Lasting::Kept, planning: Planning::default(), layouts: None, habits: &[], facts: &[], ways: &[], atlas: &atlas, memory: None };
         let last = carry_out(&wish, Mode::Smart, &catalog, minds, shelf, Line { incoming: &mut incoming, outgoing: &outgoing, turns: &phone::alone() }, &clock).await.last;
         (last, start.elapsed())
     };

@@ -120,8 +120,13 @@ impl Service {
             (None, _) => {}
         }
         if was_locked && !phone.ask_whether_locked().await? {
-            tokio::time::sleep(TIME_TO_SAY_IT).await;
-            phone.lock().await?;
+            if self.beside.is_empty() {
+                tokio::time::sleep(TIME_TO_SAY_IT).await;
+                phone.lock().await?;
+            } else {
+                // others need it open. It is locked as after a job, once they are done
+                self.opened = Some(Instant::now());
+            }
         }
         // our app covers the page by now, or the phone is locked again: he is brought there when he comes
         if is_left_to_him {
@@ -144,9 +149,10 @@ impl Service {
     pub(super) fn own_up(&mut self, app: Option<&Companion>) -> Result<(), StoreError> {
         while let Some((plan, at)) = schedule::missed(self.plans.all(), now()) {
             info!(plan = plan.id, "a plan was missed");
-            self.debts.owe(&plan, at)?;
-            self.debts.settle(plan.id, Said { text: MISSED.into(), has_worked: false })?;
-            self.plans.begin(plan.id, now())?;
+            self.plans.begin(&plan, now(), || {
+                self.debts.owe(&plan, at)?;
+                self.debts.settle(plan.id, Said { text: MISSED.into(), has_worked: false })
+            })?;
             self.show_plans(app);
         }
         Ok(())

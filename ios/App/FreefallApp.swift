@@ -109,6 +109,8 @@ struct FreefallApp: App {
             if words.hasPrefix("chats:"), let size = Double(words.dropFirst("chats:".count)) { return UserDefaults.standard.set(size, forKey: ChatTextSize.key) }
             if ["silent", "aloud"].contains(words) { Loudspeaker.isSilent = words == "silent"; return }
             if let voice = Voice.allCases.first(where: { "voice:\($0)" == words }) { UserDefaults.standard.set(voice.rawValue, forKey: Voice.key); return }
+            // said in a chat of its own, also while something else is under way
+            if words.hasPrefix("new:") { return Assistant.shared.rehearseSaid(String(words.dropFirst("new:".count)), to: UUID()) }
             if words.hasPrefix("say:") { return Assistant.shared.rehearseHearing(words.replacing("say:", with: "")) }
             if words.hasPrefix("talk:") { return Assistant.shared.rehearseTalk(words.replacing("talk:", with: "").split(separator: "|").map(String.init)) }
             if words.hasPrefix("state:") { return Assistant.shared.rehearseState(words.replacing("state:", with: "")) }

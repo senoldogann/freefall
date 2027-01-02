@@ -207,6 +207,7 @@ impl Service {
     /// `farewell`, after what is still to be done.
     pub(super) async fn take_leave(&mut self, app: Option<&mut Companion>) -> Result<Farewell, ServeError> {
         self.joining = Joining::default();
+        self.put_off.extend(self.beside.empties_the_line().into_iter().map(FromApp::from));
         let Some(app) = app else { return Ok(Farewell::Said) };
         // what the phone answered or he wanted while something was being done, and only then what he has forgotten since: an old answer is none to that
         for message in std::mem::take(&mut self.put_off) {
@@ -496,7 +497,7 @@ mod tests {
     async fn a_request_that_still_waits_is_told_as_not_done_and_never_done_later() {
         let mut mac = mac(LettingGo::Done);
         mac.things = 1;
-        mac.waiting = vec![FromApp::Listening, FromApp::Task { chat: None, before: Vec::new(), id: "b2".into(), text: "alarm kur".into(), is_called: true, by_phrase: false }];
+        mac.waiting = vec![FromApp::Listening, FromApp::Task { chat: None, before: Vec::new(), id: "b2".into(), text: "alarm kur".into(), is_called: true, by_phrase: false, waited_ms: 0 }];
         assert_eq!(leave(&mut mac, &mut 0, Vec::new(), takes_all).await, (Farewell::Said, ["piece 0", "failed", WHOLE].map(str::to_owned).to_vec()));
         assert!(mac.waiting.is_empty());
     }

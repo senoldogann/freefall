@@ -44,6 +44,12 @@ pub struct Job {
     pub id: String,
     /// What the owner said. Only this decides about steps that cannot be undone.
     pub words: String,
+    /// He said it in the middle of a talk, and in another one the same words are about something else.
+    #[serde(default)]
+    pub is_in_talk: bool,
+    /// The chat of that talk, if the app has any.
+    #[serde(default)]
+    pub chat: Option<String>,
     /// When he said it, or when he last said that it is to go on.
     pub since: DateTime,
     /// It was planned for this time, so nobody may be there.
@@ -180,6 +186,9 @@ pub struct Gate {
     /// He was brought to the page and is not taken there again, not even after a new start of this Mac.
     #[serde(default)]
     pub was_led: bool,
+    /// He was called for it. Before that something that may have been done is looked for once more.
+    #[serde(default)]
+    pub was_called: bool,
 }
 
 /// What stands under what he has to do, as long as it is noticed that he is done, and when only he can say so.
@@ -498,17 +507,17 @@ impl Gate {
         let card = Inquiry { question: need.question().into(), place: name.to_owned(), content, yes: say!("Devam", "Continue"), vault: None };
         // a sign-in can be a page in the browser. A sheet of iOS itself comes back with its app
         let front = if screen.bundle_id == HOME_SCREEN { bundle_id } else { &screen.bundle_id };
-        Self { need, card, apps: vec![front.to_owned(), bundle_id.to_owned()], page: lines(screen), since: now, was_led: false }
+        Self { need, card, apps: vec![front.to_owned(), bundle_id.to_owned()], page: lines(screen), since: now, was_led: false, was_called: false }
     }
 
     /// A question the owner did not answer in time. It is asked again when there is nothing else to do.
     pub fn answer(card: Inquiry, now: DateTime) -> Self {
-        Self { need: Need::Answer, card, apps: Vec::new(), page: Vec::new(), since: now, was_led: false }
+        Self { need: Need::Answer, card, apps: Vec::new(), page: Vec::new(), since: now, was_led: false, was_called: false }
     }
 
     fn doubt(title: &str, entry: &Entry, now: DateTime) -> Self {
         let content = say!("Bunu yapmış olabilirim ama sonucunu göremedim: {}", "I may have done this, but I couldn't see what came of it: {}", sentence(title));
-        Self { need: Need::Doubt, card: Inquiry { question: say!("Bir daha yapayım mı?", "Should I do it again?"), place: entry.step.place(), content, yes: say!("Bir daha yap", "Do it again"), vault: None }, apps: Vec::new(), page: Vec::new(), since: now, was_led: false }
+        Self { need: Need::Doubt, card: Inquiry { question: say!("Bir daha yapayım mı?", "Should I do it again?"), place: entry.step.place(), content, yes: say!("Bir daha yap", "Do it again"), vault: None }, apps: Vec::new(), page: Vec::new(), since: now, was_led: false, was_called: false }
     }
 
     /// Whether the owner may be done: the app shows something else than when he was called, and asks for nothing secret.
@@ -544,7 +553,7 @@ pub const ITS_OWN_WAY: &str = "An app names the things of a list in its own way:
 
 impl Job {
     pub fn new(id: &str, words: &str, is_planned: bool, parts: Vec<Part>, now: DateTime) -> Self {
-        Self { id: id.to_owned(), words: words.to_owned(), since: now, is_planned, parts, values: BTreeMap::new(), ledger: Vec::new(), end: None, broke: None, beside: Vec::new() }.tidy()
+        Self { id: id.to_owned(), words: words.to_owned(), is_in_talk: false, chat: None, since: now, is_planned, parts, values: BTreeMap::new(), ledger: Vec::new(), end: None, broke: None, beside: Vec::new() }.tidy()
     }
 
     /// Nothing is left of it but how it ended, and what it did for good if another request has to know that.
@@ -612,14 +621,19 @@ impl Job {
         Some(now.duration_until(until).unsigned_abs())
     }
 
+    /// Where it waits for him with a card that he can answer. Whether something is to be done again he is not asked before it was looked for once more: with a yes to that it would be done twice.
+    pub fn cards(&self) -> impl Iterator<Item = (usize, &Gate)> {
+        self.parts.iter().filter_map(|part| Some((part.number, self.gate(part.number)?))).filter(|(_, gate)| gate.need != Need::Doubt || gate.was_called)
+    }
+
     /// The part that waits for the owner with this card.
     pub fn asked_in(&self, about: &str) -> Option<usize> {
-        self.parts.iter().map(|part| part.number).find(|number| self.gate(*number).is_some_and(|gate| gate.is_asked_in(about)))
+        self.cards().find(|(_, gate)| gate.is_asked_in(about)).map(|(number, _)| number)
     }
 
     /// Whether what he says is a yes or a no to what a part waits for, and to which card.
     pub fn answered_by(&self, said: &str) -> Option<(String, bool)> {
-        self.parts.iter().filter_map(|part| self.gate(part.number)).find_map(|gate| Some((gate.card.id(), gate.need.answer(said)?)))
+        self.cards().find_map(|(_, gate)| Some((gate.card.id(), gate.need.answer(said)?)))
     }
 
     /// Whether so much time has passed that the owner may not want it any more.
@@ -885,6 +899,11 @@ impl Job {
         self.change(number, |part| Part { there: texts(&part.there), gone: texts(&part.gone), ..part })
     }
 
+    /// He is called for it now.
+    pub fn called_for(&self, number: usize) -> Self {
+        self.change_gate(number, |gate| Gate { was_called: true, ..gate })
+    }
+
     /// He was brought to the page.
     pub fn led(&self, number: usize) -> Self {
         self.change_gate(number, |gate| Gate { was_led: true, ..gate })
@@ -933,6 +952,11 @@ impl Job {
     /// Whether these are the words with which he asked for it. What he has said more since then does not make another request of it.
     pub fn was_asked(&self, words: &str) -> bool {
         is_asked_in(&self.words, words)
+    }
+
+    /// Whether the same words mean something else in the middle of a talk in this chat: "Evet" is about the message in one and about the umbrella in the other.
+    pub fn is_of_another_talk(&self, chat: Option<&str>) -> bool {
+        self.is_in_talk && self.chat.as_deref() != chat
     }
 
     /// He has said something more about it.

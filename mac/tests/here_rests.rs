@@ -49,7 +49,7 @@ fn apps() -> Catalog {
 }
 
 fn wish<'a>(id: &'a str, words: &'a str) -> Wish<'a> {
-    Wish { id, words, is_called: true, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None }
+    Wish { id, words, is_called: true, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None, waited: Duration::ZERO }
 }
 
 enum Reply {
@@ -309,7 +309,7 @@ async fn run_all(
     let app_future = attend(world, from, to, app, start);
     let work = async {
         let outgoing = tell;
-        carry_out(wish, mode, &apps(), minds, Shelf { jobs: book, lasting: Lasting::Kept, planning: Planning { plans: None, task }, habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing, turns: &phone::alone() }, &clock).await.last
+        carry_out(wish, mode, &apps(), minds, Shelf { jobs: book, lasting: Lasting::Kept, planning: Planning { plans: None, task }, layouts: None, habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing, turns: &phone::alone() }, &clock).await.last
     };
     let (last, seen) = tokio::join!(work, app_future);
     let last = serde_json::from_str(&serde_json::to_string(&last).expect("written")).expect("read");
@@ -510,7 +510,7 @@ async fn what_nobody_called_for_is_asked_about_in_every_part() {
     ];
     let scripts = Scripts::new(PLAN, PARTS, &[]);
     let mut book = Passing::default();
-    let uncalled = Wish { id: "u1", words: "Tüm alarmları kapat ve Ali'ye toplantı iptal yaz", is_called: false, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None };
+    let uncalled = Wish { id: "u1", words: "Tüm alarmları kapat ve Ali'ye toplantı iptal yaz", is_called: false, by_phrase: false, seen: None, before: Vec::new(), chat: None, is_following: false, answer: None, attachment: None, waited: Duration::ZERO };
 
     // Default Mode::Smart with Claude judge: uncalled speech MUST force Mode::Ask and judge=None,
     // and Order::Silence MUST require owner confirmation (`is_overheard`). Owner never approves (None).
@@ -760,6 +760,18 @@ async fn a_plain_request_waits_for_a_sign_in_too() {
     assert_eq!(world.count("gönderildi: Ali: Geliyorum"), 1);
 }
 
+/// His answer to its card comes with no word of that talk. What another request of the same words does then is about something else all the same.
+#[tokio::test(start_paused = true)]
+async fn a_job_that_waits_knows_that_it_was_said_in_a_talk() {
+    const CART: &[&str] = &["open \"Safari\" at \"https://www.ornek.fi/sepet\"", "tap \"Giriş Yap\"", "need login \"ornek.fi'ye giriş yap\""];
+    for before in [Vec::new(), vec![("Sepetimde ne var".into(), "Giriş yapman gerekiyor. Açayım mı?".into())]] {
+        let (world, scripts, mut book) = (World::new(), Scripts::new(CART, &[], &[]), Passing::default());
+        let (last, _) = run_judged(&world, &Wish { before: before.clone(), ..wish("a1", "Evet, aç") }, Mode::Smart, &scripts, &mut book, PhoneApp::default()).await;
+        assert_eq!(last_line(&last).0, "rests", "{last}");
+        assert_eq!(jobs::find(&book, "a1").map(|job| job.is_in_talk), Some(!before.is_empty()));
+    }
+}
+
 /// What he said when he planned it would plan it once more, and what is left of the last time is out of date.
 #[tokio::test(start_paused = true)]
 async fn a_plan_that_waits_for_a_sign_in_goes_on_with_what_it_asks_for() {
@@ -960,7 +972,7 @@ title Alarmlar
         let minds = Minds { mind: &mut maker, judge: Some(&mut judge), listener: Some(&mut listener), web: None, vault: &[], heard: None };
         let work = async {
             let outgoing = tell;
-            carry_out(wish, Mode::Smart, &apps(), minds, Shelf { jobs: book, lasting: Lasting::Kept, planning: Planning::default(), habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing, turns: &phone::alone() }, &clock).await.last
+            carry_out(wish, Mode::Smart, &apps(), minds, Shelf { jobs: book, lasting: Lasting::Kept, planning: Planning::default(), layouts: None, habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None }, Line { incoming: &mut incoming, outgoing: &outgoing, turns: &phone::alone() }, &clock).await.last
         };
         let (last, seen) = tokio::join!(work, attend(world, from, to, PhoneApp::default(), start));
         (serde_json::from_str(&serde_json::to_string(&last).expect("written")).expect("read"), seen)
@@ -1038,7 +1050,7 @@ async fn chat_a_plain_word_on_a_call_needs_nobody_who_listens() {
         let (tell, mut told) = mpsc::unbounded_channel();
         let (_to, mut incoming) = mpsc::unbounded_channel();
         let mut nobody = || None::<ScriptOrJudge>;
-        let shelf = Shelf { jobs: &mut book, lasting: Lasting::Kept, planning: Planning { plans: None, task: None }, habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None };
+        let shelf = Shelf { jobs: &mut book, lasting: Lasting::Kept, planning: Planning { plans: None, task: None }, layouts: None, habits: &[], facts: &[], ways: &[], atlas: &Atlas::default(), memory: None };
         let start = Instant::now();
         carry_out(&wish, Mode::Smart, &apps(), Minds::alone(&mut nobody), shelf, Line { incoming: &mut incoming, outgoing: &tell, turns: &phone::alone() }, &|| start.elapsed()).await;
         told.close();
@@ -1055,6 +1067,20 @@ async fn chat_a_yes_in_another_chat_does_not_answer_a_resting_card() {
     let job = Job::of_one("a1", MSG_ALI, false, job::Gate::answer(card, now), &[], now);
     jobs::save(&mut book, job).expect("a resting job");
     let other = Wish { chat: Some("new"), ..wish("b2", "evet") };
+    let scripts = Scripts::new(&["answer \"Peki.\""], &[], &[]);
+    let (last, _) = run(&World::new(), &other, Mode::Ask, &scripts, &mut book, PhoneApp::default()).await;
+    assert_eq!(last_line(&last), ("answer", "Peki."));
+    assert!(jobs::find(&book, "a1").and_then(|job| job.gate(1)).is_some());
+}
+
+/// What waits there began with nothing but a yes in another talk, and he says yes to something else here. That would send what he was asked about there.
+#[tokio::test(start_paused = true)]
+async fn chat_a_yes_in_one_talk_is_no_yes_to_a_card_of_another_one() {
+    let now = freefall::clock::now();
+    let card = Asked { question: "Göndereyim mi?".into(), place: "WhatsApp".into(), content: "Deneme".into(), yes: "Gönder".into(), vault: None };
+    let mut book = Passing::default();
+    jobs::save(&mut book, Job { is_in_talk: true, ..Job::of_one("a1", "Evet", false, job::Gate::answer(card, now), &[], now) }).expect("a resting job");
+    let other = Wish { chat: Some("new"), before: vec![("Yarın için hava".into(), "Yağmurlu. Şemsiyeyi anımsatayım mı?".into())], ..wish("b2", "Evet") };
     let scripts = Scripts::new(&["answer \"Peki.\""], &[], &[]);
     let (last, _) = run(&World::new(), &other, Mode::Ask, &scripts, &mut book, PhoneApp::default()).await;
     assert_eq!(last_line(&last), ("answer", "Peki."));

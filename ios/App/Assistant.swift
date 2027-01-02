@@ -139,12 +139,21 @@ final class Assistant {
     /// What goes on while he is at something else, and what begins once there is room for it.
     private var behind: [RequestBehind] = []
     private var line: [InLine] = []
-    /// Jobs of the agent in this app that wait for him while something else is before him, the last one at the end.
+    /// Jobs that belong to no request of his that is under way, while something else is before him, the last one at the end: those of the agent in this app wait for him, and those of
+    /// a Mac that does several at once go on, too.
     private var resting: [Job] = []
     /// Whoever works for him is the agent in this app, and no Mac.
     private var isInThisApp: Bool { alone.isOn || here.isAlone() }
-    /// So many requests are done at once. Something new would end what the Mac is at.
-    private var atOnce: Int { isInThisApp ? Here.most : 1 }
+    /// So many requests are done at once.
+    private var atOnce: Int { isInThisApp ? Here.most : takenByMac ?? 1 }
+    /// As many as the Mac on the line has said: one, if it reaches the phone only through this app. One that says nothing ends what it is at for something new.
+    @ObservationIgnored private var takenByMac: Int?
+    /// Whoever has said that tells of each job under the number of its request, as the agent in this app does, and not only of one.
+    private var isToldApart: Bool { takenByMac != nil && !isInThisApp }
+    /// It did so on the last line. What has become a job there is asked for by its number on the next one (`keeps`), and never begun anew: he may have declined it meanwhile.
+    @ObservationIgnored private var hasToldApart = false
+    /// Jobs of the Mac that go on without any request of his take a place each. Where it does only one thing they stand still, perhaps until he is at home again.
+    private var jobsOfMac: Int { isToldApart && atOnce > 1 ? (resting + [errand == nil ? job : nil].compactMap(\.self)).count { $0.need == nil } : 0 }
     /// The chat that he has before him. What he says in the app belongs there, also if nothing stands in it yet.
     @ObservationIgnored var chatInSight: ChatSummary.ID?
     /// Not while another app lies over it.
@@ -162,8 +171,9 @@ final class Assistant {
     /// Since when it waits for a Mac.
     @ObservationIgnored private var lostAt: ContinuousClock.Instant?
     @ObservationIgnored private lazy var orders = Orders(file: .applicationSupportDirectory.appending(path: "orders.json")) { [link] in link.send(.note($0)) }
-    /// The request or job that was stopped last. A Mac that did not hear it is told again.
-    @ObservationIgnored private var stopped: String?
+    /// The requests and jobs that were stopped last. A Mac that did not hear it is told again.
+    @ObservationIgnored private var stopped: [String] = []
+    private static let mostStopped = 50
     /// The request that the Mac has while the line to it is gone. What he says next may be about it, and its result may come later.
     private var left: [Errand] = []
     private static let mostLeft = 5
@@ -1248,6 +1258,7 @@ final class Assistant {
         guard isInThisApp else {
             // the Mac has the job, and waits
             link.send(.consent(isGiven, to: question.id, of: request, words: words))
+            if let at = resting.firstIndex(where: { $0.id == request }) { resting[at].need = nil }
             guard isInFront else { return }
             (agreedTo, inquiry) = (isGiven ? question.id : nil, nil)
             return show(.working, said)
@@ -1300,6 +1311,8 @@ final class Assistant {
 
     private func pass(_ isGiven: Bool) {
         if let inquiry { send(.consent(isGiven, to: inquiry.id, of: asker, words: nil), about: askedBy) }
+        // it is answered, and goes on
+        if job?.need == inquiry { job?.need = nil }
         agreedTo = isGiven ? inquiry?.id : nil
         inquiry = nil
         show(.working, isGiven ? localized("Tamam, yapıyorum") : localized("Peki, yapmıyorum"))
@@ -1367,7 +1380,7 @@ final class Assistant {
         if phase == .listening, comeForward() { return }
         if givenUp == nil, phase == .working || phase == .asking, let id = shownJob?.id ?? errand?.id.uuidString {
             // no Mac has to hear of what this phone does alone
-            if place(of: id) == nil { stopped = id }
+            if place(of: id) == nil { stopped = (stopped + [id]).suffix(Self.mostStopped) }
             send(.stop(id), about: id)
         }
         if shownJob != nil { job = nil }
@@ -1677,7 +1690,7 @@ final class Assistant {
             own = nil
         }
         // what he has asked for before goes first
-        guard line.count + behind.count < atOnce else { return wait(for: errand) }
+        guard line.count + behind.count + jobsOfMac < atOnce else { return wait(for: errand) }
         start(errand, saying: status)
     }
 
@@ -1686,7 +1699,7 @@ final class Assistant {
         line.append(InLine(errand: errand, wasSpoken: wasSpoken, job: errand.answer == nil ? nil : takeJob()))
         chats.wait(number(of: errand.id.uuidString))
         let isTold = wasSpoken
-        if isInThisApp { beginWaiting() }
+        if atOnce > 1 { beginWaiting() }
         guard comeForward() else { return show(.idle, "") }
         if isTold { Task { await mouth.say(localized("Sıraya aldım.")) } }
     }
@@ -1703,7 +1716,7 @@ final class Assistant {
         else if link.isConnected { hand(errand) }
         else { waitForMac() }
         // one that nobody had yet may have made room for this
-        if isInThisApp { beginWaiting() }
+        if atOnce > 1 { beginWaiting() }
     }
 
     // MARK: several requests
@@ -1718,9 +1731,14 @@ final class Assistant {
             endDecision()
             return layAside()
         }
-        // a job of the Mac goes on by itself
-        guard shownJob == nil || isInThisApp, !leaveWithMac() else { return endDecision() }
-        let id = errand.id.uuidString, job = isInThisApp && isJob(id) ? takeJob() : nil
+        // a job of a Mac that does one after the other goes on by itself
+        guard shownJob == nil || isInThisApp || isToldApart, !leaveWithMac() else { return endDecision() }
+        let id = errand.id.uuidString, job = (isInThisApp || isToldApart) && isJob(id) ? takeJob() : nil
+        // where a job waits for him nobody is at the request any more
+        if isToldApart, let job, job.need != nil {
+            waiting = nil
+            return resting.append(job)
+        }
         // no Mac has it yet, so it is begun anew afterwards
         if !wasSent, !isInThisApp, !here.isAt(id) {
             waiting?.cancel()
@@ -1745,8 +1763,8 @@ final class Assistant {
         return job
     }
 
-    /// A job of the agent in this app that waits for him makes room. He is asked again when nothing else is before him.
-    private func layAside() { if isRestingHere, let job = takeJob() { resting.append(job) } }
+    /// A job that belongs to no request makes room. He is asked again when nothing else is before him.
+    private func layAside() { if isRestingHere || isToldApart, let job = takeJob() { resting.append(job) } }
 
     /// He wants nothing else any more, so what went on behind it is shown again, before the others what asks him something. False if there is none.
     private func comeForward() -> Bool {
@@ -1755,7 +1773,7 @@ final class Assistant {
             bring(behind.remove(at: at))
             return true
         }
-        if isInThisApp, returnToJob() { return true }
+        if isInThisApp || resting.contains(where: { $0.need != nil }), returnToJob() { return true }
         if let last = behind.popLast() {
             bring(last)
             return true
@@ -1781,15 +1799,18 @@ final class Assistant {
         inquire(inquiry)
     }
 
+    /// What is before him is a job of the Mac that waits for him, and takes no place there.
+    private var isWaitingForHim: Bool { isToldApart && job?.need != nil && isJob(errand?.id.uuidString) }
+
     /// Whether one more may begin.
-    private var hasRoom: Bool { behind.count + (errand == nil ? 0 : 1) < atOnce }
+    private var hasRoom: Bool { behind.count + (errand == nil || isWaitingForHim ? 0 : 1) + jobsOfMac < atOnce }
 
     /// He says nothing, hears nothing and waits for nothing that stands before him.
     private var isFree: Bool { !phase.isBusy && telling == nil && reading == nil && !isListeningOn }
 
     /// The next in the line, if there is room for one. False if not.
     private func beginNext() -> Bool {
-        guard errand == nil, hasRoom, !line.isEmpty else { return false }
+        guard errand == nil || isWaitingForHim, hasRoom, !line.isEmpty else { return false }
         let next = line.removeFirst()
         layAside()
         if let job = next.job { self.job = job }
@@ -1803,16 +1824,21 @@ final class Assistant {
 
     /// What waits in the line begins as soon as there is room, also behind something else.
     private func beginWaiting() {
-        guard isInThisApp else {
+        let isHere = isInThisApp
+        guard isHere || atOnce > 1 && link.isConnected else {
             // the Mac does it while the job waits for him, perhaps for hours. He is asked again after it
             if let job, job.need != nil, !isBusy(besides: job) { _ = beginNext() }
             return
         }
         while hasRoom, !line.isEmpty {
             let next = line.removeFirst()
-            behind.append(RequestBehind(errand: next.errand, status: next.errand.text, doing: nil, steps: 0, inquiry: nil, job: next.job, wasSent: false, wasTaken: false, wasSpoken: next.wasSpoken))
+            if !isHere, next.errand.attachment != nil {
+                ended(next.number, Self.needsPhone, hasWorked: false)
+                continue
+            }
+            behind.append(RequestBehind(errand: next.errand, status: next.errand.text, doing: nil, steps: 0, inquiry: nil, job: next.job, wasSent: !isHere, wasTaken: false, wasSpoken: next.wasSpoken))
             hands.people.goesOn(as: next.id, after: next.errand.text)
-            _ = doHere(next.errand)
+            if isHere { _ = doHere(next.errand) } else { link.send(.task(next.errand)) }
         }
     }
 
@@ -1820,7 +1846,7 @@ final class Assistant {
     private func isWanted(_ errand: Errand) -> Bool { self.errand == errand || behind.contains { $0.errand == errand } }
 
     /// The same of a request or job with this number.
-    private func isUnderWay(_ request: String) -> Bool { [errand?.id.uuidString, guest?.id].contains(request) || isJob(request) || behind.contains { $0.id == request || $0.number == request } }
+    private func isUnderWay(_ request: String) -> Bool { [errand?.id.uuidString, guest?.id].contains(request) || isJob(request) || behind.contains { $0.id == request || $0.number == request } || resting.contains { $0.id == request } }
 
     /// What he says to a chat in which something is under way goes into that, and begins nothing of its own.
     private func goesIntoWork() -> Bool {
@@ -1866,7 +1892,12 @@ final class Assistant {
             // he is asked at once if he is at nothing
             if isFree { _ = comeForward() }
         case .order: if let id = message.id { carryOut(message.order, id: id, for: message.task) }
-        case .job where here.isAt(run.id):
+        case .job where isToldApart && message.job?.need != nil:
+            // from now on it waits in the book of the Mac, and his answer goes on with it
+            guard let job = message.job else { return }
+            drop { $0.id == run.id }
+            keep(job)
+        case .job where here.isAt(run.id) || isToldApart:
             guard let job = message.job else { return }
             become(run.id, job.id)
             if deciding?.request == run.number { deciding?.request = job.id }
@@ -1886,6 +1917,42 @@ final class Assistant {
             drop { $0.id == run.id }
             ended(run.number, message.text ?? "", hasWorked: message.type != .failed)
             sayAside(run, message.text ?? "")
+            beginWaiting()
+            if isFree { _ = comeForward() }
+        default: break
+        }
+    }
+
+    /// A job of the Mac that is neither before him nor behind what is.
+    private func keep(_ news: Job) {
+        // it was on its way when he stopped it
+        guard !stopped.contains(news.id) else { return link.send(.stop(news.id)) }
+        write(down: news)
+        if let at = resting.firstIndex(where: { $0.id == news.id }) { resting[at] = news } else { resting.append(news) }
+        // he is asked at once if he is at nothing
+        if news.need != nil, isFree { _ = comeForward() }
+        // one that waits for him takes no place
+        beginWaiting()
+    }
+
+    /// News of one of these. Its steps stand in its chat already.
+    private func take(_ message: FromMac, resting at: Int) {
+        switch message.type {
+        case .job: if let news = message.job { keep(news) }
+        // in the middle of a part. His answer goes the same way as one to what a part needs
+        case .ask:
+            guard let asked = message.inquiry else { return }
+            var asking = resting[at]
+            asking.need = asked
+            trails.asked(asking.id, asked.question, at: .now)
+            keep(asking)
+        case .expired:
+            guard resting[at].need != nil, resting[at].need?.id == message.about else { return }
+            chats.replied(resting[at].id, .none)
+            resting[at].need = nil
+        case .order: if let id = message.id { carryOut(message.order, id: id, for: message.task) }
+        case .done, .answer, .failed:
+            ended(resting.remove(at: at).id, message.text ?? "", hasWorked: message.type != .failed)
             beginWaiting()
             if isFree { _ = comeForward() }
         default: break
@@ -1927,7 +1994,7 @@ final class Assistant {
         if request == errand.map({ number(of: $0.id.uuidString) }) || request == own || request == shownJob?.id { return stop() }
         let place = place(of: request), hasBegun = !line.contains { $0.number == request }
         if let place { here.hear(.stop(place), about: place) } else if !isInThisApp, hasBegun {
-            stopped = request
+            stopped = (stopped + [request]).suffix(Self.mostStopped)
             link.send(.stop(request))
         }
         line.removeAll { $0.number == request }
@@ -2091,7 +2158,7 @@ final class Assistant {
             waitAgain(for: last)
         case .drop:
             left.removeLast()
-            stopped = last.id.uuidString
+            stopped = (stopped + [last.id.uuidString]).suffix(Self.mostStopped)
             if link.isConnected { link.send(.stop(last.id.uuidString)) }
             let request = UUID().uuidString
             own = request
@@ -2118,7 +2185,7 @@ final class Assistant {
 
     /// Why the Mac cannot be sent away now. Nil if it can.
     var whyNotAlone: String? {
-        if errand != nil || !left.isEmpty || job != nil || !behind.isEmpty || !line.isEmpty { return localized("Bir iş sürüyor. Bitince açabilirsin.") }
+        if errand != nil || !left.isEmpty || job != nil || !behind.isEmpty || !line.isEmpty || !resting.isEmpty { return localized("Bir iş sürüyor. Bitince açabilirsin.") }
         guard ownWay.isReady else { return localized("Ekrana ulaşamıyorum, “Dışarıda da çalış” ya da telefonun kapısı hazır değil. Ayarlar'da “Dışarıda” sayfasına bak.") }
         guard link.pairing == .missing || link.canCall else { return localized("Mac'ini geri çağırabileceğim bir yol yok. Ayarlar'da “Dışarıda” sayfasına bak.") }
         return mind.canThink ? nil : localized("Önce kendi anahtarını ver, yoksa düşünme isteyen hiçbir işi yapamam.")
@@ -2165,10 +2232,12 @@ final class Assistant {
         // what is being done in this app has nothing to do with a Mac, and no Mac may do it once more
         let hadOldWork = !here.isBusy && (shownJob != nil || !left.isEmpty || (errand != nil && wasSent) || (phase == .asking && !isDecidingBeforeHim))
         // beside a Mac the agent in this app does nothing, so nobody goes on with what waits in its book
-        if !isInThisApp { for job in resting + [job].compactMap(\.self) { if let text = here.giveUp(job.id) { chats.ended(job.id, text, hasWorked: false) } } }
-        if let job, chats.isUnderWay(job.id) { chats.ended(job.id, Self.uncertain, hasWorked: false) }
-        (job, resting) = (nil, isInThisApp ? resting : [])
-        stopped = nil
+        if !isInThisApp {
+            for job in resting + [job].compactMap(\.self) where chats.isUnderWay(job.id) { chats.ended(job.id, here.giveUp(job.id) ?? Self.uncertain, hasWorked: false) }
+            resting = []
+        }
+        job = nil
+        (stopped, hasToldApart) = ([], false)
         // the new one has not heard it
         if alone.isOn { alone.hasMacHeard = false }
         // another Mac must not do again what the one before may have done
@@ -2207,6 +2276,8 @@ final class Assistant {
             island.end(after: .zero)
         }
         isMacThere = isThere
+        // it says so anew on each line
+        takenByMac = nil
         if !isThere {
             trails.lostLine(at: .now)
             leaveBehind()
@@ -2220,25 +2291,26 @@ final class Assistant {
             // before anything else, because the Mac works on the app that is in front
             visitor.macCame()
             // one that is to go has to hear what he stopped, too, or it would go on with that some day
-            if alone.isOn, let stopped { link.send(.stop(stopped)) }
+            if alone.isOn { for request in stopped { link.send(.stop(request)) } }
             link.send(.settings(WireSettings(trust.current(at: .now), worksAlone: alone.isOn)))
             // it leaves as soon as it has read this, and everything else is only for one that stays
             if alone.isOn { return }
             if let address = PrivateNetwork.address { link.send(.place(address, port: ownWay.state.port)) }
             tellArrivals()
             // before what he has asked for since, or it would end that
-            if let stopped { link.send(.stop(stopped)) }
+            for request in stopped { link.send(.stop(request)) }
             // what broke off does not go on by itself then: it may be what the phone has done meanwhile, in other words
             for done in unheard { link.send(.answered(done)) }
             unheard = []
             // the Mac knows whether it has done it
-            for run in behind where run.wasSent { link.send(.task(run.errand)) }
+            for run in behind where run.wasSent && run.job == nil { link.send(.task(run.errand)) }
             // nothing goes on while he speaks
             resumeListening(link.send)
         }
         // no request waits for one that is not wanted
         if alone.isOn || errand?.attachment != nil { return }
         job?.need = nil
+        if !isInThisApp { for at in resting.indices { resting[at].need = nil } }
         // what the phone does or asks by itself has no need of the Mac, even while a job of the Mac is under way
         guard !here.isBusy, phase == .working || phase == .asking, errand != nil || shownJob != nil else { return }
         waiting?.cancel()
@@ -2253,7 +2325,7 @@ final class Assistant {
         if !isOfJob, Gone.isTooLate(since: lostAt, at: .now, wasSent: wasSent) { return stopWaiting() }
         lostAt = nil
         // told again if the connection broke; the Mac knows whether it has done it
-        if let errand, isScreenInReach || errand.id.uuidString != job?.id { return hand(errand) }
+        if let errand, !(hasToldApart && isJob(errand.id.uuidString)), isScreenInReach || errand.id.uuidString != job?.id { return hand(errand) }
         // the parts of a job need the screen
         if !isScreenInReach { finish(.failed, localized("Ekrana şu an ulaşamıyorum. Ulaşınca kaldığım yerden devam ederim.")) }
     }
@@ -2341,13 +2413,14 @@ final class Assistant {
             default: break
             }
             if let at = behind.firstIndex(where: { $0.id == task }) { return take(message, behind: at) }
+            if let at = resting.firstIndex(where: { $0.id == task }) { return take(message, resting: at) }
         }
         if message.type == .visitor { return welcome(message) }
         // nobody has begun to speak, and the loudspeaker needs the microphone closed
         if isListeningOn, message.type == .report || isLate(message) { return tellFirst(message) }
         if let guest, message.task == guest.id, [.done, .answer, .failed].contains(message.type) { return seeOff(guest, message) }
         // late news of something that was stopped
-        if let task = message.task, task != errand?.id.uuidString, !isJob(task), task != guest?.id, !takeLate(message, for: task) { return }
+        if let task = message.task, message.type != .job, task != errand?.id.uuidString, !isJob(task), task != guest?.id, !takeLate(message, for: task) { return }
         if message.isWork, message.task != nil, message.task == errand?.id.uuidString { wasTaken = true }
         switch message.type {
         case .hello, .ready, .pong, .bell, .introduction, .leaving, .visitor, .recounts, .recounted, .missed, .heard, .helpers, .note, .picture, .writing: break
@@ -2359,6 +2432,10 @@ final class Assistant {
             if let words, ["silent", "aloud"].contains(words) { Loudspeaker.isSilent = words == "silent" } else { onRehearsal(link) }
         #endif
         case .known: isUnderstood(text)
+        case .atOnce:
+            (takenByMac, hasToldApart) = (max(1, message.count ?? 1), true)
+            if !isInThisApp { link.send(.keeps((resting + behind.compactMap(\.job) + [job].compactMap(\.self)).map(\.id))) }
+            beginWaiting()
         case .plans:
             let list = message.plans ?? []
             planBook.receive(list)
@@ -2418,8 +2495,13 @@ final class Assistant {
             guard phase == .working || message.task == nil || isJob(message.task) else { return }
             if let id = message.id { carryOut(message.order, id: id, for: message.task) }
         case .job:
-            if let task = message.task, task == errand?.id.uuidString { goOn(task, with: message.job) }
+            if let task = message.task, task == errand?.id.uuidString {
+                goOn(task, with: message.job)
+                // another one that went on by itself does not end for this
+                if isToldApart, let job, job.id != message.job?.id { resting.append(job) }
+            } else if isToldApart, let news = message.job, !isJob(news.id), errand != nil || job != nil { return keep(news) }
             look(at: message.job)
+            if isWaitingForHim { beginWaiting() }
         case .rests:
             // it stands in the book now, with the card that he sees, and he may want anything else meanwhile, or nothing for hours
             ear.release()
@@ -2542,7 +2624,7 @@ final class Assistant {
         #endif
         show(result, text)
         if let request { ended(request, text, hasWorked: result == .landed) }
-        if isInThisApp { beginWaiting() }
+        if atOnce > 1 { beginWaiting() }
         // Keep this answer even if the status changes while its opening is being said.
         let answer = markdown
         let isSaidBySiri = siri.tell(.answered(Self.aloud(answer)))
@@ -2588,7 +2670,7 @@ final class Assistant {
         (errand, own) = (nil, nil)
         waiting?.cancel()
         show(.landed, localized("Tamam"))
-        if isInThisApp { beginWaiting() }
+        if atOnce > 1 { beginWaiting() }
         if !siri.tell(.answered(localized("Tamam"))) { Mouth.announce(localized("Tamam")) }
         guard !comeForward() else { return }
         inVain = 0
@@ -2631,7 +2713,7 @@ final class Assistant {
 
     /// The request at which the agent in this app is goes on with this job, or has begun it.
     private func goOn(_ request: String, with job: Job?) {
-        guard let job, here.isAt(request) else { return }
+        guard let job, here.isAt(request) || isToldApart else { return }
         goesOn = request
         become(request, job.id)
     }
@@ -2666,6 +2748,8 @@ final class Assistant {
     /// How far a job is now, and what the owner has to do for it to go on. Nil: there is none any more.
     private func look(at news: Job?) {
         guard let news else {
+            // of several each comes to an end of its own, and this may be about all but the one before him
+            guard !isToldApart else { return }
             if shownJob != nil { stop() } else { job = nil }
             return
         }
@@ -2674,7 +2758,7 @@ final class Assistant {
         if !isAsked(for: news) { ear.release() }
         // it was stopped while the Mac could not hear it
         left.removeAll { $0.id.uuidString == news.id }
-        guard news.id != stopped || goesOn != nil && goesOn == errand?.id.uuidString else {
+        guard !stopped.contains(news.id) || goesOn != nil && goesOn == errand?.id.uuidString else {
             // while the Mac does what he asked for since, a stop would end that. It tells of the job once more afterwards
             if errand == nil { link.send(.stop(news.id)) }
             return
@@ -2706,7 +2790,12 @@ final class Assistant {
 
     /// Shows the job again once the owner wants nothing else. False if there is none, or if it stands still.
     private func returnToJob() -> Bool {
-        if job == nil, isInThisApp { job = resting.popLast() }
+        // one that asks him something before one that goes on
+        if job?.need == nil, let at = resting.lastIndex(where: { $0.need != nil }) ?? (job == nil ? resting.indices.last : nil) {
+            let next = resting.remove(at: at)
+            if let job { resting.append(job) }
+            job = next
+        }
         guard let job, isScreenInReach || isRestingHere else { return false }
         phase = .idle
         look(at: job)

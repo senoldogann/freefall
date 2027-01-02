@@ -1,4 +1,5 @@
-//! Having the screen for a line that needs it. Inside the app of the phone another request may have it now (`here::turns`), everywhere else it is always there.
+//! Having the screen for a line that needs it. Inside the app of the phone, and beside what the service of a Mac is at, another request may have it now (`here::turns`); everywhere else it is
+//! always there.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
@@ -32,7 +33,7 @@ impl<D: Device, M: Mind> Agent<'_, D, M> {
             Action::Web(_) | Action::Help(..) | Action::Order(..) | Action::Schedule { .. } | Action::Unschedule(_) | Action::Part(_) | Action::Keep(..) | Action::Answer(_) | Action::Done(_) | Action::Fail(_) => None,
             // as long as parts are written down nothing is done
             _ if !self.parts.is_empty() => None,
-            Action::Deed(deed) => deed.work.takes_the_screen().then_some(Turn::Now),
+            Action::Deed(deed) => Some(if deed.work.takes_the_screen() { Turn::Now } else { Turn::Hands }),
             // Whoever only looks whether something was done stays at it: what another request leaves there in between might pass for the proof
             Action::Open { .. } | Action::Find { .. } | Action::Home if self.task.limits.may_change => Some(Turn::AfterOthers),
             Action::Open { .. } | Action::Find { .. } | Action::Home | Action::Tap(_) | Action::Hold(_) | Action::Type(..) | Action::Fill(..) | Action::Set(..) | Action::Enter | Action::Scroll(_) | Action::Top | Action::ReadOn(..)

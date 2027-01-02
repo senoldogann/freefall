@@ -115,7 +115,14 @@ pub(super) struct Conversation {
     /// The apps whose maps the current one has heard.
     pub(super) told: Told,
     /// In which everybody in here was told to answer.
-    language: Language,
+    pub(super) language: Language,
+}
+
+/// Whoever is warm for the next talk goes to a request beside this one, which would wait for a second or two otherwise, and somebody else gets warm in his place. `language`: in which he was told to
+/// answer.
+pub(super) fn take_warm(spare: &mut Brain, thinker: &Thinker, language: Language) -> Brain {
+    let fresh = Brain::start(thinker, prompt::system());
+    if language == Language::now() && spare.is_there() { std::mem::replace(spare, fresh) } else { fresh }
 }
 
 impl Conversation {

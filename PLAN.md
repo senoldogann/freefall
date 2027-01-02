@@ -33,8 +33,8 @@ owner's stand over all of it: the computer goes (2026-12-28), and no overenginee
 
 **Before both lanes, his word of 2027-01-02: chats, and several agents at once** (`docs/superpowers/specs/2027-01-02-chats-design.md`). Each step goes on his phone when it is done, and only
 iOS 27.3.1 (line 3) comes between them, because of its date. Cards are answered in words, and words go into a request that is under way (#408). Every request has a chat of its own, on pages like those of
-T3 Code, and something new ends nothing (#409). Up to three requests at once inside the app, and helpers that look things up and leave each other notes, with the Mac as well. Open: three at once with the Mac, and
-the proof on the phone: three requests beside each other, three places compared by three helpers.
+T3 Code, and something new ends nothing (#409). Up to three requests at once inside the app, and helpers that look things up and leave each other notes (#410); the same with the Mac at home. Open: three at once
+over mobile data with the Mac, and the proof on the phone: three requests beside each other, three places compared by three helpers.
 
 **On the phone**
 
@@ -54,7 +54,8 @@ the proof on the phone: three requests beside each other, three places compared 
 6. **What it costs the battery.** Half a day with the tunnel of the app and half a day without, off the charger (`tools/power.sh`). #75 comes after that and is
    measured by itself.
 7. **Named, and not measured yet.** A yes that is given while the line is broken; a message that waits for a yes over mobile data; a sign-in with pauses, done by the owner's hand; ten names in his own
-   voice (S12).
+   voice (S12). Somebody with an old and a new number: told to write to his mother, whose old chat says that she has moved to a new one, the agent writes into the old chat, six of six times
+   (`ucak-rotar` in `mac/tests/life`, 2027-01-02, before and after the helpers).
 
 **In the cloud**: the owner's wishes of 2026-12-30, in this order. Whenever the phone is free, lines 2 and 3 come before all of them.
 

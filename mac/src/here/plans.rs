@@ -91,9 +91,10 @@ impl Diary {
     /// Writes down what nobody started in its time, once, and forgets what is too old to tell.
     pub fn own_up(&mut self, now: DateTime) -> Result<(), StoreError> {
         while let Some((plan, at)) = schedule::missed(self.plans.all(), now) {
-            self.debts.owe(&plan, at)?;
-            self.debts.settle(plan.id, Said { text: MISSED.into(), has_worked: false })?;
-            self.plans.begin(plan.id, now)?;
+            self.plans.begin(&plan, now, || {
+                self.debts.owe(&plan, at)?;
+                self.debts.settle(plan.id, Said { text: MISSED.into(), has_worked: false })
+            })?;
         }
         self.debts.keep(now)
     }
@@ -127,9 +128,8 @@ impl Diary {
     /// Begins it. After an error, or with `None` as in `look_up`, nothing may be done.
     pub fn start(&mut self, occurrence: Occurrence, now: DateTime) -> Result<Option<Started>, StoreError> {
         let Some(plan) = self.due(occurrence, now).cloned() else { return Ok(None) };
-        self.debts.owe(&plan, now)?;
-        self.plans.begin(plan.id, now)?;
-        Ok(Some(Started { task: plan.task, words: plan.words }))
+        let is_begun = self.plans.begin(&plan, now, || self.debts.owe(&plan, now))?;
+        Ok(is_begun.then_some(Started { task: plan.task, words: plan.words }))
     }
 
     /// He has seen how it ended.

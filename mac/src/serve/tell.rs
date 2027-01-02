@@ -3,6 +3,7 @@
 use tokio::net::TcpStream;
 use tracing::{info, warn};
 
+use super::beside;
 use super::farewell::Joining;
 use super::{BROKE_OFF, ServeError, Service};
 use crate::agent::{AgentError, Outcome, Report};
@@ -23,7 +24,7 @@ const FORGOTTEN: Both = both(
 impl Service {
     /// The app on the phone, if it is running and is what it says it is.
     pub(super) async fn find_app(&mut self, phone: &mut Phone) -> Result<Option<Companion>, PhoneError> {
-        match Companion::connect(phone, &self.pairing).await {
+        match Companion::connect(phone, &self.pairing, self.beside.sorts()).await {
             Ok(app) => {
                 info!("app connected");
                 self.welcome(&app).await;
@@ -48,7 +49,7 @@ impl Service {
     /// The app that has called, if it is what it says it is.
     pub(super) async fn answer(&mut self, line: TcpStream) -> Option<Companion> {
         info!("the app calls, and nobody finds it on the phone");
-        let app = Companion::answer(line, &self.pairing).await.inspect_err(|missing| info!(?missing, "app call admission ended")).ok()?;
+        let app = Companion::answer(line, &self.pairing, self.beside.sorts()).await.inspect_err(|missing| info!(?missing, "app call admission ended")).ok()?;
         self.welcome(&app).await;
         Some(app)
     }
@@ -61,6 +62,7 @@ impl Service {
         (self.is_letting_go, self.joining) = (false, Joining::default());
         self.is_paired = true;
         self.wanted = self.wanted.called();
+        self.let_in(app);
         // first what he may be waiting for: what is remembered is long, and the way may be slow
         self.tell_last(Some(app));
         self.show_job(Some(app));
@@ -73,6 +75,16 @@ impl Service {
             Ok(Some(record)) => app.introduce(&record),
             Ok(None) => {}
             Err(error) => warn!(%error, "the app is not told what lets this Mac in"),
+        }
+    }
+
+    /// From now on this app hears what the requests beside tell, and it may have as many open as are done at once.
+    pub(super) fn let_in(&mut self, app: &Companion) {
+        // where the phone does everything by itself it does one thing after the other
+        let at_once = app.keeps_jobs.then_some(if self.is_afar { 1 } else { beside::MOST });
+        self.beside.is_heard_by(app.sayer_as_long_as_it_lasts(), app.orders(), at_once);
+        if let Some(count) = at_once {
+            app.send(ToApp::AtOnce { count });
         }
     }
 

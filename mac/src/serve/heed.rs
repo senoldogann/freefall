@@ -75,6 +75,14 @@ impl Service {
                 };
                 self.runner.answer_in_words(&mut self.jobs, &about, &words, reply, now())?;
                 self.opened = None;
+            } else if let Some(id) = id {
+                let gate = jobs::find(&self.jobs, &id).and_then(|job| job.gate(job.asked_in(&about)?)).filter(|gate| gate.need.is_by_hand());
+                let reply = match gate {
+                    Some(gate) => crate::handover::understand(&self.talk.thinker, gate, &words).await,
+                    None => None,
+                };
+                let is_answered = jobs::answer_in_words(&mut self.jobs, &id, &about, &words, reply, now())?;
+                self.goes_on_after(&id, is_answered);
             }
             self.show_job(app);
             return Ok(None);
@@ -87,24 +95,76 @@ impl Service {
         self.runner.belongs_to_open(&self.jobs, about) && id.is_none_or(|id| self.runner.open_call(&self.jobs).is_some_and(|(job, _)| job.id == id))
     }
 
+    /// He has answered a card of this job, which stood before him in its chat while he was called for another one.
+    fn goes_on_after(&mut self, id: &str, is_answered: bool) {
+        if is_answered {
+            self.opened = None;
+            self.runner.turns_to(id);
+        } else {
+            info!("an answer to a question that is not open any more");
+        }
+    }
+
+    /// What was put off comes one after the other. A request may have been begun beside since, and then that one has to hear it.
+    pub(super) fn next_put_off(&mut self) -> Option<FromApp> {
+        while let Some(message) = self.put_off.pop_front() {
+            if let Some(mut message) = self.beside.lanes.hears(message) {
+                self.add_what_came_after(&mut message);
+                return Some(message);
+            }
+        }
+        None
+    }
+
+    /// A request was put off, and what he has added to it stands behind it. It is begun with that.
+    fn add_what_came_after(&mut self, message: &mut FromApp) {
+        let FromApp::Task { id, text, .. } = message else { return };
+        if self.is_begun(id) {
+            return;
+        }
+        let before = self.put_off.len();
+        self.put_off.retain(|other| {
+            let FromApp::Say { id: about, text: more } = other else { return true };
+            if about == id {
+                text.push_str(&format!("\n{more}"));
+            }
+            about != id
+        });
+        if self.put_off.len() < before {
+            self.beside.has_heard(id, before - self.put_off.len());
+        }
+    }
+
     /// Does what the app tells, or hands it back if that is about the screen or a request.
     pub(super) fn heed(&mut self, message: FromApp, guess: &mut Option<Guess>, app: Option<&Companion>) -> Result<Option<FromApp>, ServeError> {
         self.recounter.heed(&message);
         match message {
             FromApp::Recount { id, request } => self.recount(id, request, app),
-            // between two parts of a job nobody is at it, and whoever does the next one reads it there
-            FromApp::Say { id, text } => if jobs::hear_more(&mut self.jobs, &id, &text)? && let Some(app) = app { app.send_about(&id, ToApp::Heard { count: 1 }) },
+            // one that waits is begun with it. Between two parts of a job nobody is at it, and whoever does the next one reads it there
+            FromApp::Say { id, text } => if !self.beside.adds(&id, &text) && jobs::hear_more(&mut self.jobs, &id, &text)? { self.beside.has_heard(&id, 1) },
             FromApp::Consent { words: Some(_), .. } => return Ok(Some(message)),
             FromApp::Consent { about, is_given, words: None, id } => {
                 if self.is_open(&about, id.as_deref()) {
                     self.opened = None;
                     self.runner.answer(&mut self.jobs, is_given, now())?;
                 } else {
-                    info!("an answer to a question that is not open any more");
+                    let is_answered = match &id {
+                        Some(id) => jobs::answer(&mut self.jobs, id, &about, is_given, now())?,
+                        None => false,
+                    };
+                    self.goes_on_after(id.as_deref().unwrap_or_default(), is_answered);
                 }
                 self.show_job(app);
             }
-            FromApp::Stop { id } => self.runner.stop(&mut self.jobs, &id)?,
+            FromApp::Stop { id } => {
+                self.beside.drops(&id);
+                // nobody waits any more until he is done at the page of it
+                self.beside.turns.lets_go_of(&id);
+                self.runner.stop(&mut self.jobs, &id)?;
+                // the app has ended that by itself
+                self.beside.shown.remove(&id);
+            }
+            FromApp::Keeps { jobs } => self.tell_of_jobs(&jobs, app),
             FromApp::Note { text } => info!(text, "app note"),
             FromApp::Answered { has_changed, words, answer, ago } => {
                 self.told_at = Some(Instant::now());
@@ -151,9 +211,9 @@ impl Service {
         Ok(None)
     }
 
-    /// Has the moments of a request named beside whatever else goes on. Nothing is begun while he speaks or a job is under way, and the app names them itself then.
+    /// Has the moments of a request named beside whatever else goes on. Nothing is begun while he speaks or something is under way, and the app names them itself then.
     fn recount(&mut self, id: String, request: recount::Told, app: Option<&Companion>) {
-        let Some(app) = app.filter(|_| self.recounter.is_free() && !self.has_work(true)) else { return };
+        let Some(app) = app.filter(|_| self.recounter.is_free() && self.beside.is_empty() && !self.has_work(true)) else { return };
         let mut brain = Brain::start(&self.talk.thinker, &recount::instructions());
         brain.keep_allowance(self.talk.current.allowance());
         let say = app.sayer();
@@ -169,11 +229,16 @@ impl Service {
         if app.is_some() {
             self.put_away(id)?;
         }
+        self.show_all(app);
+        Ok(())
+    }
+
+    /// Everything that a request may have changed.
+    pub(super) fn show_all(&mut self, app: Option<&Companion>) {
         self.show_plans(app);
         self.show_memory(app);
         self.show_notices(app);
         self.show_job(app);
-        Ok(())
     }
 
     /// What had to wait while something was being done.
