@@ -37,6 +37,37 @@ func writesWhatTheOwnerWants(correction: Correction, line: String) throws {
     #expect(everything.concerns("Müzik aç"))
 }
 
+@Test(arguments: [
+    ("", false), (" \t\n", false), ("…?!", false), ("Müzik aç", false),
+    ("Işığı aç", true), ("ışıklandırma", false), ("Play BLUE BIRD.", true), ("Play blue", false),
+])
+func whatIsForgottenDependsOnTheTextOnlyForSpecificTraces(text: String, matches: Bool) {
+    let traces = ["ışık", "blue bird"]
+    #expect(Forgotten(traces: [], isEverything: true).concerns(text))
+    #expect(Forgotten(traces: traces, isEverything: true).concerns(text))
+    #expect(!Forgotten(traces: [], isEverything: false).concerns(text))
+    #expect(Forgotten(traces: traces, isEverything: false).concerns(text) == matches)
+}
+
+@Test func forgettingAcrossHistoryAndTrails() {
+    let history = (0..<50).map { index in
+        (request: index == 0 ? "Işığı aç" : "Deneme", answer: index == 49 ? "Işık açık" : "Done")
+    }
+    let trails = (0..<20).map { index in
+        ["Deneme", index == 10 ? "Işık" : "Music", "Done"].joined(separator: " ")
+    }
+
+    for (forgotten, expectedTurns, expectedTrails) in [
+        (Forgotten(traces: [], isEverything: true), Array(history.indices), Array(trails.indices)),
+        (Forgotten(traces: [], isEverything: false), [], []),
+        (Forgotten(traces: ["ışık"], isEverything: false), [0, 49], [10]),
+    ] {
+        let removed = history.indices.filter { forgotten.concerns(history[$0].request) || forgotten.concerns(history[$0].answer) }
+        #expect(removed == expectedTurns)
+        #expect(trails.indices.filter { forgotten.concerns(trails[$0]) } == expectedTrails)
+    }
+}
+
 @Test func forgottenNamesLeaveWhatThePhoneKeeps() throws {
     let known = ["ali": "1", "fatmahanim": "2", "fatma": "3", "annem": "4", "mehmet": "5"]
     let forgotten = try JSONDecoder().decode(Forgotten.self, from: Data(#"{"words":["Ali","Fatma Hanım","annem"],"is_everything":false}"#.utf8))
