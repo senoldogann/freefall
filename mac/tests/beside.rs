@@ -425,7 +425,7 @@ async fn day(agrees: Option<bool>, at_once: usize, script: &[(Duration, Comes)])
         for (at, comes) in script {
             tokio::time::sleep(at.saturating_sub(start.elapsed())).await;
             match comes {
-                Comes::Ask(ask) => app.says(FromApp::Task { chat: Some(ask.id.into()), before: Vec::new(), id: ask.id.into(), text: ask.words.into(), is_called: true, by_phrase: false, waited_ms: 0 }),
+                Comes::Ask(ask) => app.says(FromApp::Task { chat: Some(ask.id.into()), before: Vec::new(), id: ask.id.into(), text: ask.words.into(), is_called: true, by_phrase: false, waited_ms: 0, attachment: None }),
                 Comes::Says(what) => app.says(what(&app)),
                 Comes::Line(is_there) => app.is_there.store(*is_there, Ordering::SeqCst),
                 Comes::Phone(is_there) => has_phone.store(*is_there, Ordering::SeqCst),
@@ -607,7 +607,7 @@ async fn a_job_that_waits_for_him_is_left_to_the_service() {
     assert!(jobs::answer(&mut mac.book, "pay", &about, true, now).expect("written"));
     assert!(mac.beside.sits_down("pay").is_some());
     // and the app, if it asks for it once more, is told by the service
-    app.says(FromApp::Task { chat: None, before: Vec::new(), id: "pay".into(), text: pays.words.into(), is_called: true, by_phrase: false, waited_ms: 0 });
+    app.says(FromApp::Task { chat: None, before: Vec::new(), id: "pay".into(), text: pays.words.into(), is_called: true, by_phrase: false, waited_ms: 0, attachment: None });
     assert_eq!(app.kinds("pay"), kinds);
 }
 
@@ -670,7 +670,7 @@ fn what_has_stood_in_the_line_of_the_app_does_not_take_his_page() {
     desk.turn().lay_out(Passing::default());
     let mut beside = Beside::new(&desk, (phone::nowhere(), Seal::new(&[7; 32])), |_| unreachable!("nothing is begun"));
     beside.is_heard_by(|_, _| true, Vec::new(), Some(MOST));
-    let asks = |waited_ms| Asked::of(&FromApp::Task { chat: None, before: Vec::new(), id: "next".into(), text: "Notlarıma bak".into(), is_called: true, by_phrase: false, waited_ms }).expect("a request");
+    let asks = |waited_ms| Asked::of(&FromApp::Task { chat: None, before: Vec::new(), id: "next".into(), text: "Notlarıma bak".into(), is_called: true, by_phrase: false, waited_ms, attachment: None }).expect("a request");
     beside.sits_down("pay").expect("the screen is free").keeps_the_page("pay", seconds(180));
     assert!(matches!(beside.course_of(&asks(60_000), false), Course::Beside) && !beside.is_free_for(""));
     assert!(matches!(beside.course_of(&asks(0), false), Course::AtHand(_)) && beside.is_free_for(""));
@@ -682,7 +682,7 @@ fn an_app_from_before_has_nothing_done_beside() {
     let desk = Arc::new(Desk::default());
     desk.turn().lay_out(Passing::default());
     let mut beside = Beside::new(&desk, (phone::nowhere(), Seal::new(&[7; 32])), |_| unreachable!("nothing is begun"));
-    let asked = Asked { id: "1".into(), text: "Notlarıma bak".into(), is_called: true, by_phrase: false, chat: None, before: Vec::new(), said: Instant::now() };
+    let asked = Asked { id: "1".into(), text: "Notlarıma bak".into(), is_called: true, by_phrase: false, chat: None, before: Vec::new(), said: Instant::now(), attachment: None };
     beside.is_heard_by(|_, _| true, Vec::new(), None);
     assert!(!beside.goes_on_beside());
     let Course::AtHand(at_hand) = beside.course_of(&asked, false) else { panic!("the screen is free") };

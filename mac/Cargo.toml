@@ -49,6 +49,10 @@ live-eval = []
 direct = ["dep:anthropic"]
 
 [[test]]
+name = "added"
+required-features = ["live-eval"]
+
+[[test]]
 name = "arena"
 required-features = ["live-eval"]
 

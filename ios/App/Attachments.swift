@@ -6,7 +6,7 @@ import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Only this goes to the engine. A filename and a thumbnail stay in the field.
+/// Only this goes to the engine or to a Mac (`Attachment` in mac/src/companion.rs). A filename and a thumbnail stay in the field.
 struct Attachment: Encodable, Equatable, Sendable {
     let pictures: [Data]
     /// Of a file, or what is said in a video.

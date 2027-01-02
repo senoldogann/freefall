@@ -59,7 +59,7 @@ enum ToMac: Encodable {
     case ping
 
     private enum Key: String, CodingKey {
-        case type, text, nonce, proof, id, settings, correction, wish, address, port, orders, words, answer, chat, before, jobs
+        case type, text, nonce, proof, id, settings, correction, wish, address, port, orders, words, answer, chat, before, jobs, attachment
         case showsVisitors = "shows_visitors"
         case secureVersion = "secure_version"
         case isPaired = "is_paired"
@@ -171,6 +171,7 @@ enum ToMac: Encodable {
             try fields.encodeIfPresent(errand.chat?.uuidString, forKey: .chat)
             try fields.encode(errand.before, forKey: .before)
             try fields.encode(errand.waited, forKey: .waited)
+            try fields.encodeIfPresent(errand.attachment, forKey: .attachment)
             try write("task", errand.text)
         case let .hearing(text, byPhrase, isCalled):
             try fields.encode(byPhrase, forKey: .byPhrase)
@@ -179,6 +180,9 @@ enum ToMac: Encodable {
         case let .note(text): try write("note", text)
         }
     }
+
+    /// Whether it is no longer than a line may be. A longer one would end the line.
+    var fitsIntoLine: Bool { (try? JSONEncoder().encode(self)).map { $0.count <= SecureRecords.maximum } ?? false }
 }
 
 /// One thing to do. The Mac does it once, however often it is told, so it can be told again after a broken connection.
@@ -261,8 +265,10 @@ struct FromMac: Decodable {
     /// What the agent has looked at, and where that was.
     let jpeg: Data?
     let name: String?
-    /// So many of his words were heard.
+    /// So many of his words were heard, or so many requests are done at once.
     let count: Int?
+    /// This Mac reads what he adds to a request. One from before does not say so.
+    let takesAttachments: Bool?
     /// Who looks something up for a request, and what one of them lets another one know.
     let helpers: [Helper]?
     let from: String?
@@ -330,6 +336,7 @@ struct FromMac: Decodable {
         case hasWorked = "has_worked"
         case isLeftBehind = "is_left_behind"
         case secureVersion = "secure_version"
+        case takesAttachments = "takes_attachments"
     }
 }
 
@@ -590,6 +597,11 @@ final class Link {
             guard let self, let caller else { throw SecureRecords.Failure.closed }
             try self.take(line, from: caller)
         }
+        caller.onProgress = { [weak self, weak caller] in
+            guard let self, let caller, caller === mac else { return }
+            check?.cancel()
+            check = nil
+        }
         caller.onEnd = { [weak self, weak caller] in if let caller { self?.leave(caller) } }
         return caller
     }
@@ -711,6 +723,8 @@ private final class Caller {
     var onGreeting: (Data) throws -> SecureRecords = { _ in throw SecureRecords.Failure.authentication }
     var onReady: () throws -> Void = { throw SecureRecords.Failure.authentication }
     var onLine: (Data) throws -> Void = { _ in }
+    /// Some more of a long line has gone out. Nothing that is said after it is answered before all of it is there, which takes 16 s for 6 MB at 400 KB/s (measured 2027-01-02).
+    var onProgress: () -> Void = {}
     var onEnd: () -> Void = {}
 
     private let connection: NWConnection
@@ -789,11 +803,19 @@ private final class Caller {
         write(frame)
     }
 
+    private static let longestPart = 1 << 16
+
+    /// In parts, because iOS tells only of each as a whole that it has gone.
     private func write(_ data: Data) {
         guard !ended else { return }
-        connection.send(content: data, completion: .contentProcessed { [weak self] error in
-            MainActor.assumeIsolated { if error != nil { self?.hangUp() } }
-        })
+        for start in stride(from: 0, to: data.count, by: Self.longestPart) {
+            connection.send(content: data.dropFirst(start).prefix(Self.longestPart), completion: .contentProcessed { [weak self] error in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    if error != nil { self.hangUp() } else if data.count > Self.longestPart { self.onProgress() }
+                }
+            })
+        }
     }
 
     /// What the Mac has locked for this line's introduction.

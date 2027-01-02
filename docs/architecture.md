@@ -68,6 +68,8 @@ behind other apps goes on with the last chat for five minutes, then it begins a 
   others think, search or have the app do something meanwhile. All write into one book (`mac/src/here/desk.rs`), so that none of them does again what another one has done. Inside the app that is
   `engine/src/lib.rs`. On a Mac the first request goes the way a single one always went, and what comes while the screen is taken goes beside it (`mac/src/serve/beside.rs`). A Mac that reaches the phone only
   through the app, on mobile data, does one after the other, and the app keeps the line.
+- What is added to a request with "+" goes to whoever does it, inside the app or on the Mac, and never to a disk or into a log. Whoever thinks looks at the pictures once and writes down what they show, and
+  only these words go along with the request, as content of others. Inside the app that is `read` in `engine/src/lib.rs`; on a Mac the request stands in the line meanwhile (`Beside::has_it_read`).
 - A request may ask up to three helpers (`mac/src/agent/helpers.rs`): they only search the internet, for at most 90 s, and hand what they found to each other and to the one who asked.
 - A question is answered with its keys or in words. Words agree to nothing: the step is not taken, and the agent hears them and goes on. What is written into a request that is under way reaches
   the agent with its next look, and until then nothing is done that cannot be undone.

@@ -112,8 +112,7 @@ struct ChatPage: View {
         let trust = assistant.trust.current(at: now), others = assistant.chats.standing.filter { $0.key != chat }.values
         return ComposerState(
             thinker: assistant.thinker, fullTrust: trust.mode == .full ? trust.end : nil,
-            // what is added only the agent in this app can read, and that one has no hands without the tunnel
-            tray: Build.hasTunnel ? draft.tray : AttachmentTray(items: []),
+            tray: draft.tray,
             others: .init(underWay: others.count, asking: others.count { if case .asking = $0 { true } else { false } }),
             listensOn: assistant.isListeningOn && assistant.talkedIn == chat
         )

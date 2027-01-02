@@ -335,7 +335,7 @@ pub async fn carry_out<'a, 'm, 'j, M: Mind>(wish: &'a Wish<'a>, mode: Mode, cata
         && let Ok(outcome) = &outcome
         && let Some(mut job) = jobs::made_of(app.jobs, wish.id, &app.words, !wish.is_called, outcome, app.time())
     {
-        (job.is_in_talk, job.chat) = (!app.earlier.is_empty(), wish.chat.map(str::to_owned));
+        (job.is_in_talk, job.chat) = (!app.earlier.is_empty() || wish.attachment.is_some(), wish.chat.map(str::to_owned));
         // the one part of it is what the plan asks for. With the words of the planning it would plan it once more
         if let (Some(task), Outcome::Needs(_)) = (task, outcome) {
             job.parts.iter_mut().for_each(|part| part.goal = task.to_owned());
@@ -504,16 +504,18 @@ fn stopped(job: &Job) -> String {
     [STOPPED.into()].into_iter().chain((!done.trim().is_empty()).then_some(done)).chain(unsure).collect::<Vec<_>>().join(" ")
 }
 
-/// Whether the same words mean the same as those with which this job began.
+/// Whether the same words mean the same as those with which this job began. With something added they are about that, in whichever chat.
 fn says_the_same(wish: &Wish<'_>, job: &Job) -> bool {
-    wish.before.is_empty() || !job.is_of_another_talk(wish.chat)
+    wish.attachment.is_some() || wish.before.is_empty() || !job.is_of_another_talk(wish.chat)
 }
 
 /// The request in the book that may have done the same thing already: not ended, the same words, no older than an hour,
 /// with a step in its ledger that must not happen twice. What is done while this one is open is found where it comes to the same step (`Book::done_elsewhere`), and nobody is asked about it.
+/// Two pictures with the same words are two requests as long as both are under way. Of one that broke off nobody knows whether he means that again.
 fn may_have_done(jobs: &dyn Keep, wish: &Wish<'_>) -> Option<(String, String)> {
     let (now, beside) = (clock::now(), jobs.beside());
-    jobs.all().iter().rev().filter(|job| says_the_same(wish, job)).find_map(|job| {
+    let may_be_it = |job: &&Job| says_the_same(wish, job) && (wish.attachment.is_none() || !jobs.is_anothers(&job.id));
+    jobs.all().iter().rev().filter(may_be_it).find_map(|job| {
         let entry = jobs::may_have_done(job).filter(|entry| !beside.iter().any(|trace| trace.job == job.id && trace.entry.key == entry.key))?;
         (job.end.is_none() && job.was_asked(wish.words) && job.since >= now.saturating_sub(jobs::ASKED_AGAIN_WITHIN.hours())).then(|| (job.id.clone(), entry.title()))
     })
@@ -587,6 +589,11 @@ fn told(outcome: Result<Outcome, AgentError>) -> ToApp {
             ToApp::Failed { text: BROKE_OFF.into() }
         }
     }
+}
+
+/// What he reads while somebody looks at the pictures that he has added.
+pub fn looks() -> ToApp {
+    ToApp::Working { text: say!("Eki inceliyorum", "Looking at what you added"), doing: Doing::Reading }
 }
 
 /// What came of looking at his pictures, together with the `text` that nobody had to look at. Without either the request is not begun, and he hears why.
@@ -852,7 +859,7 @@ impl<'a, 'm, 'j, M: Mind> App<'a, 'm, 'j, M> {
             (Some(number), true) => Book::here_of(jobs, id, words, number, lasting, true),
             (Some(number), false) => Book::here_of(jobs, id, words, number, lasting, false),
         };
-        let book = if earlier.is_empty() { book } else { book.in_talk(*chat) };
+        let book = if earlier.is_empty() && attached.is_empty() { book } else { book.in_talk(*chat) };
         // only Claude has shown that it can judge, so the owner decides himself; a part asks on the card of the job
         let owner = plain.then_some(ask);
         let task = Task {

@@ -52,7 +52,7 @@ struct HereTests {
         }
     }
 
-    @Test("a request with an attachment is read first, then done and kept like any other, and never goes to a Mac")
+    @Test("a request with an attachment is read first, then done and kept like any other, and beside a Mac it waits for that")
     func attachments() async throws {
         let hands = Hands(), model = try RehearsedModel(says: ["Fişte 84,50 yazıyor", #"answer "Deneme yanıtı.""#], after: .zero)
         defer { model.end() }
@@ -70,8 +70,8 @@ struct HereTests {
             assistant.here.isReady = { true }
             assistant.here.isAlone = { false }
             assistant.ask("Bunu not al", with: attachment, in: UUID())
-            try await wait(for: "a refusal") { !assistant.phase.isBusy }
-            #expect(assistant.status == Assistant.needsPhone && model.questions == 2)
+            #expect(assistant.phase == .working && model.questions == 2)
+            assistant.stop()
         }
     }
 

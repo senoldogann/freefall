@@ -6,13 +6,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "So that you can take a photo and add it to your request, and call me with the Camera Control button. A photo you add goes to the AI you chose."
+            "value" : "So that you can take a photo and add it to your request, and call me with the Camera Control button. A photo you add goes to your Mac and to the AI you chose."
           }
         },
         "tr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fotoğraf çekip isteğine ekleyebilmen ve Kamera Denetimi düğmesiyle beni çağırabilmen için. Eklediğin fotoğraf seçtiğin yapay zekâya gider."
+            "value" : "Fotoğraf çekip isteğine ekleyebilmen ve Kamera Denetimi düğmesiyle beni çağırabilmen için. Eklediğin fotoğraf Mac'ine ve seçtiğin yapay zekâya gider."
           }
         }
       }

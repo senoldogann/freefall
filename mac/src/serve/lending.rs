@@ -78,7 +78,7 @@ impl Mind for Late {
 /// What he says about the memory or about a job that stands still no request beside can do: the service alone keeps the one, and goes on with the others.
 pub(super) fn is_for_the_service(asked: &Asked, keeper: &Keeper, beside: &Beside) -> bool {
     let is_about_a_job = job::goes_on(&asked.text) && !is_about_the_answer(&asked.text, !asked.before.is_empty());
-    (asked.is_called && keeper.command(&asked.text, now().date()).is_some()) || (is_about_a_job && beside.leaves_unfinished())
+    asked.attachment.is_none() && ((asked.is_called && keeper.command(&asked.text, now().date()).is_some()) || (is_about_a_job && beside.leaves_unfinished()))
 }
 
 /// What a request beside takes along. The service may be at something while it gives this.
@@ -131,6 +131,9 @@ impl Giving<'_> {
 impl Service {
     /// Whether the service does this itself, and with that it has the screen. If not it is begun beside, or as soon as it can be.
     pub(super) fn takes_itself(&mut self, asked: &mut Asked, catalog: &Catalog) -> Option<AtHand> {
+        if self.beside.has_it_read(asked, &self.talk.thinker) {
+            return None;
+        }
         // it may wait already, and an app whose line broke asks for it once more. What he has added to it since stands only here
         if let Some(waits) = self.beside.drops(&asked.id) {
             *asked = waits;
@@ -287,7 +290,7 @@ impl Service {
                 self.keep_way(&said, way.as_ref(), &report, &turn.approved, heard)?;
             }
         }
-        let wish = Wish { id: &asked.id, is_watched: true, request: &said, words: &said, is_called: asked.is_called, page: None, share: None };
+        let wish = Wish { id: &asked.id, is_watched: true, request: &said, words: &said, is_called: asked.is_called, page: None, attachment: None, share: None };
         if was_for_us(&wish, asked.by_phrase, last) {
             self.keeper.hear(turn, now().date());
         }
@@ -319,7 +322,7 @@ mod tests {
         let (keeper, habits, choices) = (Keeper::at(&folder, &seal, thinker.clone()).expect("empty"), Habits::load_from(&folder, &seal).expect("none"), Choices::load_from(&folder).expect("none"));
         let mut spare = Brain::Nobody { why: String::new() };
         let giving = Giving { keeper: &keeper, habits: &habits, choices: &choices, catalog: &Catalog::default(), mind: &mind, thinker: &thinker, spare: &mut spare, language: Language::now(), searcher: None };
-        let asked = Asked { id: "1".into(), text: "İki notuma da bak".into(), is_called: true, by_phrase: false, chat: None, before: Vec::new(), said: tokio::time::Instant::now() };
+        let asked = Asked { id: "1".into(), text: "İki notuma da bak".into(), is_called: true, by_phrase: false, chat: None, before: Vec::new(), said: tokio::time::Instant::now(), attachment: None };
         let (_, mut thinking) = giving.to(&asked);
         // for the request, and for each part if it becomes a job
         for _ in 0..3 {

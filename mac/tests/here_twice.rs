@@ -15,6 +15,7 @@ use freefall::core::catalog::{App, Catalog};
 use freefall::core::guard::Mode;
 use freefall::core::job::Job;
 use freefall::core::ledger::{Entry, State, Step};
+use freefall::here::desk::Desk;
 use freefall::here::{Line, Minds, Planning, Shelf, Wish, carry_out as here_carry_out};
 use freefall::jobs::{self, Lasting};
 use freefall::ports::{Device, Mind};
@@ -223,6 +224,27 @@ async fn what_a_yes_may_have_done_is_asked_about_in_its_own_chat_only() {
         let (_, cards) = run_here_request(&world, &wish, Voice::new(&["answer \"Peki.\""]), None, &mut book, Arc::default(), None).await;
         assert_eq!(cards.iter().any(|card| card.yes == "Yine de yap"), is_asked, "in {chat}: {cards:?}");
     }
+}
+
+/// "Bunu gönder" with another picture is another request as long as the first one goes on. Of one that broke off nobody knows whether he means that again.
+#[tokio::test(start_paused = true)]
+async fn the_same_words_with_something_added_are_asked_about_only_after_a_break() {
+    const WORDS: &str = "Bunu Ali'ye gönder";
+    let (world, desk) = (World::new(), Arc::new(Desk::default()));
+    desk.turn().lay_out(Passing::default());
+    let mut first = desk.page("a1");
+    jobs::save(first.as_mut().expect("it is open"), Job { is_in_talk: true, chat: Some("a1".into()), ..may_have_sent("a1", WORDS) }).expect("kept");
+    // in a chat in which something else was talked about before
+    let before = vec![("Yarın hava nasıl".to_owned(), "Yağmurlu.".to_owned())];
+    for (id, has_broken_off) in [("b2", false), ("c3", true)] {
+        if has_broken_off {
+            first = None;
+        }
+        let wish = Wish { id, words: WORDS, is_called: true, by_phrase: false, seen: None, before: before.clone(), chat: Some(id), is_following: false, answer: None, attachment: Some("Başka bir fiş"), waited: Duration::ZERO };
+        let (_, cards) = run_here_request(&world, &wish, Voice::new(&["answer \"Peki.\""]), None, &mut desk.page(id).expect("it is open"), Arc::default(), None).await;
+        assert_eq!(cards.iter().any(|card| card.yes == "Yine de yap"), has_broken_off, "{id}: {cards:?}");
+    }
+    assert!(first.is_none());
 }
 
 /// Inside the app (`here::carry_out`), if `BridgeOp::AxAsk` presses "Şimdi Öde" and returns `BridgeReply::Error`,

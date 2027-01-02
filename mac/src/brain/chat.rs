@@ -236,7 +236,6 @@ impl Chat {
         self.begin(body, Vision::Optional, None);
     }
 
-    #[cfg(feature = "direct")]
     pub(super) fn inspect(&mut self, message: &str, pictures: Vec<String>) -> Result<(), BrainError> {
         if is_blind(&self.endpoint) {
             return Err(BrainError::Unseen);
@@ -555,7 +554,6 @@ fn image(jpeg: String) -> Value {
 #[derive(Clone, Copy)]
 enum Vision {
     Optional,
-    #[cfg(feature = "direct")]
     Required,
 }
 
@@ -583,7 +581,6 @@ async fn send(client: Client, endpoint: Endpoint, mut body: Value, held: Option<
                     blind().insert((endpoint.base.clone(), endpoint.model.clone()));
                     match vision {
                         Vision::Optional => continue,
-                        #[cfg(feature = "direct")]
                         Vision::Required => {
                             held.lost(false);
                             return Err(BrainError::Unseen);
@@ -1006,7 +1003,6 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "direct")]
     #[tokio::test]
     async fn an_attachment_is_never_retried_without_its_pictures() {
         let words = "No endpoints found that support image input: private-echo";

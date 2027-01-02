@@ -20,7 +20,7 @@ use super::farewell::Farewell;
 use super::{now, BETWEEN_SEARCHES, SENTENCE, ServeError, Service, TICK, Wanted, may_repair, next, pause, repair, rest};
 use crate::afar::{GOES_ON_LATER, Reach};
 use crate::bridge::{BridgeDevice, BridgeOp, BridgeSender, Pump};
-use crate::companion::{Companion, FromApp, ToApp};
+use crate::companion::{Attachment, Companion, FromApp, ToApp};
 use crate::core::catalog::Catalog;
 use crate::core::schedule;
 use crate::core::screen::Screen;
@@ -44,6 +44,7 @@ struct Asked {
     id: String,
     text: String,
     is_called: bool,
+    attachment: Option<Attachment>,
     since: Instant,
 }
 
@@ -232,8 +233,8 @@ impl Service {
             // what he looks at is there in a moment, and waiting for it saves a question
             let can_go_on = is_there(open) || within_phone.is_ready;
             let may_begin = if within_phone.is_ready { within_phone.reading.is_none() } else { *is_shut.borrow() };
-            if let Some(Asked { id, text, is_called, .. }) = asked.take_if(|asked| may_begin || asked.since.elapsed() >= TIME_TO_GET_IN) {
-                self.do_from_afar((&id, &text, is_called), guess.take(), can_go_on, &mut within_phone, &mut app).await?;
+            if let Some(asked) = asked.take_if(|asked| may_begin || asked.since.elapsed() >= TIME_TO_GET_IN) {
+                self.do_from_afar(&asked, guess.take(), can_go_on, &mut within_phone, &mut app).await?;
                 last_heard = Instant::now();
             }
             let put_off = self.next_put_off();
@@ -255,6 +256,10 @@ impl Service {
                 // begun while this Mac had the phone. Whoever needs it no more comes to the end of what he is at
                 Some(over) = self.beside.overs.recv() => {
                     self.sees_out(over, app.as_ref())?;
+                    continue;
+                }
+                Some(read) = self.beside.reads.recv() => {
+                    self.beside.has_read(read);
                     continue;
                 }
                 Some(wanted) = next_wanted(&mut self.beside.postponed, &mut self.beside.wants) => {
@@ -423,17 +428,24 @@ impl Service {
                         app.send(ToApp::Known { text });
                     }
                 }
-                // after a break the app asks again for all that it has open, and one of them is done after the other
-                Some(message @ FromApp::Task { .. }) if asked.is_some() && self.beside.tells_them_apart() => {
-                    if let Some(next) = beside::Asked::of(&message) {
-                        self.beside.lines_up(next, false);
+                Some(message @ FromApp::Task { .. }) => {
+                    let Some(next) = beside::Asked::of(&message) else { continue };
+                    // begun like any other once somebody has looked at what he has added
+                    if !self.is_begun(&next.id) && self.beside.has_it_read(&next, &self.talk.thinker) {
+                        continue;
                     }
-                }
-                Some(FromApp::Task { id, text, is_called, by_phrase, chat, before, .. }) => {
+                    // it may wait already, and what was read or what he has said since stands only there
+                    let next = self.beside.drops(&next.id).unwrap_or(next);
+                    // after a break the app asks again for all that it has open, and one of them is done after the other
+                    if asked.is_some() && self.beside.tells_them_apart() {
+                        self.beside.lines_up(next, false);
+                        continue;
+                    }
+                    let beside::Asked { id, text, is_called, by_phrase, chat, before, attachment, .. } = next;
                     self.select_chat(chat, before, guess);
                     (self.talk.by_phrase, self.talk.is_called) = (by_phrase, is_called);
                     (hearing, listening) = (None, None);
-                    asked = Some(Asked { id, text, is_called, since: Instant::now() });
+                    asked = Some(Asked { id, text, is_called, attachment, since: Instant::now() });
                 }
                 _ => {}
             }
@@ -450,12 +462,12 @@ impl Service {
     }
 
     /// `can_go_on`: what has become a job of several parts is gone on with as soon as this is over.
-    async fn do_from_afar(&mut self, (id, text, is_called): (&str, &str, bool), guess: Option<Guess>, can_go_on: bool, within_phone: &mut Within, app: &mut Option<Companion>) -> Result<(), ServeError> {
+    async fn do_from_afar(&mut self, Asked { id, text, is_called, attachment, .. }: &Asked, guess: Option<Guess>, can_go_on: bool, within_phone: &mut Within, app: &mut Option<Companion>) -> Result<(), ServeError> {
         self.recall(id);
         let is_still_job = if !self.is_begun(id) {
             let catalog = self.catalog.clone();
             let page = within_phone.page(text);
-            let wish = Wish { id, is_watched: true, request: text, words: text, is_called, page: page.as_ref(), share: None };
+            let wish = Wish { id, is_watched: true, request: text, words: text, is_called: *is_called, page: page.as_ref(), attachment: attachment.as_ref().map(|added| added.text.as_str()), share: None };
             let reach = match within_phone {
                 Within { device, pump, is_ready: true, .. } => Reach::Bridge(device, pump),
                 _ => Reach::Afar,
@@ -469,7 +481,7 @@ impl Service {
                 None => true,
             }
         } else {
-            self.last.as_ref().is_none_or(|last| last.id != id)
+            self.last.as_ref().is_none_or(|last| last.id != *id)
         };
         // a job that stands still says nothing by itself, and the app would wait for it
         if is_still_job && let Some(app) = app.as_ref().filter(|_| !can_go_on) {

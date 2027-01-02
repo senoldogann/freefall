@@ -59,6 +59,8 @@ pub(super) struct Wish<'a> {
     pub(super) is_called: bool,
     /// What he looks at while he says it, if that was read in time.
     pub(super) page: Option<&'a Screen>,
+    /// What he has added to it, as it was read. The same words mean another thing with something else, so nothing that is known by the words alone answers it, and nothing is learned from it.
+    pub(super) attachment: Option<&'a str>,
     pub(super) share: Option<Share<'a>>,
 }
 
@@ -207,7 +209,7 @@ impl Service {
             self.judge = judge(&self.talk.thinker);
         }
         let guess = match guess {
-            Some(wrong) if !is_thought_about(wish.words, Some(&wrong)) => {
+            Some(wrong) if wish.attachment.is_some() || !is_thought_about(wish.words, Some(&wrong)) => {
                 self.forget(Some(wrong));
                 None
             }
@@ -234,12 +236,12 @@ impl Service {
         }
         let known = match &wish.share {
             // a way that is known is gone without a thought, and nobody would ask whether this was said to us
-            None if guess.is_none() && wish.is_called => self.known(wish.request, catalog, wish.recent(&self.talk)),
+            None if guess.is_none() && wish.is_called && wish.attachment.is_none() => self.known(wish.request, catalog, wish.recent(&self.talk)),
             Some(Share { alone: Some(alone), .. }) => self.known_part(alone, catalog),
             _ => None,
         };
         // what he names stands on the page he looks at: then nothing else of that name is meant, and nobody has to say where it is
-        let at_hand = page.or(guess.as_ref().map(|guess| &guess.screen)).filter(|_| wish.is_called && known.as_ref().is_none_or(Known::is_page)).and_then(|page| abilities::at_hand(wish.request, page));
+        let at_hand = page.or(guess.as_ref().map(|guess| &guess.screen)).filter(|_| wish.is_called && wish.attachment.is_none() && known.as_ref().is_none_or(Known::is_page)).and_then(|page| abilities::at_hand(wish.request, page));
         let (known, guess) = match at_hand {
             Some(lines) => {
                 self.forget(guess);
@@ -254,6 +256,7 @@ impl Service {
             Some(guess) => guess.is_following,
             None => self.talk.goes_on(),
         };
+        self.talk.has_attachment = wish.attachment.is_some() || is_following && self.talk.has_attachment;
         let trail = Arc::new(Mutex::new(Trail::default()));
         let walked = trail.clone();
         let (stop, stopped) = watch::channel(false);
@@ -308,7 +311,8 @@ impl Service {
         let facts = if is_ahead { Vec::new() } else { self.keeper.tell(wish.request, is_following, now().date()) };
         // what was planned, and a part of a job, is not about what he has just heard
         let earlier = if wish.is_talk() { self.talk.said_before() } else { String::new() };
-        let before = earlier.clone() + prompt::doubt(wish.is_called, wish.by_phrase(&self.talk));
+        let attached = wish.attachment.map(prompt::attached).unwrap_or_default();
+        let before = earlier.clone() + &attached + prompt::doubt(wish.is_called, wish.by_phrase(&self.talk));
         let consent = Consent { mode, judge: self.judge.as_mut(), owner: (app.is_some() && wish.is_watched).then_some(ask) };
         let (hands, mut orders) = mpsc::unbounded_channel();
         let (web, mut lookups) = mpsc::unbounded_channel();
@@ -318,7 +322,7 @@ impl Service {
         let limits = Limits { may_change: proof.is_none(), apps: None };
         let chat = self.talk.chat.clone();
         let book = match &wish.share {
-            None if wish.recent(&self.talk).is_some() => Book::new(&mut self.jobs, wish.id, wish.words, None).in_talk(chat.as_deref()),
+            None if wish.recent(&self.talk).is_some() || wish.attachment.is_some() => Book::new(&mut self.jobs, wish.id, wish.words, None).in_talk(chat.as_deref()),
             None => Book::new(&mut self.jobs, wish.id, wish.words, None),
             Some(Share { part, proof: None, .. }) => Book::new(&mut self.jobs, wish.id, wish.words, Some(*part)),
             Some(Share { part, proof: Some(_), .. }) => Book::shut(&mut self.jobs, wish.id, wish.words, *part),
@@ -359,10 +363,10 @@ impl Service {
                         Some(FromApp::Task { id, .. }) if wish.is_watched && id == wish.id => {}
                         // one more request ends nothing where the app shows both, and from afar it comes after this one
                         Some(message @ FromApp::Task { .. }) if self.beside.tells_them_apart() => match Asked::of(&message).filter(|asked| !self.beside.is_written_down(&asked.id)) {
-                            Some(asked) => {
+                            Some(asked) => if !self.beside.has_it_read(&asked, &self.talk.thinker) {
                                 let is_for_the_service = is_for_the_service(&asked, &self.keeper, &self.beside);
                                 self.beside.lines_up(asked, is_for_the_service);
-                            }
+                            },
                             None => self.put_off.push_back(message),
                         },
                         Some(FromApp::Did { id, receipt }) => {
@@ -423,6 +427,7 @@ impl Service {
                         _ => self.beside.answers(&wanted, beside::known(&wanted.op, self.apps.all())),
                     },
                     Some(over) = self.beside.overs.recv() => self.beside.ended.push_back(over),
+                    Some(read) = self.beside.reads.recv() => self.beside.has_read(read),
                     // in a test he says the next thing while this is under way. Our app is not opened for it, because that would take the screen
                     Some(words) = self.rehearsals.recv(), if app.is_some() && self.beside.goes_on_beside() => if let Some(app) = &app {
                         app.send(ToApp::Rehearse { link: companion::rehearsal_link(self.pairing.key(), &words) });
@@ -503,7 +508,8 @@ impl Service {
         let trail = trail.lock().unwrap_or_else(PoisonError::into_inner).clone();
         if matches!(&outcome, Err(AgentError::Phone(error)) if error.is_far()) {
             match &wish.share {
-                None if wish.is_watched && wish.is_called && !is_deed => self.broke = Some((earlier, trail)),
+                // what he has added is written down nowhere, so without him nobody could go on with it
+                None if wish.is_watched && wish.is_called && wish.attachment.is_none() && !is_deed => self.broke = Some((earlier, trail)),
                 Some(Share { proof: None, .. }) => jobs::broken_again(&mut self.jobs, wish.id, &trail)?,
                 _ => {}
             }
@@ -514,14 +520,16 @@ impl Service {
                 info!(outcome = ?report.outcome, page, "result");
             }
             info!(end = report.outcome.kind(), thoughts = report.thoughts, habit = pattern.is_some(), from = ?from, is_out_of_date = report.is_out_of_date, "way");
-            if proof.is_none() {
+            // he may have gone on about what he had added before, and then the lines are full of it
+            let may_learn = !self.talk.has_attachment;
+            if proof.is_none() && may_learn {
                 self.keeper.walked(report, now().date());
             }
             if let Some(pattern) = &pattern {
                 self.last_habit = Some((pattern.clone(), Instant::now()));
             }
             match &wish.share {
-                None if added.is_empty() => {
+                None if added.is_empty() && may_learn => {
                     let heard = self.talk.just_now().map(|(_, heard)| heard.to_owned());
                     self.draw_lesson(wish.request, pattern.as_deref(), report, phone.is_in_reach(), heard.as_deref())?;
                     if wish.is_watched && wish.is_called && phone.is_in_reach() {

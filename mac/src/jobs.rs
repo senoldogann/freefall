@@ -301,7 +301,8 @@ impl<'a> Book<'a> {
         Self { jobs, id, words, part, is_shut: false, here: None, is_for_another: false, at_hand: None, listed_on: None, told: Vec::new(), held_back: None, before: Vec::new(), has_agreed: false, is_again: false, is_in_talk: false, chat: None, elsewhere: None }
     }
 
-    /// For what he says in a talk that goes on. "Evet, gönder" means something else in another one, so there the same words count only together with the same step.
+    /// For what he says in a talk that goes on, or with something added. "Evet, gönder" means something else in another one, and "bunu gönder" with another picture, so there the same words count
+    /// only together with the same step.
     pub fn in_talk(self, chat: Option<&'a str>) -> Self {
         Self { is_in_talk: true, chat, ..self }
     }

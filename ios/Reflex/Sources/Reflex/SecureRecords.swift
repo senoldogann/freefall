@@ -10,7 +10,8 @@ public final class SecureRecords {
     public enum Context: String { case entered, called }
     public enum Failure: Error, Equatable { case material, length, authentication, closed }
 
-    private static let maximum = 8 * 1024 * 1024
+    /// So long a line may be (`MAX_PLAINTEXT` in mac/src/secure_records.rs). A longer one ends the connection.
+    public static let maximum = 8 * 1024 * 1024
     private static let tagLength = 16
     private var active: (sending: Direction, receiving: Direction)?
 

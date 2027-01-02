@@ -5,6 +5,8 @@ mod ahead;
 mod appointment;
 mod asleep;
 #[cfg(test)]
+mod added;
+#[cfg(test)]
 mod at_once;
 pub mod beside;
 mod farewell;
@@ -484,6 +486,10 @@ impl Service {
                     self.beside.ended.push_back(over);
                     continue;
                 }
+                Some(read) = self.beside.reads.recv() => {
+                    self.beside.has_read(read);
+                    continue;
+                }
                 message = async { match came.take() { Some(message) => message, None => next(app.as_mut()).await } } => Some(message),
                 Some(wanted) = next_wanted(&mut self.beside.postponed, &mut self.beside.wants) => {
                     if wanted.op.takes() == Takes::TheScreen {
@@ -723,13 +729,13 @@ impl Service {
                         ahead.forget();
                         continue;
                     }
-                    let Asked { id, text, is_called, by_phrase, chat, before, .. } = asked;
+                    let Asked { id, text, is_called, by_phrase, chat, before, attachment, .. } = asked;
                     self.select_chat(chat, before, &mut guess);
                     (self.talk.by_phrase, self.talk.is_called) = (by_phrase, is_called);
                     if let Some(at_hand) = at_hand {
                         let page = ahead.page().await.cloned().map(|page| agent::shown(&phone, page, &text));
                         ahead.forget();
-                        let wish = Wish { id: &id, is_watched: true, request: &text, words: &text, is_called, page: page.as_ref(), share: None };
+                        let wish = Wish { id: &id, is_watched: true, request: &text, words: &text, is_called, page: page.as_ref(), attachment: attachment.as_ref().map(|added| added.text.as_str()), share: None };
                         let begun = Instant::now();
                         let result = self.fulfil(wish, guess.take(), Reach::Here(&mut phone), &catalog, app.as_mut()).await?;
                         catalog = self.catalog.clone();

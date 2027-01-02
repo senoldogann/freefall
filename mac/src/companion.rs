@@ -58,6 +58,31 @@ pub struct Before {
     pub answer: String,
 }
 
+/// What he has added in the typing field. It goes to whoever thinks and nowhere else: not to the disk and not into the log.
+#[derive(Clone, PartialEq, Deserialize)]
+pub struct Attachment {
+    /// JPEGs in base64. Whoever has looked at them leaves none, and `text` says what they show.
+    pub pictures: Vec<String>,
+    /// Of a file, or what is said in a video.
+    pub text: String,
+}
+
+/// What a video brings along.
+const MOST_PICTURES: usize = 8;
+
+impl Attachment {
+    pub fn is_sound(&self) -> bool {
+        self.pictures.len() <= MOST_PICTURES && !self.pictures.iter().any(String::is_empty) && !(self.pictures.is_empty() && self.text.trim().is_empty())
+    }
+}
+
+/// Nothing of it, wherever a message may be written out some day.
+impl std::fmt::Debug for Attachment {
+    fn fmt(&self, form: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(form, "Attachment({} pictures, {} letters)", self.pictures.len(), self.text.chars().count())
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum FromApp {
@@ -125,6 +150,8 @@ pub enum FromApp {
         /// He said it so long before this was sent, because it stood in the line of the app.
         #[serde(default)]
         waited_ms: u64,
+        /// Only to a Mac that has said that it takes some (`ToApp::AtOnce`).
+        attachment: Option<Attachment>,
     },
     /// The jobs of this Mac that the app has before it, once on each line after it has heard `ToApp::AtOnce`. It hears of each how far it is, or how it ended.
     Keeps { jobs: Vec<String> },
@@ -193,7 +220,8 @@ pub enum ToApp {
     /// This Mac answers `FromApp::Recount`. Sent after `Ready` to an app that says it draws the steps.
     Recounts,
     /// So many requests are done at once on this line. Sent after `Ready` to an app that keeps jobs, which sends no second `FromApp::Task` while one is under way before it has heard this.
-    AtOnce { count: usize },
+    /// `takes_attachments`: what he adds to a request is read here. An app from before passes over it. This is always told before `Plans`, by which an app knows a Mac from before, that says nothing of it.
+    AtOnce { count: usize, takes_attachments: bool },
     /// The answer to it: what holds of what was written, which may be nothing.
     Recounted { id: String, moments: Vec<recount::Moment> },
     Pong,
@@ -901,10 +929,13 @@ mod tests {
     #[test]
     fn both_sides_speak_the_same_lines() {
         let read = |line: &str| serde_json::from_str::<FromApp>(line).ok();
-        assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç"}"#), Some(FromApp::Task { chat: None, before: Vec::new(), id: "a1".into(), text: "saat kaç".into(), is_called: true, by_phrase: false, waited_ms: 0 }), "an app from before");
-        assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç","is_called":false}"#), Some(FromApp::Task { chat: None, before: Vec::new(), id: "a1".into(), text: "saat kaç".into(), is_called: false, by_phrase: false, waited_ms: 0 }));
-        assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç","by_phrase":true}"#), Some(FromApp::Task { chat: None, before: Vec::new(), id: "a1".into(), text: "saat kaç".into(), is_called: true, by_phrase: true, waited_ms: 0 }));
+        assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç"}"#), Some(FromApp::Task { chat: None, before: Vec::new(), id: "a1".into(), text: "saat kaç".into(), is_called: true, by_phrase: false, waited_ms: 0, attachment: None }), "an app from before");
+        assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç","is_called":false}"#), Some(FromApp::Task { chat: None, before: Vec::new(), id: "a1".into(), text: "saat kaç".into(), is_called: false, by_phrase: false, waited_ms: 0, attachment: None }));
+        assert_eq!(read(r#"{"type":"task","id":"a1","text":"saat kaç","by_phrase":true}"#), Some(FromApp::Task { chat: None, before: Vec::new(), id: "a1".into(), text: "saat kaç".into(), is_called: true, by_phrase: true, waited_ms: 0, attachment: None }));
         assert!(matches!(read(r#"{"type":"task","id":"a1","text":"saat kaç","waited_ms":4200}"#), Some(FromApp::Task { waited_ms: 4200, .. })));
+        let Some(FromApp::Task { attachment: Some(added), .. }) = read(r#"{"type":"task","id":"a1","text":"bu ne","attachment":{"pictures":["/9gB"],"text":"Gizli"}}"#) else { panic!("something added") };
+        assert!(added == Attachment { pictures: vec!["/9gB".into()], text: "Gizli".into() } && added.is_sound());
+        assert_eq!(format!("{added:?}"), "Attachment(1 pictures, 5 letters)", "nothing of it is ever written out");
         assert_eq!(read(r#"{"type":"keeps","jobs":["a1"]}"#), Some(FromApp::Keeps { jobs: vec!["a1".into()] }));
         assert_eq!(read(r#"{"type":"hearing","text":"saat"}"#), Some(FromApp::Hearing { text: "saat".into(), by_phrase: false, is_called: true }), "an app from before");
         assert_eq!(read(r#"{"type":"consent","about":"Göndereyim mi?\nAli, WhatsApp\nGeliyorum","is_given":true}"#), Some(FromApp::Consent { words: None, id: None, about: "Göndereyim mi?\nAli, WhatsApp\nGeliyorum".into(), is_given: true }));
@@ -933,7 +964,7 @@ mod tests {
         assert_eq!(write(None).as_deref(), Some(r#"{"type":"answer","text":"27.2"}"#));
         assert_eq!(serde_json::to_string(&ToApp::Leaving { is_left_behind: true }).ok().as_deref(), Some(r#"{"type":"leaving","is_left_behind":true}"#));
         assert_eq!(serde_json::to_string(&ToApp::LetGo).ok().as_deref(), Some(r#"{"type":"let_go"}"#));
-        assert_eq!(serde_json::to_string(&ToApp::AtOnce { count: 3 }).ok().as_deref(), Some(r#"{"type":"at_once","count":3}"#));
+        assert_eq!(serde_json::to_string(&ToApp::AtOnce { count: 3, takes_attachments: true }).ok().as_deref(), Some(r#"{"type":"at_once","count":3,"takes_attachments":true}"#));
         assert_eq!(read(&crate::along::has_let_go(true)), Some(FromApp::HasLetGo { is_done: true }));
         assert_eq!(serde_json::to_string(&ToApp::Leaving { is_left_behind: false }).ok().as_deref(), Some(r#"{"type":"leaving"}"#));
         assert_eq!(serde_json::to_string(&ToApp::Expired { about: "Göndereyim mi?\nAli, WhatsApp\nGeliyorum".into() }).ok().as_deref(), Some(r#"{"type":"expired","about":"Göndereyim mi?\nAli, WhatsApp\nGeliyorum"}"#));
