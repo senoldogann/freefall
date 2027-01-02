@@ -8,7 +8,7 @@
 mod names;
 mod sketch;
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
@@ -199,6 +199,13 @@ impl Called {
 }
 
 impl Map {
+    /// Every name in it that may turn out to be his.
+    fn names<'a>(&'a self) -> impl Iterator<Item = &'a str> {
+        let of_control = |control: &'a Control| std::iter::once(control.sign.name.as_str()).chain(control.leads_to.iter().flat_map(Called::names));
+        let of_place = move |place: &'a Place| place.called.names().into_iter().chain(place.controls.iter().flat_map(of_control));
+        self.tabs.iter().map(|tab| tab.name.as_str()).chain(self.places.iter().flat_map(of_place))
+    }
+
     fn new(app: &str, today: Date) -> Self {
         Self { app: app.to_owned(), tabs: Vec::new(), bar: None, places: Vec::new(), last: today }
     }
@@ -694,8 +701,11 @@ fn with_visits(map: &Map, visits: &[Visit<'_>], sketches: &[&Sketch], today: Dat
 fn reachable(map: Map) -> Map {
     let leads: Vec<&Called> = map.places.iter().flat_map(|place| &place.controls).filter_map(|control| control.leads_to.as_ref()).collect();
     let is_reached = |place: &&Place| !matches!(place.called, Called::Behind { .. }) || leads.iter().any(|to| to.is(&place.called));
+    if map.places.iter().all(|place| is_reached(&place)) {
+        return map;
+    }
     let places: Vec<Place> = map.places.iter().filter(is_reached).cloned().collect();
-    if places.len() == map.places.len() { map } else { reachable(Map { places, ..map }) }
+    reachable(Map { places, ..map })
 }
 
 /// Everything that was seen of an app, also on pages of which nobody can say which they are.
@@ -742,13 +752,21 @@ pub fn forgotten(atlas: &Atlas, app: &str) -> Atlas {
 
 /// The atlas without whatever is called like something that is his after all.
 pub fn without(atlas: &Atlas, his: &Said) -> Atlas {
-    let is_his = |called: &Called| called.names().iter().any(|name| his.has(name));
+    // the same names stand on page after page and in app after app, so each is held against what is his once
+    let names: HashSet<&str> = if his.is_empty() { HashSet::new() } else { atlas.maps.iter().flat_map(Map::names).collect() };
+    let theirs: HashSet<&str> = names.into_iter().filter(|name| his.has(name)).collect();
+    let is_theirs = |name: &str| theirs.contains(name);
+    let is_his = |called: &Called| called.names().into_iter().any(is_theirs);
     let control = |control: &Control| Control { leads_to: control.leads_to.clone().filter(|to| !is_his(to)), ..control.clone() };
-    let place = |place: &Place| Place { controls: place.controls.iter().filter(|control| !his.has(&control.sign.name)).map(control).collect(), ..place.clone() };
-    let map = |map: &Map| reachable(Map {
-        tabs: map.tabs.iter().filter(|tab| !his.has(&tab.name)).cloned().collect(),
-        places: map.places.iter().filter(|other| !is_his(&other.called)).map(place).collect(),
-        ..map.clone()
+    let place = |place: &Place| Place { controls: place.controls.iter().filter(|control| !is_theirs(&control.sign.name)).map(control).collect(), ..place.clone() };
+    let map = |map: &Map| reachable(if map.names().any(is_theirs) {
+        Map {
+            tabs: map.tabs.iter().filter(|tab| !is_theirs(&tab.name)).cloned().collect(),
+            places: map.places.iter().filter(|other| !is_his(&other.called)).map(place).collect(),
+            ..map.clone()
+        }
+    } else {
+        map.clone()
     });
     Atlas { maps: atlas.maps.iter().map(map).collect() }
 }
@@ -861,6 +879,9 @@ pub fn tell_named(atlas: &Atlas, app: &str, name: &str, told: &Told) -> (String,
 
 #[cfg(test)]
 mod app_facts_format;
+
+#[cfg(test)]
+mod one_by_one;
 
 #[cfg(test)]
 pub(crate) mod tests;

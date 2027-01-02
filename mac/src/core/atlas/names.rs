@@ -93,6 +93,11 @@ impl Said {
         label.split([',', '\n']).fold(self.and(label), Self::and)
     }
 
+    /// Whether nothing is his, so that no name can be.
+    pub(super) fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+
     /// Of a single word that every app writes on its buttons nobody can say that it is his, unless it was all he said. Of several
     /// that he said in a row he may have made a name, as in "Destek grubuna yaz", but not of an order such as "favorilere ekle".
     pub(super) fn has(&self, name: &str) -> bool {
