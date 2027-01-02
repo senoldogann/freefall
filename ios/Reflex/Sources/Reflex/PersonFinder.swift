@@ -5,8 +5,17 @@ public struct Person: Equatable, Sendable {
     public let id: String
     /// As the contacts show him.
     public let title: String
-    /// All he may be called by: every word of his names, and those that stand in a row. "Ali Can" is called Ali as well.
-    let names: Set<String>
+    /// The letters of all words of his names, one after the other, with nothing between them.
+    fileprivate let letters: [UInt8]
+    fileprivate let words: [Word]
+
+    /// One word of his names.
+    fileprivate struct Word: Equatable {
+        /// Where it ends in `letters`. It begins where the one before it ends.
+        let end: Int
+        /// Which of the 26 letters are in it, one bit for each.
+        let used: UInt32
+    }
 
     /// Nobody is called by more words of his name than these.
     private static let mostWords = 4
@@ -15,8 +24,59 @@ public struct Person: Equatable, Sendable {
     public init(id: String, title: String, names: [String]) {
         self.id = id
         self.title = title
-        let words = names.flatMap { $0.split { $0.isWhitespace || $0 == "-" } }.map { PersonFinder.letters(String($0)) }.filter { !$0.isEmpty }
-        self.names = Set(words.indices.flatMap { start in (1...Self.mostWords).map { words[start...].prefix($0).joined() } })
+        var (letters, words, used) = ([UInt8](), [Word](), UInt32(0))
+        letters.reserveCapacity(names.reduce(0) { $0 + $1.utf8.count })
+        words.reserveCapacity(names.count)
+        func add(_ letter: UInt8) {
+            letters.append(letter)
+            used |= PersonFinder.bit(letter)
+        }
+        func endWord() {
+            // no bit: no letter came since the last word
+            guard used != 0 else { return }
+            words.append(Word(end: letters.count, used: used))
+            used = 0
+        }
+        for name in names where !name.isEmpty {
+            if PersonFinder.isPlain(name) {
+                PersonFinder.eachPlain(name) { code in
+                    // white space as `Character.isWhitespace` has it, and the hyphen
+                    if code == 0x20 || code == 0x2D || (0x09...0x0D).contains(code) { endWord() } else { PersonFinder.eachLetter(of: code, add) }
+                }
+            } else {
+                for word in name.split(whereSeparator: { $0.isWhitespace || $0 == "-" }) {
+                    PersonFinder.letters(String(word)).utf8.forEach(add)
+                    endWord()
+                }
+            }
+            endWord()
+        }
+        (self.letters, self.words) = (letters, words)
+    }
+
+    /// All he may be called by: every word of his names, and those that stand in a row. "Ali Can" is called Ali as well.
+    /// `body` gets where the name stands in `letters`, and which letters are in it.
+    @inline(__always) fileprivate func eachName(_ body: (Range<Int>, UInt32) -> Void) {
+        var start = 0
+        for first in words.indices {
+            var used: UInt32 = 0
+            for word in words[first..<min(first + Self.mostWords, words.count)] {
+                used |= word.used
+                body(start..<word.end, used)
+            }
+            start = words[first].end
+        }
+    }
+
+    /// Two are the same if they may be called by the same names, however often and in whichever order these came.
+    public static func == (a: Person, b: Person) -> Bool {
+        a.id == b.id && a.title == b.title && (a.letters == b.letters && a.words == b.words || a.names == b.names)
+    }
+
+    private var names: Set<ArraySlice<UInt8>> {
+        var all: Set<ArraySlice<UInt8>> = []
+        eachName { range, _ in all.insert(letters[range]) }
+        return all
     }
 }
 
@@ -58,10 +118,16 @@ public struct PersonFinder: Sendable {
 
     /// `name` as it stands in the first of the readings, with or without its ending. The others are what the recognizer took into account.
     public func find(_ name: String, in readings: [String]) -> Meant {
-        let heard = Self.heard(name, in: readings)
-        guard let first = heard.first else { return .nobody }
+        let said = Self.heard(name, in: readings)
+        guard let first = said.first else { return .nobody }
+        let heard = said.map(Heard.init)
         let before = known[first].flatMap { id in people.first { $0.id == id } }
-        let near = people.map { person in (person, distance: Self.distance(of: person, from: heard)) }.filter { $0.distance <= Self.far }.sorted { $0.distance < $1.distance }
+        var near: [(Person, distance: Double)] = []
+        for person in people {
+            let distance = Self.distance(of: person, from: heard)
+            if distance <= Self.far { near.append((person, distance)) }
+        }
+        near.sort { $0.distance < $1.distance }
         if let before {
             let others = near.map(\.0).filter { $0.id != before.id }
             // of two called Ali he may mean the other one today, so the last one is only asked about first
@@ -79,12 +145,60 @@ public struct PersonFinder: Sendable {
     /// Under this he is remembered once the owner has said yes.
     public static func key(_ name: String, in readings: [String]) -> String? { heard(name, in: readings).first }
 
+    // MARK: letters
+
     /// Only letters, without accents and in Latin script, however the contacts write them.
     static func letters(_ text: String) -> String {
+        guard isPlain(text) else { return transliterated(text) }
+        var letters: [UInt8] = []
+        eachPlain(text) { eachLetter(of: $0) { letters.append($0) } }
+        return String(decoding: letters, as: UTF8.self)
+    }
+
+    /// The same for any script. It takes some microseconds for each word.
+    private static func transliterated(_ text: String) -> String {
         let latin = text.replacingOccurrences(of: "ı", with: "i").applyingTransform(.toLatin, reverse: false) ?? text
-        let plain = latin.folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive], locale: Locale(identifier: "en_US_POSIX"))
+        let plain = latin.folding(options: [.diacriticInsensitive, .caseInsensitive, .widthInsensitive], locale: posix)
         return String(plain.unicodeScalars.filter { ("a"..."z").contains($0) }.map(Character.init))
     }
+
+    private static let posix = Locale(identifier: "en_US_POSIX")
+
+    /// What `transliterated` makes of each character up to U+017F, asked once: up to two letters, the first in the low byte, and 0 for none.
+    /// None of these characters changes what becomes of its neighbours, as a combining mark would (`PersonFinderSameTests` tries every pair).
+    private static let plainLetters: [UInt16] = (0..<0x180).map { (code: UInt32) in
+        Unicode.Scalar(code).map { transliterated(String($0)).utf8.prefix(2).reversed().reduce(0) { $0 << 8 | UInt16($1) } } ?? 0
+    }
+
+    /// Whether all of it is ASCII or one of U+00C0 to U+017F, where the letters of most of Europe are.
+    fileprivate static func isPlain(_ text: String) -> Bool {
+        // in UTF-8 those two hundred begin with C3, C4 or C5, and what follows is below C0
+        text.utf8.allSatisfy { $0 < 0xC0 || (0xC3...0xC5).contains($0) }
+    }
+
+    /// Calls `body` with the number of each character of a text that is plain.
+    @inline(__always) fileprivate static func eachPlain(_ text: String, _ body: (Int) -> Void) {
+        var lead = 0
+        for byte in text.utf8 {
+            switch byte {
+            case ..<0x80: body(Int(byte))
+            // five bits in the first byte and six in the second
+            case 0xC0...: lead = Int(byte & 0x1F) << 6
+            default: body(lead | Int(byte & 0x3F))
+            }
+        }
+    }
+
+    @inline(__always) fileprivate static func eachLetter(of code: Int, _ body: (UInt8) -> Void) {
+        var letters = plainLetters[code]
+        while letters != 0 {
+            body(UInt8(truncatingIfNeeded: letters))
+            letters >>= 8
+        }
+    }
+
+    /// One bit for each of the 26 letters.
+    @inline(__always) fileprivate static func bit(_ letter: UInt8) -> UInt32 { 1 << UInt32(letter - 0x61) }
 
     // MARK: what was heard
 
@@ -118,17 +232,62 @@ public struct PersonFinder: Sendable {
 
     // MARK: how near
 
-    private static func distance(of person: Person, from heard: [String]) -> Double {
-        heard.enumerated().flatMap { rank, heard in
-            // so many letters more or fewer are too far away already
-            person.names.lazy.filter { Double(abs($0.utf8.count - heard.utf8.count)) <= far * Double(max($0.utf8.count, heard.utf8.count)) }.map { share($0, heard) + doubt * Double(rank) }
-        }.min() ?? 1
+    /// What was heard in the place of the name, made ready to be compared with everybody.
+    private struct Heard {
+        let letters: [UInt8]
+        let used: UInt32
+        /// For each of the 26 letters the places where it stands. Empty if there are more letters than bits.
+        let places: [UInt64]
+
+        init(_ text: String) {
+            letters = Array(text.utf8)
+            used = letters.reduce(0) { $0 | PersonFinder.bit($1) }
+            guard letters.count <= UInt64.bitWidth else { places = []; return }
+            var places = [UInt64](repeating: 0, count: 26)
+            for (at, letter) in letters.enumerated() { places[Int(letter - 0x61)] |= 1 << UInt64(at) }
+            self.places = places
+        }
     }
 
-    /// How many letters have to change, as a share of the longer one.
-    static func share(_ a: String, _ b: String) -> Double {
-        let (a, b) = (Array(a.utf8), Array(b.utf8))
-        guard !a.isEmpty, !b.isEmpty else { return 1 }
+    /// Right up to `far`. Whoever is further away only gets something above it.
+    private static func distance(of person: Person, from heard: [Heard]) -> Double {
+        var nearest = 1.0
+        person.eachName { range, used in
+            for (rank, heard) in heard.enumerated() {
+                let longest = max(range.count, heard.letters.count), most = far * Double(longest)
+                // so many letters more or fewer are too far away already
+                guard Double(abs(range.count - heard.letters.count)) <= most else { continue }
+                // and each letter that only one of the two has is one change at least
+                guard Double(max((used & ~heard.used).nonzeroBitCount, (heard.used & ~used).nonzeroBitCount)) <= most else { continue }
+                nearest = min(nearest, Double(changes(person.letters[range], heard)) / Double(longest) + doubt * Double(rank))
+            }
+        }
+        return nearest
+    }
+
+    /// How many letters have to change. Up to 64 letters, a whole row of the table is two numbers: Myers, "A fast bit-vector algorithm for approximate
+    /// string matching", 1999, as Hyyrö wrote it down for two whole words in 2003.
+    private static func changes(_ name: ArraySlice<UInt8>, _ heard: Heard) -> Int {
+        guard !heard.places.isEmpty else { return changes(name, heard.letters) }
+        // where the table goes up and down by one from one letter of what was heard to the next
+        var (rises, falls, count) = (UInt64.max, UInt64(0), heard.letters.count)
+        let last = UInt64(1) << UInt64(count - 1)
+        for letter in name {
+            let same = heard.places[Int(letter - 0x61)]
+            let either = same | falls
+            let across = (((same & rises) &+ rises) ^ rises) | same
+            var (more, fewer) = (falls | ~(across | rises), rises & across)
+            if more & last != 0 { count += 1 }
+            if fewer & last != 0 { count -= 1 }
+            more = more << 1 | 1
+            fewer <<= 1
+            rises = fewer | ~(either | more)
+            falls = more & either
+        }
+        return count
+    }
+
+    private static func changes(_ a: ArraySlice<UInt8>, _ b: [UInt8]) -> Int {
         var row = Array(0...b.count)
         for (i, x) in a.enumerated() {
             var before = row[0]
@@ -139,6 +298,6 @@ public struct PersonFinder: Sendable {
                 row[j + 1] = min(changed, before + 1, row[j] + 1)
             }
         }
-        return Double(row[b.count]) / Double(max(a.count, b.count))
+        return row[b.count]
     }
 }
