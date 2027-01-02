@@ -13,6 +13,8 @@ use super::{conceal, endings, fact, guard, links, usage};
 use crate::language::Language;
 
 use jiff::civil::Date;
+use std::collections::HashMap;
+use std::sync::LazyLock;
 
 /// Whoever needed fewer thoughts is not helped by a way.
 pub const LONG: usize = 6;
@@ -21,6 +23,8 @@ pub const LONG: usize = 6;
 const SHARED: usize = 2;
 /// Whoever wants something gone does not want it done as it was made.
 const UNDOING: [&str; 9] = ["sil", "çıkar", "kaldır", "iptal", "vazgeç", "boşalt", "temizle", "bırak", "geri"];
+/// [`UNDOING`] as the words of a sentence are compared.
+static ORDERS: LazyLock<Vec<String>> = LazyLock::new(|| UNDOING.iter().flat_map(|order| endings::words(order)).collect());
 const UNDOING_IN_ENGLISH: [&str; 14] = ["delete", "deleting", "remove", "removing", "cancel", "canceling", "cancelling", "clear", "empty", "undo", "erase", "drop", "discard", "back"];
 /// A longer row of digits is the number of somebody or something.
 const LONGEST_NUMBER: usize = 4;
@@ -97,16 +101,21 @@ pub fn most_like<'a>(ways: &'a [Habit], said: &str, catalog: &Catalog) -> Option
     let app_named = catalog.mentioned(said)?;
     let of_app = endings::words(&app_named.name);
     let words: Vec<String> = fact::telling_words(said).into_iter().filter(|word| !of_app.iter().any(|name| endings::is_same_word(name, word))).collect();
-    let begins_there = |way: &&Habit| {
-        let first = way.lines.first().and_then(|line| action::parse(line).ok());
-        first.as_ref().and_then(app).and_then(|name| catalog.find(name)).is_some_and(|app| app.bundle_id == app_named.bundle_id)
-    };
     let shared = |way: &Habit| {
         let known = endings::words(&way.pattern);
         words.iter().filter(|word| known.iter().any(|other| endings::is_same_word(word, other))).count()
     };
     let undoes = undoes(said);
-    ways.iter().filter(begins_there).filter(|way| self::undoes(&way.pattern) == undoes).map(|way| (shared(way), way.last, way)).filter(|(count, ..)| *count >= SHARED).max_by_key(|(count, last, _)| (*count, *last)).map(|(.., way)| way)
+    // to find an app by its name goes through all of them: once for each name, and only until the best way that fits is there
+    let mut is_named = HashMap::new();
+    let mut begins_there = |way: &Habit| {
+        let first = way.lines.first().and_then(|line| action::parse(line).ok());
+        first.as_ref().and_then(app).is_some_and(|name| *is_named.entry(name.to_owned()).or_insert_with(|| catalog.find(name).is_some_and(|app| app.bundle_id == app_named.bundle_id)))
+    };
+    let mut alike: Vec<(usize, &Habit)> = ways.iter().map(|way| (shared(way), way)).filter(|(count, _)| *count >= SHARED).collect();
+    // taken from the end, so of two that are as good and as new the one that is kept later
+    alike.sort_by_key(|(count, way)| (*count, way.last));
+    alike.into_iter().rev().map(|(_, way)| way).find(|way| self::undoes(&way.pattern) == undoes && begins_there(way))
 }
 
 /// Whether he wants something taken away, by the last thing he orders or wants: "sil", "siler misin", "silmek istiyorum".
@@ -115,9 +124,8 @@ fn undoes(said: &str) -> bool {
     if Language::now() == Language::English {
         return fold(said).split_whitespace().any(|word| UNDOING_IN_ENGLISH.contains(&word));
     }
-    let orders: Vec<String> = UNDOING.iter().flat_map(|order| endings::words(order)).collect();
     let is_wanted = |word: &str, order: &str| word.strip_prefix(order).is_some_and(|ending| WANTED.iter().any(|wanted| ending.starts_with(wanted)));
-    endings::words(said).iter().rev().take(LAST_WORDS).any(|word| orders.iter().any(|order| word == order || endings::is_asking_for(word, order) || is_wanted(word, order)))
+    endings::words(said).iter().rev().take(LAST_WORDS).any(|word| ORDERS.iter().any(|order| word == order || endings::is_asking_for(word, order) || is_wanted(word, order)))
 }
 
 /// The ways that know nothing of what is gone. Unlike a habit such a way holds his whole sentence, so it does not matter whether he said it himself.
@@ -147,6 +155,9 @@ pub fn told(way: &Habit) -> String {
 mod tests {
     use super::super::catalog::App;
     use super::*;
+    use rand::rngs::StdRng;
+    use rand::seq::{IndexedRandom, SliceRandom};
+    use rand::{Rng, SeedableRng};
 
     const GONE: &str = include_str!("../../tests/precedent/gone.json");
 
@@ -263,6 +274,135 @@ mod tests {
             let found = like(said);
             assert!(found.as_deref().is_some_and(|found| begins.is_some_and(|begins| found.starts_with(begins))) || (found.is_none() && begins.is_none()), "{said}: {found:?}");
         }
+    }
+
+    /// What `most_like` chooses, said plainly: every way is asked everything. The function itself asks less, and has to choose the same.
+    fn chosen_plainly<'a>(ways: &'a [Habit], said: &str, catalog: &Catalog) -> Option<&'a Habit> {
+        let undoes = |said: &str| {
+            if Language::now() == Language::English {
+                return fold(said).split_whitespace().any(|word| UNDOING_IN_ENGLISH.contains(&word));
+            }
+            let orders: Vec<String> = UNDOING.iter().flat_map(|order| endings::words(order)).collect();
+            let is_wanted = |word: &str, order: &str| word.strip_prefix(order).is_some_and(|ending| WANTED.iter().any(|wanted| ending.starts_with(wanted)));
+            endings::words(said).iter().rev().take(LAST_WORDS).any(|word| orders.iter().any(|order| word == order || endings::is_asking_for(word, order) || is_wanted(word, order)))
+        };
+        let app_named = catalog.mentioned(said)?;
+        let of_app = endings::words(&app_named.name);
+        let words: Vec<String> = fact::telling_words(said).into_iter().filter(|word| !of_app.iter().any(|name| endings::is_same_word(name, word))).collect();
+        let begins_there = |way: &&Habit| {
+            let first = way.lines.first().and_then(|line| action::parse(line).ok());
+            first.as_ref().and_then(app).and_then(|name| catalog.find(name)).is_some_and(|app| app.bundle_id == app_named.bundle_id)
+        };
+        let shared = |way: &Habit| {
+            let known = endings::words(&way.pattern);
+            words.iter().filter(|word| known.iter().any(|other| endings::is_same_word(word, other))).count()
+        };
+        let gone = undoes(said);
+        ways.iter().filter(begins_there).filter(|way| undoes(&way.pattern) == gone).map(|way| (shared(way), way.last, way)).filter(|(count, ..)| *count >= SHARED).max_by_key(|(count, last, _)| (*count, *last)).map(|(.., way)| way)
+    }
+
+    /// Names that are hard to tell apart: two capitals of i, one name that begins another, one that two apps have, Apple's own with the name the owner uses.
+    const HARD_NAMES: [(&str, &str); 15] = [
+        ("com.apple.mobilenotes", "Notes"),
+        ("com.apple.mobiletimer", "Clock"),
+        ("com.apple.Preferences", "Settings"),
+        ("com.apple.HangHUD", "HangHUD"),
+        ("fi.insta", "Instagram"),
+        ("fi.lite", "Instagram Lite"),
+        ("fi.plan", "İtme Planı"),
+        ("fi.isik", "IŞIK Defteri"),
+        ("fi.ilik", "Ilık Notlar"),
+        ("fi.one", "Defterim"),
+        ("fi.two", "Defterim"),
+        ("fi.formla", "Formla"),
+        ("fi.kavanoz", "Kavanoz"),
+        ("fi.wa", "WhatsApp"),
+        ("fi.tasks", "TaskBox"),
+    ];
+    const SAID: [&str; 40] = [
+        "haftalık", "alışveriş", "listesine", "listesini", "süt", "ekmek", "yarın", "randevu", "İSTANBUL", "ışık", "IŞIK", "Işık'ın", "kitabı", "kitap", "müziği", "Ali’nin", "ekle", "sil", "siler misin",
+        "silmek istiyorum", "silinsin", "iptal et", "kaldır", "vazgeç", "geri al", "boşaltabilir misin", "bir zahmet", "weekly", "shopping", "list", "milk", "delete", "remove", "cancel", "back", "CLEAR", "tomorrow", "appointment", "4821", "…",
+    ];
+
+    fn pick<'a, T>(random: &mut StdRng, from: &'a [T]) -> &'a T {
+        from.choose(random).expect("something")
+    }
+
+    fn some_catalog(random: &mut StdRng, size: usize) -> (Catalog, Vec<String>) {
+        let mut apps: Vec<(String, String)> = HARD_NAMES.iter().filter(|_| size > 0 && random.random_bool(0.7)).map(|(id, name)| ((*id).to_owned(), (*name).to_owned())).collect();
+        let parts = ["Ka", "vi", "no", "Ma", "sa", "Çi", "ğ", "Şe", "İz", "Iz", "öl", "Run", "Box"];
+        while apps.len() < size {
+            let name = format!("{}{}{}", pick(random, &parts), pick(random, &parts), pick(random, &["", "lik", " Pro", " Lite", "Go"]));
+            apps.push((format!("fi.gen{}", apps.len()), name));
+        }
+        apps.shuffle(random);
+        let mut names: Vec<String> = apps.iter().map(|(_, name)| name.clone()).collect();
+        names.extend(["Notlar", "Saat", "Ayarlar", "Yok Böyle", "Insta"].map(str::to_owned));
+        let apps = apps.into_iter().map(|(bundle_id, name)| App { bundle_id, name, schemes: Vec::new() }).collect();
+        (Catalog::new(apps), names)
+    }
+
+    fn some_sentence(random: &mut StdRng, names: &[String], vocabulary: &[&str]) -> String {
+        if random.random_bool(0.03) {
+            return String::new();
+        }
+        let mut words: Vec<String> = (0..random.random_range(0..7)).map(|_| (*pick(random, vocabulary)).to_owned()).collect();
+        if random.random_bool(0.92) {
+            let name = format!("{}{}", pick(random, names), pick(random, &["'da", "’den", "'daki", " uygulamasında", "da", ""]));
+            words.insert(random.random_range(0..=words.len()), name);
+        }
+        words.join(" ")
+    }
+
+    fn some_way(random: &mut StdRng, names: &[String], vocabulary: &[&str]) -> Habit {
+        let mut name = pick(random, names).clone();
+        match random.random_range(0..10) {
+            0 => name = name.to_lowercase(),
+            1 => name = name.to_uppercase(),
+            2 => name = name.chars().take(random.random_range(0..=name.chars().count())).collect(),
+            _ => {}
+        }
+        let lines = match random.random_range(0..12) {
+            0 => Vec::new(),
+            1 => vec!["tap \"Devam\"".to_owned()],
+            2 => vec!["not a line".to_owned(), format!("open \"{name}\"")],
+            3 | 4 => vec![format!("find \"{name}\" \"{}\"", pick(random, vocabulary))],
+            5 => vec![format!("open \"{name}\" at \"x://{}\"", random.random_range(0..9))],
+            _ => vec![format!("open \"{name}\""), "done".to_owned()],
+        };
+        // few days, so that of two ways as good as each other neither is newer
+        let last = jiff::civil::date(2026, 12, random.random_range(1..4)).at(9, 0, 0, 0);
+        Habit::new(&some_sentence(random, names, vocabulary), lines, last)
+    }
+
+    #[test]
+    fn what_is_spared_changes_nothing_about_the_choice() {
+        let mut random = StdRng::seed_from_u64(20_261_231);
+        let (mut found, mut none) = (0, 0);
+        for set in 0..600 {
+            let language = if set % 2 == 0 { Language::Turkish } else { Language::English };
+            language.within(|| {
+                // a few as large as it gets: the most ways there are, on a full phone
+                let (apps, kept, asked) = if set < 4 { (300, 400, 3) } else { (random.random_range(0..25), random.random_range(0..60), 6) };
+                let (catalog, names) = some_catalog(&mut random, apps);
+                // mostly the same few apps and few words, or two sentences would hardly ever have anything in common
+                let vocabulary: Vec<&str> = SAID.choose_multiple(&mut random, 9).copied().collect();
+                let few: Vec<String> = (0..3).map(|_| pick(&mut random, &names).clone()).collect();
+                let ways: Vec<Habit> = (0..kept).map(|_| {
+                    let from = if random.random_bool(0.6) { &few } else { &names };
+                    some_way(&mut random, from, &vocabulary)
+                }).collect();
+                for _ in 0..asked {
+                    let said = some_sentence(&mut random, &few, &vocabulary);
+                    let expected = chosen_plainly(&ways, &said, &catalog);
+                    let chosen = most_like(&ways, &said, &catalog);
+                    // the very same one, not one that looks like it
+                    assert_eq!(chosen.map(std::ptr::from_ref), expected.map(std::ptr::from_ref), "set {set}, {said:?}: {chosen:?} instead of {expected:?}");
+                    if expected.is_some() { found += 1 } else { none += 1 }
+                }
+            });
+        }
+        assert!(found > 500 && none > 500, "{found} found, {none} not: one of the two is hardly tried");
     }
 
     /// Forty sentences of somebody who had not read the rules. A way that is missing costs time, one too many some lines to read; what must not be is a
